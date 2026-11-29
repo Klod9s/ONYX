@@ -133,7 +133,8 @@ final class OverlayController {
         if (activity.overlayButton != null) {
             activity.overlayButton.setText("TURN OFF OVERLAY");
         }
-        activity.wakeSampler();
+        // Overlay just turned on: let the right engine (app or service) feed it.
+        activity.syncSamplingOwner();
 
         Toast.makeText(activity, "Floating overlay enabled",
                 Toast.LENGTH_SHORT).show();

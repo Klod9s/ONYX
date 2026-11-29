@@ -511,6 +511,69 @@ public class AnalysisContentBuilder {
         addMultiChart(layout, title, series, names, unit);
     }
 
+    /** Small "i" button that opens a dark-themed info dialog (same look as FPS OVER TIME). */
+    private android.widget.FrameLayout createInfoButton(
+            String dialogTitle, String message, String description) {
+        int muted = Color.rgb(145, 160, 180);
+
+        TextView infoIcon = new TextView(context);
+        infoIcon.setText("i");
+        infoIcon.setTextSize(11);
+        infoIcon.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        infoIcon.setTextColor(muted);
+        infoIcon.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable infoBackground =
+                new android.graphics.drawable.GradientDrawable();
+        infoBackground.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        infoBackground.setColor(Color.TRANSPARENT);
+        infoBackground.setStroke(dp(1), muted);
+        infoIcon.setBackground(infoBackground);
+
+        android.widget.FrameLayout touchTarget = new android.widget.FrameLayout(context);
+        touchTarget.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(17)));
+        infoIcon.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                dp(17), dp(17), Gravity.CENTER));
+        touchTarget.addView(infoIcon);
+        touchTarget.setContentDescription(description);
+        touchTarget.setClickable(true);
+        touchTarget.setFocusable(true);
+        touchTarget.setOnClickListener(v -> {
+            AlertDialog dialog = new AlertDialog.Builder(
+                    context, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                    .setTitle(dialogTitle)
+                    .setMessage(message)
+                    .setPositiveButton("OK", null)
+                    .create();
+
+            dialog.setOnShowListener(ignored -> {
+                android.graphics.drawable.GradientDrawable background =
+                        new android.graphics.drawable.GradientDrawable();
+                background.setColor(Color.rgb(25, 33, 45));
+                background.setCornerRadius(dp(16));
+                background.setStroke(dp(1), Color.rgb(55, 70, 88));
+                if (dialog.getWindow() != null) {
+                    dialog.getWindow().setBackgroundDrawable(background);
+                }
+
+                int titleId = context.getResources()
+                        .getIdentifier("alertTitle", "id", "android");
+                TextView titleView = dialog.findViewById(titleId);
+                if (titleView != null) titleView.setTextColor(Color.WHITE);
+
+                TextView messageView = dialog.findViewById(android.R.id.message);
+                if (messageView != null) {
+                    messageView.setTextColor(Color.rgb(210, 220, 232));
+                }
+
+                android.widget.Button positive =
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                if (positive != null) positive.setTextColor(getAppAccentColor());
+            });
+            dialog.show();
+        });
+        return touchTarget;
+    }
+
     // ---------- Frame pacing ----------
 
     private void addFramePacingSummary(LinearLayout layout) {
@@ -524,14 +587,46 @@ public class AnalysisContentBuilder {
         card.setBackground(cardBackground());
         card.setElevation(dp(4));
 
-        TextView heading = sectionHeading("FRAME PACING SUMMARY");
-        heading.setPadding(0, 0, 0, dp(12));
-        card.addView(heading);
-
         // Prefer session-wide calculations from every unique captured frame interval.
         FramePacingSummaryCalculator.Result frameSummary =
                 FramePacingSummaryCalculator.calculate(
                         d.frameIntervalsMs, d.frameIntervalRefreshPeriodsMs);
+
+        // Notes about frame data live in the info dialog instead of the card.
+        StringBuilder infoMessage = new StringBuilder();
+        if (frameSummary.validIntervalCount == 0) {
+            infoMessage.append("Frame-level lows unavailable: no valid individual frame "
+                    + "intervals were collected for this session.");
+        } else {
+            infoMessage.append(frameSummary.validIntervalCount)
+                    .append(" valid frame intervals analyzed");
+            if (frameSummary.recordingGapCount > 0) {
+                infoMessage.append(String.format(Locale.US,
+                        " · %d recording gaps excluded (%.1f s total)",
+                        frameSummary.recordingGapCount,
+                        frameSummary.recordingGapDurationMs / 1000.0));
+            }
+            infoMessage.append(".");
+            if (frameSummary.validIntervalCount < 1000) {
+                infoMessage.append("\n\nFrame lows need at least 1,000 valid frames. "
+                                + "This session has ")
+                        .append(frameSummary.validIntervalCount).append(".");
+            }
+        }
+
+        LinearLayout headingRow = new LinearLayout(context);
+        headingRow.setOrientation(LinearLayout.HORIZONTAL);
+        headingRow.setGravity(Gravity.CENTER_VERTICAL);
+        headingRow.setPadding(0, 0, 0, dp(12));
+
+        TextView heading = sectionHeading("FRAME PACING SUMMARY");
+        headingRow.addView(heading, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        headingRow.addView(createInfoButton(
+                "Frame pacing summary",
+                infoMessage.toString(),
+                "Frame pacing summary information"));
+        card.addView(headingRow);
 
         double averageFrameTime = frameSummary.averageFrameTimeMs;
         double frameTimeVariation = frameSummary.standardDeviationMs;
@@ -759,41 +854,6 @@ public class AnalysisContentBuilder {
 
         card.addView(metricsContainer);
 
-        if (frameSummary.validIntervalCount == 0) {
-            TextView unavailable = new TextView(context);
-            unavailable.setText(
-                    "Frame-level lows unavailable: no valid individual frame intervals were collected for this session.");
-            unavailable.setTextSize(11);
-            unavailable.setTextColor(muted);
-            unavailable.setPadding(0, dp(10), 0, 0);
-            card.addView(unavailable);
-        } else {
-            TextView frameCount = new TextView(context);
-            frameCount.setText(frameSummary.validIntervalCount
-                    + " valid frame intervals analyzed"
-                    + (frameSummary.recordingGapCount > 0
-                    ? String.format(Locale.US,
-                    " · %d recording gaps excluded (%.1f s total)",
-                    frameSummary.recordingGapCount,
-                    frameSummary.recordingGapDurationMs / 1000.0) : ""));
-            frameCount.setTextSize(11);
-            frameCount.setTextColor(muted);
-            frameCount.setPadding(0, dp(10), 0, 0);
-            card.addView(frameCount);
-
-            if (frameSummary.validIntervalCount < 2000) {
-                TextView unavailable = new TextView(context);
-                unavailable.setText(
-                        "Frame lows need at least 2,000 valid frames. "
-                                + "This session has "
-                                + frameSummary.validIntervalCount + ".");
-                unavailable.setTextSize(11);
-                unavailable.setTextColor(muted);
-                unavailable.setPadding(0, dp(4), 0, 0);
-                card.addView(unavailable);
-            }
-        }
-
         LinearLayout.LayoutParams params =
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -823,78 +883,47 @@ public class AnalysisContentBuilder {
 
         TextView heading = sectionHeading(title);
         boolean isFpsChart = "FPS OVER TIME".equals(title);
-        boolean showThermalPeriods = isFpsChart
-                && context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-                .getBoolean("show_thermal_throttling", true);
-        if (showThermalPeriods) {
+        android.content.SharedPreferences appPrefs =
+                context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+
+// Master setting (Settings tab) and this chart's own on/off state.
+        boolean thermalAllowed = appPrefs.getBoolean("show_thermal_throttling", true);
+        boolean thermalOn = isFpsChart && thermalAllowed
+                && appPrefs.getBoolean("analysis_thermal_visible", true);
+
+        MiniSwitch thermalSwitch = isFpsChart
+                ? new MiniSwitch(context, getAppAccentColor()) : null;
+
+        if (isFpsChart) {
+            thermalSwitch.setChecked(thermalOn);
+
             LinearLayout headingRow = new LinearLayout(context);
             headingRow.setOrientation(LinearLayout.HORIZONTAL);
             headingRow.setGravity(Gravity.CENTER_VERTICAL);
             headingRow.setPadding(0, 0, 0, dp(6));
 
-            LinearLayout.LayoutParams headingParams =
-                    new LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            headingRow.addView(heading, headingParams);
+            headingRow.addView(heading, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            TextView infoIcon = new TextView(context);
-            infoIcon.setText("i");
-            infoIcon.setTextSize(11);
-            infoIcon.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            infoIcon.setTextColor(muted);
-            infoIcon.setGravity(Gravity.CENTER);
-            android.graphics.drawable.GradientDrawable infoBackground =
-                    new android.graphics.drawable.GradientDrawable();
-            infoBackground.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-            infoBackground.setColor(Color.TRANSPARENT);
-            infoBackground.setStroke(dp(1), muted);
-            infoIcon.setBackground(infoBackground);
-            android.widget.FrameLayout infoTouchTarget =
-                    new android.widget.FrameLayout(context);
-            LinearLayout.LayoutParams touchTargetParams =
-                    new LinearLayout.LayoutParams(dp(40), dp(17));
-            infoTouchTarget.setLayoutParams(touchTargetParams);
-            infoIcon.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
-                    dp(17), dp(17), Gravity.CENTER));
-            infoTouchTarget.addView(infoIcon);
-            infoTouchTarget.setContentDescription("Thermal throttling information");
-            infoTouchTarget.setClickable(true);
-            infoTouchTarget.setFocusable(true);
-            infoTouchTarget.setOnClickListener(v -> {
-                AlertDialog dialog = new AlertDialog.Builder(
-                        context, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-                        .setTitle("Thermal throttling")
-                        .setMessage("Data may not be available on all devices. Availability depends on the device's hardware and Android implementation.")
-                        .setPositiveButton("OK", null)
-                        .create();
+            if (thermalAllowed) {
+                android.widget.FrameLayout switchHolder = new android.widget.FrameLayout(context);
+                switchHolder.setContentDescription("Show thermal throttling");
+                switchHolder.setClickable(true);
+                switchHolder.setFocusable(true);
+                switchHolder.setOnClickListener(v -> thermalSwitch.toggle());
+                switchHolder.addView(thermalSwitch, new android.widget.FrameLayout.LayoutParams(
+                        dp(28), dp(16), Gravity.CENTER));
+                headingRow.addView(switchHolder, new LinearLayout.LayoutParams(
+                        dp(36), LinearLayout.LayoutParams.MATCH_PARENT));
+            }
 
-                dialog.setOnShowListener(ignored -> {
-                    android.graphics.drawable.GradientDrawable background =
-                            new android.graphics.drawable.GradientDrawable();
-                    background.setColor(Color.rgb(25, 33, 45));
-                    background.setCornerRadius(dp(16));
-                    background.setStroke(dp(1), Color.rgb(55, 70, 88));
-                    if (dialog.getWindow() != null) {
-                        dialog.getWindow().setBackgroundDrawable(background);
-                    }
 
-                    int titleId = context.getResources()
-                            .getIdentifier("alertTitle", "id", "android");
-                    TextView dialogTitle = dialog.findViewById(titleId);
-                    if (dialogTitle != null) dialogTitle.setTextColor(Color.WHITE);
-
-                    TextView message = dialog.findViewById(android.R.id.message);
-                    if (message != null) {
-                        message.setTextColor(Color.rgb(210, 220, 232));
-                    }
-
-                    android.widget.Button positive =
-                            dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                    if (positive != null) positive.setTextColor(getAppAccentColor());
-                });
-                dialog.show();
-            });
-            headingRow.addView(infoTouchTarget);
+            headingRow.addView(createInfoButton(
+                    "Thermal throttling",
+                    thermalAllowed
+                            ? "Data may not be available on all devices. Availability depends on the device's hardware and Android implementation."
+                            : "Thermal throttling is turned off in Settings. Turn on \"Show thermal throttling\" under Settings > Analysis Display to use this toggle.\n\nData may not be available on all devices. Availability depends on the device's hardware and Android implementation.",
+                    "Thermal throttling information"));
             card.addView(headingRow);
         } else {
             card.addView(heading);
@@ -903,7 +932,8 @@ public class AnalysisContentBuilder {
         // GRAPH
         ChartView chart = new ChartView(context, series, times, getAppAccentColor(),
                 "CPU CORE LOAD".equals(title),
-                showThermalPeriods ? d.thermalStatus : null);
+                isFpsChart ? d.thermalStatus : null,
+                thermalOn);
 
         android.graphics.drawable.GradientDrawable chartBg =
                 new android.graphics.drawable.GradientDrawable();
@@ -918,7 +948,7 @@ public class AnalysisContentBuilder {
         chartParams.bottomMargin = dp(8);
         card.addView(chart, chartParams);
 
-        if (showThermalPeriods) {
+        if (isFpsChart) {
             LinearLayout thermalLegend = new LinearLayout(context);
             thermalLegend.setOrientation(LinearLayout.HORIZONTAL);
             thermalLegend.setGravity(Gravity.CENTER_VERTICAL);
@@ -956,6 +986,13 @@ public class AnalysisContentBuilder {
 
             card.addView(thermalLegend);
 
+            thermalLegend.setVisibility(thermalOn ? View.VISIBLE : View.GONE);
+
+            thermalSwitch.setOnCheckedChangeListener(checked -> {
+                appPrefs.edit().putBoolean("analysis_thermal_visible", checked).apply();
+                chart.setThermalEnabled(checked);
+                thermalLegend.setVisibility(checked ? View.VISIBLE : View.GONE);
+            });
         }
 
         // CPU CORE CARDS INSIDE CHART CARD
@@ -1171,12 +1208,12 @@ public class AnalysisContentBuilder {
                         ? new String[]{
                         String.format(Locale.US, "%.2f %s", min, unit),
                         String.format(Locale.US, "%.2f %s", max, unit)
-                        }
+                }
                         : new String[]{
                         String.format(Locale.US, "%.2f %s", total / count, unit),
                         String.format(Locale.US, "%.2f %s", min, unit),
                         String.format(Locale.US, "%.2f %s", max, unit)
-                        })
+                })
                         : (minMaxOnly
                         ? new String[]{"--", "--"}
                         : new String[]{"--", "--", "--"});
@@ -1321,6 +1358,7 @@ public class AnalysisContentBuilder {
         private final int accent;
         private final boolean wholeNumberYAxis;
         private final List<Double> thermalStatus;
+        private boolean thermalEnabled;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int selectedThermalPeriod = -1;
 
@@ -1345,18 +1383,30 @@ public class AnalysisContentBuilder {
                   List<Double> times,
                   int accent,
                   boolean wholeNumberYAxis,
-                  List<Double> thermalStatus) {
+                  List<Double> thermalStatus,
+                  boolean thermalEnabled) {
             super(context);
             this.series = series;
             this.times = times;
             this.accent = accent;
             this.wholeNumberYAxis = wholeNumberYAxis;
             this.thermalStatus = thermalStatus;
+            this.thermalEnabled = thermalEnabled;
+        }
+
+        private boolean thermalOn() {
+            return thermalStatus != null && thermalEnabled;
+        }
+
+        void setThermalEnabled(boolean enabled) {
+            thermalEnabled = enabled;
+            if (!enabled) selectedThermalPeriod = -1;
+            invalidate();
         }
 
         private List<ThermalPeriod> getThermalPeriods() {
             List<ThermalPeriod> periods = new ArrayList<>();
-            if (thermalStatus == null) return periods;
+            if (!thermalOn()) return periods;
             int count = Math.min(Math.min(thermalStatus.size(), times.size()),
                     series.isEmpty() ? 0 : series.get(0).size());
             for (int i = 0; i + 1 < count; i++) {
@@ -1380,7 +1430,7 @@ public class AnalysisContentBuilder {
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            if (thermalStatus == null) return false;
+            if (!thermalOn()) return false;
             if (event.getAction() == MotionEvent.ACTION_UP) {
                 double startTime = Double.POSITIVE_INFINITY;
                 double endTime = Double.NEGATIVE_INFINITY;
@@ -1580,7 +1630,7 @@ public class AnalysisContentBuilder {
 
             // Mark the exact start and end of each elevated thermal period.
             // Draw these over the FPS plot with a subtle dashed stroke.
-            if (thermalStatus != null && timeRange > 0) {
+            if (thermalOn() && timeRange > 0) {
                 List<ThermalPeriod> periods = getThermalPeriods();
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(1));
@@ -1607,7 +1657,7 @@ public class AnalysisContentBuilder {
             }
 
             // Compact thermal timeline; event details are shown only on tap.
-            if (thermalStatus != null && timeRange > 0) {
+            if (thermalOn() && timeRange > 0) {
                 List<ThermalPeriod> periods = getThermalPeriods();
                 float trackY = chartTop - dp(10);
                 paint.setStyle(Paint.Style.STROKE);
@@ -1671,6 +1721,62 @@ public class AnalysisContentBuilder {
             String endStr = formatTime(endTime);
             float endWidth = paint.measureText(endStr);
             canvas.drawText(endStr, chartRight - endWidth, chartBottom + 29f, paint);
+        }
+    }
+
+    /** Compact pill switch (28x16dp) for use in section headings. */
+    private static class MiniSwitch extends View {
+        interface OnChange { void onChange(boolean checked); }
+
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int accent;
+        private boolean checked;
+        private OnChange listener;
+
+        MiniSwitch(Context context, int accent) {
+            super(context);
+            this.accent = accent;
+        }
+
+        void setChecked(boolean checked) {
+            this.checked = checked;
+            invalidate();
+        }
+
+        void setOnCheckedChangeListener(OnChange listener) {
+            this.listener = listener;
+        }
+
+        void toggle() {
+            checked = !checked;
+            invalidate();
+            if (listener != null) listener.onChange(checked);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float stroke = getResources().getDisplayMetrics().density;
+            float r = h / 2f;
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(checked
+                    ? Color.argb(70, Color.red(accent), Color.green(accent), Color.blue(accent))
+                    : Color.rgb(52, 65, 81));
+            canvas.drawRoundRect(0, 0, w, h, r, r, paint);
+
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(stroke);
+            paint.setColor(checked ? accent : Color.rgb(90, 104, 122));
+            canvas.drawRoundRect(stroke / 2, stroke / 2, w - stroke / 2, h - stroke / 2,
+                    r, r, paint);
+
+            float thumbR = r - 3.5f * stroke;
+            float cx = checked ? w - r : r;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(checked ? accent : Color.rgb(145, 160, 180));
+            canvas.drawCircle(cx, h / 2f, thumbR, paint);
         }
     }
 }

@@ -115,12 +115,15 @@ final class SamplingController {
         this.activity = activity;
     }
 
-    private boolean isNeeded() {
-        // The overlay is fed by this sampler while the app is in the foreground
-        // (the service engine is stopped), so it must keep running on every tab.
-        return (activity.isAppForeground
-                && (activity.selectedTab == 0 || activity.isOverlayEnabled()))
-                || (activity.running && !activity.isOverlaySession());
+    /**
+     * Whether the app's own engine should be sampling. Exactly one engine
+     * samples at a time: the app (Monitor tab in the foreground, or an
+     * app-owned session) or the overlay service (everything else).
+     */
+    boolean isNeeded() {
+        if (activity.isOverlaySession()) return false;   // service owns it
+        if (activity.running) return true;               // app-owned session
+        return activity.isAppForeground && activity.selectedTab == 0;
     }
 
     void onMonitorTabChanged() {

@@ -9,6 +9,8 @@ import android.content.ComponentName;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.SharedPreferences;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -82,6 +84,9 @@ public class FloatingFpsService extends Service {
     private boolean shizukuDisconnectToastShown = false;
     private Shizuku.UserServiceArgs backgroundShizukuArgs;
     private boolean serviceDestroyed = false;
+    // Bumped on every start/stop so a sample still in flight from an older
+    // handoff cannot schedule a second tick chain. Main thread only.
+    private int tickGeneration = 0;
     private final Runnable backgroundSampleTick = new Runnable() {
         @Override
         public void run() {
@@ -89,6 +94,7 @@ public class FloatingFpsService extends Service {
                     || !overlayPrefs.getBoolean("overlay_enabled", false)) {
                 return;
             }
+            final int generation = tickGeneration;
 
             try {
                 ensureBackgroundShizukuBinding();
@@ -131,6 +137,7 @@ public class FloatingFpsService extends Service {
                         // Keep the sampling loop alive after an individual failure.
                     } finally {
                         handler.post(() -> {
+                            if (generation != tickGeneration) return;
                             if (!serviceDestroyed
                                     && backgroundSamplingEnabled
                                     && overlayPrefs.getBoolean(
@@ -191,8 +198,6 @@ public class FloatingFpsService extends Service {
     private LinearLayout overlayContent;
     private TextView fpsView;
     private TextView fpsLabelView;
-    private String lastFpsSourceLabel = "";
-    private long sourceLabelUntil = 0;
 
     private TextView temperatureView;
     private ImageView batteryIconView;
@@ -410,29 +415,6 @@ public class FloatingFpsService extends Service {
                                 : "Normal Android thermal status");
             }
         }
-        if (fpsLabelView != null) {
-            long now = android.os.SystemClock.elapsedRealtime();
-            String sourceLabel = compactFpsSourceLabel(fpsSource);
-
-            // Show the source briefly when it changes, then fall back to "FPS"
-            // so the label does not compete with the number for attention.
-            if (!sourceLabel.equals(lastFpsSourceLabel)) {
-                lastFpsSourceLabel = sourceLabel;
-                if (!"FPS".equals(sourceLabel)) {
-                    sourceLabelUntil = now + 2000;
-                }
-            }
-
-            if (sourceLabelUntil > now && !"FPS".equals(sourceLabel)) {
-                fpsLabelView.setText(sourceLabel);
-                fpsLabelView.setAlpha(1f);
-            } else if (sourceLabelUntil != 0 && sourceLabelUntil <= now) {
-                fpsLabelView.setText("FPS");
-                sourceLabelUntil = 0;
-            } else {
-                fpsLabelView.setText("FPS");
-            }
-        }
         if (frameTimeView != null) frameTimeView.setText(frameTime);
         if (cpuView != null) cpuView.setText("CPU " + cpu);
         if (gpuView != null) gpuView.setText("GPU " + gpu);
@@ -607,8 +589,6 @@ public class FloatingFpsService extends Service {
         fpsView.setTextColor(overlayAccentColor);
 
         fpsLabelView = createMetricView("FPS");
-        lastFpsSourceLabel = "";
-        sourceLabelUntil = 0;
         TextView fpsLabel = fpsLabelView;
         setOverlayTextSize(fpsLabel, 5);
         fpsLabel.setTranslationY(-dpScaled(9));
@@ -809,12 +789,8 @@ public class FloatingFpsService extends Service {
         fpsView.setTextColor(overlayAccentColor);
 
         fpsLabelView = createMetricView("FPS");
-        lastFpsSourceLabel = "";
-        sourceLabelUntil = 0;
         TextView fpsLabel = fpsLabelView;
         setOverlayTextSize(fpsLabel, 6);
-        fpsLabel.setTranslationY(-dpScaled(15));
-        fpsLabel.setTranslationX(-dpScaled(4));   // label moves left
 
         temperatureView = createMetricView("--°C");
         temperatureView.setGravity(Gravity.CENTER);
@@ -836,12 +812,19 @@ public class FloatingFpsService extends Service {
 
         // ---------- widths, measured from the real font (worst-case text) ----------
         int fpsNumW = (int) Math.ceil(fpsView.getPaint().measureText("000"));
-        int fpsLabelW = (int) Math.ceil(
-                fpsLabel.getPaint().measureText("FPS · TIMESTATS"));
-
-        int fpsRowW = compactFps ? fpsNumW : fpsNumW + dpScaled(3) + fpsLabelW;
-        // Keep FPS compact only when it shares the left stack with RAM and temperature.
-        fpsView.setTranslationX(compactFps ? 0f : (fpsLabelW + dpScaled(3)) / 2f);
+        // The label is always plain "FPS". It sits to the right of the number
+        // (raised a bit) and is drawn outside the FPS block, so the number
+        // itself stays centered with the battery/temperature row.
+        //
+        // ADJUST THE LABEL HERE (in dp):
+        //   FPS_LABEL_NUDGE_X: + moves the label right, - moves it left
+        //   FPS_LABEL_NUDGE_Y: - moves the label up,    + moves it down
+        final int FPS_LABEL_NUDGE_X = -9;
+        final int FPS_LABEL_NUDGE_Y = -15;
+        int fpsLabelW = (int) Math.ceil(fpsLabel.getPaint().measureText("FPS"));
+        fpsLabel.setTranslationX((fpsNumW + fpsLabelW) / 2f + dpScaled(FPS_LABEL_NUDGE_X));
+        fpsLabel.setTranslationY(dpScaled(FPS_LABEL_NUDGE_Y));
+        int fpsRowW = fpsNumW;
 
         int tempTextW = (int) Math.ceil(
                 temperatureView.getPaint().measureText("88.8°C")) + dpScaled(2);
@@ -902,19 +885,15 @@ public class FloatingFpsService extends Service {
                 rightTwo ? 0 : rightSingleH));
 
         // ---------- left column: FPS over temp ----------
-        LinearLayout fpsRow = new LinearLayout(this);
-        fpsRow.setOrientation(LinearLayout.HORIZONTAL);
-        fpsRow.setGravity(Gravity.CENTER);
+        FrameLayout fpsRow = new FrameLayout(this);
         fpsRow.setClipChildren(false);
         fpsRow.setClipToPadding(false);
         if (!compactFps) {
-            fpsRow.addView(fpsView, new LinearLayout.LayoutParams(
-                    fpsNumW, ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+            fpsRow.addView(fpsView, new FrameLayout.LayoutParams(
+                    fpsNumW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            fpsRow.addView(fpsLabel, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            labelParams.leftMargin = dpScaled(3);
-            fpsRow.addView(fpsLabel, labelParams);
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         }
 
         LinearLayout tempRow = new LinearLayout(this);
@@ -1108,6 +1087,8 @@ public class FloatingFpsService extends Service {
         return bg;
     }
 
+    private int reattachAttempts = 0;
+
     private final Runnable reattachOverlayRunnable = () -> {
         if (serviceDestroyed || overlayRoot == null
                 || windowManager == null
@@ -1125,23 +1106,59 @@ public class FloatingFpsService extends Service {
             }
             windowManager.addView(overlayRoot, overlayParams);
             attached = true;
+            reattachAttempts = 0;
             if (refreshLoopStopped) {
                 handler.removeCallbacks(updater);
                 handler.post(updater);
             }
         } catch (Exception e) {
-            // Keep the service alive; a later foreground handoff can retry.
             android.util.Log.w("FloatingFpsService",
                     "Unable to reattach overlay after app handoff", e);
-            if (!serviceDestroyed
+            if (reattachAttempts++ < 10 && !serviceDestroyed
                     && overlayPrefs.getBoolean("overlay_enabled", false)) {
                 handler.postDelayed(this::retryOverlayReattach, 1000);
+            } else if (reattachAttempts >= 10) {
+                overlayPrefs.edit()
+                        .putBoolean("overlay_enabled", false)
+                        .putBoolean("overlay_engine_active", false)
+                        .apply();
+                stopSelf();
             }
         }
     };
 
     private void retryOverlayReattach() {
         handler.post(reattachOverlayRunnable);
+    }
+
+    /** Ask MainActivity to handle the toggle; if nobody answers, recover here. */
+    private void forwardToAppOrRecover() {
+        Intent intent = new Intent(ACTION_TOGGLE);
+        intent.setPackage(getPackageName());
+        sendOrderedBroadcast(intent, null, new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent ignored) {
+                if (getResultCode() == android.app.Activity.RESULT_OK) return; // activity handled it
+                if (serviceDestroyed) return;
+
+                boolean wasRecording = sessionPrefs.getBoolean("recording", false);
+                String owner = sessionPrefs.getString("owner", SESSION_OWNER_NONE);
+                if (!wasRecording) {
+                    setBackgroundRecording(true);
+                } else if (SESSION_OWNER_OVERLAY.equals(owner)) {
+                    setBackgroundRecording(false);
+                } else {
+                    // Stale app-owned session: its activity is gone, so clear it.
+                    sessionPrefs.edit()
+                            .putBoolean("recording", false)
+                            .putString("owner", SESSION_OWNER_NONE)
+                            .apply();
+                    sendRecordingStateChanged();
+                    handler.removeCallbacks(updater);
+                    if (attached) handler.post(updater);
+                }
+            }
+        }, handler, android.app.Activity.RESULT_CANCELED, null, null);
     }
 
     private void attachOverlay() {
@@ -1262,15 +1279,14 @@ public class FloatingFpsService extends Service {
     }
 
     private void toggleRecording() {
-        if (overlayPrefs.getBoolean("overlay_engine_active", false)) {
-            Intent intent = new Intent(this, FloatingFpsService.class);
-            intent.setAction(ACTION_TOGGLE);
-            startService(intent);
-        } else {
-            Intent intent = new Intent(ACTION_TOGGLE);
-            intent.setPackage(getPackageName());
-            sendBroadcast(intent);
+        // A recording started from the overlay is always overlay-owned, whether
+        // or not ONYX is open. The service must be sampling to record it.
+        if (!sessionPrefs.getBoolean("recording", false)) {
+            startBackgroundSampling();
         }
+        // Handles all three cases: start, stop an overlay session, and forward
+        // a stop for an app-owned (Start Session) session to MainActivity.
+        toggleBackgroundRecording();
     }
 
     private String[] readOverlayValues() {
@@ -1500,17 +1516,6 @@ public class FloatingFpsService extends Service {
         }
     }
 
-    private String compactFpsSourceLabel(String source) {
-        if (source == null || source.isEmpty() || "none".equalsIgnoreCase(source)) {
-            return "FPS";
-        }
-        if ("BLAST SF latency".equals(source)) return "FPS · BLAST";
-        if ("SF latency".equals(source)) return "FPS · SF LAT";
-        if ("SF Counter".equals(source)) return "FPS · SF COUNT";
-        if ("TimeStats".equals(source)) return "FPS · TIMESTATS";
-        return "FPS · " + source;
-    }
-
     private float parseReading(String value) {
         try {
             return Float.parseFloat(
@@ -1547,6 +1552,7 @@ public class FloatingFpsService extends Service {
             long nowMs = android.os.SystemClock.elapsedRealtime();
             if (wantsReattach && nowMs - lastReattachRequestMs > 3000) {
                 lastReattachRequestMs = nowMs;
+                reattachAttempts = 0;
                 handler.removeCallbacks(reattachOverlayRunnable);
                 handler.postDelayed(reattachOverlayRunnable, 350);
             }
@@ -1570,9 +1576,7 @@ public class FloatingFpsService extends Service {
 
         // An app-owned session must be controlled by MainActivity.
         if (currentlyRecording && SESSION_OWNER_APP.equals(owner)) {
-            Intent intent = new Intent(ACTION_TOGGLE);
-            intent.setPackage(getPackageName());
-            sendBroadcast(intent);
+            forwardToAppOrRecover();
             return;
         }
 
@@ -1640,6 +1644,7 @@ public class FloatingFpsService extends Service {
     private void startBackgroundSampling() {
         if (!overlayPrefs.getBoolean("overlay_enabled", false)) return;
         backgroundSamplingEnabled = true;
+        tickGeneration++;
         overlayPrefs.edit().putBoolean("overlay_engine_active", true).apply();
         handler.removeCallbacks(backgroundSampleTick);
         handler.postDelayed(backgroundSampleTick, 500);
@@ -1647,6 +1652,7 @@ public class FloatingFpsService extends Service {
 
     private void stopBackgroundSampling() {
         backgroundSamplingEnabled = false;
+        tickGeneration++;
         overlayPrefs.edit().putBoolean("overlay_engine_active", false).apply();
         handler.removeCallbacks(backgroundSampleTick);
         monitoringEngine.resetBaselines();

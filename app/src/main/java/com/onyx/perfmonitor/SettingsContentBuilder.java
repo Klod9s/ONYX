@@ -34,28 +34,13 @@ final class SettingsContentBuilder {
                 activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(16));
         backgroundCard.setBackground(activity.cardBg(16));
 
-        activity.add(backgroundCard, activity.section("BACKGROUND ACTIVITY"), 0, 8);
-
-        TextView backgroundNote = activity.text(
+        addInfoSectionHeader(backgroundCard, "BACKGROUND ACTIVITY",
                 "Allow ONYX to keep monitoring when you're using other apps. "
                         + "For better reliability, set ONYX battery usage to Unrestricted.",
-                12,
-                false,
-                Color.rgb(145, 158, 175)
-        );
+                false);
 
-        activity.add(backgroundCard, backgroundNote, 0, 12);
-
-        TextView batterySettingsButton = activity.text(
-                "OPEN BATTERY SETTINGS  →",
-                13,
-                true,
-                activity.getAppAccentColor()
-        );
-        activity.appAccentTextViews.add(batterySettingsButton);
-
-        batterySettingsButton.setPadding(
-                activity.dp(4), activity.dp(10), activity.dp(4), activity.dp(10));
+        ActionButton batterySettingsButton =
+                new ActionButton(R.drawable.ic_battery_settings, "Open Battery Settings");
 
         batterySettingsButton.setOnClickListener(v -> {
             Intent intent = new Intent(
@@ -74,13 +59,10 @@ final class SettingsContentBuilder {
                 activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(16));
         checkCard.setBackground(activity.cardBg(16));
 
-        activity.add(checkCard, activity.section("DEVICE CHECK"), 0, 8);
-
-        TextView checkNote = activity.text(
+        addInfoSectionHeader(checkCard, "DEVICE CHECK",
                 "Scan this device to see which metrics ONYX can actually read. "
-                        + "Availability depends on your ROM, kernel and access mode. ",
-                12, false, Color.rgb(145, 158, 175));
-        activity.add(checkCard, checkNote, 0, 12);
+                        + "Availability depends on your ROM, kernel and access mode.",
+                false);
 
         // Terminal-style panel: monospace, near-black, subtle border.
         LinearLayout checkResults = new LinearLayout(activity);
@@ -96,13 +78,11 @@ final class SettingsContentBuilder {
         checkResults.setBackground(terminalBg);
         checkResults.setVisibility(View.GONE);
 
-        TextView checkButton = activity.text(
-                "CHECK THIS DEVICE  →", 13, true, activity.getAppAccentColor());
-        activity.appAccentTextViews.add(checkButton);
-        checkButton.setPadding(activity.dp(4), activity.dp(10), activity.dp(4), activity.dp(10));
+        ActionButton checkButton =
+                new ActionButton(R.drawable.ic_shield_check, "Check This Device");
 
         checkButton.setOnClickListener(v -> {
-            checkButton.setText("CHECKING…");
+            checkButton.setText("Checking…");
             checkButton.setEnabled(false);
             checkResults.removeAllViews();
             checkResults.setVisibility(View.GONE);
@@ -110,7 +90,7 @@ final class SettingsContentBuilder {
             activity.checkDeviceCapabilities(rows -> {
                 if (activity.isFinishing()) return;
 
-                checkButton.setText("CHECK THIS DEVICE  →");
+                checkButton.setText("Check This Device");
                 checkButton.setEnabled(true);
                 checkResults.setVisibility(View.VISIBLE);
 
@@ -198,7 +178,9 @@ final class SettingsContentBuilder {
                         labelColor = dash;
                     }
 
-                    // Label on the left, mark pushed to the right edge.
+                    // Two columns (left a little wider so the longest label
+                    // fits on one line): label centered in the left one,
+                    // indicator centered in the right one.
                     LinearLayout lineRow = new LinearLayout(activity);
                     lineRow.setOrientation(LinearLayout.HORIZONTAL);
                     lineRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -209,6 +191,9 @@ final class SettingsContentBuilder {
                     name.setTextSize(12);
                     name.setTextColor(labelColor);
                     name.setTypeface(android.graphics.Typeface.MONOSPACE);
+                    name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                    name.setSingleLine(true);
+                    name.setPadding(activity.dp(44), 0, 0, 0);   // indent labels like the reference
                     lineRow.addView(name, new LinearLayout.LayoutParams(
                             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -216,11 +201,10 @@ final class SettingsContentBuilder {
                     markView.setText(mark);
                     markView.setTextSize(13);
                     markView.setTextColor(markColor);
-                    markView.setGravity(Gravity.END);
+                    markView.setGravity(Gravity.CENTER);
                     markView.setTypeface(android.graphics.Typeface.MONOSPACE);
                     lineRow.addView(markView, new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT));
+                            activity.dp(100), LinearLayout.LayoutParams.WRAP_CONTENT));  // marks centered in a wide right column
 
                     checkResults.addView(lineRow, new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -239,7 +223,11 @@ final class SettingsContentBuilder {
         });
 
         activity.add(checkCard, checkButton, 0, 0);
-        activity.add(checkCard, checkResults, 0, 0);
+        LinearLayout.LayoutParams resultsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        resultsParams.topMargin = activity.dp(10);
+        checkCard.addView(checkResults, resultsParams);
 
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
@@ -255,16 +243,8 @@ final class SettingsContentBuilder {
 
         appAppearanceCard.setBackground(activity.cardBg(16));
 
-        activity.add(appAppearanceCard, activity.section("APP APPEARANCE"), 0, 8);
-
-        TextView appColorNote = activity.text(
-                "Customize the appearance of the ONYX interface.",
-                12,
-                false,
-                Color.rgb(145, 158, 175)
-        );
-
-        activity.add(appAppearanceCard, appColorNote, 0, 12);
+        addInfoSectionHeader(appAppearanceCard, "APP APPEARANCE",
+                "Customize the appearance of the ONYX interface.", false);
 
         LinearLayout appColorRow = new LinearLayout(activity);
         appColorRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -377,7 +357,7 @@ final class SettingsContentBuilder {
                 activity.getAppAccentColor()));
         activity.appAccentCheckBoxes.add(allowAnimations);
         allowAnimations.setChecked(activity.getSharedPreferences(
-                "app_settings", android.content.Context.MODE_PRIVATE)
+                        "app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean("allow_animations", true));
         allowAnimations.setOnCheckedChangeListener((button, enabled) -> {
             activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
@@ -385,8 +365,6 @@ final class SettingsContentBuilder {
             activity.setAnimationsEnabled(enabled);
         });
         activity.add(appAppearanceCard, allowAnimations, 0, 0);
-
-        activity.add(content, appAppearanceCard, 0, 14);
 
         // OVERLAY APPEARANCE CARD
         LinearLayout overlayAppearanceCard = new LinearLayout(activity);
@@ -403,37 +381,24 @@ final class SettingsContentBuilder {
 
         overlayAppearanceCard.setBackground(activity.cardBg(16));
 
-        activity.add(overlayAppearanceCard, activity.section("OVERLAY APPEARANCE"), 0, 8);
-
-        TextView overlayColorNote = activity.text(
-                "Customize the appearance of your floating performance overlay.",
-                12,
-                false,
-                Color.rgb(145, 158, 175)
-        );
-
-        activity.add(overlayAppearanceCard, overlayColorNote, 0, 12);
+        addInfoSectionHeader(overlayAppearanceCard, "OVERLAY APPEARANCE",
+                "Customize the appearance of your floating performance overlay.", false);
 
         activity.overlayColorRefreshers.clear();
 
-        activity.add(overlayAppearanceCard, activity.section("OVERLAY ACCENT COLOR"), 0, 8);
+        activity.add(overlayAppearanceCard, plainSection("OVERLAY ACCENT COLOR"), 0, 8);
         activity.addOverlayColorRow(overlayAppearanceCard, "overlay_accent_color",
                 Color.rgb(69, 168, 245), "Custom Accent Color", 8);
         activity.addOverlayDivider(overlayAppearanceCard);
 
-        activity.add(overlayAppearanceCard, activity.section("OVERLAY TEXT COLOR"), 0, 8);
+        activity.add(overlayAppearanceCard, plainSection("OVERLAY TEXT COLOR"), 0, 8);
         activity.addOverlayColorRow(overlayAppearanceCard, "overlay_text_color",
                 Color.WHITE, "Custom Text Color", 8);
         activity.addOverlayDivider(overlayAppearanceCard);
 
-        activity.add(overlayAppearanceCard, activity.section("OVERLAY BACKGROUND COLOR"), 0, 8);
+        activity.add(overlayAppearanceCard, plainSection("OVERLAY BACKGROUND COLOR"), 0, 8);
         activity.addOverlayColorRow(overlayAppearanceCard, "overlay_background_color",
                 Color.rgb(20, 25, 32), "Custom Background Color", 0);
-
-        activity.add(content, overlayAppearanceCard, 0, 14);
-
-        // FLOATING OVERLAY SETTINGS follow all appearance/color controls.
-        activity.add(content, activity.overlaySettingsCard, 0, 14);
 
         // ANALYSIS DISPLAY OPTIONS
         LinearLayout analysisDisplayCard = new LinearLayout(activity);
@@ -443,7 +408,9 @@ final class SettingsContentBuilder {
         analysisDisplayCard.setBackground(activity.cardBg(16));
 
         addInfoSectionHeader(analysisDisplayCard, "ANALYSIS DISPLAY",
-                "Choose which visual indicators appear in Session Analysis and Comparison.");
+                "Choose which visual indicators appear in Session Analysis and Comparison. "
+                        + "Turning off thermal throttling also stops saving thermal status to new sessions.",
+                false);
 
         android.widget.CheckBox showThermalThrottling =
                 new android.widget.CheckBox(activity);
@@ -456,15 +423,13 @@ final class SettingsContentBuilder {
                 android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
         activity.appAccentCheckBoxes.add(showThermalThrottling);
         showThermalThrottling.setChecked(activity.getSharedPreferences(
-                "app_settings", android.content.Context.MODE_PRIVATE)
+                        "app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean("show_thermal_throttling", true));
         showThermalThrottling.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences(
-                        "app_settings", android.content.Context.MODE_PRIVATE)
+                                "app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean("show_thermal_throttling", enabled).apply());
         activity.add(analysisDisplayCard, showThermalThrottling, 0, 0);
-
-        activity.add(content, analysisDisplayCard, 0, 14);
 
         // DATA COLLECTION OPTIONS
         LinearLayout dataCollectionCard = new LinearLayout(activity);
@@ -475,7 +440,9 @@ final class SettingsContentBuilder {
 
         addInfoSectionHeader(dataCollectionCard, "DATA COLLECTION",
                 "Choose exactly which metrics are saved to session files and shown in Session Analysis and Session Comparison. "
-                        + "Disabled metrics are not stored or collected. Existing sessions are unchanged.");
+                        + "Disabled metrics are not stored or collected. Existing sessions are unchanged.\n\n"
+                        + "Frame pacing needs SurfaceFlinger frame timestamps, which most games provide. "
+                        + "Without them FPS still works, but frame time, hitches and jank are unavailable.");
 
         addDataCollectionCategory(dataCollectionCard, "FPS & FRAME PACING",
                 new String[][]{
@@ -516,26 +483,315 @@ final class SettingsContentBuilder {
                         {"Usage", SessionDataPreferences.RAM_USAGE}
                 }, SessionDataPreferences.RAM);
 
-        // Device check sits here: it is declared further up, so it can only be
-        // attached after its contents exist.
-        activity.add(content, checkCard, 0, 14);
+        // ---- Collapsible groups ----
+        final String[] overlayKeys = {
+                "show_fps", "show_temperature", "show_frame_time_graph",
+                "show_cpu", "show_gpu", "show_ram"};
 
-        activity.add(content, dataCollectionCard, 0, 14);
+        if (activity.overlaySettingsCard != null) {
+            LinearLayout overlayCard = activity.overlaySettingsCard;
+            // The group header already says "Floating overlay", so drop the
+            // card's own heading.
+            if (overlayCard.getChildCount() > 0
+                    && overlayCard.getChildAt(0) instanceof TextView
+                    && !(overlayCard.getChildAt(0) instanceof android.widget.CompoundButton)) {
+                overlayCard.removeViewAt(0);
+            }
+            addRowDividers(overlayCard);
+        }
 
-        // Keep system/background controls after the requested appearance and
-        // recording sections.
-        activity.add(content, backgroundCard, 0, 14);
+        addGroup(content, "appearance", "APPEARANCE", true,
+                () -> {
+                    String accent = "Custom";
+                    int current = activity.getAppAccentColor();
+                    for (int i = 0; i < appColorNames.length - 1; i++) {
+                        if (appColors[i] == current) {
+                            String n = appColorNames[i];
+                            accent = n.charAt(0) + n.substring(1).toLowerCase(java.util.Locale.US);
+                            break;
+                        }
+                    }
+                    boolean anim = activity.getSharedPreferences(
+                                    "app_settings", android.content.Context.MODE_PRIVATE)
+                            .getBoolean("allow_animations", true);
+                    return accent + " accent · animations " + (anim ? "on" : "off");
+                },
+                appAppearanceCard, overlayAppearanceCard);
+
+        if (activity.overlaySettingsCard != null) {
+            addGroup(content, "overlay", "FLOATING OVERLAY", false,
+                    () -> {
+                        int on = 0;
+                        for (String k : overlayKeys) {
+                            if (activity.getPrefs().getBoolean(k, true)) on++;
+                        }
+                        return on + " of " + overlayKeys.length + " items shown";
+                    },
+                    activity.overlaySettingsCard);
+        }
+
+        addGroup(content, "data", "DATA AND ANALYSIS", false,
+                () -> {
+                    int on = 0;
+                    for (String[] m : metricOptions) {
+                        if (metricEnabled(m[0], m[1])) on++;
+                    }
+                    return on + " of " + metricOptions.size() + " metrics collected";
+                },
+                dataCollectionCard, analysisDisplayCard);
+
+        addGroup(content, "advanced", "ADVANCED", false,
+                () -> "Device check · Background activity",
+                checkCard, backgroundCard);
+    }
+
+    // Collapsible card: tappable header (title, chevron, and a one-line summary
+    // while collapsed) over a body that holds the given sections.
+    private void addGroup(LinearLayout content, String id, String title,
+                          boolean defaultOpen,
+                          java.util.function.Supplier<String> summary,
+                          View... sections) {
+        LinearLayout group = new LinearLayout(activity);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setBackground(activity.cardBg(16));
+        group.setPadding(activity.dp(16), activity.dp(14), activity.dp(16), activity.dp(14));
+
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(activity.dp(40));
+
+        LinearLayout titles = new LinearLayout(activity);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(activity.section(title));
+        TextView summaryView = activity.text("", 11, false, Color.rgb(145, 158, 175));
+        summaryView.setPadding(0, activity.dp(3), 0, 0);
+        titles.addView(summaryView);
+        header.addView(titles, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        ChevronView chevron = new ChevronView(
+                activity, activity.getResources().getDisplayMetrics().density);
+        header.addView(chevron, new LinearLayout.LayoutParams(
+                activity.dp(32), activity.dp(20)));
+        group.addView(header, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, activity.dp(12), 0, 0);
+        for (int i = 0; i < sections.length; i++) {
+            View section = sections[i];
+            if (section instanceof LinearLayout) {
+                LinearLayout card = (LinearLayout) section;
+                card.setBackground(null);
+                card.setElevation(0f);
+                card.setPadding(0, 0, 0, 0);
+            }
+            if (i > 0) {
+                View prev = sections[i - 1];
+                boolean afterRow = false;
+                if (prev instanceof LinearLayout) {
+                    LinearLayout prevCard = (LinearLayout) prev;
+                    afterRow = prevCard.getChildCount() > 0
+                            && prevCard.getChildAt(prevCard.getChildCount() - 1)
+                            instanceof android.widget.CheckBox;
+                }
+                View line = new View(activity);
+                line.setBackgroundColor(Color.rgb(43, 52, 65));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, activity.dp(1)));
+                lp.setMargins(0, activity.dp(afterRow ? 0 : 12), 0, activity.dp(10));
+                body.addView(line, lp);
+            }
+            body.addView(section, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        group.addView(body, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        final android.content.SharedPreferences sp = activity.getSharedPreferences(
+                "app_settings", android.content.Context.MODE_PRIVATE);
+        final String key = "settings_group_open_" + id;
+        final boolean[] open = {sp.getBoolean(key, defaultOpen)};
+        final Runnable refresh = () -> {
+            body.setVisibility(open[0] ? View.VISIBLE : View.GONE);
+            chevron.setOpen(open[0]);
+            summaryView.setText(summary.get());
+            summaryView.setVisibility(open[0] ? View.GONE : View.VISIBLE);
+        };
+        header.setOnClickListener(v -> {
+            open[0] = !open[0];
+            sp.edit().putBoolean(key, open[0]).apply();
+            refresh.run();
+        });
+        refresh.run();
+
+        activity.add(content, group, 0, 12);
+    }
+
+    // Wide chevron drawn as two diagonal lines: points down when collapsed,
+    // up when open. Gray, round caps.
+    private static final class ChevronView extends View {
+        private final android.graphics.Paint paint = new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        private final float density;
+        private boolean open;
+
+        ChevronView(android.content.Context context, float density) {
+            super(context);
+            this.density = density;
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            paint.setStrokeWidth(2f * density);
+            paint.setColor(Color.rgb(145, 158, 175));
+            setContentDescription("Expand or collapse");
+        }
+
+        void setOpen(boolean open) {
+            this.open = open;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float halfW = 7f * density;   // wide
+            float halfH = 3.5f * density;
+            float tipY = open ? cy - halfH : cy + halfH;
+            float endY = open ? cy + halfH : cy - halfH;
+            path.reset();
+            path.moveTo(cx - halfW, endY);
+            path.lineTo(cx, tipY);
+            path.lineTo(cx + halfW, endY);
+            canvas.drawPath(path, paint);
+        }
+    }
+
+    // Outlined action button: faint accent fill, accent border, icon + label.
+    private final class ActionButton extends LinearLayout {
+        private final android.widget.ImageView icon;
+        private final TextView label;
+
+        ActionButton(int iconRes, String text) {
+            super(activity);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER);
+            setMinimumHeight(activity.dp(44));
+            setPadding(activity.dp(14), 0, activity.dp(14), 0);
+            setClickable(true);
+            setFocusable(true);
+
+            int accent = activity.getAppAccentColor();
+
+            android.graphics.drawable.GradientDrawable bg =
+                    new android.graphics.drawable.GradientDrawable();
+            bg.setColor(Color.argb(20, Color.red(accent), Color.green(accent), Color.blue(accent)));
+            bg.setCornerRadius(activity.dp(12));
+            bg.setStroke(activity.dp(1), accent);
+
+            android.graphics.drawable.GradientDrawable mask =
+                    new android.graphics.drawable.GradientDrawable();
+            mask.setColor(Color.WHITE);
+            mask.setCornerRadius(activity.dp(12));
+
+            setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(
+                            Color.argb(40, Color.red(accent), Color.green(accent), Color.blue(accent))),
+                    bg, mask));
+
+            icon = new android.widget.ImageView(activity);
+            icon.setImageResource(iconRes);
+            icon.setColorFilter(accent);
+            addView(icon, new LayoutParams(activity.dp(18), activity.dp(18)));
+
+            label = new TextView(activity);
+            label.setText(text);
+            label.setTextSize(13);
+            label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            label.setTextColor(accent);
+            label.setAllCaps(false);
+            label.setSingleLine(true);
+            LayoutParams lp = new LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            lp.setMarginStart(activity.dp(8));
+            addView(label, lp);
+        }
+
+        void setText(CharSequence text) {
+            label.setText(text);
+        }
+
+        @Override
+        public void setEnabled(boolean enabled) {
+            super.setEnabled(enabled);
+            setAlpha(enabled ? 1f : 0.6f);
+        }
+    }
+
+    private View rowDivider() {
+        View line = new View(activity);
+        line.setBackgroundColor(Color.rgb(35, 44, 56));
+        return line;
+    }
+
+    private LinearLayout.LayoutParams rowDividerParams() {
+        return new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, activity.dp(1)));
+    }
+
+    // One thin divider between neighbouring checkbox rows.
+    private void addRowDividers(LinearLayout card) {
+        for (int i = card.getChildCount() - 1; i > 0; i--) {
+            if (card.getChildAt(i) instanceof android.widget.CheckBox
+                    && card.getChildAt(i - 1) instanceof android.widget.CheckBox) {
+                card.addView(rowDivider(), i, rowDividerParams());
+            }
+        }
+    }
+
+    private final java.util.ArrayList<String[]> metricOptions = new java.util.ArrayList<>();
+
+    private boolean metricEnabled(String key, String legacyCategory) {
+        return SessionDataPreferences.FRAME_PACING.equals(key)
+                ? SessionDataPreferences.framePacingEnabled(activity)
+                : SessionDataPreferences.metricEnabledForSettings(
+                activity, key, legacyCategory);
+    }
+
+    // Section heading without the leading mark; the group header carries it.
+    private TextView plainSection(String title) {
+        TextView heading = activity.section(title);
+        heading.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0);
+        heading.setCompoundDrawablePadding(0);
+        return heading;
     }
 
     private void addInfoSectionHeader(
             LinearLayout parent, String title, String message) {
+        addInfoSectionHeader(parent, title, message, true);
+    }
+
+    private void addInfoSectionHeader(
+            LinearLayout parent, String title, String message, boolean showMark) {
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView sectionTitle = "DATA COLLECTION".equals(title)
-                ? activity.text("DATA COLLECTION:", 15, true, Color.WHITE)
-                : activity.section(title);
+        boolean whiteTitle = "DATA COLLECTION".equals(title)
+                || "APP APPEARANCE".equals(title)
+                || "OVERLAY APPEARANCE".equals(title)
+                || "DEVICE CHECK".equals(title)
+                || "BACKGROUND ACTIVITY".equals(title);
+        TextView sectionTitle = whiteTitle
+                ? activity.text(title, 14, true, Color.WHITE)
+                : (showMark ? activity.section(title) : plainSection(title));
         header.addView(sectionTitle, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -581,9 +837,10 @@ final class SettingsContentBuilder {
 
     private void addDataCollectionCategory(
             LinearLayout parent, String category, String[][] options, String legacyCategory) {
-        activity.add(parent, activity.section(category), 0, 6);
-        for (String[] option : options) {
-            addDataCollectionOption(parent, option[0], option[1], legacyCategory);
+        activity.add(parent, plainSection(category), 0, 6);
+        for (int i = 0; i < options.length; i++) {
+            if (i > 0) parent.addView(rowDivider(), rowDividerParams());
+            addDataCollectionOption(parent, options[i][0], options[i][1], legacyCategory);
         }
     }
 
@@ -600,39 +857,18 @@ final class SettingsContentBuilder {
         option.setTextColor(Color.WHITE);
         option.setTextSize(12);
         option.setGravity(Gravity.CENTER_VERTICAL);
-        option.setPadding(0, activity.dp(3), 0, activity.dp(3));
+        option.setMinHeight(0);
+        option.setMinimumHeight(0);
+        option.setPadding(0, activity.dp(6), 0, activity.dp(6));
         option.setButtonTintList(
                 android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
         activity.appAccentCheckBoxes.add(option); // recolours live when the accent changes
-        option.setChecked(SessionDataPreferences.FRAME_PACING.equals(key)
-                ? SessionDataPreferences.framePacingEnabled(activity)
-                : SessionDataPreferences.metricEnabledForSettings(
-                        activity, key, legacyCategory));
+        metricOptions.add(new String[]{key, legacyCategory});
+        option.setChecked(metricEnabled(key, legacyCategory));
         option.setOnCheckedChangeListener((button, checked) ->
                 SessionDataPreferences.get(activity).edit().putBoolean(key, checked).apply());
         parent.addView(option, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        if (SessionDataPreferences.GPU_FREQUENCY.equals(key)) {
-            TextView note = activity.text(
-                    "Not available on every device. Run Device Check in Settings to see "
-                            + "whether this phone exposes it.",
-                    11, false, Color.rgb(145, 158, 175));
-            note.setPadding(activity.dp(32), 0, activity.dp(8), activity.dp(6));
-            parent.addView(note, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT));
-        }
-        if (SessionDataPreferences.FRAME_PACING.equals(key)) {
-            TextView note = activity.text(
-                    "Needs SurfaceFlinger frame timestamps, which most games provide. "
-                            + "Without them FPS still works, but frame time, hitches and "
-                            + "jank are unavailable.",
-                    11, false, Color.rgb(145, 158, 175));
-            note.setPadding(activity.dp(32), 0, activity.dp(8), activity.dp(6));
-            parent.addView(note, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT));
-        }
     }
 }

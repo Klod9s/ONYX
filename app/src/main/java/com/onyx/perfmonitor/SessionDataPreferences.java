@@ -78,9 +78,14 @@ final class SessionDataPreferences {
         s.timeMs = source.timeMs;
         s.app = source.app;
         s.charging = source.charging;
-        // Thermal events are diagnostic metadata, independent of optional metric toggles.
-        s.thermalStatus = source.thermalStatus;
-        s.coolingDeviceActive = source.coolingDeviceActive;
+        // Thermal status is only saved while "Show thermal throttling" is on.
+        boolean recordThermal = context
+                .getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .getBoolean("show_thermal_throttling", true);
+        s.thermalStatus = recordThermal
+                ? source.thermalStatus : ThermalStatusReader.UNAVAILABLE;
+        s.coolingDeviceActive = recordThermal
+                ? source.coolingDeviceActive : ThermalCoolingReader.UNAVAILABLE;
         s.currentMa = -1;
         s.voltage = -1;
         s.power = -1;

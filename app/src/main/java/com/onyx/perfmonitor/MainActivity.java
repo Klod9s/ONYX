@@ -217,6 +217,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void onReceive(Context context, Intent intent) {
                     if (FloatingFpsService.ACTION_TOGGLE.equals(intent.getAction())) {
+                        if (isOrderedBroadcast()) setResultCode(android.app.Activity.RESULT_OK);
                         if (isOverlaySession()) {
                             Intent stop = new Intent(
                                     MainActivity.this, FloatingFpsService.class);
@@ -224,10 +225,7 @@ public class MainActivity extends Activity {
                             startService(stop);
                         } else if (running) {
                             stopSession();
-                            if (!isAppForeground
-                                    && getPrefs().getBoolean("overlay_enabled", false)) {
-                                handoffOverlaySampling();
-                            }
+                            syncSamplingOwner();
                         } else {
                             stopOverlaySampling();
                             startSession();
@@ -236,6 +234,10 @@ public class MainActivity extends Activity {
                     } else if (FloatingFpsService.ACTION_RECORDING_STATE_CHANGED
                             .equals(intent.getAction())) {
                         sessionController.syncOverlaySessionState();
+                        // An overlay session started or ended while ONYX is open:
+                        // the app stops sampling when it starts, and takes sampling
+                        // back (Monitor tab only) when it ends.
+                        if (isAppForeground) syncSamplingOwner();
                     }
                 }
             };
@@ -266,6 +268,20 @@ public class MainActivity extends Activity {
     private void stopOverlaySampling() {
         overlayHandedOff = false;
         overlayController.stopSampling();
+    }
+
+    /**
+     * Makes exactly one engine sample. If the app should sample (Monitor tab in
+     * the foreground, or an app-owned session) the overlay service stops;
+     * otherwise the app stops and the service takes over.
+     */
+    void syncSamplingOwner() {
+        samplingController.onMonitorTabChanged();   // start/cancel the app loop
+        if (samplingController.isNeeded()) {
+            stopOverlaySampling();
+        } else {
+            handoffOverlaySampling();
+        }
     }
 
     void scheduleSampler() {
@@ -432,7 +448,7 @@ public class MainActivity extends Activity {
         page.setClipChildren(false);
         page.setClipToPadding(false);
 
-new MonitorPageBuilder(this).build(page);
+        new MonitorPageBuilder(this).build(page);
         // CREATE OTHER PAGES
         sessionsPage = buildSessionsPage();
         settingsPage = createPlaceholderPage("SETTINGS");
@@ -615,7 +631,7 @@ new MonitorPageBuilder(this).build(page);
         int previousTab = selectedTab;
         selectedTab = tab;
         if (previousTab != tab && samplingController != null) {
-            samplingController.onMonitorTabChanged();
+            syncSamplingOwner();
         }
 
         View selectedPage;
@@ -703,7 +719,7 @@ new MonitorPageBuilder(this).build(page);
     }
 
     void showCustomColorPicker(String title, int currentColor,
-                                       java.util.function.IntConsumer onApply) {
+                               java.util.function.IntConsumer onApply) {
         new CustomColorPickerDialog(this).show(title, currentColor, onApply);
     }
 
@@ -753,12 +769,7 @@ new MonitorPageBuilder(this).build(page);
 
         monitoringEngine.resetMonitoringModeCheck();
         updateOverlayButton();
-        if (isOverlaySession()) {
-            handoffOverlaySampling();
-        } else {
-            stopOverlaySampling();
-        }
-        wakeSampler();
+        syncSamplingOwner();
     }
 
     @Override
@@ -786,8 +797,8 @@ new MonitorPageBuilder(this).build(page);
                 getSharedPreferences("session_state", MODE_PRIVATE);
         return state.getBoolean("recording", false)
                 && FloatingFpsService.SESSION_OWNER_OVERLAY.equals(
-                        state.getString("owner",
-                                FloatingFpsService.SESSION_OWNER_NONE));
+                state.getString("owner",
+                        FloatingFpsService.SESSION_OWNER_NONE));
     }
 
     private void updateOverlayButton() {
@@ -801,7 +812,7 @@ new MonitorPageBuilder(this).build(page);
     }
 
     void showDarkDialog(android.app.AlertDialog.Builder builder,
-                         boolean destructive) {
+                        boolean destructive) {
         dialogStyleManager.show(builder, destructive);
     }
 
@@ -1166,7 +1177,7 @@ new MonitorPageBuilder(this).build(page);
     }
 
     android.widget.ImageButton headerIcon(int res, String description,
-                                                  View.OnClickListener click) {
+                                          View.OnClickListener click) {
         android.widget.ImageButton b = new android.widget.ImageButton(this);
         b.setImageResource(res);
         b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
@@ -1329,7 +1340,7 @@ new MonitorPageBuilder(this).build(page);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, resultMessage,
-                            exportSucceeded ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG)
+                                    exportSucceeded ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG)
                             .show();
                 });
             });
@@ -1358,8 +1369,8 @@ new MonitorPageBuilder(this).build(page);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this,
-                            exportSucceeded ? "CSV exported" : "Export failed",
-                            exportSucceeded ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG)
+                                    exportSucceeded ? "CSV exported" : "Export failed",
+                                    exportSucceeded ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG)
                             .show();
                 });
             });
@@ -1370,6 +1381,19 @@ new MonitorPageBuilder(this).build(page);
     protected void onDestroy() {
         shizukuController.unbindService();
         shizukuController.unregisterListeners();
+
+        if (running && !isOverlaySession() && !isChangingConfigurations()) {
+            // Keep what was recorded so far. The file worker finishes queued
+            // saves during shutdown, so this still completes below.
+            if (!samples.isEmpty()) {
+                saveSession(makeSummary());
+            }
+            // This session lived in this activity's memory and is ending now.
+            getSharedPreferences("session_state", MODE_PRIVATE).edit()
+                    .putBoolean("recording", false)
+                    .putString("owner", FloatingFpsService.SESSION_OWNER_NONE)
+                    .apply();
+        }
 
         running = false;
         samplingController.stop();
