@@ -2,6 +2,24 @@
 
 ONYX is a free, open-source Android performance monitor with **no ads and no user tracking/analytics**. It provides real-time FPS, frame pacing, hardware telemetry, battery power, and session analysis through a configurable floating overlay, supporting privileged data access via **Shizuku** or **root**.
 
+
+## What's New in v1.2.1
+
+ONYX v1.2.1 focuses on monitoring reliability, overlay behavior, and analysis improvements.
+
+- Improved FPS detection using SurfaceFlinger BLAST frame latency, including fallback handling.
+- Optimized ROOT metrics collection to reduce repeated shell process creation.
+- Improved foreground-app detection for ROOT and Shizuku.
+- Reduced unnecessary GPU sysfs discovery scans.
+- Improved sampling coordination between the main app and floating overlay.
+- Removed the FPS source label that caused FPS number misalignment in Classic overlay mode.
+- Added a thermal-throttling visibility toggle to the FPS analysis chart and improved thermal data collection controls.
+- Added a Frame Pacing Summary information dialog and refined frame-data availability handling.
+- Improved Device Check and Battery Settings presentation.
+- Added FPS detection regression tests and strengthened build verification.
+
+See the [GitHub Releases page](https://github.com/Klod9s/ONYX/releases) for APK downloads and release details.
+
 ## Screenshots
 
 ### Monitor Dashboard
