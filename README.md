@@ -60,7 +60,7 @@ ONYX is a free, open-source Android performance monitor with **no ads and no use
 - Toggle thermal-throttling indicators directly on the FPS analysis chart.
 - Review battery drain intervals and recorded thermal-throttling periods.
 - Export a complete session analysis as a PNG image.
-- Compare two sessions in synchronized panes: stacked in portrait and side-by-side in landscape, with linked scrolling.
+- Compare two sessions in synchronized panes: stacked in portrait and side-by-side, with linked scrolling.
 
 ### Customization and data controls
 - Choose an app accent preset: **ONYX**, **Emerald**, **Violet**, or **Crimson**, or use a custom color.
