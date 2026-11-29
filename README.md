@@ -3,22 +3,6 @@
 ONYX is a free, open-source Android performance monitor with **no ads and no user tracking/analytics**. It provides real-time FPS, frame pacing, hardware telemetry, battery power, and session analysis through a configurable floating overlay, supporting privileged data access via **Shizuku** or **root**.
 
 
-## What's New in v1.2.1
-
-ONYX v1.2.1 focuses on monitoring reliability, overlay behavior, and analysis improvements.
-
-- Improved FPS detection using SurfaceFlinger BLAST frame latency, including fallback handling.
-- Optimized ROOT metrics collection to reduce repeated shell process creation.
-- Improved foreground-app detection for ROOT and Shizuku.
-- Reduced unnecessary GPU sysfs discovery scans.
-- Improved sampling coordination between the main app and floating overlay.
-- Removed the FPS source label that caused FPS number misalignment in Classic overlay mode.
-- Added a thermal-throttling visibility toggle to the FPS analysis chart and improved thermal data collection controls.
-- Added a Frame Pacing Summary information dialog and refined frame-data availability handling.
-- Improved Device Check and Battery Settings presentation.
-- Added FPS detection regression tests and strengthened build verification.
-
-See the [GitHub Releases page](https://github.com/Klod9s/ONYX/releases) for APK downloads and release details.
 
 ## Screenshots
 
@@ -49,7 +33,8 @@ See the [GitHub Releases page](https://github.com/Klod9s/ONYX/releases) for APK 
 ## Features
 
 ### Live performance monitoring
-- **FPS monitoring** with multiple detection methods and fallbacks: SurfaceFlinger BLAST/frame latency, display FPS, SurfaceFlinger frame counters, and TimeStats.
+- **FPS monitoring** using multiple detection methods and fallbacks, including SurfaceFlinger BLAST frame latency, display FPS, SurfaceFlinger frame counters, and TimeStats.
+- **Foreground-app monitoring** with ROOT and Shizuku support for detecting the active application.
 - **Frame pacing metrics** when frame presentation timestamps are available: average frame time, frame-time variation, median-based hitches, refresh-rate-based jank and big jank, recording gaps, and 1% / 0.1% frame lows.
 - **CPU telemetry** including per-core utilization and frequency, plus CPU temperature when exposed by the device.
 - **GPU telemetry** including utilization, frequency, and temperature when exposed by the device.
@@ -58,18 +43,21 @@ See the [GitHub Releases page](https://github.com/Klod9s/ONYX/releases) for APK 
 - **Thermal diagnostics** using Android thermal status and cooling-device activity when available.
 
 ### Floating performance overlay
-- Show or hide FPS, temperature, frame-time graph, CPU load, GPU load, and RAM usage independently.
-- Choose the overlay style and adjust its size and opacity.
+- Display FPS, temperature, frame-time graph, CPU load, GPU load, and RAM usage independently.
+- Choose between available overlay styles, including Classic mode, and adjust size and opacity.
 - Drag the overlay to position it on screen.
 - Customize overlay accent, text, and background colors.
-- Start and stop session recording from the overlay.
+- Start and stop session recording directly from the overlay.
+- Keep overlay monitoring active while using other apps, with sampling coordinated between the app and overlay service.
 
 ### Session recording and analysis
 - Record performance sessions from the app or floating overlay.
 - Save sessions as CSV files, with device and Android information where available.
 - Browse, import, export, compare, and delete saved sessions.
 - View a frame-pacing summary with average frame time, frame-time variation, hitches, jank, big jank, recording gaps, FPS stability, and 1% / 0.1% frame lows when the required frame data is available.
+- Read metric definitions and data-availability guidance from the Frame Pacing Summary information dialog.
 - Explore session charts for FPS, RAM, CPU core load and frequency, GPU load and frequency, CPU/GPU temperatures, and battery metrics.
+- Toggle thermal-throttling indicators directly on the FPS analysis chart.
 - Review battery drain intervals and recorded thermal-throttling periods.
 - Export a complete session analysis as a PNG image.
 - Compare two sessions in synchronized panes: stacked in portrait and side-by-side in landscape, with linked scrolling.
@@ -77,11 +65,11 @@ See the [GitHub Releases page](https://github.com/Klod9s/ONYX/releases) for APK 
 ### Customization and data controls
 - Choose an app accent preset: **ONYX**, **Emerald**, **Violet**, or **Crimson**, or use a custom color.
 - Configure which metrics are collected and saved to session files.
-- Toggle thermal-throttling indicators in session analysis and comparison independently of thermal data collection.
+- Control thermal data collection separately from thermal-throttling visibility in analysis and comparison.
 - Enable or disable app animations.
 
 ### Efficient sampling
-ONYX avoids unnecessary continuous sampling while idle. Monitoring is active when a session is being recorded or the floating overlay needs live readings; foreground UI updates are handled separately from background recording.
+ONYX avoids unnecessary continuous sampling while idle. Monitoring runs when a session is being recorded or the floating overlay needs live readings. Sampling ownership is coordinated between the foreground app and overlay service to avoid competing sampling loops. ROOT metrics collection reuses a persistent helper where possible, and GPU hardware discovery is throttled when no supported GPU node is found.
 
 ## Requirements
 
