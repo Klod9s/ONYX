@@ -92,7 +92,7 @@ Refresh periods are stored per captured batch so analysis can account for displa
 
 ONYX has been tested on the following devices and environments:
 
-- **Redmi Turbo 4 Pro** — LineageOS 23.2 (Android 16)
+- **Redmi Turbo 4 Pro** — Android 16 / Android 17
 - **Honor 400 Pro** — Android 16 / Android 17
 - **Lenovo Legion Y70 (2026)** — Android 16 / Android 17
 - **iQOO Z9x** — Android 14
