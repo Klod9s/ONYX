@@ -29,6 +29,19 @@ public class FramePacingSummaryCalculatorTest {
     }
 
     @Test
+    public void medianHitchThresholdResistsLargeOutliers() {
+        // The outlier raises the mean to 30 ms, which would hide the 20 ms
+        // hitch under a mean-based 1.5x threshold. The median remains 10 ms.
+        List<Double> intervals = Arrays.asList(10.0, 10.0, 10.0, 20.0, 100.0);
+
+        FramePacingSummaryCalculator.Result result =
+                FramePacingSummaryCalculator.calculate(intervals);
+
+        assertEquals(30.0, result.averageFrameTimeMs, 0.0001);
+        assertEquals(2, result.hitchCount);
+    }
+
+    @Test
     public void stableTwentyFpsOnSixtyHzIsJankButNotHitches() {
         List<Double> intervals = Arrays.asList(50.0, 50.0, 50.0, 50.0);
         List<Double> refreshPeriods = Arrays.asList(16.667, 16.667, 16.667, 16.667);
