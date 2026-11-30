@@ -130,4 +130,39 @@ public class OverlaySessionRecorderInstrumentedTest {
             saved.delete();
         }
     }
+
+    @Test
+    public void appendingAfterFinishDoesNotReopenOrModifySavedSession() {
+        Set<String> before = sessionFiles();
+        OverlaySessionRecorder recorder = new OverlaySessionRecorder(context());
+
+        recorder.start();
+        Sample first = new Sample();
+        first.app = "Before stop";
+        first.fps = 60;
+        recorder.append(first, "ANDROID");
+        recorder.finish();
+
+        Sample late = new Sample();
+        late.app = "After stop";
+        late.fps = 30;
+        recorder.append(late, "ROOT");
+        recorder.finish();
+
+        assertFalse(recorder.isRecording());
+        Set<String> after = sessionFiles();
+        after.removeAll(before);
+        assertEquals(1, after.size());
+
+        File saved = new File(context().getFilesDir(), after.iterator().next());
+        try {
+            SessionData data = SessionData.load(saved);
+            assertNotNull(data);
+            assertEquals(1, data.times.size());
+            assertEquals(60.0, data.fps.get(0), 0.0001);
+            assertEquals("ANDROID", data.mode);
+        } finally {
+            saved.delete();
+        }
+    }
 }
