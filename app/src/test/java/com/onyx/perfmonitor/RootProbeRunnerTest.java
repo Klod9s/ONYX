@@ -15,24 +15,30 @@ public class RootProbeRunnerTest {
     @Test
     public void probeRunsOffCallerThreadAndDoesNotBlockIt() throws Exception {
         AtomicBoolean inProgress = new AtomicBoolean(false);
+        AtomicBoolean startResult = new AtomicBoolean(false);
+        CountDownLatch startCallReturned = new CountDownLatch(1);
         CountDownLatch probeStarted = new CountDownLatch(1);
         CountDownLatch releaseProbe = new CountDownLatch(1);
         CountDownLatch probeFinished = new CountDownLatch(1);
-        String callerThread = Thread.currentThread().getName();
 
-        boolean started = RootProbeRunner.startIfIdle(inProgress, () -> {
-            probeStarted.countDown();
-            try {
-                assertNotEquals(callerThread, Thread.currentThread().getName());
-                releaseProbe.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } finally {
-                probeFinished.countDown();
-            }
-        });
+        Thread caller = new Thread(() -> {
+            startResult.set(RootProbeRunner.startIfIdle(inProgress, () -> {
+                probeStarted.countDown();
+                try {
+                    assertNotEquals("RootProbeCaller", Thread.currentThread().getName());
+                    releaseProbe.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    probeFinished.countDown();
+                }
+            }));
+            startCallReturned.countDown();
+        }, "RootProbeCaller");
 
-        assertTrue(started);
+        caller.start();
+        boolean returnedBeforeProbeFinished =
+                startCallReturned.await(1, TimeUnit.SECONDS);
         assertTrue(probeStarted.await(1, TimeUnit.SECONDS));
         assertTrue(inProgress.get());
         assertFalse("A second probe must not start while one is active",
@@ -40,6 +46,11 @@ public class RootProbeRunnerTest {
 
         releaseProbe.countDown();
         assertTrue(probeFinished.await(1, TimeUnit.SECONDS));
+        assertTrue("Scheduling must return without waiting for the root check",
+                returnedBeforeProbeFinished);
+        assertTrue(startResult.get());
+        caller.join(1_000);
+
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
         while (inProgress.get() && System.nanoTime() < deadline) {
             Thread.yield();
