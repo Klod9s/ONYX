@@ -3,6 +3,7 @@ package com.onyx.perfmonitor;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -139,6 +140,40 @@ public class SessionCsvRoundTripTest {
 
         org.junit.Assert.assertTrue(csv.toString().contains("\"'=HYPERLINK("));
         org.junit.Assert.assertTrue(csv.toString().contains("\"'+cmd|'"));
+    }
+
+    @Test
+    public void completeSessionExportRoundTripsMetadataAndReadings() throws Exception {
+        Sample sample = new Sample();
+        sample.timeMs = 12_000;
+        sample.app = "Game";
+        sample.fps = 60.0;
+
+        StringBuilder readings = new StringBuilder();
+        SessionCsvFormatter.appendHeader(readings);
+        SessionCsvFormatter.appendSample(readings, sample);
+
+        String summary = "Run time: 2 minutes\nGame: \"Pro\", stable";
+        String csv = SessionCsvFormatter.buildSessionCsv(readings, summary, "ROOT");
+
+        assertTrue(csv.startsWith("SESSION INFO\nDevice,"));
+        assertTrue(csv.contains("\nAndroid,"));
+        assertTrue(csv.contains("\nMode,ROOT\n"));
+        assertTrue(csv.contains("\nSummary\n\"Run time: 2 minutes\n"
+                + "Game: \"\"Pro\"\", stable\"\n\nPERFORMANCE READINGS\n"));
+        assertTrue(csv.endsWith(readings.toString()));
+
+        File file = temporaryFolder.newFile("complete_export.csv");
+        try (FileWriter writer = new FileWriter(file)) {
+            writer.write(csv);
+        }
+
+        SessionData data = SessionData.load(file);
+        assertNotNull(data);
+        assertEquals("ROOT", data.mode);
+        assertEquals(1, data.times.size());
+        assertEquals(12.0, data.times.get(0), 0.0001);
+        assertEquals(60.0, data.fps.get(0), 0.0001);
     }
 
     @Test
