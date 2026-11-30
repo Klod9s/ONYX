@@ -270,7 +270,7 @@ public class FpsDetectorTest {
 
         FpsDetector.Shell shell = shell(
                 () -> "",
-                () -> "com.example.game/com.example.game.MainActivity\\n",
+                () -> "com.example.game/com.example.game.MainActivity\n",
                 layer -> {
                     assertEquals("com.example.game/com.example.game.MainActivity", layer);
                     latencyCalls.incrementAndGet();
