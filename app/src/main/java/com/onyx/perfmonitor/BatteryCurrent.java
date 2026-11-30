@@ -21,30 +21,20 @@ public final class BatteryCurrent {
     private static final double MIN_LEARN_MA = 150;
     private static final int VOTES_NEEDED = 4;
 
-    private SharedPreferences prefs;
-    private boolean rawInMilliamps;
+    private final SharedPreferences prefs;
+    private final boolean rawInMilliamps;
 
-    private SignCalibration batteryManagerCalibration;
-    private SignCalibration sysfsCalibration;
+    private final SignCalibration batteryManagerCalibration;
+    private final SignCalibration sysfsCalibration;
 
     public BatteryCurrent(Context context) {
-        Context appContext = context.getApplicationContext();
-        SharedPreferences preferences = appContext.getSharedPreferences(
-                PREFS, Context.MODE_PRIVATE);
-        boolean manufacturerUsesMilliamps = Build.MANUFACTURER != null
-                && Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT)
-                .contains("honor");
-        initialize(preferences, manufacturerUsesMilliamps);
+        this(getPreferences(context), manufacturerUsesMilliamps());
     }
 
     // Package-private injection keeps persistence behavior testable without
     // requiring an Android runtime or adding a test-only dependency.
     BatteryCurrent(SharedPreferences preferences, boolean rawInMilliamps) {
-        initialize(preferences, rawInMilliamps);
-    }
-
-    private void initialize(SharedPreferences preferences, boolean rawInMilliamps) {
-        this.prefs = preferences;
+        prefs = preferences;
         this.rawInMilliamps = rawInMilliamps;
 
         // Migrate the previous shared calibration to both sources.
@@ -52,8 +42,7 @@ public final class BatteryCurrent {
 
         boolean hasBatteryManagerCalibration =
                 prefs.contains(KEY_BATTERY_MANAGER_INVERTED);
-        boolean hasSysfsCalibration =
-                prefs.contains(KEY_SYSFS_INVERTED);
+        boolean hasSysfsCalibration = prefs.contains(KEY_SYSFS_INVERTED);
 
         boolean batteryManagerInverted = prefs.getBoolean(
                 KEY_BATTERY_MANAGER_INVERTED, legacyInverted);
@@ -69,6 +58,17 @@ public final class BatteryCurrent {
                     .putBoolean(KEY_SYSFS_INVERTED, sysfsInverted)
                     .apply();
         }
+    }
+
+    private static SharedPreferences getPreferences(Context context) {
+        Context appContext = context.getApplicationContext();
+        return appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static boolean manufacturerUsesMilliamps() {
+        return Build.MANUFACTURER != null
+                && Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT)
+                .contains("honor");
     }
 
     /** raw = BATTERY_PROPERTY_CURRENT_NOW. Returns mA. */
