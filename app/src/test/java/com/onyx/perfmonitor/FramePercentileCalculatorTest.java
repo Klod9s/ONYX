@@ -139,8 +139,8 @@ public class FramePercentileCalculatorTest {
     @Test
     public void windowedLowIncludesFinalWindowAtEndOfRecordingSegment() {
         List<Double> intervals = new ArrayList<>();
-        for (int i = 0; i < 600; i++) intervals.add(1000.0 / 60.0);
-        for (int i = 0; i < 1000; i++) intervals.add(25.0);
+        for (int i = 0; i < 1590; i++) intervals.add(1000.0 / 60.0);
+        for (int i = 0; i < 10; i++) intervals.add(25.0);
 
         assertEquals(40.0,
                 FramePercentileCalculator.worstWindowedLowFps(intervals, 0.01, 1000),
