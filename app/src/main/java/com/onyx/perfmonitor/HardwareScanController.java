@@ -1,6 +1,7 @@
 package com.onyx.perfmonitor;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Map;
 
 /**
  * Runs one hardware path scan at a time, off the main thread, with the reader
@@ -26,13 +27,22 @@ final class HardwareScanController {
         final HardwarePathProfile profile;
         final boolean saved;
 
+        final Map<String, Map<String, Integer>> pruneReasons;
+
         Report(HardwarePathScanner.Result.Kind kind, String engineMode, String message,
                HardwarePathProfile profile, boolean saved) {
+            this(kind, engineMode, message, profile, saved, null);
+        }
+
+        Report(HardwarePathScanner.Result.Kind kind, String engineMode, String message,
+               HardwarePathProfile profile, boolean saved,
+               Map<String, Map<String, Integer>> pruneReasons) {
             this.kind = kind;
             this.engineMode = engineMode;
             this.message = message;
             this.profile = profile;
             this.saved = saved;
+            this.pruneReasons = pruneReasons;
         }
     }
 
@@ -112,6 +122,6 @@ final class HardwareScanController {
         boolean saved = manager.save(result.profile);
         return new Report(result.kind, engineMode,
                 saved ? "" : "The scan finished but its result could not be saved.",
-                result.profile, saved);
+                result.profile, saved, result.pruneReasons);
     }
 }

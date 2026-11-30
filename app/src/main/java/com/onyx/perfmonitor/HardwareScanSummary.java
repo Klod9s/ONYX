@@ -16,19 +16,45 @@ final class HardwareScanSummary {
         return "NONE";
     }
 
-    /** One line per group: valid and pruned counts, plus nodes kept because they could not be judged. */
     static String format(HardwarePathProfile profile) {
+        return format(profile, null);
+    }
+
+    /** Same lines, plus per-group prune reasons when the scan supplied them. */
+    static String format(HardwarePathProfile profile,
+                         java.util.Map<String, java.util.Map<String, Integer>> pruneReasons) {
         StringBuilder text = new StringBuilder();
         for (String group : HardwarePathProfile.GROUPS) {
             HardwarePathProfile.Counts c = profile.summary(group);
             if (text.length() > 0) text.append('\n');
             text.append(group).append(": ").append(c.valid).append(" valid, ")
                     .append(c.pruned).append(" pruned");
+            if (c.pruned > 0 && pruneReasons != null) {
+                String reasons = reasonSuffix(pruneReasons.get(group));
+                if (!reasons.isEmpty()) text.append(" (").append(reasons).append(")");
+            }
             if (c.inconclusive > 0) {
                 text.append(", ").append(c.inconclusive).append(" kept (could not be judged)");
             }
         }
         return text.toString();
+    }
+
+    /** "8 permission denied" or "6 permission denied, 2 missing" — biggest bucket first. */
+    private static String reasonSuffix(java.util.Map<String, Integer> reasons) {
+        if (reasons == null || reasons.isEmpty()) return "";
+        java.util.List<java.util.Map.Entry<String, Integer>> entries =
+                new java.util.ArrayList<>(reasons.entrySet());
+        java.util.Collections.sort(entries, (a, b) -> {
+            int byCount = b.getValue() - a.getValue();
+            return byCount != 0 ? byCount : a.getKey().compareTo(b.getKey());
+        });
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> e : entries) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(e.getValue()).append(' ').append(e.getKey());
+        }
+        return sb.toString();
     }
 
     static int[] totals(HardwarePathProfile profile) {

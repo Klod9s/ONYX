@@ -1004,7 +1004,8 @@ final class SettingsContentBuilder {
         String message;
         if (report.kind == HardwarePathScanner.Result.Kind.COMPLETED && report.saved) {
             title = "Scan complete";
-            message = HardwareScanSummary.format(report.profile)
+            message = HardwareScanSummary.modeLabel(report.engineMode) + " mode\n\n"
+                    + HardwareScanSummary.format(report.profile, report.pruneReasons)
                     + "\n\n" + HardwareScanSummary.note(report.engineMode);
         } else if (report.kind == HardwarePathScanner.Result.Kind.CANCELLED) {
             title = "Scan cancelled";

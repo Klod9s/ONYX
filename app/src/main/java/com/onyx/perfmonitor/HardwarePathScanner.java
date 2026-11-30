@@ -34,10 +34,18 @@ final class HardwarePathScanner {
         /** Non-null only when {@link #kind} is COMPLETED. */
         final HardwarePathProfile profile;
 
+        final Map<String, Map<String, Integer>> pruneReasons;
+
         Result(Kind kind, String message, HardwarePathProfile profile) {
+            this(kind, message, profile, null);
+        }
+
+        Result(Kind kind, String message, HardwarePathProfile profile,
+               Map<String, Map<String, Integer>> pruneReasons) {
             this.kind = kind;
             this.message = message;
             this.profile = profile;
+            this.pruneReasons = pruneReasons;
         }
     }
 
@@ -109,7 +117,8 @@ final class HardwarePathScanner {
                 if (outcome == null) return new Result(Result.Kind.CANCELLED, "Scan did not finish.", null);
             }
             return new Result(Result.Kind.COMPLETED, "",
-                    buildProfile(mode, fingerprint, nowMs, candidates, outcomes));
+                    buildProfile(mode, fingerprint, nowMs, candidates, outcomes),
+                    pruneReasons(candidates, outcomes));
         } finally {
             reader.close();
         }
@@ -194,6 +203,34 @@ final class HardwarePathScanner {
         }
         return new HardwarePathProfile(HardwarePathProfile.SCHEMA_VERSION, mode, fingerprint,
                 nowMs, true, merged, summary);
+    }
+
+    /** Group -> (reason -> count) for FAIL outcomes, so the dialog can say why nodes were pruned. */
+    static Map<String, Map<String, Integer>> pruneReasons(
+            List<SensorCandidateRegistry.Candidate> candidates,
+            SensorPathValidators.Outcome[] outcomes) {
+        Map<String, Map<String, Integer>> byGroup = new LinkedHashMap<>();
+        for (int i = 0; i < candidates.size(); i++) {
+            SensorPathValidators.Outcome outcome = outcomes[i];
+            if (outcome == null || outcome.verdict != SensorPathValidators.Verdict.FAIL) continue;
+            String group = HardwarePathProfile.groupOf(candidates.get(i).metric);
+            String reason = normalizeReason(outcome.reason);
+            Map<String, Integer> counts = byGroup.get(group);
+            if (counts == null) {
+                counts = new LinkedHashMap<>();
+                byGroup.put(group, counts);
+            }
+            Integer n = counts.get(reason);
+            counts.put(reason, n == null ? 1 : n + 1);
+        }
+        return byGroup;
+    }
+
+    /** Collapses reasons carrying a measured value ("out of range 546.0 MHz") into one bucket. */
+    static String normalizeReason(String reason) {
+        if (reason == null || reason.trim().isEmpty()) return "unreadable";
+        String r = reason.trim();
+        return r.startsWith("out of range") ? "out of range" : r;
     }
 
     private static void append(Map<String, List<HardwarePathProfile.Entry>> map,
