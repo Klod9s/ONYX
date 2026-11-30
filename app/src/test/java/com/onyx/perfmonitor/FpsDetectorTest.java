@@ -346,6 +346,31 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void frameTimesUseActualPresentationTimestampColumn() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        detector.beginFrameCapture(19_800_000_000L);
+
+        // SurfaceFlinger latency columns are desired-present, actual-present,
+        // and frame-ready timestamps. Deliberately make all three differ so
+        // this test proves frame pacing uses the actual-present column.
+        String dump = "10000000\\n"
+                + "19790000000 19800000000 19700000000\\n"
+                + "19800000000 19810000000 19750000000\\n"
+                + "19820000000 19830000000 19790000000\\n";
+
+        FpsDetector.Result result = detector.detect(
+                timestampShell(() -> dump), "com.example.game");
+
+        assertTrue(result.valid());
+        assertEquals("BLAST SF latency", result.source);
+        assertEquals(java.util.Arrays.asList(10.0, 20.0),
+                result.frameIntervalsMs);
+        assertEquals(15.0, result.averageFrameTimeMs, 0.0001);
+        assertEquals(10.0, result.frameRefreshPeriodMs, 0.0001);
+    }
+
+    @Test
     public void frameCaptureExcludesPresentationTimestampsBeforeSessionStart() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);
         FpsDetector detector = detectorAt(clock);
