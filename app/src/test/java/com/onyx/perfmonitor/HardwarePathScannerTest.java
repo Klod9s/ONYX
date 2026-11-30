@@ -268,14 +268,16 @@ public class HardwarePathScannerTest {
     @Test
     public void expandedVendorLocationsAreCandidates() {
         FakePathReader r = new FakePathReader();
-        r.file("/sys/kernel/gpu/gpu_clock", "848");                    // Exynos MHz -> engine shows 0.8, rejected
+        r.file("/sys/kernel/gpu/gpu_clock", "848");                    // Exynos MHz, read as MHz by the engine
         r.file("/sys/kernel/gpu/gpu_busy", "42");                      // Exynos load
         r.file("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "17 %");
         HardwarePathProfile p = scan(r).profile;
         assertTrue(p.has(HardwarePathProfile.GPU_LOAD));
         assertEquals(2, p.entries(HardwarePathProfile.GPU_LOAD).size());
-        assertFalse("848 would be shown as 0.8 MHz, so it must not be kept",
+        // The engine reads Exynos gpu_clock as MHz (848 MHz), so it is now kept.
+        assertTrue("Exynos gpu_clock is read as MHz and must be kept",
                 p.has(HardwarePathProfile.GPU_FREQUENCY));
+        assertTrue(hasPath(p, HardwarePathProfile.GPU_FREQUENCY, "/sys/kernel/gpu/gpu_clock"));
     }
 
     // ---- parity with the built-in discovery (find over /sys/devices) ----
