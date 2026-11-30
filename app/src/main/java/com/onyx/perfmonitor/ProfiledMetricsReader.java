@@ -103,7 +103,9 @@ final class ProfiledMetricsReader {
     private static void appendTemps(StringBuilder out, String kind, List<String> paths, Files files) {
         for (String path : paths) {
             String v = files.firstLine(path);
-            if (v.matches("-?[0-9]+")) out.append(kind).append(' ').append(v).append('\n');
+            if (v.matches("-?[0-9]+")) {
+                out.append(kind).append(' ').append(v).append(' ').append(path).append('\n');
+            }
         }
     }
 }

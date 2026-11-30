@@ -84,7 +84,7 @@ final class ProfiledMetricsScript {
     private static void appendTemps(StringBuilder s, String kind, List<String> paths) {
         for (String path : paths) {
             s.append("rd '").append(path).append("'; case \"$R\" in ''|*[!0-9-]*) ;; *) echo \"")
-                    .append(kind).append(" $R\";; esac; ");
+                    .append(kind).append(" $R\" '").append(path).append("';; esac; ");
         }
     }
 }

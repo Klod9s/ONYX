@@ -3,7 +3,7 @@ package com.onyx.perfmonitor;
 interface IOnyxUserService {
     void destroy();
     String readMetrics(String cachedGpuFreqPath, String cachedGpuLoadPath,
-                       String cachedMaliPath, boolean searchMali);
+                           String cachedMaliPath, boolean searchMali, int maskBits);
     // Hardware path profile: read exactly the saved nodes (no discovery).
     String readMetricsProfiled(String spec);
     // Hardware path scan: one bounded, read-only node read / directory listing.

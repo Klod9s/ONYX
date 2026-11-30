@@ -66,6 +66,58 @@ final class MetricMask {
         return has(BATTERY_LEVEL | BATTERY_DRAIN);
     }
 
+    boolean needsBatterySysfs() {
+        return needsBatteryCurrent() || needsBatteryVoltage() || needsBatteryLevel();
+    }
+
+    boolean needsCpuUsage() {
+        return has(CPU_USAGE);
+    }
+
+    boolean needsCpuFrequency() {
+        return has(CPU_FREQUENCY);
+    }
+
+    boolean needsGpuFrequency() {
+        return has(GPU_FREQUENCY);
+    }
+
+    boolean needsGpuUsage() {
+        return has(GPU_USAGE);
+    }
+
+    boolean needsGpuSysfs() {
+        return has(GPU_FREQUENCY | GPU_USAGE);
+    }
+
+    boolean needsCpuTemp() {
+        return has(CPU_TEMP);
+    }
+
+    boolean needsGpuTemp() {
+        return has(GPU_TEMP);
+    }
+
+    boolean needsThermalSysfs() {
+        return has(CPU_TEMP | GPU_TEMP);
+    }
+
+    boolean needsCoolingSysfs() {
+        return has(THERMAL);
+    }
+
+    /** True when any sysfs or /proc/stat section read by Shizuku / root helper is needed. */
+    boolean needsSysfsMetrics() {
+        return needsBatterySysfs()
+                || has(CPU_USAGE | CPU_FREQUENCY | GPU_FREQUENCY | GPU_USAGE
+                | CPU_TEMP | GPU_TEMP | THERMAL);
+    }
+
+    /** True when the legacy root shell script (which also reads battery/temp) is needed. */
+    boolean needsRootShellMetrics() {
+        return needsSysfsMetrics() || has(BATTERY_TEMP);
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof MetricMask && ((MetricMask) o).bits == bits;

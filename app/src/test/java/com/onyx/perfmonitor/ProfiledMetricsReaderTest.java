@@ -273,6 +273,21 @@ public class ProfiledMetricsReaderTest {
         assertTrue(battery.hasVoltage());   // voltage is independent of current
     }
 
+    @Test
+    public void temperatureLinesCarryTheZonePathTheyWereReadFrom() {
+        String out = ProfiledMetricsReader.read(profile(fullMetrics()).readSpec(), device());
+        String thermal = between(out, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__");
+        assertTrue(thermal.contains("CPU 45000 /sys/class/thermal/thermal_zone0/temp\n"));
+        assertTrue(thermal.contains("GPU 52000 /sys/class/thermal/thermal_zone1/temp\n"));
+    }
+
+    @Test
+    public void scriptEmitsTheZonePathNextToEachTemperature() {
+        String script = ProfiledMetricsScript.build(profile(fullMetrics()));
+        assertTrue(script.contains("echo \"CPU $R\" '/sys/class/thermal/thermal_zone0/temp'"));
+        assertTrue(script.contains("echo \"GPU $R\" '/sys/class/thermal/thermal_zone1/temp'"));
+    }
+
     // ---- shell script ----
 
     @Test

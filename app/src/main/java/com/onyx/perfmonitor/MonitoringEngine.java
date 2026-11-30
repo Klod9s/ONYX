@@ -82,6 +82,7 @@ final class MonitoringEngine {
     private long lastCurrentReadMs = 0;
     // Metrics something needs right now (set at the start of every sample()).
     private volatile MetricMask activeMask = MetricMask.ALL;
+    private static final String SENTINEL_KEY_SUFFIX = "_zones";
     private final SensorGlitchFilter cpuTempFilter;
     private final SensorGlitchFilter gpuTempFilter;
     private HardwarePathProfile specProfile;
@@ -433,20 +434,19 @@ final class MonitoringEngine {
         }
     }
 
-    private java.util.Set<Long> loadSentinels(String kind) {
-        java.util.Set<Long> out = new java.util.HashSet<>();
+    /**
+     * Stuck zones saved by earlier sessions, as "zonePath=milliCelsius". The
+     * first version stored bare temperatures under "cpu"/"gpu"; those are not
+     * zone-specific, so they are left unread under the old keys and dropped.
+     */
+    private java.util.Set<String> loadSentinels(String kind) {
+        java.util.Set<String> out = new java.util.HashSet<>();
         try {
-            java.util.Set<String> saved = context
-                    .getSharedPreferences("sensor_glitch", Context.MODE_PRIVATE)
-                    .getStringSet(kind, null);
-            if (saved != null) {
-                for (String s : saved) {
-                    try {
-                        out.add(Long.parseLong(s));
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-            }
+            android.content.SharedPreferences prefs = context
+                    .getSharedPreferences("sensor_glitch", Context.MODE_PRIVATE);
+            java.util.Set<String> saved = prefs.getStringSet(kind + SENTINEL_KEY_SUFFIX, null);
+            if (saved != null) out.addAll(saved);
+            if (prefs.contains(kind)) prefs.edit().remove(kind).apply();
         } catch (RuntimeException ignored) {
         }
         return out;
@@ -460,11 +460,10 @@ final class MonitoringEngine {
 
     private void persistSentinels(String kind, SensorGlitchFilter filter) {
         if (!filter.takeChanged()) return;
-        java.util.Set<String> values = new java.util.HashSet<>();
-        for (Long v : filter.sentinels()) values.add(String.valueOf(v));
+        java.util.Set<String> values = filter.sentinels();
         try {
             context.getSharedPreferences("sensor_glitch", Context.MODE_PRIVATE)
-                    .edit().putStringSet(kind, values).apply();
+                    .edit().putStringSet(kind + SENTINEL_KEY_SUFFIX, values).apply();
         } catch (RuntimeException ignored) {
         }
     }
@@ -507,144 +506,211 @@ final class MonitoringEngine {
     }
 
 
-    private String readMetricsShellRoot() {
-        long scanNow = android.os.SystemClock.elapsedRealtime();
-        boolean scanGpu = gpuLoadEverFound || !cachedGpuFreqPath.isEmpty()
-                || lastGpuScanMs == 0 || scanNow - lastGpuScanMs >= 30_000;
-        if (scanGpu) lastGpuScanMs = scanNow;
+    private String readMetricsShellRoot(MetricMask mask) {
+        boolean scanGpu = false;
+        if (mask.needsGpuSysfs()) {
+            long scanNow = android.os.SystemClock.elapsedRealtime();
+            scanGpu = gpuLoadEverFound || !cachedGpuFreqPath.isEmpty()
+                    || lastGpuScanMs == 0 || scanNow - lastGpuScanMs >= 30_000;
+            if (scanGpu) lastGpuScanMs = scanNow;
+        }
+        return rootCommand(buildRootLegacyScript(
+                mask, cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
+                !maliSearchCompleted, scanGpu));
+    }
+
+    static String buildRootLegacyScript(MetricMask mask,
+                                        String cachedGpuFreqPath,
+                                        String cachedGpuLoadPath,
+                                        String cachedMaliPath,
+                                        boolean searchMali,
+                                        boolean scanGpu) {
+        if (mask == null) mask = MetricMask.ALL;
         String scanGpuTest = scanGpu ? "[ 1 = 1 ]" : "[ 1 = 0 ]";
+        StringBuilder script = new StringBuilder(4096);
 
-        String script =
-                "rd() { R=; [ -r \"$1\" ] && { IFS= read -r R < \"$1\"; } 2>/dev/null; }; " +
-                        "echo __TEMP__; rd /sys/class/power_supply/battery/temp; echo \"$R\"; " +
-                        "echo __BAT__; " +
-                        "for P in /sys/class/power_supply/*; do " +
-                        " [ -d \"$P\" ] || continue; " +
-                        " TYPE=; IFS= read -r TYPE < \"$P/type\" 2>/dev/null; " +
-                        " [ \"$TYPE\" = \"Battery\" ] || continue; " +
-                        " CURRENT=-; VOLTAGE=-; CAPACITY=-; " +
-                        " rd \"$P/current_now\"; [ -n \"$R\" ] && CURRENT=$R; " +
-                        " rd \"$P/voltage_now\"; [ -n \"$R\" ] && VOLTAGE=$R; " +
-                        " rd \"$P/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; " +
-                        " echo \"$CURRENT $VOLTAGE $CAPACITY\"; break; " +
-                        "done; " +
-                        "B=/sys/class/power_supply/bms; " +
-                        "[ \"$CURRENT\" = \"-\" ] && { rd \"$B/current_now\"; [ -n \"$R\" ] && CURRENT=$R; }; " +
-                        "[ \"$VOLTAGE\" = \"-\" ] && { rd \"$B/voltage_now\"; [ -n \"$R\" ] && VOLTAGE=$R; }; " +
-                        "[ \"$CAPACITY\" = \"-\" ] && { rd \"$B/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; }; " +
-                        "[ \"$CURRENT\" = \"-\" ] && { rd /sys/class/power_supply/battery/batt_current_ua_now; [ -n \"$R\" ] && CURRENT=$R; }; " +
-                        "[ \"$CURRENT\" = \"-\" ] && { rd /sys/class/power_supply/battery/current_avg; [ -n \"$R\" ] && CURRENT=$R; }; " +
-                        "echo __CPU__; cat /proc/stat; " +
-                        "echo __CPU_FREQ__; " +
-                        "for i in " + CpuTopology.coreIndexList() + "; do " +
-                        "F=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; V=; " +
-                        "rd \"$F\"; V=$R; " +
-                        "case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +
-                        "if [ -z \"$V\" ] || [ \"$V\" -le 0 ] 2>/dev/null; then " +
-                        " F=/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_cur_freq; V=; " +
-                        " rd \"$F\"; V=$R; " +
-                        " case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +
-                        "fi; " +
-                        "if [ -z \"$V\" ] || [ \"$V\" -le 0 ] 2>/dev/null; then " +
-                        " for P in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"$P\" ] || continue; " +
-                        "  RC=; IFS= read -r RC < \"$P/related_cpus\" 2>/dev/null; " +
-                        "  case \" $RC \" in *\" $i \"*) ;; *) continue;; esac; " +
-                        "  for N in scaling_cur_freq cpuinfo_cur_freq; do V=; rd \"$P/$N\"; V=$R; " +
-                        "   case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +
-                        "   if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; " +
-                        "  if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; fi; " +
-                        "if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then echo \"$V\"; else echo -1; fi; " +
-                        "done; " +
-                        "CACHED_FREQ='" + validateSysfsPath(cachedGpuFreqPath) + "'; " +
-                        "CACHED_LOAD='" + validateSysfsPath(cachedGpuLoadPath) + "'; " +
-                        "CACHED_MALI='" + validateSysfsPath(cachedMaliPath) + "'; " +
-                        "GPU_FREQ=-1; GPU_LOAD='-1 -1'; FOUND_FREQ='none'; FOUND_LOAD='none'; " +
-                        "MALI_PATH=\"$CACHED_MALI\"; MALI_RETRY=0; " +
-                        "if [ -n \"$MALI_PATH\" ] && [ ! -d \"$MALI_PATH\" ]; then MALI_PATH=''; MALI_RETRY=1; fi; " +
-                        "if [ -z \"$MALI_PATH\" ] && { " + (!maliSearchCompleted ? "[ 1 = 1 ]" : "[ 1 = 0 ]") + " || [ \"$MALI_RETRY\" = 1 ]; }; then " +
-                        " if [ -d /sys/class/misc/mali0/device ]; then MALI_PATH='/sys/class/misc/mali0/device'; " +
-                        " else MALI_PATH=$(find /sys/devices/platform -maxdepth 8 -name '*.mali' -type d 2>/dev/null | head -n 1); fi; fi; " +
-                        "if [ -r /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq ]; then rd /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq'; " +
-                        "elif [ -r /sys/class/kgsl/kgsl-3d0/gpuclk ]; then rd /sys/class/kgsl/kgsl-3d0/gpuclk; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/gpuclk'; " +
-                        "elif [ -r /sys/class/kgsl/kgsl-3d0/clock_mhz ]; then rd /sys/class/kgsl/kgsl-3d0/clock_mhz; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/clock_mhz'; " +
-                        "elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then rd \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; " +
-                        "elif [ -n \"$MALI_PATH\" ]; then " +
-                        " for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do " +
-                        "  if [ -r \"$F\" ]; then rd \"$F\"; GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; fi; done; " +
-                        " if [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/device/clock\" ]; then rd \"$MALI_PATH/device/clock\"; GPU_FREQ=$R; FOUND_FREQ=\"$MALI_PATH/device/clock\"; " +
-                        " elif [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/clock\" ]; then rd \"$MALI_PATH/clock\"; GPU_FREQ=$R; FOUND_FREQ=\"$MALI_PATH/clock\"; fi; fi; " +
-                        "if [ \"$FOUND_FREQ\" = 'none' ] && " + scanGpuTest + "; then " +
-                        " for D in /sys/class/devfreq/*; do " +
-                        "  [ -d \"$D\" ] || continue; N=${D##*/}; " +
-                        "  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
-                        "  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
-                        "  case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() + ") ;; *) continue;; esac; " +
-                        "  if [ -r \"$D/cur_freq\" ]; then rd \"$D/cur_freq\"; GPU_FREQ=$R; FOUND_FREQ=\"$D/cur_freq\"; break; fi; done; fi; " +
-                        "if [ \"$FOUND_FREQ\" = 'none' ] && " + (!maliSearchCompleted ? "[ 1 = 1 ]" : "[ 1 = 0 ]") + "; then " +
-                        " for F in $(find /sys/devices -maxdepth 8 -type f \\( -path '*/devfreq/cur_freq' -o -path '*/devfreq/*/cur_freq' \\) -print 2>/dev/null); do " +
-                        "  [ -r \"$F\" ] || continue; D=${F%/cur_freq}; N=${D##*/}; " +
-                        "  if [ \"$N\" = 'devfreq' ]; then P=${D%/devfreq}; N=${P##*/}; fi; " +
-                        "  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
-                        "  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
-                        "  case \"$N\" in *busmon*) continue;; esac; " +
-                        "  case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() + ") ;; *) continue;; esac; " +
-                        "  rd \"$F\"; GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; done; fi; " +
-                        "if [ \"$FOUND_FREQ\" = 'none' ]; then for F in /sys/kernel/gpu/gpu_clock /sys/kernel/ged/hal/current_freqency; do " +
-                        " if [ -r \"$F\" ]; then rd \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; fi; " +
-                        "echo __GPU_FREQ_BLOCK__; echo $GPU_FREQ; echo $FOUND_FREQ; " +
-                        "GPU_LOAD_CANDIDATES=''; " +
-                        "add_gpu_load_candidate() { F=\"$1\"; [ -r \"$F\" ] || return; rd \"$F\"; V=$R; [ -n \"$V\" ] || return; " +
-                        " if [ -n \"$GPU_LOAD_CANDIDATES\" ]; then GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}\n\"; fi; " +
-                        " GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}${V} ${F}\"; }; " +
-                        "add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage; " +
-                        "add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpubusy; " +
-                        "for F in /sys/devices/platform/soc/*/kgsl/kgsl-3d0/gpubusy; do add_gpu_load_candidate \"$F\"; done; " +
-                        "if [ -n \"$CACHED_LOAD\" ]; then add_gpu_load_candidate \"$CACHED_LOAD\"; fi; " +
-                        "if [ -n \"$MALI_PATH\" ]; then " +
-                        " for F in \"$MALI_PATH\"/devfreq/load \"$MALI_PATH\"/devfreq/*/load \"$MALI_PATH\"/devfreq/utilisation \"$MALI_PATH\"/devfreq/*/utilisation \"$MALI_PATH\"/devfreq/utilization \"$MALI_PATH\"/devfreq/*/utilization \"$MALI_PATH\"/device/utilisation \"$MALI_PATH\"/device/utilization; do " +
-                        "  add_gpu_load_candidate \"$F\"; done; fi; " +
-                        "if [ -z \"$CACHED_LOAD\" ] && " + scanGpuTest + "; then for D in /sys/class/devfreq/*; do " +
-                        " [ -d \"$D\" ] || continue; N=${D##*/}; " +
-                        " if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
-                        " N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
-                        " case \"$N\" in *busmon*) continue;; esac; " +
-                        " case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() + ") ;; *) continue;; esac; " +
-                        " for F in \"$D/load\" \"$D/utilisation\" \"$D/utilization\"; do add_gpu_load_candidate \"$F\"; done; done; fi; " +
-                        "add_gpu_load_candidate /sys/kernel/gpu/gpu_busy; add_gpu_load_candidate /sys/kernel/ged/hal/gpu_utilization; " +
-                        "echo __GPU_LOAD_BLOCK__; printf '%s\\n' \"$GPU_LOAD_CANDIDATES\"; " +
-                        "echo __THERMAL_BLOCK__; " +
-                        "CACHE=/data/local/tmp/onyx_thermal_cache; " +
-                        "set -- /sys/class/thermal/thermal_zone*; ZONES=$#; " +
-                        "scan_zones() { " +
-                        " : > \"$CACHE\"; echo \"$ZONES\" >> \"$CACHE\"; " +
-                        " for Z in /sys/class/thermal/thermal_zone*; do " +
-                        "  T=; IFS= read -r T < \"$Z/type\" 2>/dev/null; " +
-                        "  case \"$(printf '%s' \"$T\" | tr '[:upper:]' '[:lower:]')\" in " +
-                        "   *cpu*) K=CPU;; *gpu*) K=GPU;; " +
-                        "   *kryo*|*cortex*|*big*|*little*|*cluster*) K=CPU;; " +
-                        "   " + GpuDevfreqMatcher.shellCasePatterns() + ") K=GPU;; *) continue;; esac; " +
-                        "  N=${Z##*thermal_zone}; echo \"$K $N\" >> \"$CACHE\"; " +
-                        "  V=; IFS= read -r V < \"$Z/temp\" 2>/dev/null; echo \"$K $V\"; " +
-                        " done; }; " +
-                        "CACHED=; [ -s \"$CACHE\" ] && { IFS= read -r CACHED < \"$CACHE\"; }; " +
-                        "if [ -n \"$CACHED\" ] && [ \"$CACHED\" = \"$ZONES\" ]; then " +
-                        " HIT=0; while IFS= read -r K N; do " +
-                        "  V=; IFS= read -r V < /sys/class/thermal/thermal_zone$N/temp 2>/dev/null; " +
-                        "  if [ -n \"$V\" ]; then echo \"$K $V\"; HIT=1; fi; done < \"$CACHE\"; " +
-                        " [ \"$HIT\" = 0 ] && { rm -f \"$CACHE\"; scan_zones; }; " +
-                        "else " +
-                        " scan_zones; " +
-                        "fi; " +
-                        "echo __COOLING_BLOCK__; " +
-                        "for C in /sys/class/thermal/cooling_device*; do " +
-                        " [ -d \"$C\" ] || continue; T=; IFS= read -r T < \"$C/type\" 2>/dev/null; " +
-                        " case \"$T\" in *cpu*|*gpu*|*cpufreq*|*devfreq*) ;; *) continue;; esac; " +
-                        " S=; M=; IFS= read -r S < \"$C/cur_state\" 2>/dev/null; IFS= read -r M < \"$C/max_state\" 2>/dev/null; " +
-                        " echo \"$T $S $M\"; done; " +
-                        "echo __MALI_BLOCK__; [ -n \"$MALI_PATH\" ] && echo \"$MALI_PATH\" || echo none; " +
-                        "echo __END__; ";
+        script.append("rd() { R=; [ -r \"$1\" ] && { IFS= read -r R < \"$1\"; } 2>/dev/null; }; ");
 
-        return rootCommand(script);
+        script.append("echo __TEMP__; ");
+        if (mask.has(MetricMask.BATTERY_TEMP)) {
+            script.append("rd /sys/class/power_supply/battery/temp; echo \"$R\"; ");
+        }
+
+        script.append("echo __BAT__; ");
+        if (mask.needsBatterySysfs()) {
+            boolean needCur = mask.needsBatteryCurrent();
+            boolean needVol = mask.needsBatteryVoltage();
+            boolean needCap = mask.needsBatteryLevel();
+            script.append("CURRENT=-; VOLTAGE=-; CAPACITY=-; ")
+                    .append("for P in /sys/class/power_supply/*; do ")
+                    .append(" [ -d \"$P\" ] || continue; ")
+                    .append(" TYPE=; IFS= read -r TYPE < \"$P/type\" 2>/dev/null; ")
+                    .append(" [ \"$TYPE\" = \"Battery\" ] || continue; ");
+            if (needCur) script.append(" rd \"$P/current_now\"; [ -n \"$R\" ] && CURRENT=$R; ");
+            if (needVol) script.append(" rd \"$P/voltage_now\"; [ -n \"$R\" ] && VOLTAGE=$R; ");
+            if (needCap) script.append(" rd \"$P/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; ");
+            script.append(" break; done; ")
+                    .append("B=/sys/class/power_supply/bms; ");
+            if (needCur) script.append("[ \"$CURRENT\" = \"-\" ] && { rd \"$B/current_now\"; [ -n \"$R\" ] && CURRENT=$R; }; ");
+            if (needVol) script.append("[ \"$VOLTAGE\" = \"-\" ] && { rd \"$B/voltage_now\"; [ -n \"$R\" ] && VOLTAGE=$R; }; ");
+            if (needCap) script.append("[ \"$CAPACITY\" = \"-\" ] && { rd \"$B/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; }; ");
+            if (needCur) {
+                script.append("[ \"$CURRENT\" = \"-\" ] && { rd /sys/class/power_supply/battery/batt_current_ua_now; [ -n \"$R\" ] && CURRENT=$R; }; ")
+                        .append("[ \"$CURRENT\" = \"-\" ] && { rd /sys/class/power_supply/battery/current_avg; [ -n \"$R\" ] && CURRENT=$R; }; ");
+            }
+            script.append("echo \"$CURRENT $VOLTAGE $CAPACITY\"; ");
+        }
+
+        script.append("echo __CPU__; ");
+        if (mask.needsCpuUsage()) {
+            script.append("cat /proc/stat; ");
+        }
+
+        script.append("echo __CPU_FREQ__; ");
+        if (mask.needsCpuFrequency()) {
+            script.append("for i in ").append(CpuTopology.coreIndexList()).append("; do ")
+                    .append("F=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; V=; ")
+                    .append("rd \"$F\"; V=$R; ")
+                    .append("case \"$V\" in \"\"|*[!0-9]*) V=;; esac; ")
+                    .append("if [ -z \"$V\" ] || [ \"$V\" -le 0 ] 2>/dev/null; then ")
+                    .append(" F=/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_cur_freq; V=; ")
+                    .append(" rd \"$F\"; V=$R; ")
+                    .append(" case \"$V\" in \"\"|*[!0-9]*) V=;; esac; ")
+                    .append("fi; ")
+                    .append("if [ -z \"$V\" ] || [ \"$V\" -le 0 ] 2>/dev/null; then ")
+                    .append(" for P in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"$P\" ] || continue; ")
+                    .append("  RC=; IFS= read -r RC < \"$P/related_cpus\" 2>/dev/null; ")
+                    .append("  case \" $RC \" in *\" $i \"*) ;; *) continue;; esac; ")
+                    .append("  for N in scaling_cur_freq cpuinfo_cur_freq; do V=; rd \"$P/$N\"; V=$R; ")
+                    .append("   case \"$V\" in \"\"|*[!0-9]*) V=;; esac; ")
+                    .append("   if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; ")
+                    .append("  if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; fi; ")
+                    .append("if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then echo \"$V\"; else echo -1; fi; ")
+                    .append("done; ");
+        }
+
+        if (mask.needsGpuSysfs()) {
+            script.append("CACHED_MALI='").append(validateSysfsPath(cachedMaliPath)).append("'; ")
+                    .append("MALI_PATH=\"$CACHED_MALI\"; MALI_RETRY=0; ")
+                    .append("if [ -n \"$MALI_PATH\" ] && [ ! -d \"$MALI_PATH\" ]; then MALI_PATH=''; MALI_RETRY=1; fi; ")
+                    .append("if [ -z \"$MALI_PATH\" ] && { ")
+                    .append(searchMali ? "[ 1 = 1 ]" : "[ 1 = 0 ]")
+                    .append(" || [ \"$MALI_RETRY\" = 1 ]; }; then ")
+                    .append(" if [ -d /sys/class/misc/mali0/device ]; then MALI_PATH='/sys/class/misc/mali0/device'; ")
+                    .append(" else MALI_PATH=$(find /sys/devices/platform -maxdepth 8 -name '*.mali' -type d 2>/dev/null | head -n 1); fi; fi; ");
+        }
+
+        if (mask.needsGpuFrequency()) {
+            script.append("CACHED_FREQ='").append(validateSysfsPath(cachedGpuFreqPath)).append("'; ")
+                    .append("GPU_FREQ=-1; FOUND_FREQ='none'; ")
+                    .append("if [ -r /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq ]; then rd /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq'; ")
+                    .append("elif [ -r /sys/class/kgsl/kgsl-3d0/gpuclk ]; then rd /sys/class/kgsl/kgsl-3d0/gpuclk; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/gpuclk'; ")
+                    .append("elif [ -r /sys/class/kgsl/kgsl-3d0/clock_mhz ]; then rd /sys/class/kgsl/kgsl-3d0/clock_mhz; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/clock_mhz'; ")
+                    .append("elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then rd \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; ")
+                    .append("elif [ -n \"$MALI_PATH\" ]; then ")
+                    .append(" for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do ")
+                    .append("  if [ -r \"$F\" ]; then rd \"$F\"; GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; fi; done; ")
+                    .append(" if [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/device/clock\" ]; then rd \"$MALI_PATH/device/clock\"; GPU_FREQ=$R; FOUND_FREQ=\"$MALI_PATH/device/clock\"; ")
+                    .append(" elif [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/clock\" ]; then rd \"$MALI_PATH/clock\"; GPU_FREQ=$R; FOUND_FREQ=\"$MALI_PATH/clock\"; fi; fi; ")
+                    .append("if [ \"$FOUND_FREQ\" = 'none' ] && ").append(scanGpuTest).append("; then ")
+                    .append(" for D in /sys/class/devfreq/*; do ")
+                    .append("  [ -d \"$D\" ] || continue; N=${D##*/}; ")
+                    .append("  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; ")
+                    .append("  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); ")
+                    .append("  case \"$N\" in ").append(GpuDevfreqMatcher.shellCasePatterns()).append(") ;; *) continue;; esac; ")
+                    .append("  if [ -r \"$D/cur_freq\" ]; then rd \"$D/cur_freq\"; GPU_FREQ=$R; FOUND_FREQ=\"$D/cur_freq\"; break; fi; done; fi; ")
+                    .append("if [ \"$FOUND_FREQ\" = 'none' ] && ").append(searchMali ? "[ 1 = 1 ]" : "[ 1 = 0 ]").append("; then ")
+                    .append(" for F in $(find /sys/devices -maxdepth 8 -type f \\( -path '*/devfreq/cur_freq' -o -path '*/devfreq/*/cur_freq' \\) -print 2>/dev/null); do ")
+                    .append("  [ -r \"$F\" ] || continue; D=${F%/cur_freq}; N=${D##*/}; ")
+                    .append("  if [ \"$N\" = 'devfreq' ]; then P=${D%/devfreq}; N=${P##*/}; fi; ")
+                    .append("  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; ")
+                    .append("  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); ")
+                    .append("  case \"$N\" in *busmon*) continue;; esac; ")
+                    .append("  case \"$N\" in ").append(GpuDevfreqMatcher.shellCasePatterns()).append(") ;; *) continue;; esac; ")
+                    .append("  rd \"$F\"; GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; done; fi; ")
+                    .append("if [ \"$FOUND_FREQ\" = 'none' ]; then for F in /sys/kernel/gpu/gpu_clock /sys/kernel/ged/hal/current_freqency; do ")
+                    .append(" if [ -r \"$F\" ]; then rd \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; fi; ")
+                    .append("echo __GPU_FREQ_BLOCK__; echo $GPU_FREQ; echo $FOUND_FREQ; ");
+        } else {
+            script.append("echo __GPU_FREQ_BLOCK__; ");
+        }
+
+        if (mask.needsGpuUsage()) {
+            script.append("CACHED_LOAD='").append(validateSysfsPath(cachedGpuLoadPath)).append("'; ")
+                    .append("GPU_LOAD_CANDIDATES=''; ")
+                    .append("add_gpu_load_candidate() { F=\"$1\"; [ -r \"$F\" ] || return; rd \"$F\"; V=$R; [ -n \"$V\" ] || return; ")
+                    .append(" if [ -n \"$GPU_LOAD_CANDIDATES\" ]; then GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}\n\"; fi; ")
+                    .append(" GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}${V} ${F}\"; }; ")
+                    .append("add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage; ")
+                    .append("add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpubusy; ")
+                    .append("for F in /sys/devices/platform/soc/*/kgsl/kgsl-3d0/gpubusy; do add_gpu_load_candidate \"$F\"; done; ")
+                    .append("if [ -n \"$CACHED_LOAD\" ]; then add_gpu_load_candidate \"$CACHED_LOAD\"; fi; ")
+                    .append("if [ -n \"$MALI_PATH\" ]; then ")
+                    .append(" for F in \"$MALI_PATH\"/devfreq/load \"$MALI_PATH\"/devfreq/*/load \"$MALI_PATH\"/devfreq/utilisation \"$MALI_PATH\"/devfreq/*/utilisation \"$MALI_PATH\"/devfreq/utilization \"$MALI_PATH\"/devfreq/*/utilization \"$MALI_PATH\"/device/utilisation \"$MALI_PATH\"/device/utilization; do ")
+                    .append("  add_gpu_load_candidate \"$F\"; done; fi; ")
+                    .append("if [ -z \"$CACHED_LOAD\" ] && ").append(scanGpuTest).append("; then for D in /sys/class/devfreq/*; do ")
+                    .append(" [ -d \"$D\" ] || continue; N=${D##*/}; ")
+                    .append(" if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; ")
+                    .append(" N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); ")
+                    .append(" case \"$N\" in *busmon*) continue;; esac; ")
+                    .append(" case \"$N\" in ").append(GpuDevfreqMatcher.shellCasePatterns()).append(") ;; *) continue;; esac; ")
+                    .append(" for F in \"$D/load\" \"$D/utilisation\" \"$D/utilization\"; do add_gpu_load_candidate \"$F\"; done; done; fi; ")
+                    .append("add_gpu_load_candidate /sys/kernel/gpu/gpu_busy; add_gpu_load_candidate /sys/kernel/ged/hal/gpu_utilization; ")
+                    .append("echo __GPU_LOAD_BLOCK__; printf '%s\\n' \"$GPU_LOAD_CANDIDATES\"; ");
+        } else {
+            script.append("echo __GPU_LOAD_BLOCK__; ");
+        }
+
+        script.append("echo __THERMAL_BLOCK__; ");
+        if (mask.needsThermalSysfs()) {
+            String scanRead = " V=; IFS= read -r V < \"$Z/temp\" 2>/dev/null; echo \"$K $V $Z/temp\"; ";
+            String cacheSkip = "";
+            if (!mask.needsCpuTemp()) {
+                scanRead = " if [ \"$K\" != \"CPU\" ]; then" + scanRead + "fi; ";
+                cacheSkip = " [ \"$K\" = \"CPU\" ] && { HIT=1; continue; }; ";
+            } else if (!mask.needsGpuTemp()) {
+                scanRead = " if [ \"$K\" != \"GPU\" ]; then" + scanRead + "fi; ";
+                cacheSkip = " [ \"$K\" = \"GPU\" ] && { HIT=1; continue; }; ";
+            }
+            script.append("CACHE=/data/local/tmp/onyx_thermal_cache; ")
+                    .append("set -- /sys/class/thermal/thermal_zone*; ZONES=$#; ")
+                    .append("scan_zones() { ")
+                    .append(" : > \"$CACHE\"; echo \"$ZONES\" >> \"$CACHE\"; ")
+                    .append(" for Z in /sys/class/thermal/thermal_zone*; do ")
+                    .append("  T=; IFS= read -r T < \"$Z/type\" 2>/dev/null; ")
+                    .append("  case \"$(printf '%s' \"$T\" | tr '[:upper:]' '[:lower:]')\" in ")
+                    .append("   *cpu*) K=CPU;; *gpu*) K=GPU;; ")
+                    .append("   *kryo*|*cortex*|*big*|*little*|*cluster*) K=CPU;; ")
+                    .append("   ").append(GpuDevfreqMatcher.shellCasePatterns()).append(") K=GPU;; *) continue;; esac; ")
+                    .append("  N=${Z##*thermal_zone}; echo \"$K $N\" >> \"$CACHE\"; ")
+                    .append(scanRead)
+                    .append(" done; }; ")
+                    .append("CACHED=; [ -s \"$CACHE\" ] && { IFS= read -r CACHED < \"$CACHE\"; }; ")
+                    .append("if [ -n \"$CACHED\" ] && [ \"$CACHED\" = \"$ZONES\" ]; then ")
+                    .append(" HIT=0; while IFS= read -r K N; do ")
+                    .append("  [ -z \"$N\" ] && continue; ")
+                    .append(cacheSkip)
+                    .append("  V=; IFS= read -r V < /sys/class/thermal/thermal_zone$N/temp 2>/dev/null; ")
+                    .append("  if [ -n \"$V\" ]; then echo \"$K $V /sys/class/thermal/thermal_zone$N/temp\"; HIT=1; fi; done < \"$CACHE\"; ")
+                    .append(" [ \"$HIT\" = 0 ] && { rm -f \"$CACHE\"; scan_zones; }; ")
+                    .append("else scan_zones; fi; ");
+        }
+
+        script.append("echo __COOLING_BLOCK__; ");
+        if (mask.needsCoolingSysfs()) {
+            script.append("for C in /sys/class/thermal/cooling_device*; do ")
+                    .append(" [ -d \"$C\" ] || continue; T=; IFS= read -r T < \"$C/type\" 2>/dev/null; ")
+                    .append(" case \"$T\" in *cpu*|*gpu*|*cpufreq*|*devfreq*) ;; *) continue;; esac; ")
+                    .append(" S=; M=; IFS= read -r S < \"$C/cur_state\" 2>/dev/null; IFS= read -r M < \"$C/max_state\" 2>/dev/null; ")
+                    .append(" echo \"$T $S $M\"; done; ");
+        }
+
+        script.append("echo __MALI_BLOCK__; ");
+        if (mask.needsGpuSysfs()) {
+            script.append("[ -n \"$MALI_PATH\" ] && echo \"$MALI_PATH\" || echo none; ");
+        }
+        script.append("echo __END__; ");
+        return script.toString();
     }
 
     /** Zero-fork metrics: the root helper reads sysfs in-process. Null = use the script. */
@@ -657,14 +723,18 @@ final class MonitoringEngine {
         Sample sample = readAndroidSample(recording);
         if (sample == null) return null;
 
+        MetricMask mask = activeMask;
         RootShell helper = rootHelperShell;
         HardwarePathProfile profile = profileFor("ROOT");
         String profileSpec = profile != null ? specFor(profile) : null;
-        boolean nothingToRead = ProfiledReadSpec.EMPTY.equals(profileSpec);
+        boolean nothingToRead = profile != null
+                ? ProfiledReadSpec.EMPTY.equals(profileSpec)
+                : !mask.needsSysfsMetrics();
         String request = profile != null
                 ? "P\t" + profileSpec
                 : "M\t" + cachedGpuFreqPath + "\t" + cachedGpuLoadPath + "\t"
-                        + cachedMaliPath + "\t" + (maliSearchCompleted ? "0" : "1");
+                + cachedMaliPath + "\t" + (maliSearchCompleted ? "0" : "1")
+                + "\t" + mask.bits;
         String freqOutput = nothingToRead ? emptyProfiledReply()
                 : (helper == null ? null : helper.exec(request));
         if (freqOutput == null || !freqOutput.contains("__END__")) {
@@ -792,19 +862,13 @@ final class MonitoringEngine {
 
     private Sample readSample(boolean recording) {
         long tStart = android.os.SystemClock.elapsedRealtime();
+        MetricMask mask = activeMask;
         rootFgRefreshMs = recording ? 1000 : 1500;
-        String app = getForegroundAppRoot();
-        if (app == null) app = "Unknown";
+        String app = needsApp(recording) ? getForegroundAppRoot() : null;
+        if (app == null || app.isEmpty()) app = "Unknown";
         long tFg = android.os.SystemClock.elapsedRealtime();
-        String output = readMetricsShellRoot();
-        long tMetrics = android.os.SystemClock.elapsedRealtime();
-        if (output == null) return null;
 
-        try {
-            // Note: __APP__ is no longer in the output string, we use the 'app' variable directly
-            String tempRaw = between(output, "__TEMP__\n", "__BAT__").trim();
-            int batIndex = output.indexOf("__BAT__");
-
+        if (!mask.needsRootShellMetrics()) {
             Sample sample = new Sample();
             sample.currentMa = -1;
             sample.voltage = -1;
@@ -812,15 +876,40 @@ final class MonitoringEngine {
             sample.temperatureC = -1;
             sample.battery = -1;
             sample.timeMs = Math.max(0, android.os.SystemClock.elapsedRealtime() - startElapsedMs);
-            sample.app = app.isEmpty() ? "Unknown" : app;
+            sample.app = app;
+            java.util.Arrays.fill(sample.cpu, -1);
+            java.util.Arrays.fill(sample.cpuFreqMHz, -1);
+            sample.gpuFreqMHz = -1;
+            sample.gpuLoadPercent = -1;
+            applyCachedRootFps(sample);
+            recordRootPerf(tStart, tFg, tFg, false);
+            return sample;
+        }
+
+        String output = readMetricsShellRoot(mask);
+        long tMetrics = android.os.SystemClock.elapsedRealtime();
+        if (output == null) return null;
+
+        try {
+            Sample sample = new Sample();
+            sample.currentMa = -1;
+            sample.voltage = -1;
+            sample.power = -1;
+            sample.temperatureC = -1;
+            sample.battery = -1;
+            sample.timeMs = Math.max(0, android.os.SystemClock.elapsedRealtime() - startElapsedMs);
+            sample.app = app;
 
             applyCachedRootFps(sample);
 
-            try {
-                double rawTemp = Double.parseDouble(tempRaw.trim());
-                sample.temperatureC = rawTemp > 100 ? rawTemp / 10.0 : rawTemp;
-            } catch (Exception ignored) {
-                sample.temperatureC = -1;
+            if (mask.has(MetricMask.BATTERY_TEMP)) {
+                String tempRaw = between(output, "__TEMP__\n", "__BAT__").trim();
+                try {
+                    double rawTemp = Double.parseDouble(tempRaw);
+                    sample.temperatureC = rawTemp > 100 ? rawTemp / 10.0 : rawTemp;
+                } catch (Exception ignored) {
+                    sample.temperatureC = -1;
+                }
             }
 
             java.util.Arrays.fill(sample.cpu, -1);
@@ -828,32 +917,53 @@ final class MonitoringEngine {
             sample.gpuFreqMHz = -1;
             sample.gpuLoadPercent = -1;
 
-            if (batIndex >= 0) {
+            int batIndex = output.indexOf("__BAT__");
+            if (mask.needsBatterySysfs() && batIndex >= 0) {
                 String bat = between(output, "__BAT__\n", "__CPU__").trim();
                 SysfsBatteryValues batteryValues = parseSysfsBatteryValues(bat);
 
-                Intent powerIntent = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-                boolean unplugged = powerIntent != null && powerIntent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) == 0;
-                int status = powerIntent != null ? powerIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) : -1;
+                Intent powerIntent = context.registerReceiver(
+                        null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                boolean unplugged = powerIntent != null
+                        && powerIntent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) == 0;
+                int status = powerIntent != null
+                        ? powerIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) : -1;
 
                 sample.batteryUnplugged = unplugged;
-                sample.charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL;
-                sample.currentMa = batteryValues.hasCurrent() ? batteryCurrent.toMilliampsFromSysfs(batteryValues.currentMicroamps, unplugged) : -1;
-                sample.voltage = batteryValues.hasVoltage() ? batteryValues.voltageMicrovolts / 1000000.0 : -1;
-                sample.power = calculatePowerWatts(sample.currentMa, sample.voltage, batteryValues.hasCurrent() && batteryValues.hasVoltage());
-                sample.battery = batteryValues.batteryPercent;
+                sample.charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                        || status == BatteryManager.BATTERY_STATUS_FULL;
+                sample.currentMa = mask.needsBatteryCurrent() && batteryValues.hasCurrent()
+                        ? batteryCurrent.toMilliampsFromSysfs(batteryValues.currentMicroamps, unplugged)
+                        : -1;
+                sample.voltage = mask.needsBatteryVoltage() && batteryValues.hasVoltage()
+                        ? batteryValues.voltageMicrovolts / 1000000.0
+                        : -1;
+                sample.power = calculatePowerWatts(sample.currentMa, sample.voltage,
+                        batteryValues.hasCurrent() && batteryValues.hasVoltage());
+                sample.battery = mask.needsBatteryLevel() ? batteryValues.batteryPercent : -1;
             }
 
-            // Never report "-" just because one source failed: fill the gaps from
-            // Android's own battery API, which always works.
-            if (sample.currentMa == -1 || sample.battery == -1
-                    || sample.temperatureC == -1) {
+            // Fill only requested battery metrics that sysfs missed.
+            boolean missingBattery =
+                    (mask.needsBatteryCurrent() && sample.currentMa == -1)
+                            || (mask.needsBatteryVoltage() && sample.voltage < 0)
+                            || (mask.needsBatteryLevel() && sample.battery < 0)
+                            || (mask.has(MetricMask.BATTERY_TEMP) && sample.temperatureC < 0);
+            if (missingBattery) {
                 Sample fallback = readAndroidSample(recording);
                 if (fallback != null) {
-                    if (sample.currentMa == -1) sample.currentMa = fallback.currentMa;
-                    if (sample.voltage < 0) sample.voltage = fallback.voltage;
-                    if (sample.battery < 0) sample.battery = fallback.battery;
-                    if (sample.temperatureC < 0) sample.temperatureC = fallback.temperatureC;
+                    if (mask.needsBatteryCurrent() && sample.currentMa == -1) {
+                        sample.currentMa = fallback.currentMa;
+                    }
+                    if (mask.needsBatteryVoltage() && sample.voltage < 0) {
+                        sample.voltage = fallback.voltage;
+                    }
+                    if (mask.needsBatteryLevel() && sample.battery < 0) {
+                        sample.battery = fallback.battery;
+                    }
+                    if (mask.has(MetricMask.BATTERY_TEMP) && sample.temperatureC < 0) {
+                        sample.temperatureC = fallback.temperatureC;
+                    }
                     if (!sample.charging) sample.charging = fallback.charging;
                     sample.batteryUnplugged = fallback.batteryUnplugged;
                     sample.power = calculatePowerWatts(sample.currentMa, sample.voltage,
@@ -861,48 +971,64 @@ final class MonitoringEngine {
                 }
             }
 
-            String cpu = between(output, "__CPU__\n", "__CPU_FREQ__");
-            if (!cpu.isEmpty()) {
-                sample.cpu = parseCpu(cpu);
-            }
-
-            String cpuFreqRaw = between(output, "__CPU_FREQ__\n", "__GPU_FREQ_BLOCK__").trim();
-            parseCpuFrequencies(cpuFreqRaw, sample.cpuFreqMHz);
-
-            String gpuFreqBlock = between(output, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__").trim();
-            String[] gpuFreqParts = gpuFreqBlock.split("\\s+");
-            String gpuFreqPath = gpuFreqParts.length >= 2 ? gpuFreqParts[1] : "";
-            sample.gpuFreqMHz = parseGpuFrequencyMHz(gpuFreqBlock, gpuFreqPath);
-
-            if (!gpuFreqPath.equals("none") && !gpuFreqPath.isEmpty()) {
-                cachedGpuFreqPath = validateSysfsPath(gpuFreqPath);
-            }
-
-            String gpuLoadBlock = between(output, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__").trim();
-            String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
-            sample.gpuLoadPercent = -1;
-            cachedGpuLoadPath = "";
-
-            if (!selectedGpuLoad.isEmpty()) {
-                String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
-                String gpuLoadPath = gpuLoadParts[gpuLoadParts.length - 1];
-                String validatedPath = validateSysfsPath(gpuLoadPath);
-                if (!validatedPath.isEmpty()) {
-                    sample.gpuLoadPercent = parseGpuLoadPercent(selectedGpuLoad);
-                    cachedGpuLoadPath = validatedPath;
-                    gpuLoadEverFound = true;
+            if (mask.needsCpuUsage()) {
+                String cpu = between(output, "__CPU__\n", "__CPU_FREQ__");
+                if (!cpu.isEmpty()) {
+                    sample.cpu = parseCpu(cpu);
                 }
             }
 
-            parseThermalTemperaturesCached(between(output, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
-            applyCoolingReading(between(output, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
-
-            String maliBlock = between(output, "__MALI_BLOCK__\n", "__END__").trim();
-            if (!maliBlock.isEmpty()) {
-                cachedMaliPath = maliBlock.equals("none") ? "" : validateSysfsPath(maliBlock);
+            if (mask.needsCpuFrequency()) {
+                String cpuFreqRaw = between(output, "__CPU_FREQ__\n", "__GPU_FREQ_BLOCK__").trim();
+                parseCpuFrequencies(cpuFreqRaw, sample.cpuFreqMHz);
             }
 
-            maliSearchCompleted = true;
+            if (mask.needsGpuFrequency()) {
+                String gpuFreqBlock = between(output, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__").trim();
+                String[] gpuFreqParts = gpuFreqBlock.split("\\s+");
+                String gpuFreqPath = gpuFreqParts.length >= 2 ? gpuFreqParts[1] : "";
+                sample.gpuFreqMHz = parseGpuFrequencyMHz(gpuFreqBlock, gpuFreqPath);
+
+                if (!gpuFreqPath.equals("none") && !gpuFreqPath.isEmpty()) {
+                    cachedGpuFreqPath = validateSysfsPath(gpuFreqPath);
+                }
+            }
+
+            if (mask.needsGpuUsage()) {
+                String gpuLoadBlock = between(output, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__").trim();
+                String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
+                sample.gpuLoadPercent = -1;
+                cachedGpuLoadPath = "";
+
+                if (!selectedGpuLoad.isEmpty()) {
+                    String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
+                    String gpuLoadPath = gpuLoadParts[gpuLoadParts.length - 1];
+                    String validatedPath = validateSysfsPath(gpuLoadPath);
+                    if (!validatedPath.isEmpty()) {
+                        sample.gpuLoadPercent = parseGpuLoadPercent(selectedGpuLoad);
+                        cachedGpuLoadPath = validatedPath;
+                        gpuLoadEverFound = true;
+                    }
+                }
+            }
+
+            if (mask.needsThermalSysfs()) {
+                parseThermalTemperaturesCached(
+                        between(output, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
+            }
+            if (mask.needsCoolingSysfs()) {
+                applyCoolingReading(
+                        between(output, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
+            }
+
+            if (mask.needsGpuSysfs()) {
+                String maliBlock = between(output, "__MALI_BLOCK__\n", "__END__").trim();
+                if (!maliBlock.isEmpty()) {
+                    cachedMaliPath = maliBlock.equals("none") ? "" : validateSysfsPath(maliBlock);
+                }
+                maliSearchCompleted = true;
+            }
+
             recordRootPerf(tStart, tFg, tMetrics, false);
             return sample;
         } catch (Exception e) {
@@ -915,79 +1041,97 @@ final class MonitoringEngine {
      * into {@code sample}. Shared by the Shizuku path and the root helper path.
      */
     private void applySysfsMetrics(String freqOutput, Sample sample) {
-        String batteryBlock = between(
-                freqOutput, "__BATTERY_BLOCK__\n", "__PROC_STAT__"
-        ).trim();
-        if (!batteryBlock.isEmpty()) {
-            SysfsBatteryValues batteryValues =
-                    parseSysfsBatteryValues(batteryBlock);
-            if (batteryValues.hasCurrent()
-                    && (batteryValues.currentMicroamps != 0 || sample.currentMa < 0)) {
-                sample.currentMa = batteryCurrent.toMilliampsFromSysfs(
-                        batteryValues.currentMicroamps, sample.batteryUnplugged);
-            }
-            if (batteryValues.hasVoltage()) {
-                sample.voltage = batteryValues.voltageMicrovolts / 1000000.0;
-            }
-            if (batteryValues.batteryPercent >= 0) {
-                sample.battery = batteryValues.batteryPercent;
-            }
-            sample.power = calculatePowerWatts(
-                    sample.currentMa, sample.voltage,
-                    sample.currentMa != -1 && sample.voltage > 0);
-        }
+        MetricMask mask = activeMask;
 
-        String cpuOutput = between(
-                freqOutput, "__PROC_STAT__\n", "__CPU_FREQ__"
-        ).trim();
-        if (!cpuOutput.isEmpty()) {
-            sample.cpu = parseCpu(cpuOutput);
-        }
-
-        String cpuFreqRaw = between(freqOutput, "__CPU_FREQ__\n", "__GPU_FREQ_BLOCK__").trim();
-        parseCpuFrequencies(cpuFreqRaw, sample.cpuFreqMHz);
-
-        String gpuFreqBlock = between(
-                freqOutput, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__"
-        ).trim();
-        String[] gpuFreqParts = gpuFreqBlock.split("\\s+");
-        String gpuFreqPath = gpuFreqParts.length >= 2
-                ? gpuFreqParts[1] : "";
-        sample.gpuFreqMHz = parseGpuFrequencyMHz(
-                gpuFreqBlock, gpuFreqPath);
-        if (!gpuFreqPath.equals("none") && !gpuFreqPath.isEmpty()) {
-            cachedGpuFreqPath = validateSysfsPath(gpuFreqPath);
-        }
-
-        String gpuLoadBlock = between(
-                freqOutput, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__").trim();
-        String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
-
-        sample.gpuLoadPercent = -1;
-        cachedGpuLoadPath = "";
-
-        if (!selectedGpuLoad.isEmpty()) {
-            String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
-            String gpuLoadPath = gpuLoadParts[gpuLoadParts.length - 1];
-            String validatedPath = validateSysfsPath(gpuLoadPath);
-            if (!validatedPath.isEmpty()) {
-                sample.gpuLoadPercent = parseGpuLoadPercent(selectedGpuLoad);
-                cachedGpuLoadPath = validatedPath;
+        if (mask.needsBatterySysfs()) {
+            String batteryBlock = between(
+                    freqOutput, "__BATTERY_BLOCK__\n", "__PROC_STAT__"
+            ).trim();
+            if (!batteryBlock.isEmpty()) {
+                SysfsBatteryValues batteryValues =
+                        parseSysfsBatteryValues(batteryBlock);
+                if (mask.needsBatteryCurrent() && batteryValues.hasCurrent()
+                        && (batteryValues.currentMicroamps != 0 || sample.currentMa < 0)) {
+                    sample.currentMa = batteryCurrent.toMilliampsFromSysfs(
+                            batteryValues.currentMicroamps, sample.batteryUnplugged);
+                }
+                if (mask.needsBatteryVoltage() && batteryValues.hasVoltage()) {
+                    sample.voltage = batteryValues.voltageMicrovolts / 1000000.0;
+                }
+                if (mask.needsBatteryLevel() && batteryValues.batteryPercent >= 0) {
+                    sample.battery = batteryValues.batteryPercent;
+                }
+                sample.power = calculatePowerWatts(
+                        sample.currentMa, sample.voltage,
+                        sample.currentMa != -1 && sample.voltage > 0);
             }
         }
 
-        parseThermalTemperaturesCached(
-                between(freqOutput, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
-        applyCoolingReading(
-                between(freqOutput, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
-
-        String maliBlock = between(freqOutput, "__MALI_BLOCK__\n", "__END__").trim();
-        if (!maliBlock.isEmpty()) {
-            cachedMaliPath = maliBlock.equals("none")
-                    ? ""
-                    : validateSysfsPath(maliBlock);
+        if (mask.needsCpuUsage()) {
+            String cpuOutput = between(
+                    freqOutput, "__PROC_STAT__\n", "__CPU_FREQ__"
+            ).trim();
+            if (!cpuOutput.isEmpty()) {
+                sample.cpu = parseCpu(cpuOutput);
+            }
         }
-        maliSearchCompleted = true;
+
+        if (mask.needsCpuFrequency()) {
+            String cpuFreqRaw = between(freqOutput, "__CPU_FREQ__\n", "__GPU_FREQ_BLOCK__").trim();
+            parseCpuFrequencies(cpuFreqRaw, sample.cpuFreqMHz);
+        }
+
+        if (mask.needsGpuFrequency()) {
+            String gpuFreqBlock = between(
+                    freqOutput, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__"
+            ).trim();
+            String[] gpuFreqParts = gpuFreqBlock.split("\\s+");
+            String gpuFreqPath = gpuFreqParts.length >= 2
+                    ? gpuFreqParts[1] : "";
+            sample.gpuFreqMHz = parseGpuFrequencyMHz(
+                    gpuFreqBlock, gpuFreqPath);
+            if (!gpuFreqPath.equals("none") && !gpuFreqPath.isEmpty()) {
+                cachedGpuFreqPath = validateSysfsPath(gpuFreqPath);
+            }
+        }
+
+        if (mask.needsGpuUsage()) {
+            String gpuLoadBlock = between(
+                    freqOutput, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__").trim();
+            String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
+
+            sample.gpuLoadPercent = -1;
+            cachedGpuLoadPath = "";
+
+            if (!selectedGpuLoad.isEmpty()) {
+                String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
+                String gpuLoadPath = gpuLoadParts[gpuLoadParts.length - 1];
+                String validatedPath = validateSysfsPath(gpuLoadPath);
+                if (!validatedPath.isEmpty()) {
+                    sample.gpuLoadPercent = parseGpuLoadPercent(selectedGpuLoad);
+                    cachedGpuLoadPath = validatedPath;
+                }
+            }
+        }
+
+        if (mask.needsThermalSysfs()) {
+            parseThermalTemperaturesCached(
+                    between(freqOutput, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
+        }
+        if (mask.needsCoolingSysfs()) {
+            applyCoolingReading(
+                    between(freqOutput, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
+        }
+
+        if (mask.needsGpuSysfs()) {
+            String maliBlock = between(freqOutput, "__MALI_BLOCK__\n", "__END__").trim();
+            if (!maliBlock.isEmpty()) {
+                cachedMaliPath = maliBlock.equals("none")
+                        ? ""
+                        : validateSysfsPath(maliBlock);
+            }
+            maliSearchCompleted = true;
+        }
     }
 
     private Sample readShizukuSample(boolean recording) {
@@ -1013,15 +1157,21 @@ final class MonitoringEngine {
                 sample.gpuFreqMHz = -1;
                 sample.gpuLoadPercent = -1;
 
+                MetricMask mask = activeMask;
                 HardwarePathProfile profile = profileFor("SHIZUKU");
                 String shizukuSpec = profile != null ? specFor(profile) : null;
-                String freqOutput = profile != null
-                        ? (ProfiledReadSpec.EMPTY.equals(shizukuSpec)
-                                ? emptyProfiledReply()
-                                : service.readMetricsProfiled(shizukuSpec))
-                        : service.readMetrics(
-                                cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
-                                !maliSearchCompleted);
+                String freqOutput;
+                if (profile != null) {
+                    freqOutput = ProfiledReadSpec.EMPTY.equals(shizukuSpec)
+                            ? emptyProfiledReply()
+                            : service.readMetricsProfiled(shizukuSpec);
+                } else {
+                    freqOutput = !mask.needsSysfsMetrics()
+                            ? emptyProfiledReply()
+                            : service.readMetrics(
+                            cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
+                            !maliSearchCompleted, mask.bits);
+                }
 
                 if (freqOutput != null) {
                     applySysfsMetrics(freqOutput, sample);
@@ -1423,24 +1573,33 @@ final class MonitoringEngine {
             SensorGlitchFilter cpuFilter, SensorGlitchFilter gpuFilter) {
         if (raw == null || raw.isEmpty() || sample == null) return;
         java.util.List<Double> cpuValues = new java.util.ArrayList<>();
+        java.util.List<String> cpuZones = new java.util.ArrayList<>();
         java.util.List<Double> gpuValues = new java.util.ArrayList<>();
+        java.util.List<String> gpuZones = new java.util.ArrayList<>();
         for (String line : raw.split("\\r?\\n")) {
+            // "CPU <milliC>" (older output) or "CPU <milliC> <zone temp path>".
             String[] parts = line.trim().split("\\s+");
-            if (parts.length != 2) continue;
+            if (parts.length != 2 && parts.length != 3) continue;
             try {
                 double milliCelsius = Double.parseDouble(parts[1]);
                 if (!Double.isFinite(milliCelsius)
                         || milliCelsius <= 0 || milliCelsius > 150000) continue;
                 double celsius = milliCelsius / 1000.0;
-                if ("CPU".equals(parts[0])) cpuValues.add(celsius);
-                else if ("GPU".equals(parts[0])) gpuValues.add(celsius);
+                String zone = parts.length == 3 ? parts[2] : null;
+                if ("CPU".equals(parts[0])) {
+                    cpuValues.add(celsius);
+                    cpuZones.add(zone);
+                } else if ("GPU".equals(parts[0])) {
+                    gpuValues.add(celsius);
+                    gpuZones.add(zone);
+                }
             } catch (NumberFormatException ignored) {
             }
         }
         sample.cpuTemperatureC = cpuFilter != null
-                ? cpuFilter.pick(cpuValues) : SensorGlitchFilter.max(cpuValues);
+                ? cpuFilter.pick(cpuZones, cpuValues) : SensorGlitchFilter.max(cpuValues);
         sample.gpuTemperatureC = gpuFilter != null
-                ? gpuFilter.pick(gpuValues) : SensorGlitchFilter.max(gpuValues);
+                ? gpuFilter.pick(gpuZones, gpuValues) : SensorGlitchFilter.max(gpuValues);
     }
 
     // Add the cached version (instance method, not static)
@@ -1604,7 +1763,7 @@ final class MonitoringEngine {
         return "";
     }
 
-    private String validateSysfsPath(String path) {
+    private static String validateSysfsPath(String path) {
         if (path == null || path.isEmpty() ||
                 !path.startsWith("/sys/") ||
                 !path.matches("[A-Za-z0-9_./,-]+") ||

@@ -216,4 +216,57 @@ public class MetricMaskTest {
         assertFalse(u.has(MetricMask.CPU_USAGE));
         assertTrue(u.needsFrameData());
     }
+
+    @Test
+    public void sectionNeedsMatchIndividualFlags() {
+        MetricMask fpsRam = new MetricMask(MetricMask.FPS | MetricMask.RAM);
+        assertFalse(fpsRam.needsSysfsMetrics());
+        assertFalse(fpsRam.needsRootShellMetrics());
+
+        MetricMask batTempOnly = new MetricMask(MetricMask.BATTERY_TEMP);
+        assertFalse(batTempOnly.needsSysfsMetrics());
+        assertTrue(batTempOnly.needsRootShellMetrics());
+
+        MetricMask powerOnly = new MetricMask(MetricMask.BATTERY_POWER);
+        assertTrue(powerOnly.needsBatterySysfs());
+        assertTrue(powerOnly.needsBatteryCurrent());
+        assertTrue(powerOnly.needsBatteryVoltage());
+        assertFalse(powerOnly.needsBatteryLevel());
+
+        MetricMask cpuOnly = new MetricMask(MetricMask.CPU_USAGE);
+        assertTrue(cpuOnly.needsSysfsMetrics());
+        assertTrue(cpuOnly.needsCpuUsage());
+        assertFalse(cpuOnly.needsCpuFrequency());
+        assertFalse(cpuOnly.needsGpuSysfs());
+        assertFalse(cpuOnly.needsThermalSysfs());
+        assertFalse(cpuOnly.needsCoolingSysfs());
+    }
+
+    @Test
+    public void shizukuLegacyScriptOmitsUnmaskedSections() {
+        String script = ShizukuShellService.buildMetricsShellScript(
+                "", "", "", true, new MetricMask(MetricMask.CPU_USAGE));
+        assertTrue(script.contains("cat /proc/stat;"));
+        assertFalse(script.contains("/sys/class/power_supply"));
+        assertFalse(script.contains("scaling_cur_freq"));
+        assertFalse(script.contains("kgsl-3d0"));
+        assertFalse(script.contains("thermal_zone"));
+        assertFalse(script.contains("cooling_device"));
+        assertTrue(script.contains("echo __END__;"));
+    }
+
+    @Test
+    public void rootLegacyScriptOmitsUnmaskedSections() {
+        String script = MonitoringEngine.buildRootLegacyScript(
+                new MetricMask(MetricMask.GPU_TEMP), "", "", "", true, true);
+        assertFalse(script.contains("/sys/class/power_supply/battery/temp"));
+        assertFalse(script.contains("cat /proc/stat;"));
+        assertFalse(script.contains("scaling_cur_freq"));
+        assertFalse(script.contains("kgsl-3d0"));
+        assertTrue(script.contains("thermal_zone"));
+        assertTrue(script.contains("[ \"$K\" = \"CPU\" ]"));
+        assertFalse(script.contains("cooling_device"));
+        assertTrue(script.contains("echo __END__;"));
+    }
+
 }

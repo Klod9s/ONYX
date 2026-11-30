@@ -57,7 +57,14 @@ public final class RootMetricsHelper {
             if (line.startsWith("M\t")) {
                 String[] p = line.split("\t", -1);
                 if (p.length < 5) return "";
-                return service.readMetrics(p[1], p[2], p[3], "1".equals(p[4]));
+                int maskBits = MetricMask.ALL_BITS;
+                if (p.length >= 6 && !p[5].isEmpty()) {
+                    try {
+                        maskBits = Integer.parseInt(p[5]);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                return service.readMetrics(p[1], p[2], p[3], "1".equals(p[4]), maskBits);
             }
         } catch (Throwable ignored) {
         }
