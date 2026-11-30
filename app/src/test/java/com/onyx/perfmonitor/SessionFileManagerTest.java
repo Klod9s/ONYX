@@ -129,6 +129,43 @@ public class SessionFileManagerTest {
     }
 
     @Test
+    public void individualCsvExportPreservesExactFileContents() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String filename = "session_2026-11-27_01-02-03.csv";
+        String csv = "ONYX SESSION\\nDevice,Test phone\\nPERFORMANCE READINGS\\n"
+                + "Time,FPS,Power\\n00:00:01,60,4.2\\n";
+        try (FileWriter writer = new FileWriter(new File(folder, filename))) {
+            writer.write(csv);
+        }
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        SessionFileManager.copySessionToOutputStream(folder, filename, output);
+
+        assertEquals(csv, output.toString("UTF-8"));
+    }
+
+    @Test
+    public void individualCsvExportRejectsUnsafeAndMissingFiles() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        try {
+            SessionFileManager.copySessionToOutputStream(
+                    folder, "../outside.csv", new ByteArrayOutputStream());
+            org.junit.Assert.fail("Unsafe filename should be rejected.");
+        } catch (java.io.IOException expected) {
+            // Expected: export must stay inside the ONYX session directory.
+        }
+
+        try {
+            SessionFileManager.copySessionToOutputStream(
+                    folder, "session_2026-11-27_01-02-03.csv",
+                    new ByteArrayOutputStream());
+            org.junit.Assert.fail("Missing session should be rejected.");
+        } catch (java.io.IOException expected) {
+            // Expected: missing sessions must not produce an empty export.
+        }
+    }
+
+    @Test
     public void acceptsImportSizesAtAndBelowLimit() {
         assertTrue(SessionFileManager.isImportSizeAllowed(0));
         assertTrue(SessionFileManager.isImportSizeAllowed(1));
