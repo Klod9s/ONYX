@@ -141,8 +141,7 @@ final class SessionFileManager {
                 copyImportStream(input, dest);
             }
 
-            if (SessionData.load(dest) == null) {
-                dest.delete();
+            if (!isValidImportedSession(dest)) {
                 return new ImportResult(
                         false, "Not a valid ONYX session CSV, "
                                 + "or too large for this device");
@@ -154,19 +153,9 @@ final class SessionFileManager {
                             System.currentTimeMillis())
                     .apply();
 
-            java.util.regex.Matcher matcher = java.util.regex.Pattern
-                    .compile("(\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2})")
-                    .matcher(original);
-            if (matcher.find()) {
-                try {
-                    java.util.Date when = new java.text.SimpleDateFormat(
-                            "yyyy-MM-dd_HH-mm-ss", java.util.Locale.US)
-                            .parse(matcher.group(1));
-                    if (when != null) {
-                        dest.setLastModified(when.getTime());
-                    }
-                } catch (Exception ignored) {
-                }
+            long originalTimestamp = getOriginalSessionTimestamp(original);
+            if (originalTimestamp >= 0) {
+                dest.setLastModified(originalTimestamp);
             }
 
             return new ImportResult(true, "Session imported");
@@ -181,6 +170,36 @@ final class SessionFileManager {
                 dest.delete();
             }
             return new ImportResult(false, "Import failed: " + e.getMessage());
+        }
+    }
+
+    static boolean isValidImportedSession(File file) {
+        if (file != null && SessionData.load(file) != null) {
+            return true;
+        }
+        if (file != null) {
+            file.delete();
+        }
+        return false;
+    }
+
+    static long getOriginalSessionTimestamp(String originalFilename) {
+        if (originalFilename == null) {
+            return -1L;
+        }
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2})")
+                .matcher(originalFilename);
+        if (!matcher.find()) {
+            return -1L;
+        }
+        try {
+            java.util.Date when = new java.text.SimpleDateFormat(
+                    "yyyy-MM-dd_HH-mm-ss", java.util.Locale.US)
+                    .parse(matcher.group(1));
+            return when == null ? -1L : when.getTime();
+        } catch (java.text.ParseException ignored) {
+            return -1L;
         }
     }
 
