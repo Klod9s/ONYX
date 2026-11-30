@@ -328,4 +328,98 @@ public class FpsDetectorTest {
     }
 
 
+    private static String latencyDumpFromTimestamps(List<Long> timestamps) {
+        StringBuilder dump = new StringBuilder("10000000\\n");
+        for (long timestamp : timestamps) {
+            dump.append("0 ").append(timestamp).append(" 0\\n");
+        }
+        return dump.toString();
+    }
+
+    private static FpsDetector.Shell timestampShell(
+            java.util.function.Supplier<String> latencyDump) {
+        return shell(
+                () -> "",
+                () -> "BLAST SurfaceView com.example.game\\n",
+                layer -> latencyDump.get(),
+                () -> "");
+    }
+
+    @Test
+    public void frameCaptureExcludesPresentationTimestampsBeforeSessionStart() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        detector.beginFrameCapture(19_700_000_000L);
+
+        List<Long> timestamps = java.util.Arrays.asList(
+                19_500_000_000L,
+                19_600_000_000L,
+                19_700_000_000L,
+                19_800_000_000L,
+                19_900_000_000L);
+
+        FpsDetector.Result result = detector.detect(
+                timestampShell(() -> latencyDumpFromTimestamps(timestamps)),
+                "com.example.game");
+
+        assertTrue(result.valid());
+        assertEquals(java.util.Arrays.asList(100.0, 100.0), result.frameIntervalsMs);
+    }
+
+    @Test
+    public void frameCaptureDoesNotDuplicateIntervalsAcrossOverlappingReads() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        detector.beginFrameCapture(19_500_000_000L);
+
+        List<Long> firstRead = java.util.Arrays.asList(
+                19_500_000_000L, 19_600_000_000L,
+                19_700_000_000L, 19_800_000_000L);
+        FpsDetector.Result first = detector.detect(
+                timestampShell(() -> latencyDumpFromTimestamps(firstRead)),
+                "com.example.game");
+        assertEquals(java.util.Arrays.asList(100.0, 100.0, 100.0),
+                first.frameIntervalsMs);
+
+        clock.set(20_100_000_000L);
+        List<Long> overlappingRead = java.util.Arrays.asList(
+                19_600_000_000L, 19_700_000_000L,
+                19_800_000_000L, 19_900_000_000L);
+        FpsDetector.Result second = detector.detect(
+                timestampShell(() -> latencyDumpFromTimestamps(overlappingRead)),
+                "com.example.game");
+
+        assertTrue(second.valid());
+        assertEquals(java.util.Collections.singletonList(100.0),
+                second.frameIntervalsMs);
+    }
+
+    @Test
+    public void frameCaptureResumesAfterRollingBufferOverwritesPreviousCursor() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        detector.beginFrameCapture(19_500_000_000L);
+
+        List<Long> firstRead = java.util.Arrays.asList(
+                19_500_000_000L, 19_600_000_000L, 19_700_000_000L);
+        FpsDetector.Result first = detector.detect(
+                timestampShell(() -> latencyDumpFromTimestamps(firstRead)),
+                "com.example.game");
+        assertEquals(java.util.Arrays.asList(100.0, 100.0), first.frameIntervalsMs);
+
+        clock.set(20_200_000_000L);
+        List<Long> overwrittenRead = java.util.Arrays.asList(
+                19_900_000_000L, 20_000_000_000L, 20_100_000_000L);
+        FpsDetector.Result afterOverwrite = detector.detect(
+                timestampShell(() -> latencyDumpFromTimestamps(overwrittenRead)),
+                "com.example.game");
+
+        assertTrue(afterOverwrite.valid());
+        // The interval ending at the first surviving timestamp is unknowable;
+        // only the following intervals are added to the recording.
+        assertEquals(java.util.Arrays.asList(100.0, 100.0),
+                afterOverwrite.frameIntervalsMs);
+    }
+
+
 }
