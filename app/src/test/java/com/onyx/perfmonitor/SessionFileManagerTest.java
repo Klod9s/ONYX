@@ -247,6 +247,34 @@ public class SessionFileManagerTest {
     }
 
     @Test
+    public void individualCsvExportRejectsNullDestination() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String filename = "session_2026-11-27_01-02-03.csv";
+        try (FileWriter writer = new FileWriter(new File(folder, filename))) {
+            writer.write("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:01,60\\n");
+        }
+
+        try {
+            SessionFileManager.copySessionToOutputStream(folder, filename, null);
+            org.junit.Assert.fail("CSV export must reject a null destination.");
+        } catch (java.io.IOException expected) {
+            assertEquals("Could not open destination.", expected.getMessage());
+        }
+    }
+
+    @Test
+    public void zipExportRejectsNullDestination() throws Exception {
+        try {
+            SessionFileManager.writeSessionsZip(
+                    (java.io.OutputStream) null,
+                    temporaryFolder.getRoot(), Collections.<String>emptyList());
+            org.junit.Assert.fail("ZIP export must reject a null destination.");
+        } catch (java.io.IOException expected) {
+            assertEquals("Could not open destination.", expected.getMessage());
+        }
+    }
+
+    @Test
     public void individualCsvExportRejectsUnsafeAndMissingFiles() throws Exception {
         File folder = temporaryFolder.getRoot();
         try {
