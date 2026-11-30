@@ -21,19 +21,31 @@ public final class BatteryCurrent {
     private static final double MIN_LEARN_MA = 150;
     private static final int VOTES_NEEDED = 4;
 
-    private final SharedPreferences prefs;
-    private final boolean rawInMilliamps;
+    private SharedPreferences prefs;
+    private boolean rawInMilliamps;
 
     private final SignCalibration batteryManagerCalibration;
     private final SignCalibration sysfsCalibration;
 
     public BatteryCurrent(Context context) {
         Context appContext = context.getApplicationContext();
-        prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-
-        rawInMilliamps = Build.MANUFACTURER != null
+        SharedPreferences preferences = appContext.getSharedPreferences(
+                PREFS, Context.MODE_PRIVATE);
+        boolean manufacturerUsesMilliamps = Build.MANUFACTURER != null
                 && Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT)
                 .contains("honor");
+        initialize(preferences, manufacturerUsesMilliamps);
+    }
+
+    // Package-private injection keeps persistence behavior testable without
+    // requiring an Android runtime or adding a test-only dependency.
+    BatteryCurrent(SharedPreferences preferences, boolean rawInMilliamps) {
+        initialize(preferences, rawInMilliamps);
+    }
+
+    private void initialize(SharedPreferences preferences, boolean rawInMilliamps) {
+        this.prefs = preferences;
+        this.rawInMilliamps = rawInMilliamps;
 
         // Migrate the previous shared calibration to both sources.
         boolean legacyInverted = prefs.getBoolean("current_inverted", false);
