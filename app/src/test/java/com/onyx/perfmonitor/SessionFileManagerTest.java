@@ -218,6 +218,49 @@ public class SessionFileManagerTest {
     }
 
     @Test
+    public void invalidImportedSessionIsRejectedAndDeleted() throws Exception {
+        File invalid = new File(temporaryFolder.getRoot(), "invalid-import.csv");
+        try (FileWriter writer = new FileWriter(invalid)) {
+            writer.write("not an ONYX session");
+        }
+
+        assertFalse(SessionFileManager.isValidImportedSession(invalid));
+        assertFalse(invalid.exists());
+    }
+
+    @Test
+    public void validImportedSessionIsRetained() throws Exception {
+        File valid = new File(temporaryFolder.getRoot(), "valid-import.csv");
+        try (FileWriter writer = new FileWriter(valid)) {
+            writer.write("ONYX SESSION\\n");
+            writer.write("Device,Test device\\n");
+            writer.write("PERFORMANCE READINGS\\n");
+            writer.write("Time,Unused,FPS\\n");
+            writer.write("00:00:01,,60\\n");
+        }
+
+        assertTrue(SessionFileManager.isValidImportedSession(valid));
+        assertTrue(valid.isFile());
+    }
+
+    @Test
+    public void originalImportTimestampIsExtractedStrictlyFromFilename() throws Exception {
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat(
+                "yyyy-MM-dd_HH-mm-ss", java.util.Locale.US);
+        long expected = format.parse("2026-11-27_01-02-03").getTime();
+
+        assertEquals(expected, SessionFileManager.getOriginalSessionTimestamp(
+                "backup_session_2026-11-27_01-02-03.csv"));
+        assertEquals(-1L,
+                SessionFileManager.getOriginalSessionTimestamp("backup.csv"));
+        assertEquals(-1L,
+                SessionFileManager.getOriginalSessionTimestamp(null));
+        assertEquals(-1L,
+                SessionFileManager.getOriginalSessionTimestamp(
+                        "backup_2026-99-99_25-61-61.csv"));
+    }
+
+    @Test
     public void acceptsImportSizesAtAndBelowLimit() {
         assertTrue(SessionFileManager.isImportSizeAllowed(0));
         assertTrue(SessionFileManager.isImportSizeAllowed(1));
