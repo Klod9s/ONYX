@@ -52,23 +52,52 @@ final class ProfiledReadSpec {
     }
 
     static String encode(HardwarePathProfile profile) {
+        return encode(profile, MetricMask.ALL);
+    }
+
+    /**
+     * Same as {@link #encode(HardwarePathProfile)} but leaves out the nodes of
+     * metrics nobody needs right now. The profile itself is untouched: a
+     * disabled metric keeps its probed paths and is simply not read.
+     */
+    static String encode(HardwarePathProfile profile, MetricMask mask) {
         List<String> tokens = new ArrayList<>();
-        if (profile.has(HardwarePathProfile.CPU_USAGE)) tokens.add("CS");
-        for (HardwarePathProfile.Entry e : profile.entries(HardwarePathProfile.CPU_FREQUENCY)) {
-            if (e.slot >= 0 && e.slot < CpuTopology.MAX_CORES && ProbePaths.isSafe(e.path)) {
-                tokens.add("CF" + e.slot + ":" + e.path);
+        if (mask.has(MetricMask.CPU_USAGE) && profile.has(HardwarePathProfile.CPU_USAGE)) {
+            tokens.add("CS");
+        }
+        if (mask.has(MetricMask.CPU_FREQUENCY)) {
+            for (HardwarePathProfile.Entry e : profile.entries(HardwarePathProfile.CPU_FREQUENCY)) {
+                if (e.slot >= 0 && e.slot < CpuTopology.MAX_CORES && ProbePaths.isSafe(e.path)) {
+                    tokens.add("CF" + e.slot + ":" + e.path);
+                }
             }
         }
-        addAll(tokens, "GF", profile.entries(HardwarePathProfile.GPU_FREQUENCY));
-        addAll(tokens, "GL", profile.entries(HardwarePathProfile.GPU_LOAD));
-        addAll(tokens, "CT", profile.entries(HardwarePathProfile.CPU_TEMPERATURE));
-        addAll(tokens, "GT", profile.entries(HardwarePathProfile.GPU_TEMPERATURE));
-        addAll(tokens, "BC", profile.entries(HardwarePathProfile.POWER_CURRENT));
-        addAll(tokens, "BV", profile.entries(HardwarePathProfile.POWER_VOLTAGE));
-        addAll(tokens, "BP", profile.entries(HardwarePathProfile.POWER_CAPACITY));
-        for (HardwarePathProfile.Entry e : profile.entries(HardwarePathProfile.THERMAL_COOLING)) {
-            if (ProbePaths.isSafe(e.path)) {
-                tokens.add("CD:" + sanitizeType(e.label) + ":" + e.path);
+        if (mask.has(MetricMask.GPU_FREQUENCY)) {
+            addAll(tokens, "GF", profile.entries(HardwarePathProfile.GPU_FREQUENCY));
+        }
+        if (mask.has(MetricMask.GPU_USAGE)) {
+            addAll(tokens, "GL", profile.entries(HardwarePathProfile.GPU_LOAD));
+        }
+        if (mask.has(MetricMask.CPU_TEMP)) {
+            addAll(tokens, "CT", profile.entries(HardwarePathProfile.CPU_TEMPERATURE));
+        }
+        if (mask.has(MetricMask.GPU_TEMP)) {
+            addAll(tokens, "GT", profile.entries(HardwarePathProfile.GPU_TEMPERATURE));
+        }
+        if (mask.needsBatteryCurrent()) {
+            addAll(tokens, "BC", profile.entries(HardwarePathProfile.POWER_CURRENT));
+        }
+        if (mask.needsBatteryVoltage()) {
+            addAll(tokens, "BV", profile.entries(HardwarePathProfile.POWER_VOLTAGE));
+        }
+        if (mask.needsBatteryLevel()) {
+            addAll(tokens, "BP", profile.entries(HardwarePathProfile.POWER_CAPACITY));
+        }
+        if (mask.has(MetricMask.THERMAL)) {
+            for (HardwarePathProfile.Entry e : profile.entries(HardwarePathProfile.THERMAL_COOLING)) {
+                if (ProbePaths.isSafe(e.path)) {
+                    tokens.add("CD:" + sanitizeType(e.label) + ":" + e.path);
+                }
             }
         }
         if (tokens.isEmpty()) return EMPTY;

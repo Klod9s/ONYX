@@ -1,0 +1,159 @@
+package com.onyx.perfmonitor;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/**
+ * The set of metrics that something (Monitor page, floating overlay, active
+ * recording) actually needs right now. The engine reads only these.
+ *
+ * The hardware path profile is never edited by this: probing still only removes
+ * unusable paths. The mask is applied at read time, so turning a metric back
+ * on needs no re-scan.
+ */
+final class MetricMask {
+    static final int FPS = 1;
+    static final int FRAME_PACING = 1 << 1;   // frame-time graph, intervals, stutters
+    static final int BATTERY_LEVEL = 1 << 2;
+    static final int BATTERY_CURRENT = 1 << 3;
+    static final int BATTERY_VOLTAGE = 1 << 4;
+    static final int BATTERY_POWER = 1 << 5;  // needs current + voltage
+    static final int BATTERY_DRAIN = 1 << 6;  // needs level
+    static final int BATTERY_TEMP = 1 << 7;
+    static final int CPU_USAGE = 1 << 8;
+    static final int CPU_TEMP = 1 << 9;
+    static final int CPU_FREQUENCY = 1 << 10;
+    static final int GPU_USAGE = 1 << 11;
+    static final int GPU_TEMP = 1 << 12;
+    static final int GPU_FREQUENCY = 1 << 13;
+    static final int RAM = 1 << 14;
+    static final int THERMAL = 1 << 15;       // thermal status + cooling devices
+
+    static final int ALL_BITS = (1 << 16) - 1;
+
+    static final MetricMask ALL = new MetricMask(ALL_BITS);
+    static final MetricMask NONE = new MetricMask(0);
+
+    final int bits;
+
+    MetricMask(int bits) {
+        this.bits = bits & ALL_BITS;
+    }
+
+    boolean has(int flag) {
+        return (bits & flag) != 0;
+    }
+
+    MetricMask or(MetricMask other) {
+        return other == null ? this : new MetricMask(bits | other.bits);
+    }
+
+    // ---- derived needs (what a source has to read to serve the flags) ----
+
+    boolean needsFrameData() {
+        return has(FPS | FRAME_PACING);
+    }
+
+    boolean needsBatteryCurrent() {
+        return has(BATTERY_CURRENT | BATTERY_POWER);
+    }
+
+    boolean needsBatteryVoltage() {
+        return has(BATTERY_VOLTAGE | BATTERY_POWER);
+    }
+
+    boolean needsBatteryLevel() {
+        return has(BATTERY_LEVEL | BATTERY_DRAIN);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof MetricMask && ((MetricMask) o).bits == bits;
+    }
+
+    @Override
+    public int hashCode() {
+        return bits;
+    }
+
+    // ---- building from settings ----
+
+    /** What the "data collection" settings allow. Used for the Monitor page and recording. */
+    static MetricMask fromCollectionSettings(Context context) {
+        int b = 0;
+        if (SessionDataPreferences.metricEnabledForSettings(context,
+                SessionDataPreferences.FPS_VALUE, SessionDataPreferences.FPS)) b |= FPS;
+        if (SessionDataPreferences.framePacingEnabled(context)) b |= FRAME_PACING;
+        b |= flag(context, SessionDataPreferences.BATTERY_LEVEL,
+                SessionDataPreferences.BATTERY, BATTERY_LEVEL);
+        b |= flag(context, SessionDataPreferences.BATTERY_CURRENT,
+                SessionDataPreferences.BATTERY, BATTERY_CURRENT);
+        b |= flag(context, SessionDataPreferences.BATTERY_VOLTAGE,
+                SessionDataPreferences.BATTERY, BATTERY_VOLTAGE);
+        b |= flag(context, SessionDataPreferences.BATTERY_POWER,
+                SessionDataPreferences.BATTERY, BATTERY_POWER);
+        b |= flag(context, SessionDataPreferences.BATTERY_DRAIN,
+                SessionDataPreferences.BATTERY, BATTERY_DRAIN);
+        b |= flag(context, SessionDataPreferences.BATTERY_TEMP,
+                SessionDataPreferences.BATTERY, BATTERY_TEMP);
+        b |= flag(context, SessionDataPreferences.CPU_USAGE,
+                SessionDataPreferences.CPU, CPU_USAGE);
+        b |= flag(context, SessionDataPreferences.CPU_TEMP,
+                SessionDataPreferences.CPU, CPU_TEMP);
+        b |= flag(context, SessionDataPreferences.CPU_FREQUENCY,
+                SessionDataPreferences.CPU, CPU_FREQUENCY);
+        b |= flag(context, SessionDataPreferences.GPU_USAGE,
+                SessionDataPreferences.GPU, GPU_USAGE);
+        b |= flag(context, SessionDataPreferences.GPU_TEMP,
+                SessionDataPreferences.GPU, GPU_TEMP);
+        b |= flag(context, SessionDataPreferences.GPU_FREQUENCY,
+                SessionDataPreferences.GPU, GPU_FREQUENCY);
+        b |= flag(context, SessionDataPreferences.RAM_USAGE,
+                SessionDataPreferences.RAM, RAM);
+        if (thermalSettingOn(context)) b |= THERMAL;
+        return new MetricMask(b);
+    }
+
+    /** What the floating overlay currently draws. */
+    static MetricMask fromOverlaySettings(Context context) {
+        SharedPreferences p = context.getSharedPreferences(
+                "overlay_settings", Context.MODE_PRIVATE);
+        int b = 0;
+        if (p.getBoolean("show_fps", true)) b |= FPS;
+        if (p.getBoolean("show_frame_time_graph", true)) b |= FRAME_PACING;
+        // Battery temp and the thermal-status flame that sits beside it.
+        if (p.getBoolean("show_temperature", true)) b |= BATTERY_TEMP | THERMAL;
+        if (p.getBoolean("show_cpu", true)) b |= CPU_USAGE;
+        if (p.getBoolean("show_gpu", true)) b |= GPU_USAGE;
+        if (p.getBoolean("show_ram", true)) b |= RAM;
+        return new MetricMask(b);
+    }
+
+    /**
+     * Union of every consumer that is active. The live Monitor page (app in the
+     * foreground, Monitor tab selected) always reads everything. Recording
+     * follows the collection settings; the overlay follows its own show_* toggles.
+     */
+    static MetricMask resolve(Context context, boolean monitorVisible,
+                              boolean recording, boolean overlayActive) {
+        if (monitorVisible) return ALL;
+        MetricMask mask = NONE;
+        if (recording) mask = mask.or(fromCollectionSettings(context));
+        if (overlayActive) mask = mask.or(fromOverlaySettings(context));
+        return mask;
+    }
+
+    static boolean overlayActive(Context context) {
+        return context.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE)
+                .getBoolean("overlay_enabled", false);
+    }
+
+    private static boolean thermalSettingOn(Context context) {
+        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .getBoolean("show_thermal_throttling", true);
+    }
+
+    private static int flag(Context context, String key, String legacy, int bit) {
+        return SessionDataPreferences.metricEnabledForSettings(context, key, legacy) ? bit : 0;
+    }
+}

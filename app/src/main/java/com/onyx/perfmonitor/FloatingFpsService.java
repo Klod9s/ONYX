@@ -119,7 +119,9 @@ public class FloatingFpsService extends Service {
                     try {
                         boolean recording =
                                 sessionPrefs.getBoolean("recording", false);
-                        Sample sample = monitoringEngine.sample(recording);
+                        MetricMask mask = MetricMask.resolve(
+                                FloatingFpsService.this, false, recording, true);
+                        Sample sample = monitoringEngine.sample(recording, mask);
                         if (sample != null) {
                             overlayMetricsStore.publish(
                                     sample.fps,
