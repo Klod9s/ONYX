@@ -58,9 +58,29 @@ final class RootPathReader implements PathReader {
     }
 
     @Override
+    public List<String> findDeepGpuDirs() {
+        List<String> out = exec(
+                "find /sys/devices -maxdepth 9 -type d "
+                        + "\\( -name devfreq -o -name '*.mali' \\) 2>/dev/null");
+        if (out == null) return null;
+        List<String> dirs = new ArrayList<>();
+        for (String line : out) {
+            String path = line.trim();
+            if (path.startsWith("/sys/devices/") && ProbePaths.isSafe(path)) {
+                dirs.add(path);
+            }
+        }
+        return dirs;
+    }
+
+    @Override
     public List<String> list(String dir) {
         if (!ProbePaths.isSafe(dir)) return Collections.emptyList();
-        List<String> out = exec("D='" + dir + "'; if [ -d \"$D\" ]; then ls -1 -- \"$D\" 2>/dev/null; fi");
+        List<String> out = exec("D='" + dir + "'; "
+                + "if [ -d \"$D\" ]; then "
+                + "for F in \"$D\"/*; do "
+                + "[ -e \"$F\" ] || [ -L \"$F\" ] || continue; "
+                + "echo \"${F##*/}\"; done; fi");
         if (out == null) return Collections.emptyList();
         List<String> names = new ArrayList<>();
         for (String line : out) {

@@ -114,7 +114,10 @@ public class FloatingFpsService extends Service {
                         boolean recording =
                                 sessionPrefs.getBoolean("recording", false);
                         MetricMask mask = MetricMask.resolve(
-                                FloatingFpsService.this, false, recording, true);
+                                FloatingFpsService.this,
+                                OverlayMetricsStore.isMonitorVisible(),
+                                recording,
+                                true);
                         Sample sample = monitoringEngine.sample(recording, mask);
                         if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())) {
                             handler.post(() -> {
@@ -150,6 +153,8 @@ public class FloatingFpsService extends Service {
                                         sample,
                                         monitoringEngine.getMonitoringMode());
                             }
+                            OverlayMetricsStore.publishSample(
+                                    sample, monitoringEngine.getMonitoringMode());
                         }
                     } catch (RuntimeException ignored) {
                         // Keep the sampling loop alive after an individual failure.
@@ -1658,6 +1663,7 @@ public class FloatingFpsService extends Service {
 
     private void stopBackgroundSampling() {
         backgroundSamplingEnabled = false;
+        OverlayMetricsStore.publishSample(null, null);
         tickGeneration++;
         overlayPrefs.edit().putBoolean("overlay_engine_active", false).apply();
         handler.removeCallbacks(backgroundSampleTick);
@@ -1743,6 +1749,7 @@ public class FloatingFpsService extends Service {
         serviceDestroyed = true;
         attached = false;
         backgroundSamplingEnabled = false;
+        OverlayMetricsStore.publishSample(null, null);
         handler.removeCallbacksAndMessages(null);
         // Drain queued recorder finalization and any in-flight sample safely.
         samplingExecutor.shutdown();

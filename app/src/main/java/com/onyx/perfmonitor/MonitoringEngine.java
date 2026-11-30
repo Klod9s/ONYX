@@ -338,6 +338,7 @@ final class MonitoringEngine {
     Sample sample(boolean recording, MetricMask mask) {
         if (mask == null) mask = MetricMask.ALL;
         activeMask = mask;
+        fpsDetector.setLivePacingEnabled(mask.has(MetricMask.FRAME_PACING));
         if (frameCaptureStopRequested) {
             fpsDetector.endFrameCapture();
             frameCaptureStopRequested = false;

@@ -48,6 +48,10 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     private final Context context;
     private final Host host;
     private final List<SessionItem> items = new ArrayList<>();
+    private final SimpleDateFormat cardDateFormat =
+            new SimpleDateFormat("MMM dd, yyyy", Locale.getDefault());
+    private final SimpleDateFormat cardTimeFormat =
+            new SimpleDateFormat("hh:mm a", Locale.getDefault());
 
     private static final Object STATS_CHANGED = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -365,10 +369,8 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         }
 
         Date when = new Date(item.sessionTimeMs);
-        String d = new SimpleDateFormat("MMM dd, yyyy",
-                Locale.getDefault()).format(when);
-        String t = new SimpleDateFormat("hh:mm a",
-                Locale.getDefault()).format(when);
+        String d = cardDateFormat.format(when);
+        String t = cardTimeFormat.format(when);
 
         SpannableStringBuilder line = new SpannableStringBuilder(d + "  ·  " + t);
         line.setSpan(new ForegroundColorSpan(accent),

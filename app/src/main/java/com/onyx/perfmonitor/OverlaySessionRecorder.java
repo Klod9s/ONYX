@@ -143,7 +143,11 @@ final class OverlaySessionRecorder {
         }
     }
 
-    synchronized void finish() {
+    synchronized boolean finish() {
+        return finishInto(context.getFilesDir());
+    }
+
+    synchronized boolean finishInto(File filesDir) {
         closeRowStream();
         prefs.edit().putBoolean("recording", false).apply();
         long startWall = prefs.getLong("start_wall_ms",
@@ -174,37 +178,63 @@ final class OverlaySessionRecorder {
         if (!rows.exists() || rows.length()
                 <= HEADER.getBytes(StandardCharsets.UTF_8).length) {
             rows.delete();
-            return;
+            return false;
         }
 
         String stamp = new SimpleDateFormat(
                 "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date(startWall));
-        String fileName = "session_" + stamp + ".csv";
-        File destination = new File(context.getFilesDir(), fileName);
-        int suffix = 1;
-        while (destination.exists()) {
-            fileName = "session_" + stamp + "_" + suffix++ + ".csv";
-            destination = new File(context.getFilesDir(), fileName);
-        }
-
+        String baseName = "session_" + stamp;
         String device = deviceName();
-        try (FileOutputStream out = new FileOutputStream(destination, false)) {
-            String meta = "SESSION INFO\nDevice,\"" +
-                    device.replace("\"", "\"\"") + "\"\n" +
-                    "Android," + Build.VERSION.RELEASE + "\n" +
-                    "Mode," + prefs.getString("mode", "ANDROID") + "\n" +
-                    "Summary\n\"" + summary.replace("\"", "\"\"") +
-                    "\"\n\nPERFORMANCE READINGS\n";
-            out.write(meta.getBytes(StandardCharsets.UTF_8));
-            try (FileInputStream in = new FileInputStream(rows)) {
-                byte[] buffer = new byte[8192];
-                int count;
-                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+        String meta = "SESSION INFO\nDevice,\"" +
+                device.replace("\"", "\"\"") + "\"\n" +
+                "Android," + Build.VERSION.RELEASE + "\n" +
+                "Mode," + prefs.getString("mode", "ANDROID") + "\n" +
+                "Summary\n\"" + summary.replace("\"", "\"\"") +
+                "\"\n\nPERFORMANCE READINGS\n";
+        return finalizeRowsFile(rows, filesDir, baseName, meta);
+    }
+
+    static boolean finalizeRowsFile(File rows, File filesDir, String baseName, String meta) {
+        File destination = null;
+        File staging = null;
+        try {
+            if (filesDir == null) {
+                throw new java.io.IOException("Session directory unavailable.");
             }
-        } catch (Exception ignored) {
-            destination.delete();
-        } finally {
+            destination = new File(filesDir, baseName + ".csv");
+            int suffix = 1;
+            while (!destination.createNewFile()) {
+                if (!destination.exists() || suffix > 999999) {
+                    throw new java.io.IOException("Could not reserve session filename.");
+                }
+                destination = new File(filesDir, baseName + "-" + suffix++ + ".csv");
+            }
+
+            staging = new File(filesDir, destination.getName() + ".tmp");
+            try (BufferedOutputStream out = new BufferedOutputStream(
+                    new FileOutputStream(staging, false), 8192)) {
+                out.write(meta.getBytes(StandardCharsets.UTF_8));
+                try (FileInputStream in = new FileInputStream(rows)) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                }
+                out.flush();
+            }
+
+            if (destination.exists() && !destination.delete()) {
+                throw new java.io.IOException("Could not replace reserved destination.");
+            }
+            if (!staging.renameTo(destination)) {
+                throw new java.io.IOException("Could not finalize session file.");
+            }
+            staging = null;
             rows.delete();
+            return true;
+        } catch (Exception ignored) {
+            if (staging != null) staging.delete();
+            if (destination != null && destination.length() == 0) destination.delete();
+            return false;
         }
     }
 

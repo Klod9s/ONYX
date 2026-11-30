@@ -274,6 +274,21 @@ final class SensorCandidateRegistry {
 
     /** Breadth-first, depth- and listing-limited walk of /sys/devices. */
     private void walkDevices(List<String> devfreqParents, List<String> maliDirs) {
+        List<String> fast = reader.findDeepGpuDirs();
+        if (fast != null) {
+            for (String path : fast) {
+                int slash = path.lastIndexOf('/');
+                if (slash <= 0) continue;
+                String dir = path.substring(0, slash);
+                String name = path.substring(slash + 1);
+                if (name.equals("devfreq")) {
+                    devfreqParents.add(dir);
+                } else if (name.endsWith(".mali") && dir.startsWith("/sys/devices/platform")) {
+                    maliDirs.add(path);
+                }
+            }
+            return;
+        }
         ArrayDeque<String> paths = new ArrayDeque<>();
         ArrayDeque<Integer> depths = new ArrayDeque<>();
         paths.add(DEVICES_ROOT);

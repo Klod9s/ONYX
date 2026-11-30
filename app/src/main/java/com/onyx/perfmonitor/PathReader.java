@@ -41,6 +41,15 @@ interface PathReader {
     /** Names inside a directory, or an empty list when it cannot be listed. */
     List<String> list(String dir);
 
+    /**
+     * Optional fast-path to locate devfreq and *.mali directories under
+     * /sys/devices in one command instead of thousands of list() calls.
+     * Returning null falls back to the standard BFS walk via list().
+     */
+    default List<String> findDeepGpuDirs() {
+        return null;
+    }
+
     /** How many reads the scanner may run at the same time. */
     int maxConcurrency();
 

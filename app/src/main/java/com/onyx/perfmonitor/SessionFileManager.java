@@ -303,9 +303,10 @@ final class SessionFileManager {
             throw new java.io.IOException("Could not open destination.");
         }
         int count = 0;
+        byte[] buffer = new byte[64 * 1024];
         try (java.util.zip.ZipOutputStream zip =
-                     new java.util.zip.ZipOutputStream(output)) {
-            byte[] buffer = new byte[8192];
+                     new java.util.zip.ZipOutputStream(
+                             new java.io.BufferedOutputStream(output, 64 * 1024))) {
             for (String name : names) {
                 File file = resolveSessionFile(filesDir, name);
                 if (!file.isFile()) {
@@ -313,8 +314,9 @@ final class SessionFileManager {
                 }
 
                 zip.putNextEntry(new java.util.zip.ZipEntry(name));
-                try (java.io.FileInputStream input =
-                             new java.io.FileInputStream(file)) {
+                try (java.io.InputStream input =
+                             new java.io.BufferedInputStream(
+                                     new java.io.FileInputStream(file), 64 * 1024)) {
                     int length;
                     while ((length = input.read(buffer)) != -1) {
                         zip.write(buffer, 0, length);

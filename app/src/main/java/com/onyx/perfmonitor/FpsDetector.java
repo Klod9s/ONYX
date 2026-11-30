@@ -207,6 +207,8 @@ public class FpsDetector {
 
     private volatile double maxDisplayFps = 0;
     public void setMaxDisplayFps(double hz) { maxDisplayFps = hz; }
+    private volatile boolean livePacingEnabled = true;
+    public void setLivePacingEnabled(boolean enabled) { livePacingEnabled = enabled; }
 
     public synchronized void reset() {
         boolean sessionBaselineNotYetEstablished =
@@ -700,19 +702,24 @@ public class FpsDetector {
 
 // Use the same median/refresh-period calculator as session analysis so
         // live and recorded frame-pacing thresholds cannot drift apart.
-        List<Double> frameTimes = new ArrayList<>();
-        List<Double> refreshPeriods = new ArrayList<>();
-        for (int i = 1; i < windowPresents.size(); i++) {
-            double intervalMs = (windowPresents.get(i) - windowPresents.get(i - 1))
-                    / 1_000_000.0;
-            frameTimes.add(intervalMs);
-            refreshPeriods.add(refreshPeriodMs);
+        double averageFrameTime = -1;
+        double standardDeviation = -1;
+        int stutterCount = -1;
+        if (livePacingEnabled) {
+            List<Double> frameTimes = new ArrayList<>(windowPresents.size() - 1);
+            List<Double> refreshPeriods = new ArrayList<>(windowPresents.size() - 1);
+            for (int i = 1; i < windowPresents.size(); i++) {
+                double intervalMs = (windowPresents.get(i) - windowPresents.get(i - 1))
+                        / 1_000_000.0;
+                frameTimes.add(intervalMs);
+                refreshPeriods.add(refreshPeriodMs);
+            }
+            FramePacingSummaryCalculator.Result livePacing =
+                    FramePacingSummaryCalculator.calculate(frameTimes, refreshPeriods);
+            averageFrameTime = livePacing.averageFrameTimeMs;
+            standardDeviation = livePacing.standardDeviationMs;
+            stutterCount = livePacing.hitchCount;
         }
-        FramePacingSummaryCalculator.Result livePacing =
-                FramePacingSummaryCalculator.calculate(frameTimes, refreshPeriods);
-        double averageFrameTime = livePacing.averageFrameTimeMs;
-        double standardDeviation = livePacing.standardDeviationMs;
-        int stutterCount = livePacing.hitchCount;
 
         return new Result(
                 shownFps,

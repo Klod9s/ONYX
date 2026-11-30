@@ -116,6 +116,36 @@ final class SamplingController {
         }
     };
 
+    private final Runnable overlayMirror = new Runnable() {
+        @Override
+        public void run() {
+            if (!shouldMirrorOverlay()) return;
+            Sample latest = OverlayMetricsStore.readSample();
+            String mode = OverlayMetricsStore.readMode();
+            activity.cachedMonitoringMode = mode;
+            activity.setStatus(mode + " · RECORDING", false);
+            if (latest != null) {
+                activity.render(latest);
+            }
+            activity.handler.postDelayed(this, 500L);
+        }
+    };
+
+    private boolean shouldMirrorOverlay() {
+        return activity.isOverlaySession()
+                && activity.isAppForeground
+                && activity.selectedTab == 0;
+    }
+
+    private void syncMonitorMirror() {
+        boolean visible = activity.isAppForeground && activity.selectedTab == 0;
+        OverlayMetricsStore.setMonitorVisible(visible);
+        activity.handler.removeCallbacks(overlayMirror);
+        if (shouldMirrorOverlay()) {
+            overlayMirror.run();
+        }
+    }
+
     SamplingController(MainActivity activity) {
         this.activity = activity;
     }
@@ -139,6 +169,7 @@ final class SamplingController {
     }
 
     void onMonitorTabChanged() {
+        syncMonitorMirror();
         activity.handler.removeCallbacks(sampler);
         if (isNeeded()) {
             wake();
@@ -168,6 +199,7 @@ final class SamplingController {
     }
 
     void wake() {
+        syncMonitorMirror();
         activity.handler.removeCallbacks(sampler);
         if (isNeeded()) {
             sampler.run();
@@ -178,5 +210,7 @@ final class SamplingController {
 
     void stop() {
         activity.handler.removeCallbacks(sampler);
+        activity.handler.removeCallbacks(overlayMirror);
+        OverlayMetricsStore.setMonitorVisible(false);
     }
 }

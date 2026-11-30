@@ -14,6 +14,9 @@ import java.util.Locale;
 public final class OverlayMetricsStore {
 
     private static volatile String[] latestSnapshot = emptySnapshot();
+    private static volatile Sample latestSample;
+    private static volatile String latestMode = "ANDROID";
+    private static volatile boolean monitorVisible;
 
     private final String[] lastPublished = new String[7];
     private int lastThermalStatus = Integer.MIN_VALUE;
@@ -46,6 +49,26 @@ public final class OverlayMetricsStore {
     /** Returns a mutable copy of the latest published overlay values. */
     public static String[] read() {
         return latestSnapshot.clone();
+    }
+    static void publishSample(Sample sample, String mode) {
+        latestSample = sample;
+        if (mode != null && !mode.isEmpty()) latestMode = mode;
+    }
+
+    static Sample readSample() {
+        return latestSample;
+    }
+
+    static String readMode() {
+        return latestMode;
+    }
+
+    static void setMonitorVisible(boolean visible) {
+        monitorVisible = visible;
+    }
+
+    static boolean isMonitorVisible() {
+        return monitorVisible;
     }
 
     public void publish(
