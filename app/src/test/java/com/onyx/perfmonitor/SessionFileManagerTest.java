@@ -235,8 +235,9 @@ public class SessionFileManagerTest {
             writer.write("ONYX SESSION" + (char) 10);
             writer.write("Device,Test device" + (char) 10);
             writer.write("PERFORMANCE READINGS" + (char) 10);
-            writer.write("Time,Unused,FPS" + (char) 10);
-            writer.write("00:00:01,,60" + (char) 10);
+            writer.write("Time,Unused,FPS,Current,Voltage,Power,Battery,Temperature"
+                    + (char) 10);
+            writer.write("00:00:01,,60,,,,," + (char) 10);
         }
 
         assertTrue(SessionFileManager.isValidImportedSession(valid));
