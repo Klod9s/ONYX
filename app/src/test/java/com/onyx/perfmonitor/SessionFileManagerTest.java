@@ -69,10 +69,10 @@ public class SessionFileManagerTest {
             throws Exception {
         File file = new File(folder, name);
         try (FileWriter writer = new FileWriter(file)) {
-            writer.write("SESSION INFO\\n");
-            writer.write("Device," + device + "\\n");
-            writer.write("Android,16\\n");
-            writer.write("Mode,ROOT\\n");
+            writer.write("SESSION INFO\n");
+            writer.write("Device," + device + "\n");
+            writer.write("Android,16\n");
+            writer.write("Mode,ROOT\n");
         }
         return file;
     }
