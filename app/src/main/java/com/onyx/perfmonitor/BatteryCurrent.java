@@ -28,20 +28,21 @@ public final class BatteryCurrent {
     private final SignCalibration sysfsCalibration;
 
     public BatteryCurrent(Context context) {
-        Context appContext = context.getApplicationContext();
-        prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this(getPreferences(context), manufacturerUsesMilliamps());
+    }
 
-        rawInMilliamps = Build.MANUFACTURER != null
-                && Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT)
-                .contains("honor");
+    // Package-private injection keeps persistence behavior testable without
+    // requiring an Android runtime or adding a test-only dependency.
+    BatteryCurrent(SharedPreferences preferences, boolean rawInMilliamps) {
+        prefs = preferences;
+        this.rawInMilliamps = rawInMilliamps;
 
         // Migrate the previous shared calibration to both sources.
         boolean legacyInverted = prefs.getBoolean("current_inverted", false);
 
         boolean hasBatteryManagerCalibration =
                 prefs.contains(KEY_BATTERY_MANAGER_INVERTED);
-        boolean hasSysfsCalibration =
-                prefs.contains(KEY_SYSFS_INVERTED);
+        boolean hasSysfsCalibration = prefs.contains(KEY_SYSFS_INVERTED);
 
         boolean batteryManagerInverted = prefs.getBoolean(
                 KEY_BATTERY_MANAGER_INVERTED, legacyInverted);
@@ -57,6 +58,17 @@ public final class BatteryCurrent {
                     .putBoolean(KEY_SYSFS_INVERTED, sysfsInverted)
                     .apply();
         }
+    }
+
+    private static SharedPreferences getPreferences(Context context) {
+        Context appContext = context.getApplicationContext();
+        return appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static boolean manufacturerUsesMilliamps() {
+        return Build.MANUFACTURER != null
+                && Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT)
+                .contains("honor");
     }
 
     /** raw = BATTERY_PROPERTY_CURRENT_NOW. Returns mA. */
