@@ -5,6 +5,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.content.SharedPreferences;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+
 import org.junit.Test;
 
 public class BatteryCurrentTest {
@@ -108,4 +115,207 @@ public class BatteryCurrentTest {
         assertEquals(-850.0,
                 BatteryCurrent.sysfsMicroampsToMilliamps(-850000L), 0.0001);
     }
+
+    @Test
+    public void legacyCalibrationMigratesToBothIndependentSources() {
+        FakeSharedPreferences preferences = new FakeSharedPreferences();
+        preferences.edit().putBoolean("current_inverted", true).apply();
+
+        new BatteryCurrent(preferences, true);
+
+        assertTrue(preferences.getBoolean(
+                "battery_manager_current_inverted", false));
+        assertTrue(preferences.getBoolean("sysfs_current_inverted", false));
+    }
+
+    @Test
+    public void partialMigrationPreservesExistingSourceCalibration() {
+        FakeSharedPreferences preferences = new FakeSharedPreferences();
+        preferences.edit()
+                .putBoolean("current_inverted", true)
+                .putBoolean("battery_manager_current_inverted", false)
+                .apply();
+
+        new BatteryCurrent(preferences, true);
+
+        assertFalse(preferences.getBoolean(
+                "battery_manager_current_inverted", true));
+        assertTrue(preferences.getBoolean("sysfs_current_inverted", false));
+    }
+
+    @Test
+    public void batteryManagerCalibrationPersistsAcrossInstances() {
+        FakeSharedPreferences preferences = new FakeSharedPreferences();
+        BatteryCurrent first = new BatteryCurrent(preferences, true);
+
+        for (int i = 0; i < 4; i++) {
+            first.toMilliamps(500, true);
+        }
+
+        assertTrue(preferences.getBoolean(
+                "battery_manager_current_inverted", false));
+
+        BatteryCurrent restored = new BatteryCurrent(preferences, true);
+        assertEquals(-500.0, restored.toMilliamps(500, true), 0.0001);
+    }
+
+    @Test
+    public void sysfsCalibrationPersistsIndependentlyAcrossInstances() {
+        FakeSharedPreferences preferences = new FakeSharedPreferences();
+        BatteryCurrent first = new BatteryCurrent(preferences, true);
+
+        for (int i = 0; i < 4; i++) {
+            first.toMilliampsFromSysfs(500000, true);
+        }
+
+        assertTrue(preferences.getBoolean("sysfs_current_inverted", false));
+        assertFalse(preferences.getBoolean(
+                "battery_manager_current_inverted", false));
+
+        BatteryCurrent restored = new BatteryCurrent(preferences, true);
+        assertEquals(-500.0,
+                restored.toMilliampsFromSysfs(500000, true), 0.0001);
+        assertFalse(preferences.getBoolean(
+                "battery_manager_current_inverted", false));
+    }
+
+    private static final class FakeSharedPreferences implements SharedPreferences {
+        private final Map<String, Object> values = new HashMap<>();
+
+        @Override
+        public Map<String, ?> getAll() {
+            return Collections.unmodifiableMap(new HashMap<>(values));
+        }
+
+        @Override
+        public String getString(String key, String defaultValue) {
+            Object value = values.get(key);
+            return value instanceof String ? (String) value : defaultValue;
+        }
+
+        @SuppressWarnings("unchecked")
+        @Override
+        public Set<String> getStringSet(String key, Set<String> defaultValue) {
+            Object value = values.get(key);
+            return value instanceof Set ? (Set<String>) value : defaultValue;
+        }
+
+        @Override
+        public int getInt(String key, int defaultValue) {
+            Object value = values.get(key);
+            return value instanceof Integer ? (Integer) value : defaultValue;
+        }
+
+        @Override
+        public long getLong(String key, long defaultValue) {
+            Object value = values.get(key);
+            return value instanceof Long ? (Long) value : defaultValue;
+        }
+
+        @Override
+        public float getFloat(String key, float defaultValue) {
+            Object value = values.get(key);
+            return value instanceof Float ? (Float) value : defaultValue;
+        }
+
+        @Override
+        public boolean getBoolean(String key, boolean defaultValue) {
+            Object value = values.get(key);
+            return value instanceof Boolean ? (Boolean) value : defaultValue;
+        }
+
+        @Override
+        public boolean contains(String key) {
+            return values.containsKey(key);
+        }
+
+        @Override
+        public Editor edit() {
+            return new FakeEditor();
+        }
+
+        @Override
+        public void registerOnSharedPreferenceChangeListener(
+                OnSharedPreferenceChangeListener listener) {
+        }
+
+        @Override
+        public void unregisterOnSharedPreferenceChangeListener(
+                OnSharedPreferenceChangeListener listener) {
+        }
+
+        private final class FakeEditor implements Editor {
+            private final Map<String, Object> updates = new HashMap<>();
+            private boolean clear;
+
+            @Override
+            public Editor putString(String key, String value) {
+                updates.put(key, value);
+                return this;
+            }
+
+            @Override
+            public Editor putStringSet(String key, Set<String> value) {
+                updates.put(key, value);
+                return this;
+            }
+
+            @Override
+            public Editor putInt(String key, int value) {
+                updates.put(key, value);
+                return this;
+            }
+
+            @Override
+            public Editor putLong(String key, long value) {
+                updates.put(key, value);
+                return this;
+            }
+
+            @Override
+            public Editor putFloat(String key, float value) {
+                updates.put(key, value);
+                return this;
+            }
+
+            @Override
+            public Editor putBoolean(String key, boolean value) {
+                updates.put(key, value);
+                return this;
+            }
+
+            @Override
+            public Editor remove(String key) {
+                updates.put(key, this);
+                return this;
+            }
+
+            @Override
+            public Editor clear() {
+                clear = true;
+                return this;
+            }
+
+            @Override
+            public boolean commit() {
+                apply();
+                return true;
+            }
+
+            @Override
+            public void apply() {
+                if (clear) {
+                    values.clear();
+                }
+                for (Map.Entry<String, Object> entry : updates.entrySet()) {
+                    if (entry.getValue() == this) {
+                        values.remove(entry.getKey());
+                    } else {
+                        values.put(entry.getKey(), entry.getValue());
+                    }
+                }
+            }
+        }
+    }
+
 }
