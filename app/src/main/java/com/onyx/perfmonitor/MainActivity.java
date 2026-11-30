@@ -54,8 +54,6 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import rikka.shizuku.Shizuku;
-
 public class MainActivity extends Activity {
     public MainActivity() {
     }
@@ -124,7 +122,6 @@ public class MainActivity extends Activity {
     private final OverlayStylePickerBuilder overlayStylePickerBuilder =
             new OverlayStylePickerBuilder(this);
 
-    private volatile long lastEnsureMs = 0;
 
     android.widget.ImageView[] navIcons =
             new android.widget.ImageView[4];
@@ -136,17 +133,6 @@ public class MainActivity extends Activity {
 
     private ShizukuController shizukuController;
 
-    private final Shizuku.OnBinderReceivedListener binderReceivedListener = () -> {
-        cachedMonitoringMode = "";
-        if (monitoringEngine != null) {
-            monitoringEngine.resetMonitoringModeCheck();
-        }
-
-        runOnUiThread(() -> {
-            shizukuBindRequested = false;
-            startShizukuService();
-        });
-    };
 
     private final StatusPillManager statusPillManager = new StatusPillManager(this);
 
@@ -158,35 +144,17 @@ public class MainActivity extends Activity {
         statusPillManager.refresh();
     }
 
-    private final Shizuku.OnBinderDeadListener binderDeadListener = () -> {
-        shizukuService = null;
-        if (monitoringEngine != null) {
-            monitoringEngine.setShizukuService(null);
-        }
-        shizukuBindRequested = false;
-
-        runOnUiThread(() -> {
-            setStatus("SHIZUKU · DISCONNECTED", true);
-        });
-    };
     TextView temperature, summary;
-    private TextView packageName;
     private TextView powerState;
     TextView cpuTile, gpuTile;
     private String pendingExportFile;
-    private boolean compareMode = false;
-    private final java.util.ArrayList<String> selectedForCompare =
-            new java.util.ArrayList<>();
     LinearLayout sessionsActions;
 
     LinearLayout overlaySettingsCard;
     TextView sessionsCancel;
-    private Button floatingCompareButton;
-    private final TextView[] cpuViews = new TextView[8];
 
     CheckBox showFps, showTemperature;
     Button startButton;
-    private Button stopButton;
 
     final Handler handler = new Handler(Looper.getMainLooper());
     final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -546,14 +514,6 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "No app available to open this link",
                     Toast.LENGTH_SHORT).show();
         }
-    }
-
-    private TextView pillLabel(LinearLayout pill) {
-        for (int c = 0; c < pill.getChildCount(); c++) {
-            View child = pill.getChildAt(c);
-            if (child instanceof TextView) return (TextView) child;
-        }
-        return null;
     }
 
 

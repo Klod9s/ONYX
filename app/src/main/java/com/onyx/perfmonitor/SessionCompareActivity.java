@@ -48,13 +48,17 @@ public class SessionCompareActivity extends Activity {
         loadExecutor.execute(() -> {
             SessionData a = loadSession(firstName);
             SessionData b = loadSession(secondName);
+            AnalysisContentBuilder.PrecomputedSummary summaryA = a != null
+                    ? AnalysisContentBuilder.PrecomputedSummary.compute(a) : null;
+            AnalysisContentBuilder.PrecomputedSummary summaryB = b != null
+                    ? AnalysisContentBuilder.PrecomputedSummary.compute(b) : null;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (a == null || b == null) {
                     showError("Could not load one of the sessions. A file may be "
                             + "damaged or too large for this device.");
                 } else {
-                    showComparison(a, b);
+                    showComparison(a, summaryA, b, summaryB);
                 }
             });
         });
@@ -86,7 +90,10 @@ public class SessionCompareActivity extends Activity {
         setContentView(root);
     }
 
-    private void showComparison(SessionData a, SessionData b) {
+    private void showComparison(SessionData a,
+                                AnalysisContentBuilder.PrecomputedSummary summaryA,
+                                SessionData b,
+                                AnalysisContentBuilder.PrecomputedSummary summaryB) {
         boolean landscape =
                 getResources().getConfiguration().orientation
                         == Configuration.ORIENTATION_LANDSCAPE;
@@ -197,9 +204,9 @@ public class SessionCompareActivity extends Activity {
         panes.setOrientation(landscape
                 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 
-        panes.addView(buildPane("A", a, accent, scrollA), paneParams(landscape));
+        panes.addView(buildPane("A", a, summaryA, accent, scrollA), paneParams(landscape));
         addDivider(panes, landscape);
-        panes.addView(buildPane("B", b, colorB, scrollB), paneParams(landscape));
+        panes.addView(buildPane("B", b, summaryB, colorB, scrollB), paneParams(landscape));
 
         root.addView(panes, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -234,6 +241,7 @@ public class SessionCompareActivity extends Activity {
 
     /** Pinned label bar + scrolling analysis content. */
     private LinearLayout buildPane(String tag, SessionData d,
+                                   AnalysisContentBuilder.PrecomputedSummary summary,
                                    int color, ScrollView scroll) {
         LinearLayout pane = new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
@@ -292,6 +300,7 @@ public class SessionCompareActivity extends Activity {
         scroll.addView(new AnalysisContentBuilder(this, d)
                 .showHeader(false)
                 .chartHeightDp(160)
+                .precomputedSummary(summary)
                 .build());
 
         pane.addView(scroll, new LinearLayout.LayoutParams(

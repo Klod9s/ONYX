@@ -238,6 +238,7 @@ final class MonitoringEngine {
         if (fpsRunning && fpsThread != null && fpsThread.isAlive()) return;
         fpsRunning = true;
         fpsThread = new Thread(() -> {
+            int consecutiveErrors = 0;
             while (fpsRunning) {
                 try {
                     // Self-stop if sample() hasn't called ensureFpsLoop() for 3 s
@@ -291,6 +292,7 @@ final class MonitoringEngine {
                             }
                         }
                     }
+                    consecutiveErrors = 0;
                     // Static screen (0 FPS): poll half as often. Rendering resumes within ~0.7 s.
                     FpsDetector.Result last = latestFps;
                     long sleepMs = (last != null && last.fps == 0) ? 600 : 300;
@@ -298,6 +300,13 @@ final class MonitoringEngine {
                 } catch (InterruptedException e) {
                     return;
                 } catch (Exception ignored) {
+                    consecutiveErrors++;
+                    long backoffMs = Math.min(3000L, 300L * consecutiveErrors);
+                    try {
+                        Thread.sleep(backoffMs);
+                    } catch (InterruptedException ie) {
+                        return;
+                    }
                 }
             }
         }, "OnyxFpsLoop");

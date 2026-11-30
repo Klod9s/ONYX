@@ -34,6 +34,70 @@ public class AnalysisContentBuilder {
     private boolean showHeader = true;
     private int chartHeightDp = 180;
 
+    private PrecomputedSummary precomputedSummary;
+
+    /** Immutable heavy statistics computed off the UI thread. */
+    public static final class PrecomputedSummary {
+        final FramePacingSummaryCalculator.Result frameSummary;
+        final double onePercentLow;
+        final double worstOnePercentLow;
+        final double fpsStability;
+
+        private PrecomputedSummary(
+                FramePacingSummaryCalculator.Result frameSummary,
+                double onePercentLow,
+                double worstOnePercentLow,
+                double fpsStability) {
+            this.frameSummary = frameSummary;
+            this.onePercentLow = onePercentLow;
+            this.worstOnePercentLow = worstOnePercentLow;
+            this.fpsStability = fpsStability;
+        }
+
+        public static PrecomputedSummary compute(SessionData d) {
+            FramePacingSummaryCalculator.Result frameSummary =
+                    FramePacingSummaryCalculator.calculate(
+                            d.frameIntervalsMs, d.frameIntervalRefreshPeriodsMs);
+            double onePercentLow = FramePercentileCalculator.averageLowFps(
+                    d.frameIntervalsMs, 0.01);
+            double worstOnePercentLow = FramePercentileCalculator.worstWindowedLowFps(
+                    d.frameIntervalsMs, 0.01, 1000);
+            double fpsStability = computeFpsStability(d.fps);
+            return new PrecomputedSummary(
+                    frameSummary, onePercentLow, worstOnePercentLow, fpsStability);
+        }
+
+        private static double computeFpsStability(List<Double> fpsValues) {
+            List<Double> validFps = new ArrayList<>();
+            for (double value : fpsValues) {
+                if (Double.isFinite(value) && value > 0) {
+                    validFps.add(value);
+                }
+            }
+            if (validFps.isEmpty()) return -1;
+
+            java.util.Collections.sort(validFps);
+            int middle = validFps.size() / 2;
+            double median = (validFps.size() % 2 == 0)
+                    ? (validFps.get(middle - 1) + validFps.get(middle)) / 2.0
+                    : validFps.get(middle);
+            if (median <= 0) return -1;
+
+            int stableCount = 0;
+            for (double value : validFps) {
+                if (Math.abs(value - median) <= median * 0.05) {
+                    stableCount++;
+                }
+            }
+            return stableCount * 100.0 / validFps.size();
+        }
+    }
+
+    public AnalysisContentBuilder precomputedSummary(PrecomputedSummary summary) {
+        this.precomputedSummary = summary;
+        return this;
+    }
+
     public AnalysisContentBuilder(Context context, SessionData data) {
         this.context = context;
         this.d = data;
@@ -214,9 +278,9 @@ public class AnalysisContentBuilder {
         // Show only metric groups that contain saved readings. This keeps disabled
         // collection categories out of both Analysis and Comparison.
         boolean hasFps = hasAny(d.fps);
-        FramePacingSummaryCalculator.Result capturedFrameSummary =
-                FramePacingSummaryCalculator.calculate(
-                        d.frameIntervalsMs, d.frameIntervalRefreshPeriodsMs);
+        PrecomputedSummary summary = precomputedSummary != null
+                ? precomputedSummary : PrecomputedSummary.compute(d);
+        FramePacingSummaryCalculator.Result capturedFrameSummary = summary.frameSummary;
         boolean hasAverageFrameTime = capturedFrameSummary.valid()
                 || hasAny(d.averageFrameTime);
         boolean hasFrameTimeVariation = capturedFrameSummary.valid()
@@ -228,10 +292,8 @@ public class AnalysisContentBuilder {
         boolean hasRecordingGapData = capturedFrameSummary.recordingGapCount > 0;
         // FPS stability belongs to the optional frame-pacing summary, not the FPS chart.
         boolean hasFpsStability = SessionDataPreferences.framePacingEnabled(context) && hasFps;
-        double onePercentLow = FramePercentileCalculator.averageLowFps(
-                d.frameIntervalsMs, 0.01);
-        double worstOnePercentLow = FramePercentileCalculator.worstWindowedLowFps(
-                d.frameIntervalsMs, 0.01, 1000);
+        double onePercentLow = summary.onePercentLow;
+        double worstOnePercentLow = summary.worstOnePercentLow;
         boolean hasOnePercentLow = onePercentLow >= 0;
         boolean hasPointOnePercentLow = worstOnePercentLow >= 0;
 
@@ -247,7 +309,7 @@ public class AnalysisContentBuilder {
                 || hasPointOnePercentLow;
         if (hasFramePacingSummary) {
             addFramePacingSummary(layout, capturedFrameSummary,
-                    onePercentLow, worstOnePercentLow);
+                    onePercentLow, worstOnePercentLow, summary.fpsStability);
         }
 
         if (hasFps) addChart(layout, "FPS OVER TIME", d.fps, "FPS");
@@ -585,7 +647,8 @@ public class AnalysisContentBuilder {
             LinearLayout layout,
             FramePacingSummaryCalculator.Result frameSummary,
             double onePercentLow,
-            double worstOnePercentLow) {
+            double worstOnePercentLow,
+            double stability) {
 
         int white = Color.WHITE;
         int muted = Color.rgb(145, 160, 180);
@@ -684,44 +747,6 @@ public class AnalysisContentBuilder {
             if (d.legacyStutterCountColumn) {
                 hitchLabel = "LEGACY STUTTERS";
                 hitchUnit = "avg/1s";
-            }
-        }
-
-        // FPS STABILITY: percentage within 5% of median FPS
-        List<Double> validFps = new ArrayList<>();
-
-        for (double value : d.fps) {
-            if (Double.isFinite(value) && value > 0) {
-                validFps.add(value);
-            }
-        }
-
-        double stability = -1;
-
-        if (!validFps.isEmpty()) {
-            List<Double> sortedFps = new ArrayList<>(validFps);
-            java.util.Collections.sort(sortedFps);
-
-            int middle = sortedFps.size() / 2;
-            double median;
-
-            if (sortedFps.size() % 2 == 0) {
-                median = (sortedFps.get(middle - 1)
-                        + sortedFps.get(middle)) / 2.0;
-            } else {
-                median = sortedFps.get(middle);
-            }
-
-            if (median > 0) {
-                int stableCount = 0;
-
-                for (double value : validFps) {
-                    if (Math.abs(value - median) <= median * 0.05) {
-                        stableCount++;
-                    }
-                }
-
-                stability = stableCount * 100.0 / validFps.size();
             }
         }
 

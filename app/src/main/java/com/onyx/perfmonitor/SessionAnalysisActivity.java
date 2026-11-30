@@ -59,6 +59,8 @@ public class SessionAnalysisActivity extends Activity {
         File file = getFileStreamPath(filename);
         loadExecutor.execute(() -> {
             SessionData data = SessionData.load(this, file);
+            AnalysisContentBuilder.PrecomputedSummary summary = data != null
+                    ? AnalysisContentBuilder.PrecomputedSummary.compute(data) : null;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
 
@@ -66,7 +68,7 @@ public class SessionAnalysisActivity extends Activity {
                     showError("Could not read this session. The file may be damaged "
                             + "or too large for this device.");
                 } else {
-                    showAnalysis(data);
+                    showAnalysis(data, summary);
                 }
             });
         });
@@ -95,7 +97,8 @@ public class SessionAnalysisActivity extends Activity {
         setContentView(root);
     }
 
-    private void showAnalysis(SessionData data) {
+    private void showAnalysis(SessionData data,
+                              AnalysisContentBuilder.PrecomputedSummary summary) {
         int accent = AppColors.accent(this);
 
         LinearLayout root = new LinearLayout(this);
@@ -171,6 +174,7 @@ public class SessionAnalysisActivity extends Activity {
         analysisScroll.setBackgroundColor(Color.rgb(13, 18, 26));
         analysisScroll.addView(new AnalysisContentBuilder(this, data)
                 .showHeader(false)
+                .precomputedSummary(summary)
                 .build());
 
         root.addView(analysisScroll, new LinearLayout.LayoutParams(
