@@ -133,7 +133,7 @@ final class MonitoringEngine {
     // ---- Fast FPS loop (Shizuku and root) ----
     private volatile FpsDetector.Result latestFps = null;
     private volatile long latestFpsAtMs = 0;
-    private volatile String setFpsPackage("");
+    private volatile String fpsPackage = "";
     private volatile boolean fpsRunning = false;
     private volatile long lastEnsureMs = 0;
     private Thread fpsThread;
