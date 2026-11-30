@@ -592,27 +592,7 @@ public class AnalysisContentBuilder {
                 FramePacingSummaryCalculator.calculate(
                         d.frameIntervalsMs, d.frameIntervalRefreshPeriodsMs);
 
-        // Notes about frame data live in the info dialog instead of the card.
-        StringBuilder infoMessage = new StringBuilder();
-        if (frameSummary.validIntervalCount == 0) {
-            infoMessage.append("Frame-level lows unavailable: no valid individual frame "
-                    + "intervals were collected for this session.");
-        } else {
-            infoMessage.append(frameSummary.validIntervalCount)
-                    .append(" valid frame intervals analyzed");
-            if (frameSummary.recordingGapCount > 0) {
-                infoMessage.append(String.format(Locale.US,
-                        " · %d recording gaps excluded (%.1f s total)",
-                        frameSummary.recordingGapCount,
-                        frameSummary.recordingGapDurationMs / 1000.0));
-            }
-            infoMessage.append(".");
-            if (frameSummary.validIntervalCount < 1000) {
-                infoMessage.append("\n\nFrame lows need at least 1,000 valid frames. "
-                                + "This session has ")
-                        .append(frameSummary.validIntervalCount).append(".");
-            }
-        }
+        String infoMessage = FramePacingInfoFormatter.build(frameSummary);
 
         LinearLayout headingRow = new LinearLayout(context);
         headingRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -736,7 +716,7 @@ public class AnalysisContentBuilder {
                 "RECORDING GAPS",
                 "FPS STABILITY",
                 "1% FRAME LOW",
-                "WORST 1% / 10s"
+                "WORST 1% / 1,000 FRAMES"
         };
 
         String[] values = {
