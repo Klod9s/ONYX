@@ -117,6 +117,35 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         }
     }
 
+    /** A cpufreq reading is usable when it is a positive whole number. */
+    private static boolean usableFreq(String v) {
+        return v != null && v.matches("[0-9]+") && !v.matches("0+");
+    }
+
+    /** Fallback for cores whose own cpufreq directory is missing: find the policy that covers them. */
+    private static String policyFreq(int core) {
+        File[] policies = new File("/sys/devices/system/cpu/cpufreq").listFiles();
+        if (policies == null) return "";
+        java.util.Arrays.sort(policies);
+        for (File p : policies) {
+            if (!p.getName().startsWith("policy")) continue;
+            String related = readFirstLine(p.getPath() + "/related_cpus");
+            boolean covers = false;
+            for (String tok : related.trim().split("[\\s,]+")) {
+                try {
+                    if (Integer.parseInt(tok) == core) { covers = true; break; }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (!covers) continue;
+            String v = readFirstLine(p.getPath() + "/scaling_cur_freq");
+            if (usableFreq(v)) return v;
+            v = readFirstLine(p.getPath() + "/cpuinfo_cur_freq");
+            if (usableFreq(v)) return v;
+        }
+        return "";
+    }
+
     /** Same marker format as the shell script. Returns null if the GPU nodes can't be read. */
     private static String readMetricsJava(String freqPath, String loadPath, String maliPath) {
         String gpuFreq = readFirstLine(freqPath);
@@ -125,22 +154,29 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
         StringBuilder sb = new StringBuilder(8192);
 
-        // Battery
+        // Battery: Battery-typed supply first, then bms and alternate current nodes.
         sb.append("__BATTERY_BLOCK__\n");
+        String cur = "-", vol = "-", cap = "-";
         File[] supplies = new File("/sys/class/power_supply").listFiles();
         if (supplies != null) {
             java.util.Arrays.sort(supplies);
             for (File p : supplies) {
                 if (!"Battery".equals(readFirstLine(p.getPath() + "/type"))) continue;
-                String cur = readFirstLine(p.getPath() + "/current_now");
-                String vol = readFirstLine(p.getPath() + "/voltage_now");
-                String cap = readFirstLine(p.getPath() + "/capacity");
-                sb.append(cur.isEmpty() ? "-" : cur).append(' ')
-                        .append(vol.isEmpty() ? "-" : vol).append(' ')
-                        .append(cap.isEmpty() ? "-" : cap).append('\n');
+                String c = readFirstLine(p.getPath() + "/current_now");
+                String v = readFirstLine(p.getPath() + "/voltage_now");
+                String cp = readFirstLine(p.getPath() + "/capacity");
+                if (!c.isEmpty()) cur = c;
+                if (!v.isEmpty()) vol = v;
+                if (!cp.isEmpty()) cap = cp;
                 break;
             }
         }
+        if ("-".equals(cur)) { String c = readFirstLine("/sys/class/power_supply/bms/current_now"); if (!c.isEmpty()) cur = c; }
+        if ("-".equals(vol)) { String v = readFirstLine("/sys/class/power_supply/bms/voltage_now"); if (!v.isEmpty()) vol = v; }
+        if ("-".equals(cap)) { String cp = readFirstLine("/sys/class/power_supply/bms/capacity"); if (!cp.isEmpty()) cap = cp; }
+        if ("-".equals(cur)) { String c = readFirstLine("/sys/class/power_supply/battery/batt_current_ua_now"); if (!c.isEmpty()) cur = c; }
+        if ("-".equals(cur)) { String c = readFirstLine("/sys/class/power_supply/battery/current_avg"); if (!c.isEmpty()) cur = c; }
+        sb.append(cur).append(' ').append(vol).append(' ').append(cap).append('\n');
 
         // CPU usage counters
         sb.append("__PROC_STAT__\n");
@@ -148,13 +184,14 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         sb.append(stat);
         if (!stat.endsWith("\n")) sb.append('\n');
 
-        // CPU frequencies
+        // CPU frequencies: scaling, then cpuinfo, then the covering policy.
         sb.append("__CPU_FREQ__\n");
         for (int i = 0, cores = CpuTopology.coreCount(); i < cores; i++) {
-            String v = readFirstLine(
-                    "/sys/devices/system/cpu/cpu" + i + "/cpufreq/scaling_cur_freq");
-            boolean ok = v.matches("[0-9]+") && !v.matches("0+");
-            sb.append(ok ? v : "-1").append('\n');
+            String base = "/sys/devices/system/cpu/cpu" + i + "/cpufreq/";
+            String v = readFirstLine(base + "scaling_cur_freq");
+            if (!usableFreq(v)) v = readFirstLine(base + "cpuinfo_cur_freq");
+            if (!usableFreq(v)) v = policyFreq(i);
+            sb.append(usableFreq(v) ? v : "-1").append('\n');
         }
 
         // GPU
@@ -163,17 +200,15 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         sb.append("__GPU_LOAD_BLOCK__\n")
                 .append(gpuLoad).append(' ').append(loadPath).append('\n');
 
-        // Thermal zones
+        // Thermal zones: same classifier the probe uses.
         sb.append("__THERMAL_BLOCK__\n");
         File[] zones = new File("/sys/class/thermal")
                 .listFiles((d, n) -> n.startsWith("thermal_zone"));
         if (zones != null) {
             for (File z : zones) {
-                String type = readFirstLine(z.getPath() + "/type").toLowerCase(java.util.Locale.ROOT);
-                String kind;
-                if (type.contains("cpu")) kind = "CPU";
-                else if (type.contains("gpu")) kind = "GPU";
-                else continue;
+                String type = readFirstLine(z.getPath() + "/type");
+                String kind = SensorCandidateRegistry.classifyZone(type);
+                if (kind.isEmpty()) continue;
                 String temp = readFirstLine(z.getPath() + "/temp");
                 if (temp.isEmpty()) continue;
                 sb.append(kind).append(' ').append(temp).append('\n');
@@ -204,186 +239,219 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private String readMetricsShell(String cachedGpuFreqPath, String cachedGpuLoadPath,
                                     String cachedMaliPath, boolean searchMali) {
         String script =         "echo __BATTERY_BLOCK__; " +
-                                "for P in /sys/class/power_supply/*; do " +
-                                " [ -d \"$P\" ] || continue; " +
-                                " TYPE=$(cat \"$P/type\" 2>/dev/null); " +
-                                " [ \"$TYPE\" = \"Battery\" ] || continue; " +
-                                " CURRENT=-; VOLTAGE=-; CAPACITY=-; " +
-                                " [ -r \"$P/current_now\" ] && CURRENT=$(cat \"$P/current_now\"); " +
-                                " [ -r \"$P/voltage_now\" ] && VOLTAGE=$(cat \"$P/voltage_now\"); " +
-                                " [ -r \"$P/capacity\" ] && CAPACITY=$(cat \"$P/capacity\"); " +
-                                " echo \"$CURRENT $VOLTAGE $CAPACITY\"; break; " +
-                                "done; " +
-                                "echo __PROC_STAT__; cat /proc/stat; " +
-                                "echo __CPU_FREQ__; " +
-                                "for i in " + CpuTopology.coreIndexList() + "; do " +
-                                "F=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; V=; " +
-                                "[ -r \"$F\" ] && V=$(cat \"$F\" 2>/dev/null); " +
-                                "case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +
+                "CURRENT=-; VOLTAGE=-; CAPACITY=-; " +
+                "for P in /sys/class/power_supply/*; do " +
+                " [ -d \"$P\" ] || continue; " +
+                " TYPE=$(cat \"$P/type\" 2>/dev/null); " +
+                " [ \"$TYPE\" = \"Battery\" ] || continue; " +
+                " V=$(cat \"$P/current_now\" 2>/dev/null); [ -n \"$V\" ] && CURRENT=$V; " +
+                " V=$(cat \"$P/voltage_now\" 2>/dev/null); [ -n \"$V\" ] && VOLTAGE=$V; " +
+                " V=$(cat \"$P/capacity\" 2>/dev/null); [ -n \"$V\" ] && CAPACITY=$V; " +
+                " break; " +
+                "done; " +
+                "B=/sys/class/power_supply/bms; " +
+                "if [ \"$CURRENT\" = \"-\" ]; then V=$(cat \"$B/current_now\" 2>/dev/null); [ -n \"$V\" ] && CURRENT=$V; fi; " +
+                "if [ \"$VOLTAGE\" = \"-\" ]; then V=$(cat \"$B/voltage_now\" 2>/dev/null); [ -n \"$V\" ] && VOLTAGE=$V; fi; " +
+                "if [ \"$CAPACITY\" = \"-\" ]; then V=$(cat \"$B/capacity\" 2>/dev/null); [ -n \"$V\" ] && CAPACITY=$V; fi; " +
+                "if [ \"$CURRENT\" = \"-\" ]; then V=$(cat /sys/class/power_supply/battery/batt_current_ua_now 2>/dev/null); [ -n \"$V\" ] && CURRENT=$V; fi; " +
+                "if [ \"$CURRENT\" = \"-\" ]; then V=$(cat /sys/class/power_supply/battery/current_avg 2>/dev/null); [ -n \"$V\" ] && CURRENT=$V; fi; " +
+                "echo \"$CURRENT $VOLTAGE $CAPACITY\"; " +
+                "echo __PROC_STAT__; cat /proc/stat; " +
+                "echo __CPU_FREQ__; " +
+                "for i in " + CpuTopology.coreIndexList() + "; do " +
+                "F=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; V=; " +
+                "[ -r \"$F\" ] && V=$(cat \"$F\" 2>/dev/null); " +
+                "case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +
+                "if [ -z \"$V\" ] || [ \"$V\" -le 0 ] 2>/dev/null; then " +
+                " F=/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_cur_freq; V=; " +
+                " [ -r \"$F\" ] && V=$(cat \"$F\" 2>/dev/null); " +
+                " case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +
+                "fi; " +
+                "if [ -z \"$V\" ] || [ \"$V\" -le 0 ] 2>/dev/null; then " +
+                " for P in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"$P\" ] || continue; " +
+                "  RC=; IFS= read -r RC < \"$P/related_cpus\" 2>/dev/null; " +
+                "  case \" $RC \" in *\" $i \"*) ;; *) continue;; esac; " +
+                "  for N in scaling_cur_freq cpuinfo_cur_freq; do V=; " +
+                "   [ -r \"$P/$N\" ] && V=$(cat \"$P/$N\" 2>/dev/null); " +
+                "   case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +
+                "   if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; " +
+                "  if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; " +
+                "fi; " +
+                "if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then echo \"$V\"; else echo -1; fi; " +
+                "done; " +
+                "CACHED_FREQ='" + safeSysfsPath(cachedGpuFreqPath) + "'; " +
+                "CACHED_LOAD='" + safeSysfsPath(cachedGpuLoadPath) + "'; " +
+                "CACHED_MALI='" + safeSysfsPath(cachedMaliPath) + "'; " +
+                "GPU_FREQ=-1; GPU_LOAD='-1 -1'; FOUND_FREQ='none'; FOUND_LOAD='none'; " +
+                "MALI_PATH=\"$CACHED_MALI\"; " +
+                "MALI_RETRY=0; " +
+                "if [ -n \"$MALI_PATH\" ] && [ ! -d \"$MALI_PATH\" ]; then " +
+                " MALI_PATH=''; " +
+                " MALI_RETRY=1; " +
+                "fi; " +
+                "if [ -z \"$MALI_PATH\" ] && { " +
+                (searchMali ? "[ 1 = 1 ]" : "[ 1 = 0 ]") +
+                " || [ \"$MALI_RETRY\" = 1 ]; }; then " +
+                " if [ -d /sys/class/misc/mali0/device ]; then " +
+                "  MALI_PATH='/sys/class/misc/mali0/device'; " +
+                " else " +
+                "  MALI_PATH=$(find /sys/devices/platform -maxdepth 8 -name '*.mali' -type d 2>/dev/null | head -n 1); " +
+                " fi; " +
+                "fi; " +
 
-                                "if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then echo \"$V\"; else echo -1; fi; " +
-                                "done; " +
-                                "CACHED_FREQ='" + safeSysfsPath(cachedGpuFreqPath) + "'; " +
-                                "CACHED_LOAD='" + safeSysfsPath(cachedGpuLoadPath) + "'; " +
-                                "CACHED_MALI='" + safeSysfsPath(cachedMaliPath) + "'; " +
-                                "GPU_FREQ=-1; GPU_LOAD='-1 -1'; FOUND_FREQ='none'; FOUND_LOAD='none'; " +
-                                "MALI_PATH=\"$CACHED_MALI\"; " +
-                                "MALI_RETRY=0; " +
-                                "if [ -n \"$MALI_PATH\" ] && [ ! -d \"$MALI_PATH\" ]; then " +
-                                " MALI_PATH=''; " +
-                                " MALI_RETRY=1; " +
-                                "fi; " +
-                                "if [ -z \"$MALI_PATH\" ] && { " +
-                                (searchMali ? "[ 1 = 1 ]" : "[ 1 = 0 ]") +
-                                " || [ \"$MALI_RETRY\" = 1 ]; }; then " +
-                                " if [ -d /sys/class/misc/mali0/device ]; then " +
-                                "  MALI_PATH='/sys/class/misc/mali0/device'; " +
-                                " else " +
-                                "  MALI_PATH=$(find /sys/devices/platform -name '*.mali' -type d 2>/dev/null | head -n 1); " +
-                                " fi; " +
-                                "fi; " +
+                // GPU Frequency
+                "if [ -r /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq ]; then " +
+                " GPU_FREQ=$(cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq); FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq'; " +
+                "elif [ -r /sys/class/kgsl/kgsl-3d0/gpuclk ]; then " +
+                " GPU_FREQ=$(cat /sys/class/kgsl/kgsl-3d0/gpuclk); FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/gpuclk'; " +
+                "elif [ -r /sys/class/kgsl/kgsl-3d0/clock_mhz ]; then " +
+                " GPU_FREQ=$(cat /sys/class/kgsl/kgsl-3d0/clock_mhz); FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/clock_mhz'; " +
+                "elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then " +
+                " GPU_FREQ=$(cat \"$CACHED_FREQ\"); FOUND_FREQ=\"$CACHED_FREQ\"; " +
+                "elif [ -n \"$MALI_PATH\" ]; then " +
+                " for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do " +
+                "  if [ -r \"$F\" ]; then " +
+                "   GPU_FREQ=$(cat \"$F\"); FOUND_FREQ=\"$F\"; break; " +
+                "  fi; " +
+                " done; " +
+                " if [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/device/clock\" ]; then " +
+                "  GPU_FREQ=$(cat \"$MALI_PATH/device/clock\"); FOUND_FREQ=\"$MALI_PATH/device/clock\"; " +
+                " elif [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/clock\" ]; then " +
+                "  GPU_FREQ=$(cat \"$MALI_PATH/clock\"); FOUND_FREQ=\"$MALI_PATH/clock\"; " +
+                " fi; " +
+                "fi; " +
+                "if [ \"$FOUND_FREQ\" = 'none' ]; then " +
+                " for D in /sys/class/devfreq/*; do " +
+                "  [ -d \"$D\" ] || continue; " +
+                "  N=${D##*/}; " +
+                "  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
+                "  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
+                "  case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() +
+                ") ;; *) continue;; esac; " +
+                "  if [ -r \"$D/cur_freq\" ]; then " +
+                "   GPU_FREQ=$(cat \"$D/cur_freq\"); FOUND_FREQ=\"$D/cur_freq\"; break; " +
+                "  fi; " +
+                " done; " +
+                "fi; " +
 
-                                // GPU Frequency
-                                "if [ -r /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq ]; then " +
-                                " GPU_FREQ=$(cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq); FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq'; " +
-                                "elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then " +
-                                " GPU_FREQ=$(cat \"$CACHED_FREQ\"); FOUND_FREQ=\"$CACHED_FREQ\"; " +
-                                "elif [ -n \"$MALI_PATH\" ]; then " +
-                                " for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do " +
-                                "  if [ -r \"$F\" ]; then " +
-                                "   GPU_FREQ=$(cat \"$F\"); FOUND_FREQ=\"$F\"; break; " +
-                                "  fi; " +
-                                " done; " +
-                                " if [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/device/clock\" ]; then " +
-                                "  GPU_FREQ=$(cat \"$MALI_PATH/device/clock\"); FOUND_FREQ=\"$MALI_PATH/device/clock\"; " +
-                                " elif [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/clock\" ]; then " +
-                                "  GPU_FREQ=$(cat \"$MALI_PATH/clock\"); FOUND_FREQ=\"$MALI_PATH/clock\"; " +
-                                " fi; " +
-                                "fi; " +
-                                "if [ \"$FOUND_FREQ\" = 'none' ]; then " +
-                                " for D in /sys/class/devfreq/*; do " +
-                                "  [ -d \"$D\" ] || continue; " +
-                                "  N=${D##*/}; " +
-                                "  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
-                                "  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
-                                "  case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() +
-                                ") ;; *) continue;; esac; " +
-                                "  if [ -r \"$D/cur_freq\" ]; then " +
-                                "   GPU_FREQ=$(cat \"$D/cur_freq\"); FOUND_FREQ=\"$D/cur_freq\"; break; " +
-                                "  fi; " +
-                                " done; " +
-                                "fi; " +
-
-                                // One-time fallback for device-level devfreq nodes.
-                                "if [ \"$FOUND_FREQ\" = 'none' ] && " +
-                                (searchMali ? "[ 1 = 1 ]" : "[ 1 = 0 ]") +
-                                "; then " +
-                                " for F in $(find /sys/devices -type f \\( -path '*/devfreq/cur_freq' -o -path '*/devfreq/*/cur_freq' \\) -print 2>/dev/null); do " +
-                                "  [ -r \"$F\" ] || continue; " +
-                                "  D=${F%/cur_freq}; N=${D##*/}; " +
-                                "  if [ \"$N\" = 'devfreq' ]; then P=${D%/devfreq}; N=${P##*/}; fi; " +
-                                "  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
-                                "  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
-                                "  case \"$N\" in *busmon*) continue;; esac; " +
-                                "  case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() +
-                                ") ;; *) continue;; esac; " +
-                                "  GPU_FREQ=$(cat \"$F\" 2>/dev/null); FOUND_FREQ=\"$F\"; break; " +
-                                " done; " +
-                                "fi; " +
-                                "echo __GPU_FREQ_BLOCK__; echo $GPU_FREQ; echo $FOUND_FREQ; " +
+                // One-time fallback for device-level devfreq nodes.
+                "if [ \"$FOUND_FREQ\" = 'none' ] && " +
+                (searchMali ? "[ 1 = 1 ]" : "[ 1 = 0 ]") +
+                "; then " +
+                " for F in $(find /sys/devices -maxdepth 8 -type f \\( -path '*/devfreq/cur_freq' -o -path '*/devfreq/*/cur_freq' \\) -print 2>/dev/null); do " +
+                "  [ -r \"$F\" ] || continue; " +
+                "  D=${F%/cur_freq}; N=${D##*/}; " +
+                "  if [ \"$N\" = 'devfreq' ]; then P=${D%/devfreq}; N=${P##*/}; fi; " +
+                "  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
+                "  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
+                "  case \"$N\" in *busmon*) continue;; esac; " +
+                "  case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() +
+                ") ;; *) continue;; esac; " +
+                "  GPU_FREQ=$(cat \"$F\" 2>/dev/null); FOUND_FREQ=\"$F\"; break; " +
+                " done; " +
+                "fi; " +
+                "if [ \"$FOUND_FREQ\" = 'none' ]; then " +
+                " for F in /sys/kernel/gpu/gpu_clock /sys/kernel/ged/hal/current_freqency; do " +
+                "  if [ -r \"$F\" ]; then GPU_FREQ=$(cat \"$F\" 2>/dev/null); FOUND_FREQ=\"$F\"; break; fi; " +
+                " done; " +
+                "fi; " +
+                "echo __GPU_FREQ_BLOCK__; echo $GPU_FREQ; echo $FOUND_FREQ; " +
 
 
-                                // GPU Load: collect candidates in priority order.
-                                // Java will select the first candidate with a valid reading.
-                                "GPU_LOAD_CANDIDATES=''; " +
-                                "GPU_LOAD_ADDED=0; " +
-                                "add_gpu_load_candidate() { " +
-                                " F=\"$1\"; " +
-                                " [ -r \"$F\" ] || return; " +
-                                " V=$(cat \"$F\" 2>/dev/null) || return; " +
-                                " [ -n \"$V\" ] || return; " +
-                                " if [ -n \"$GPU_LOAD_CANDIDATES\" ]; then " +
-                                "  GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}\n\"; " +
-                                " fi; " +
-                                " GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}${V} ${F}\"; " +
-                                " GPU_LOAD_ADDED=1; " +
-                                "}; " +
-                                "add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpubusy; " +
-                                "if [ \"$GPU_LOAD_ADDED\" != 1 ]; then " +
-                                " for F in /sys/devices/platform/soc/*/kgsl/kgsl-3d0/gpubusy; do " +
-                                "  add_gpu_load_candidate \"$F\"; " +
-                                " done; " +
-                                "fi; " +
-                                "if [ -n \"$CACHED_LOAD\" ] && " +
-                                "   [ \"$CACHED_LOAD\" != \"/sys/class/kgsl/kgsl-3d0/gpubusy\" ]; then " +
-                                " add_gpu_load_candidate \"$CACHED_LOAD\"; " +
-                                "fi; " +
-                                "if [ -n \"$MALI_PATH\" ]; then " +
-                                " for F in " +
-                                "  \"$MALI_PATH\"/devfreq/load " +
-                                "  \"$MALI_PATH\"/devfreq/*/load " +
-                                "  \"$MALI_PATH\"/devfreq/utilisation " +
-                                "  \"$MALI_PATH\"/devfreq/*/utilisation " +
-                                "  \"$MALI_PATH\"/devfreq/utilization " +
-                                "  \"$MALI_PATH\"/devfreq/*/utilization " +
-                                "  \"$MALI_PATH\"/device/utilisation " +
-                                "  \"$MALI_PATH\"/device/utilization; do " +
-                                "  add_gpu_load_candidate \"$F\"; " +
-                                " done; " +
-                                "fi; " +
-                                "for D in /sys/class/devfreq/*; do " +
-                                " [ -d \"$D\" ] || continue; " +
-                                " N=${D##*/}; " +
-                                " if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
-                                " N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
-                                " case \"$N\" in *busmon*) continue;; esac; " +
-                                " case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() +
-                                ") ;; *) continue;; esac; " +
-                                " for F in \"$D/load\" \"$D/utilisation\" \"$D/utilization\"; do " +
-                                "  add_gpu_load_candidate \"$F\"; " +
-                                " done; " +
-                                "done; " +
-                                (searchMali ? "if [ 1 = 1 ]; then " : "if [ 1 = 0 ]; then ") +
-                                "for F in $(find /sys/devices -type f \\( " +
-                                " -path '*/devfreq/load' -o -path '*/devfreq/utilisation' -o -path '*/devfreq/utilization' " +
-                                " -o -path '*/devfreq/*/load' -o -path '*/devfreq/*/utilisation' -o -path '*/devfreq/*/utilization' " +
-                                " \\) -print 2>/dev/null); do " +
-                                " [ -r \"$F\" ] || continue; " +
-                                " D=${F%/*}; N=${D##*/}; " +
-                                " if [ \"$N\" = 'devfreq' ]; then P=${D%/devfreq}; N=${P##*/}; fi; " +
-                                " if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
-                                " N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
-                                " case \"$N\" in *busmon*) continue;; esac; " +
-                                " case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() +
-                                ") ;; *) continue;; esac; " +
-                                " add_gpu_load_candidate \"$F\"; " +
-                                "done; " +
-                                "fi; " +
-                                "echo __GPU_LOAD_BLOCK__; " +
-                                "printf '%s\n' \"$GPU_LOAD_CANDIDATES\"; " +
+                // GPU Load: collect candidates in priority order.
+                // Java will select the first candidate with a valid reading.
+                "GPU_LOAD_CANDIDATES=''; " +
+                "GPU_LOAD_ADDED=0; " +
+                "add_gpu_load_candidate() { " +
+                " F=\"$1\"; " +
+                " [ -r \"$F\" ] || return; " +
+                " V=$(cat \"$F\" 2>/dev/null) || return; " +
+                " [ -n \"$V\" ] || return; " +
+                " if [ -n \"$GPU_LOAD_CANDIDATES\" ]; then " +
+                "  GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}\n\"; " +
+                " fi; " +
+                " GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}${V} ${F}\"; " +
+                " GPU_LOAD_ADDED=1; " +
+                "}; " +
+                "add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage; " +
+                "add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpubusy; " +
+                "if [ \"$GPU_LOAD_ADDED\" != 1 ]; then " +
+                " for F in /sys/devices/platform/soc/*/kgsl/kgsl-3d0/gpubusy; do " +
+                "  add_gpu_load_candidate \"$F\"; " +
+                " done; " +
+                "fi; " +
+                "if [ -n \"$CACHED_LOAD\" ] && " +
+                "   [ \"$CACHED_LOAD\" != \"/sys/class/kgsl/kgsl-3d0/gpubusy\" ]; then " +
+                " add_gpu_load_candidate \"$CACHED_LOAD\"; " +
+                "fi; " +
+                "if [ -n \"$MALI_PATH\" ]; then " +
+                " for F in " +
+                "  \"$MALI_PATH\"/devfreq/load " +
+                "  \"$MALI_PATH\"/devfreq/*/load " +
+                "  \"$MALI_PATH\"/devfreq/utilisation " +
+                "  \"$MALI_PATH\"/devfreq/*/utilisation " +
+                "  \"$MALI_PATH\"/devfreq/utilization " +
+                "  \"$MALI_PATH\"/devfreq/*/utilization " +
+                "  \"$MALI_PATH\"/device/utilisation " +
+                "  \"$MALI_PATH\"/device/utilization; do " +
+                "  add_gpu_load_candidate \"$F\"; " +
+                " done; " +
+                "fi; " +
+                "for D in /sys/class/devfreq/*; do " +
+                " [ -d \"$D\" ] || continue; " +
+                " N=${D##*/}; " +
+                " if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
+                " N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
+                " case \"$N\" in *busmon*) continue;; esac; " +
+                " case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() +
+                ") ;; *) continue;; esac; " +
+                " for F in \"$D/load\" \"$D/utilisation\" \"$D/utilization\"; do " +
+                "  add_gpu_load_candidate \"$F\"; " +
+                " done; " +
+                "done; " +
+                (searchMali ? "if [ 1 = 1 ]; then " : "if [ 1 = 0 ]; then ") +
+                "for F in $(find /sys/devices -maxdepth 8 -type f \\( " +
+                " -path '*/devfreq/load' -o -path '*/devfreq/utilisation' -o -path '*/devfreq/utilization' " +
+                " -o -path '*/devfreq/*/load' -o -path '*/devfreq/*/utilisation' -o -path '*/devfreq/*/utilization' " +
+                " \\) -print 2>/dev/null); do " +
+                " [ -r \"$F\" ] || continue; " +
+                " D=${F%/*}; N=${D##*/}; " +
+                " if [ \"$N\" = 'devfreq' ]; then P=${D%/devfreq}; N=${P##*/}; fi; " +
+                " if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
+                " N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); " +
+                " case \"$N\" in *busmon*) continue;; esac; " +
+                " case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() +
+                ") ;; *) continue;; esac; " +
+                " add_gpu_load_candidate \"$F\"; " +
+                "done; " +
+                "fi; " +
+                "add_gpu_load_candidate /sys/kernel/gpu/gpu_busy; " +
+                "add_gpu_load_candidate /sys/kernel/ged/hal/gpu_utilization; " +
+                "echo __GPU_LOAD_BLOCK__; " +
+                "printf '%s\n' \"$GPU_LOAD_CANDIDATES\"; " +
 
-                                "echo __THERMAL_BLOCK__; " +
-                                "for Z in /sys/class/thermal/thermal_zone*; do " +
-                                "T=; IFS= read -r T < \"$Z/type\" 2>/dev/null; " +
-                                "case \"$T\" in " +
-                                " cpu|CPU|cpu-*|CPU-*|cpu_*|CPU_*|*cpu*|*CPU*|mtkts_cpu|MTKTS_CPU) K=CPU;; " +
-                                " gpu|GPU|gpu-*|GPU-*|gpu_*|GPU_*|*gpu*|*GPU*|gpuss-*|GPUSS-*|mtkts_gpu|MTKTS_GPU) K=GPU;; " +
-                                " *) continue;; esac; " +
-                                " V=; IFS= read -r V < \"$Z/temp\" 2>/dev/null; " +
-                                " echo \"$K $V\"; " +
-                                "done; " +
-                                "echo __COOLING_BLOCK__; " +
-                                "for C in /sys/class/thermal/cooling_device*; do " +
-                                " [ -d \"$C\" ] || continue; " +
-                                " T=; IFS= read -r T < \"$C/type\" 2>/dev/null; " +
-                                " case \"$T\" in *cpu*|*gpu*|*cpufreq*|*devfreq*) ;; *) continue;; esac; " +
-                                " S=; M=; IFS= read -r S < \"$C/cur_state\" 2>/dev/null; " +
-                                " IFS= read -r M < \"$C/max_state\" 2>/dev/null; " +
-                                " echo \"$T $S $M\"; " +
-                                "done; " +
-                                "echo __MALI_BLOCK__; " +
-                                "[ -n \"$MALI_PATH\" ] && echo \"$MALI_PATH\" || echo none; " +
-                                "echo __END__;";
+                "echo __THERMAL_BLOCK__; " +
+                "for Z in /sys/class/thermal/thermal_zone*; do " +
+                "T=; IFS= read -r T < \"$Z/type\" 2>/dev/null; " +
+                "case \"$(printf '%s' \"$T\" | tr '[:upper:]' '[:lower:]')\" in " +
+                " *cpu*) K=CPU;; *gpu*) K=GPU;; " +
+                " *kryo*|*cortex*|*big*|*little*|*cluster*) K=CPU;; " +
+                " " + GpuDevfreqMatcher.shellCasePatterns() + ") K=GPU;; *) continue;; esac; " +
+                " V=; IFS= read -r V < \"$Z/temp\" 2>/dev/null; " +
+                " echo \"$K $V\"; " +
+                "done; " +
+                "echo __COOLING_BLOCK__; " +
+                "for C in /sys/class/thermal/cooling_device*; do " +
+                " [ -d \"$C\" ] || continue; " +
+                " T=; IFS= read -r T < \"$C/type\" 2>/dev/null; " +
+                " case \"$T\" in *cpu*|*gpu*|*cpufreq*|*devfreq*) ;; *) continue;; esac; " +
+                " S=; M=; IFS= read -r S < \"$C/cur_state\" 2>/dev/null; " +
+                " IFS= read -r M < \"$C/max_state\" 2>/dev/null; " +
+                " echo \"$T $S $M\"; " +
+                "done; " +
+                "echo __MALI_BLOCK__; " +
+                "[ -n \"$MALI_PATH\" ] && echo \"$MALI_PATH\" || echo none; " +
+                "echo __END__;";
         return run(new String[]{"sh", "-c", script}, 10, MAX_OUTPUT_CHARS);
     }
 
@@ -478,7 +546,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private static String extractComponentReferences(String dump) {
         if (dump == null || dump.isEmpty()) return "";
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
-                "([A-Za-z0-9_]+(?:[.][A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+")
+                        "([A-Za-z0-9_]+(?:[.][A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+")
                 .matcher(dump);
         StringBuilder result = new StringBuilder();
         java.util.HashSet<String> seen = new java.util.HashSet<>();

@@ -373,9 +373,6 @@ final class MonitoringEngine {
 
     private String readMetricsShellRoot() {
         long scanNow = android.os.SystemClock.elapsedRealtime();
-        // Full devfreq discovery forks several processes per node. Once a GPU
-        // path has been found it is cached, so only keep scanning every sample
-        // if something was found before; otherwise retry every 30 s.
         boolean scanGpu = gpuLoadEverFound || !cachedGpuFreqPath.isEmpty()
                 || lastGpuScanMs == 0 || scanNow - lastGpuScanMs >= 30_000;
         if (scanGpu) lastGpuScanMs = scanNow;
@@ -395,6 +392,12 @@ final class MonitoringEngine {
                         " rd \"$P/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; " +
                         " echo \"$CURRENT $VOLTAGE $CAPACITY\"; break; " +
                         "done; " +
+                        "B=/sys/class/power_supply/bms; " +
+                        "[ \"$CURRENT\" = \"-\" ] && { rd \"$B/current_now\"; [ -n \"$R\" ] && CURRENT=$R; }; " +
+                        "[ \"$VOLTAGE\" = \"-\" ] && { rd \"$B/voltage_now\"; [ -n \"$R\" ] && VOLTAGE=$R; }; " +
+                        "[ \"$CAPACITY\" = \"-\" ] && { rd \"$B/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; }; " +
+                        "[ \"$CURRENT\" = \"-\" ] && { rd /sys/class/power_supply/battery/batt_current_ua_now; [ -n \"$R\" ] && CURRENT=$R; }; " +
+                        "[ \"$CURRENT\" = \"-\" ] && { rd /sys/class/power_supply/battery/current_avg; [ -n \"$R\" ] && CURRENT=$R; }; " +
                         "echo __CPU__; cat /proc/stat; " +
                         "echo __CPU_FREQ__; " +
                         "for i in " + CpuTopology.coreIndexList() + "; do " +
@@ -406,6 +409,14 @@ final class MonitoringEngine {
                         " rd \"$F\"; V=$R; " +
                         " case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +
                         "fi; " +
+                        "if [ -z \"$V\" ] || [ \"$V\" -le 0 ] 2>/dev/null; then " +
+                        " for P in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"$P\" ] || continue; " +
+                        "  RC=; IFS= read -r RC < \"$P/related_cpus\" 2>/dev/null; " +
+                        "  case \" $RC \" in *\" $i \"*) ;; *) continue;; esac; " +
+                        "  for N in scaling_cur_freq cpuinfo_cur_freq; do V=; rd \"$P/$N\"; V=$R; " +
+                        "   case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +
+                        "   if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; " +
+                        "  if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; fi; " +
                         "if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then echo \"$V\"; else echo -1; fi; " +
                         "done; " +
                         "CACHED_FREQ='" + validateSysfsPath(cachedGpuFreqPath) + "'; " +
@@ -416,8 +427,10 @@ final class MonitoringEngine {
                         "if [ -n \"$MALI_PATH\" ] && [ ! -d \"$MALI_PATH\" ]; then MALI_PATH=''; MALI_RETRY=1; fi; " +
                         "if [ -z \"$MALI_PATH\" ] && { " + (!maliSearchCompleted ? "[ 1 = 1 ]" : "[ 1 = 0 ]") + " || [ \"$MALI_RETRY\" = 1 ]; }; then " +
                         " if [ -d /sys/class/misc/mali0/device ]; then MALI_PATH='/sys/class/misc/mali0/device'; " +
-                        " else MALI_PATH=$(find /sys/devices/platform -name '*.mali' -type d 2>/dev/null | head -n 1); fi; fi; " +
+                        " else MALI_PATH=$(find /sys/devices/platform -maxdepth 8 -name '*.mali' -type d 2>/dev/null | head -n 1); fi; fi; " +
                         "if [ -r /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq ]; then rd /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq'; " +
+                        "elif [ -r /sys/class/kgsl/kgsl-3d0/gpuclk ]; then rd /sys/class/kgsl/kgsl-3d0/gpuclk; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/gpuclk'; " +
+                        "elif [ -r /sys/class/kgsl/kgsl-3d0/clock_mhz ]; then rd /sys/class/kgsl/kgsl-3d0/clock_mhz; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/clock_mhz'; " +
                         "elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then rd \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; " +
                         "elif [ -n \"$MALI_PATH\" ]; then " +
                         " for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do " +
@@ -432,7 +445,7 @@ final class MonitoringEngine {
                         "  case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() + ") ;; *) continue;; esac; " +
                         "  if [ -r \"$D/cur_freq\" ]; then rd \"$D/cur_freq\"; GPU_FREQ=$R; FOUND_FREQ=\"$D/cur_freq\"; break; fi; done; fi; " +
                         "if [ \"$FOUND_FREQ\" = 'none' ] && " + (!maliSearchCompleted ? "[ 1 = 1 ]" : "[ 1 = 0 ]") + "; then " +
-                        " for F in $(find /sys/devices -type f \\( -path '*/devfreq/cur_freq' -o -path '*/devfreq/*/cur_freq' \\) -print 2>/dev/null); do " +
+                        " for F in $(find /sys/devices -maxdepth 8 -type f \\( -path '*/devfreq/cur_freq' -o -path '*/devfreq/*/cur_freq' \\) -print 2>/dev/null); do " +
                         "  [ -r \"$F\" ] || continue; D=${F%/cur_freq}; N=${D##*/}; " +
                         "  if [ \"$N\" = 'devfreq' ]; then P=${D%/devfreq}; N=${P##*/}; fi; " +
                         "  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; " +
@@ -440,11 +453,14 @@ final class MonitoringEngine {
                         "  case \"$N\" in *busmon*) continue;; esac; " +
                         "  case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() + ") ;; *) continue;; esac; " +
                         "  rd \"$F\"; GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; done; fi; " +
+                        "if [ \"$FOUND_FREQ\" = 'none' ]; then for F in /sys/kernel/gpu/gpu_clock /sys/kernel/ged/hal/current_freqency; do " +
+                        " if [ -r \"$F\" ]; then rd \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; fi; " +
                         "echo __GPU_FREQ_BLOCK__; echo $GPU_FREQ; echo $FOUND_FREQ; " +
                         "GPU_LOAD_CANDIDATES=''; " +
                         "add_gpu_load_candidate() { F=\"$1\"; [ -r \"$F\" ] || return; rd \"$F\"; V=$R; [ -n \"$V\" ] || return; " +
                         " if [ -n \"$GPU_LOAD_CANDIDATES\" ]; then GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}\n\"; fi; " +
                         " GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}${V} ${F}\"; }; " +
+                        "add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage; " +
                         "add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpubusy; " +
                         "for F in /sys/devices/platform/soc/*/kgsl/kgsl-3d0/gpubusy; do add_gpu_load_candidate \"$F\"; done; " +
                         "if [ -n \"$CACHED_LOAD\" ]; then add_gpu_load_candidate \"$CACHED_LOAD\"; fi; " +
@@ -458,6 +474,7 @@ final class MonitoringEngine {
                         " case \"$N\" in *busmon*) continue;; esac; " +
                         " case \"$N\" in " + GpuDevfreqMatcher.shellCasePatterns() + ") ;; *) continue;; esac; " +
                         " for F in \"$D/load\" \"$D/utilisation\" \"$D/utilization\"; do add_gpu_load_candidate \"$F\"; done; done; fi; " +
+                        "add_gpu_load_candidate /sys/kernel/gpu/gpu_busy; add_gpu_load_candidate /sys/kernel/ged/hal/gpu_utilization; " +
                         "echo __GPU_LOAD_BLOCK__; printf '%s\\n' \"$GPU_LOAD_CANDIDATES\"; " +
                         "echo __THERMAL_BLOCK__; " +
                         "CACHE=/data/local/tmp/onyx_thermal_cache; " +
@@ -466,9 +483,10 @@ final class MonitoringEngine {
                         " : > \"$CACHE\"; echo \"$ZONES\" >> \"$CACHE\"; " +
                         " for Z in /sys/class/thermal/thermal_zone*; do " +
                         "  T=; IFS= read -r T < \"$Z/type\" 2>/dev/null; " +
-                        "  case \"$T\" in cpu|CPU|Cpu|cpu-*|CPU-*|Cpu-*|cpu_*|CPU_*|Cpu_*|*cpu*|*CPU*|mtkts_cpu|MTKTS_CPU) K=CPU;; " +
-                        "  gpu|GPU|Gpu|gpu-*|GPU-*|Gpu-*|gpu_*|GPU_*|Gpu_*|*gpu*|*GPU*|gpuss-*|GPUSS-*|mtkts_gpu|MTKTS_GPU) K=GPU;; " +
-                        "  *) continue;; esac; " +
+                        "  case \"$(printf '%s' \"$T\" | tr '[:upper:]' '[:lower:]')\" in " +
+                        "   *cpu*) K=CPU;; *gpu*) K=GPU;; " +
+                        "   *kryo*|*cortex*|*big*|*little*|*cluster*) K=CPU;; " +
+                        "   " + GpuDevfreqMatcher.shellCasePatterns() + ") K=GPU;; *) continue;; esac; " +
                         "  N=${Z##*thermal_zone}; echo \"$K $N\" >> \"$CACHE\"; " +
                         "  V=; IFS= read -r V < \"$Z/temp\" 2>/dev/null; echo \"$K $V\"; " +
                         " done; }; " +
@@ -1267,33 +1285,14 @@ final class MonitoringEngine {
 
     static double parseGpuFrequencyMHz(String raw, String sourcePath) {
         if (raw == null || raw.trim().isEmpty()) return -1;
-
-        if (sourcePath != null
-                && sourcePath.startsWith("/sys/")
-                && sourcePath.contains("/devfreq/")
-                && sourcePath.endsWith("/cur_freq")) {
-
-            String[] parts = raw.trim().split("\\s+");
-
-            // Accept a frequency alone or a frequency followed by its source path.
-            if (parts.length < 1 || parts.length > 2) return -1;
-
-            if (parts.length == 2 && !parts[1].equals(sourcePath)) {
-                return -1;
-            }
-
-            try {
-                double hz = Double.parseDouble(parts[0]);
-
-                if (!Double.isFinite(hz) || hz <= 0) return -1;
-
-                return hz / 1_000_000.0;
-
-            } catch (NumberFormatException ignored) {
-                return -1;
-            }
-        }
-
+        String[] parts = raw.trim().split("\\s+");
+        if (parts.length < 1 || parts.length > 2) return -1;
+        if (parts.length == 2 && sourcePath != null && !parts[1].equals(sourcePath)) return -1;
+        double value;
+        try { value = Double.parseDouble(parts[0]); } catch (NumberFormatException e) { return -1; }
+        if (!Double.isFinite(value) || value <= 0) return -1;
+        double divisor = StockSensorExtras.gpuFreqDivisor(sourcePath);
+        if (divisor > 0) return value / divisor;
         return parseGpuFrequencyMHz(raw);
     }
 
@@ -1744,4 +1743,4 @@ final class MonitoringEngine {
         }
         return mode;
     }
-}
+}
