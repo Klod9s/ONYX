@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.os.SystemClock;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -126,6 +127,48 @@ public class OverlaySessionRecorderInstrumentedTest {
             assertEquals("SHIZUKU", data.mode);
             assertEquals((double) ThermalStatusReader.LIGHT,
                     data.thermalStatus.get(0), 0.0001);
+        } finally {
+            saved.delete();
+        }
+    }
+
+
+    @Test
+    public void sampleElapsedTimeUsesMonotonicClockWhenWallClockChanges() {
+        Set<String> before = sessionFiles();
+        Context context = context();
+        OverlaySessionRecorder recorder = new OverlaySessionRecorder(context);
+        android.content.SharedPreferences prefs = context.getSharedPreferences(
+                "overlay_session_recorder", Context.MODE_PRIVATE);
+
+        recorder.start();
+        long startElapsed = prefs.getLong("start_elapsed_ms", -1);
+        assertTrue("Recorder must capture a monotonic start time", startElapsed >= 0);
+
+        // Simulate a large wall-clock adjustment after recording starts.
+        prefs.edit().putLong("start_wall_ms", 0L).commit();
+
+        Sample sample = new Sample();
+        sample.app = "Clock adjustment";
+        sample.fps = 60;
+        recorder.append(sample, "ANDROID");
+        recorder.finish();
+
+        Set<String> after = sessionFiles();
+        after.removeAll(before);
+        assertEquals(1, after.size());
+
+        File saved = new File(context.getFilesDir(), after.iterator().next());
+        try {
+            SessionData data = SessionData.load(saved);
+            assertNotNull(data);
+            assertEquals(1, data.times.size());
+            assertTrue("Elapsed sample time must be non-negative",
+                    data.times.get(0) >= 0);
+            assertTrue("Elapsed sample time must not follow the current monotonic clock",
+                    data.times.get(0) <= SystemClock.elapsedRealtime());
+            assertTrue("Wall-clock time must not leak into elapsed sample time",
+                    data.times.get(0) < 60_000);
         } finally {
             saved.delete();
         }
