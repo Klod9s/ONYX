@@ -72,7 +72,6 @@ public class MainActivity extends Activity {
     TextView customColorCheck;
     final ArrayList<Runnable> aboutRefreshers = new ArrayList<>();
 
-    // TODO: put your real links here
     static final String URL_COFFEE = "https://buymeacoffee.com/klod9s";
     static final String URL_GITHUB = "https://github.com/Klod9s/ONYX";
     static final String URL_XDA = "https://xdaforums.com/t/app-root-shizuku-onyx-real-time-fps-frame-pacing-power-monitor.4810169/";
@@ -359,8 +358,6 @@ public class MainActivity extends Activity {
         refreshStatusPill();
 
         loadHistory();
-        stopOverlaySampling();
-        samplingController.wake();
         requestNotificationPermissionIfNeeded();
     }
 
@@ -788,7 +785,10 @@ public class MainActivity extends Activity {
         super.onPause();
 
         isAppForeground = false;
-        if (!running || isOverlaySession()) handoffOverlaySampling();
+        if (!running || isOverlaySession()) {
+            samplingController.stop();
+            handoffOverlaySampling();
+        }
     }
 
     @Override
@@ -1427,4 +1427,4 @@ public class MainActivity extends Activity {
 
         super.onDestroy();
     }
-}
+}

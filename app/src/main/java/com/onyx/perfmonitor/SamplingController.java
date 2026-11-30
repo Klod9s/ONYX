@@ -13,7 +13,7 @@ final class SamplingController {
     private final Runnable sampler = new Runnable() {
         @Override
         public void run() {
-            if (busy) return;
+            if (busy || !isNeeded()) return;
             busy = true;
 
             final int currentSessionId = activity.sessionId;
@@ -101,7 +101,7 @@ final class SamplingController {
 
                             Sample sessionSample = SessionDataPreferences.forSession(
                                     sample, activity);
-                            activity.samples.add(sample);
+                            activity.samples.add(sessionSample);
                             SessionCsvFormatter.appendSample(activity.csv, sessionSample);
                         }
 
@@ -131,12 +131,19 @@ final class SamplingController {
         return activity.isAppForeground && activity.selectedTab == 0;
     }
 
+    private void resetCpuBaselineAsync() {
+        try {
+            activity.worker.execute(() -> activity.monitoringEngine.resetCpuBaseline());
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
+    }
+
     void onMonitorTabChanged() {
         activity.handler.removeCallbacks(sampler);
         if (isNeeded()) {
             wake();
         } else {
-            activity.monitoringEngine.resetCpuBaseline();
+            resetCpuBaselineAsync();
         }
     }
 
@@ -144,7 +151,7 @@ final class SamplingController {
         if (isNeeded()) {
             activity.handler.postDelayed(sampler, 500);
         } else {
-            activity.monitoringEngine.resetCpuBaseline();
+            resetCpuBaselineAsync();
         }
     }
 
@@ -156,7 +163,7 @@ final class SamplingController {
             );
             activity.handler.postDelayed(sampler, delayMs);
         } else {
-            activity.monitoringEngine.resetCpuBaseline();
+            resetCpuBaselineAsync();
         }
     }
 
@@ -165,7 +172,7 @@ final class SamplingController {
         if (isNeeded()) {
             sampler.run();
         } else {
-            activity.monitoringEngine.resetCpuBaseline();
+            resetCpuBaselineAsync();
         }
     }
 

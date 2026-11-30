@@ -1,19 +1,20 @@
 package com.onyx.perfmonitor;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 
 import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * Publishes the latest sampled metrics for the floating overlay.
+ * Publishes the latest sampled metrics for the floating overlay in memory.
  *
- * This class deliberately contains no sampling or service lifecycle logic.
+ * MainActivity and FloatingFpsService share the same process, so an in-memory
+ * volatile snapshot avoids writing overlay_live.xml to flash on every tick.
  */
 public final class OverlayMetricsStore {
 
-    private final SharedPreferences livePrefs;
+    private static volatile String[] latestSnapshot = emptySnapshot();
+
     private final String[] lastPublished = new String[7];
     private int lastThermalStatus = Integer.MIN_VALUE;
     private int lastCpuCoolingState = Integer.MIN_VALUE;
@@ -22,8 +23,29 @@ public final class OverlayMetricsStore {
     private int lastGpuCoolingMaxState = Integer.MIN_VALUE;
 
     public OverlayMetricsStore(Context context) {
-        livePrefs = context.getApplicationContext()
-                .getSharedPreferences("overlay_live", Context.MODE_PRIVATE);
+        // Context kept for constructor compatibility; storage is in-memory.
+    }
+
+    private static String[] emptySnapshot() {
+        return new String[]{
+                "--",
+                "--°C",
+                "--.- ms",
+                "--%",
+                "--%",
+                "--%",
+                String.valueOf(ThermalStatusReader.UNAVAILABLE),
+                String.valueOf(ThermalCoolingReader.UNAVAILABLE),
+                String.valueOf(ThermalCoolingReader.UNAVAILABLE),
+                String.valueOf(ThermalCoolingReader.UNAVAILABLE),
+                String.valueOf(ThermalCoolingReader.UNAVAILABLE),
+                ""
+        };
+    }
+
+    /** Returns a mutable copy of the latest published overlay values. */
+    public static String[] read() {
+        return latestSnapshot.clone();
     }
 
     public void publish(
@@ -75,6 +97,7 @@ public final class OverlayMetricsStore {
                 && cpuCoolingMaxState == lastCpuCoolingMaxState
                 && gpuCoolingState == lastGpuCoolingState
                 && gpuCoolingMaxState == lastGpuCoolingMaxState) return;
+
         System.arraycopy(values, 0, lastPublished, 0, values.length);
         lastThermalStatus = thermalStatus;
         lastCpuCoolingState = cpuCoolingState;
@@ -82,19 +105,19 @@ public final class OverlayMetricsStore {
         lastGpuCoolingState = gpuCoolingState;
         lastGpuCoolingMaxState = gpuCoolingMaxState;
 
-        livePrefs.edit()
-                .putString("fps", values[0])
-                .putString("temperature", values[1])
-                .putString("frame_time", values[2])
-                .putString("cpu_load", values[3])
-                .putString("gpu_load", values[4])
-                .putString("ram_usage", values[5])
-                .putString("fps_source", values[6])
-                .putInt("thermal_status", thermalStatus)
-                .putInt("cpu_cooling_state", cpuCoolingState)
-                .putInt("cpu_cooling_max_state", cpuCoolingMaxState)
-                .putInt("gpu_cooling_state", gpuCoolingState)
-                .putInt("gpu_cooling_max_state", gpuCoolingMaxState)
-                .apply();
+        latestSnapshot = new String[]{
+                values[0],
+                values[1],
+                values[2],
+                values[3],
+                values[4],
+                values[5],
+                String.valueOf(thermalStatus),
+                String.valueOf(cpuCoolingState),
+                String.valueOf(cpuCoolingMaxState),
+                String.valueOf(gpuCoolingState),
+                String.valueOf(gpuCoolingMaxState),
+                values[6]
+        };
     }
 }

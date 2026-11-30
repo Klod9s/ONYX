@@ -228,10 +228,12 @@ public class AnalysisContentBuilder {
         boolean hasRecordingGapData = capturedFrameSummary.recordingGapCount > 0;
         // FPS stability belongs to the optional frame-pacing summary, not the FPS chart.
         boolean hasFpsStability = SessionDataPreferences.framePacingEnabled(context) && hasFps;
-        boolean hasOnePercentLow = FramePercentileCalculator.averageLowFps(
-                d.frameIntervalsMs, 0.01) >= 0;
-        boolean hasPointOnePercentLow = FramePercentileCalculator.worstWindowedLowFps(
-                d.frameIntervalsMs, 0.01, 1000) >= 0;
+        double onePercentLow = FramePercentileCalculator.averageLowFps(
+                d.frameIntervalsMs, 0.01);
+        double worstOnePercentLow = FramePercentileCalculator.worstWindowedLowFps(
+                d.frameIntervalsMs, 0.01, 1000);
+        boolean hasOnePercentLow = onePercentLow >= 0;
+        boolean hasPointOnePercentLow = worstOnePercentLow >= 0;
 
         // Hide the frame-pacing summary when none
         // of those metrics has any collected data.
@@ -243,7 +245,10 @@ public class AnalysisContentBuilder {
                 || hasFpsStability
                 || hasOnePercentLow
                 || hasPointOnePercentLow;
-        if (hasFramePacingSummary) addFramePacingSummary(layout);
+        if (hasFramePacingSummary) {
+            addFramePacingSummary(layout, capturedFrameSummary,
+                    onePercentLow, worstOnePercentLow);
+        }
 
         if (hasFps) addChart(layout, "FPS OVER TIME", d.fps, "FPS");
         if (hasAny(d.ramUsage)) addChart(layout, "RAM USAGE", d.ramUsage, "%");
@@ -576,7 +581,11 @@ public class AnalysisContentBuilder {
 
     // ---------- Frame pacing ----------
 
-    private void addFramePacingSummary(LinearLayout layout) {
+    private void addFramePacingSummary(
+            LinearLayout layout,
+            FramePacingSummaryCalculator.Result frameSummary,
+            double onePercentLow,
+            double worstOnePercentLow) {
 
         int white = Color.WHITE;
         int muted = Color.rgb(145, 160, 180);
@@ -586,11 +595,6 @@ public class AnalysisContentBuilder {
         card.setPadding(dp(14), dp(14), dp(14), dp(14));
         card.setBackground(cardBackground());
         card.setElevation(dp(4));
-
-        // Prefer session-wide calculations from every unique captured frame interval.
-        FramePacingSummaryCalculator.Result frameSummary =
-                FramePacingSummaryCalculator.calculate(
-                        d.frameIntervalsMs, d.frameIntervalRefreshPeriodsMs);
 
         // Keep the existing concise session notes in the info dialog.
         // Detailed metric definitions and methodology will be documented in Settings later.
@@ -720,13 +724,6 @@ public class AnalysisContentBuilder {
                 stability = stableCount * 100.0 / validFps.size();
             }
         }
-
-        // Frame-level lows are calculated from unique SurfaceFlinger
-        // presentation intervals, not the 500 ms sampled FPS values.
-        double onePercentLow = FramePercentileCalculator.averageLowFps(
-                d.frameIntervalsMs, 0.01);
-        double worstOnePercentLow = FramePercentileCalculator.worstWindowedLowFps(
-                d.frameIntervalsMs, 0.01, 1000);
 
         String[] labels = {
                 "AVG FRAME TIME",
@@ -1378,7 +1375,28 @@ public class AnalysisContentBuilder {
         private final List<Double> thermalStatus;
         private boolean thermalEnabled;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final DashPathEffect boundaryDash;
+        private final android.graphics.RectF tooltipRect = new android.graphics.RectF();
         private int selectedThermalPeriod = -1;
+
+        // Precomputed immutable session bounds & thermal periods (computed once).
+        private final double minVal;
+        private final double maxVal;
+        private final double valRange;
+        private final double startTime;
+        private final double endTime;
+        private final double timeRange;
+        private final boolean hasData;
+        private final List<ThermalPeriod> thermalPeriods;
+        private final String startTimeStr;
+        private final String endTimeStr;
+
+        // Cached geometry built once per (width, height).
+        private int cachedWidth = -1;
+        private int cachedHeight = -1;
+        private Path[] cachedLinePaths;
+        private Path cachedFillPath;
+        private android.graphics.LinearGradient cachedFillShader;
 
         private static class ThermalPeriod {
             final int severity;
@@ -1410,6 +1428,59 @@ public class AnalysisContentBuilder {
             this.wholeNumberYAxis = wholeNumberYAxis;
             this.thermalStatus = thermalStatus;
             this.thermalEnabled = thermalEnabled;
+            this.boundaryDash = new DashPathEffect(
+                    new float[]{dp(4), dp(3)}, 0);
+
+            double min = Double.MAX_VALUE;
+            double max = -Double.MAX_VALUE;
+            for (List<Double> values : series) {
+                int pointCount = Math.min(values.size(), times.size());
+                for (int i = 0; i < pointCount; i++) {
+                    double value = values.get(i);
+                    double time = times.get(i);
+                    if (Double.isFinite(value) && value != -1 && Double.isFinite(time)) {
+                        if (value < min) min = value;
+                        if (value > max) max = value;
+                    }
+                }
+            }
+
+            double tStart = Double.POSITIVE_INFINITY;
+            double tEnd = Double.NEGATIVE_INFINITY;
+            for (int i = 0, n = times.size(); i < n; i++) {
+                double time = times.get(i);
+                if (!Double.isFinite(time)) continue;
+                if (time < tStart) tStart = time;
+                if (time > tEnd) tEnd = time;
+            }
+
+            if (min != Double.MAX_VALUE && tStart != Double.POSITIVE_INFINITY) {
+                if (max - min < 0.001) {
+                    max += 1;
+                    min -= 1;
+                }
+                this.hasData = true;
+                this.minVal = min;
+                this.maxVal = max;
+                this.valRange = max - min;
+                this.startTime = tStart;
+                this.endTime = tEnd;
+                this.timeRange = tEnd - tStart;
+                this.startTimeStr = formatTime(tStart);
+                this.endTimeStr = formatTime(tEnd);
+            } else {
+                this.hasData = false;
+                this.minVal = 0;
+                this.maxVal = 1;
+                this.valRange = 1;
+                this.startTime = 0;
+                this.endTime = 0;
+                this.timeRange = 0;
+                this.startTimeStr = "";
+                this.endTimeStr = "";
+            }
+
+            this.thermalPeriods = computeThermalPeriods();
         }
 
         private boolean thermalOn() {
@@ -1422,11 +1493,11 @@ public class AnalysisContentBuilder {
             invalidate();
         }
 
-        private List<ThermalPeriod> getThermalPeriods() {
+        private List<ThermalPeriod> computeThermalPeriods() {
             List<ThermalPeriod> periods = new ArrayList<>();
-            if (!thermalOn()) return periods;
+            if (thermalStatus == null || series.isEmpty()) return periods;
             int count = Math.min(Math.min(thermalStatus.size(), times.size()),
-                    series.isEmpty() ? 0 : series.get(0).size());
+                    series.get(0).size());
             for (int i = 0; i + 1 < count; i++) {
                 double statusValue = thermalStatus.get(i);
                 double from = times.get(i);
@@ -1446,29 +1517,163 @@ public class AnalysisContentBuilder {
             return periods;
         }
 
-        @Override
-        public boolean onTouchEvent(MotionEvent event) {
-            if (!thermalOn()) return false;
-            if (event.getAction() == MotionEvent.ACTION_UP) {
-                double startTime = Double.POSITIVE_INFINITY;
-                double endTime = Double.NEGATIVE_INFINITY;
-                for (double time : times) {
-                    if (Double.isFinite(time)) {
-                        startTime = Math.min(startTime, time);
-                        endTime = Math.max(endTime, time);
+        private void ensureGeometry(int width, int height) {
+            if (cachedWidth == width && cachedHeight == height && cachedLinePaths != null) {
+                return;
+            }
+            cachedWidth = width;
+            cachedHeight = height;
+
+            chartTop = dp(26);                    // room for the thermal track + tooltip
+            chartRight = width - 15f;
+            chartBottom = height - 42f;
+
+            float plotWidth = Math.max(1f, chartRight - chartLeft);
+            float plotHeight = Math.max(1f, chartBottom - chartTop);
+            // Bucket to ~1 px columns: visually identical, caps vertices for multi-hour sessions.
+            int buckets = Math.max(1, (int) Math.ceil(plotWidth));
+
+            cachedLinePaths = new Path[series.size()];
+            cachedFillPath = null;
+            cachedFillShader = null;
+
+            for (int s = 0; s < series.size(); s++) {
+                List<Double> values = series.get(s);
+                int pointCount = Math.min(values.size(), times.size());
+                Path path = new Path();
+                boolean started = false;
+                float firstX = 0, lastX = 0;
+
+                if (pointCount <= buckets * 2) {
+                    // Small session: plot exact raw points directly.
+                    for (int i = 0; i < pointCount; i++) {
+                        double value = values.get(i);
+                        double time = times.get(i);
+                        if (!Double.isFinite(value) || value == -1 || !Double.isFinite(time)) {
+                            continue;
+                        }
+                        double timePos = timeRange > 0
+                                ? (time - startTime) / timeRange
+                                : (double) i / Math.max(1, pointCount - 1);
+                        float x = chartLeft + plotWidth * (float) Math.max(0, Math.min(1, timePos));
+                        float y = chartBottom - (float) ((value - minVal) / valRange) * plotHeight;
+                        if (!started) {
+                            path.moveTo(x, y);
+                            firstX = x;
+                            started = true;
+                        } else {
+                            path.lineTo(x, y);
+                        }
+                        lastX = x;
+                    }
+                } else {
+                    // Large session: min/max envelope decimation per pixel column.
+                    int curBucket = -1;
+                    float bFirstX = 0, bLastX = 0;
+                    float bFirstY = 0, bMinY = 0, bMaxY = 0, bLastY = 0;
+                    int bMinIdx = 0, bMaxIdx = 0;
+                    int bCount = 0;
+
+                    for (int i = 0; i < pointCount; i++) {
+                        double value = values.get(i);
+                        double time = times.get(i);
+                        if (!Double.isFinite(value) || value == -1 || !Double.isFinite(time)) {
+                            continue;
+                        }
+                        double timePos = timeRange > 0
+                                ? (time - startTime) / timeRange
+                                : (double) i / Math.max(1, pointCount - 1);
+                        double clamped = Math.max(0, Math.min(1, timePos));
+                        float x = chartLeft + plotWidth * (float) clamped;
+                        float y = chartBottom - (float) ((value - minVal) / valRange) * plotHeight;
+                        int bucket = Math.min(buckets - 1, (int) (clamped * buckets));
+
+                        if (bucket != curBucket) {
+                            if (bCount > 0) {
+                                started = flushBucket(path, started,
+                                        bFirstX, bLastX, bFirstY, bMinY, bMaxY, bLastY,
+                                        bMinIdx, bMaxIdx, bCount);
+                                if (firstX == 0 && started) firstX = bFirstX;
+                                lastX = bLastX;
+                            }
+                            curBucket = bucket;
+                            bFirstX = x;
+                            bLastX = x;
+                            bFirstY = y;
+                            bMinY = y;
+                            bMaxY = y;
+                            bLastY = y;
+                            bMinIdx = i;
+                            bMaxIdx = i;
+                            bCount = 1;
+                        } else {
+                            bLastX = x;
+                            bLastY = y;
+                            if (y < bMinY) { bMinY = y; bMinIdx = i; }
+                            if (y > bMaxY) { bMaxY = y; bMaxIdx = i; }
+                            bCount++;
+                        }
+                    }
+                    if (bCount > 0) {
+                        started = flushBucket(path, started,
+                                bFirstX, bLastX, bFirstY, bMinY, bMaxY, bLastY,
+                                bMinIdx, bMaxIdx, bCount);
+                        if (firstX == 0 && started) firstX = bFirstX;
+                        lastX = bLastX;
                     }
                 }
-                double range = endTime - startTime;
-                if (range <= 0) return false;
-                List<ThermalPeriod> periods = getThermalPeriods();
+
+                if (!started) continue;
+                cachedLinePaths[s] = path;
+
+                if (series.size() == 1) {
+                    Path fill = new Path(path);
+                    fill.lineTo(lastX, chartBottom);
+                    fill.lineTo(firstX, chartBottom);
+                    fill.close();
+                    cachedFillPath = fill;
+                    cachedFillShader = new android.graphics.LinearGradient(
+                            0, chartTop, 0, chartBottom,
+                            Color.argb(80, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                            Color.argb(0, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                            android.graphics.Shader.TileMode.CLAMP);
+                }
+            }
+        }
+
+        private static boolean flushBucket(Path path, boolean started,
+                                           float firstX, float lastX,
+                                           float firstY, float minY, float maxY, float lastY,
+                                           int minIdx, int maxIdx, int count) {
+            if (!started) {
+                path.moveTo(firstX, firstY);
+                started = true;
+            } else {
+                path.lineTo(firstX, firstY);
+            }
+            if (count == 1) return true;
+
+            float midX = (firstX + lastX) * 0.5f;
+            float firstExtY = minIdx <= maxIdx ? minY : maxY;
+            float secondExtY = minIdx <= maxIdx ? maxY : minY;
+            if (firstExtY != firstY) path.lineTo(midX, firstExtY);
+            if (secondExtY != firstExtY) path.lineTo(midX, secondExtY);
+            if (lastY != secondExtY || lastX != midX) path.lineTo(lastX, lastY);
+            return true;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!thermalOn() || !hasData || timeRange <= 0) return false;
+            if (event.getAction() == MotionEvent.ACTION_UP) {
                 int hit = -1;
                 if (event.getY() <= chartTop + dp(12)) {
-                    for (int i = 0; i < periods.size(); i++) {
-                        ThermalPeriod period = periods.get(i);
+                    for (int i = 0; i < thermalPeriods.size(); i++) {
+                        ThermalPeriod period = thermalPeriods.get(i);
                         float left = chartLeft + (chartRight - chartLeft)
-                                * (float) ((period.start - startTime) / range);
+                                * (float) ((period.start - startTime) / timeRange);
                         float right = chartLeft + (chartRight - chartLeft)
-                                * (float) ((period.end - startTime) / range);
+                                * (float) ((period.end - startTime) / timeRange);
                         if (event.getX() >= left - dp(8) && event.getX() <= right + dp(8)) {
                             hit = i;
                             break;
@@ -1510,51 +1715,13 @@ public class AnalysisContentBuilder {
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
 
-            if (times.isEmpty()) return;
+            if (!hasData) return;
 
-            chartTop = dp(26);                    // room for the thermal track + tooltip
-            chartRight = getWidth() - 15f;
-            chartBottom = getHeight() - 42f;
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
 
-            double min = Double.MAX_VALUE;
-            double max = -Double.MAX_VALUE;
-
-            for (List<Double> values : series) {
-                int pointCount = Math.min(values.size(), times.size());
-
-                for (int i = 0; i < pointCount; i++) {
-                    double value = values.get(i);
-                    double time = times.get(i);
-
-                    if (Double.isFinite(value) && value != -1
-                            && Double.isFinite(time)) {
-                        min = Math.min(min, value);
-                        max = Math.max(max, value);
-                    }
-                }
-            }
-
-            if (min == Double.MAX_VALUE) return;
-
-            if (max - min < 0.001) {
-                max += 1;
-                min -= 1;
-            }
-
-            double range = max - min;
-
-            double startTime = Double.POSITIVE_INFINITY;
-            double endTime = Double.NEGATIVE_INFINITY;
-
-            for (double time : times) {
-                if (!Double.isFinite(time)) continue;
-                startTime = Math.min(startTime, time);
-                endTime = Math.max(endTime, time);
-            }
-
-            if (startTime == Double.POSITIVE_INFINITY) return;
-
-            double timeRange = endTime - startTime;
+            ensureGeometry(w, h);
 
             paint.setStrokeWidth(1.2f);
             paint.setColor(Color.rgb(65, 78, 94));
@@ -1570,7 +1737,7 @@ public class AnalysisContentBuilder {
             paint.setColor(Color.LTGRAY);
 
             for (int i = 0; i <= 4; i++) {
-                double value = max - range * i / 4.0;
+                double value = maxVal - valRange * i / 4.0;
                 float y = chartTop + (chartBottom - chartTop) * i / 4f;
 
                 canvas.drawText(
@@ -1579,83 +1746,29 @@ public class AnalysisContentBuilder {
                         5f, y + 3f, paint);
             }
 
-            for (int s = 0; s < series.size(); s++) {
-                List<Double> values = series.get(s);
+            if (cachedFillPath != null && cachedFillShader != null) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setShader(cachedFillShader);
+                canvas.drawPath(cachedFillPath, paint);
+                paint.setShader(null);
+            }
 
-                Path path = new Path();
-                boolean started = false;
-                float firstX = 0, lastX = 0;
-
-                int pointCount = Math.min(values.size(), times.size());
-
-                for (int i = 0; i < pointCount; i++) {
-                    double value = values.get(i);
-                    double time = times.get(i);
-
-                    if (!Double.isFinite(value) || value == -1
-                            || !Double.isFinite(time)) {
-                        continue;
-                    }
-
-                    double timePosition = timeRange > 0
-                            ? (time - startTime) / timeRange
-                            : (double) i / Math.max(1, pointCount - 1);
-
-                    float x = chartLeft
-                            + (chartRight - chartLeft)
-                            * (float) Math.max(0, Math.min(1, timePosition));
-
-                    float y = chartBottom - (float)
-                            ((value - min) / range)
-                            * (chartBottom - chartTop);
-
-                    if (!started) {
-                        path.moveTo(x, y);
-                        firstX = x;
-                        started = true;
-                    } else {
-                        path.lineTo(x, y);
-                    }
-                    lastX = x;
-                }
-
-                if (!started) continue;
-
-                int lineColor = series.size() == 1 ? accent : colorsForCore(s);
-
-                // soft fill under single-line charts
-                if (series.size() == 1) {
-                    Path fill = new Path(path);
-                    fill.lineTo(lastX, chartBottom);
-                    fill.lineTo(firstX, chartBottom);
-                    fill.close();
-
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setShader(new android.graphics.LinearGradient(
-                            0, chartTop, 0, chartBottom,
-                            Color.argb(80, Color.red(accent), Color.green(accent), Color.blue(accent)),
-                            Color.argb(0, Color.red(accent), Color.green(accent), Color.blue(accent)),
-                            android.graphics.Shader.TileMode.CLAMP));
-                    canvas.drawPath(fill, paint);
-                    paint.setShader(null);
-                }
-
-                paint.setColor(lineColor);
-                paint.setStrokeWidth(3f);
-                paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(3f);
+            paint.setStyle(Paint.Style.STROKE);
+            for (int s = 0; s < cachedLinePaths.length; s++) {
+                Path path = cachedLinePaths[s];
+                if (path == null) continue;
+                paint.setColor(series.size() == 1 ? accent : colorsForCore(s));
                 canvas.drawPath(path, paint);
             }
 
             // Mark the exact start and end of each elevated thermal period.
-            // Draw these over the FPS plot with a subtle dashed stroke.
-            if (thermalOn() && timeRange > 0) {
-                List<ThermalPeriod> periods = getThermalPeriods();
+            if (thermalOn() && timeRange > 0 && !thermalPeriods.isEmpty()) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(1));
                 paint.setStrokeCap(Paint.Cap.BUTT);
-                paint.setPathEffect(new DashPathEffect(
-                        new float[]{dp(4), dp(3)}, 0));
-                for (ThermalPeriod period : periods) {
+                paint.setPathEffect(boundaryDash);
+                for (ThermalPeriod period : thermalPeriods) {
                     int boundaryColor = period.severity >= 2
                             ? Color.rgb(245, 91, 91) : Color.rgb(255, 174, 66);
                     paint.setColor(Color.argb(175,
@@ -1676,14 +1789,13 @@ public class AnalysisContentBuilder {
 
             // Compact thermal timeline; event details are shown only on tap.
             if (thermalOn() && timeRange > 0) {
-                List<ThermalPeriod> periods = getThermalPeriods();
                 float trackY = chartTop - dp(10);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(3));
                 paint.setStrokeCap(Paint.Cap.ROUND);
                 paint.setColor(Color.rgb(52, 65, 81));
                 canvas.drawLine(chartLeft, trackY, chartRight, trackY, paint);
-                for (ThermalPeriod period : periods) {
+                for (ThermalPeriod period : thermalPeriods) {
                     float left = chartLeft + (chartRight - chartLeft)
                             * (float) ((period.start - startTime) / timeRange);
                     float right = chartLeft + (chartRight - chartLeft)
@@ -1692,8 +1804,6 @@ public class AnalysisContentBuilder {
                     int segmentColor = period.severity >= 2
                             ? Color.rgb(245, 91, 91) : Color.rgb(255, 174, 66);
 
-                    // Soft, wider under-stroke creates a subtle glow without
-                    // relying on hardware-accelerated shadow rendering.
                     paint.setStrokeWidth(dp(7));
                     paint.setColor(Color.argb(65,
                             Color.red(segmentColor),
@@ -1707,8 +1817,8 @@ public class AnalysisContentBuilder {
                 }
                 paint.setStrokeCap(Paint.Cap.BUTT);
 
-                if (selectedThermalPeriod >= 0 && selectedThermalPeriod < periods.size()) {
-                    ThermalPeriod selected = periods.get(selectedThermalPeriod);
+                if (selectedThermalPeriod >= 0 && selectedThermalPeriod < thermalPeriods.size()) {
+                    ThermalPeriod selected = thermalPeriods.get(selectedThermalPeriod);
                     String label = (selected.severity >= 2
                             ? "MODERATE+ THERMAL STATUS" : "LIGHT THERMAL STATUS")
                             + " (" + formatTime(selected.start)
@@ -1716,13 +1826,12 @@ public class AnalysisContentBuilder {
                     paint.setTextSize(9f * getResources().getDisplayMetrics().scaledDensity);
                     paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                     float textWidth = paint.measureText(label);
-                    float boxWidth = Math.min(getWidth() - dp(12), textWidth + dp(14));
+                    float boxWidth = Math.min(w - dp(12), textWidth + dp(14));
                     float boxLeft = Math.max(dp(6), Math.min(chartRight - boxWidth, chartLeft));
-                    android.graphics.RectF tooltip = new android.graphics.RectF(
-                            boxLeft, dp(2), boxLeft + boxWidth, chartTop - dp(3));
+                    tooltipRect.set(boxLeft, dp(2), boxLeft + boxWidth, chartTop - dp(3));
                     paint.setColor(Color.rgb(39, 48, 61));
                     paint.setStyle(Paint.Style.FILL);
-                    canvas.drawRoundRect(tooltip, dp(5), dp(5), paint);
+                    canvas.drawRoundRect(tooltipRect, dp(5), dp(5), paint);
                     paint.setColor(selected.severity >= 2
                             ? Color.rgb(255, 125, 125) : Color.rgb(255, 194, 105));
                     canvas.drawText(label, boxLeft + dp(7), chartTop - dp(9), paint);
@@ -1735,10 +1844,9 @@ public class AnalysisContentBuilder {
             paint.setTextSize(9f * getResources().getDisplayMetrics().scaledDensity);
             paint.setColor(Color.rgb(145, 160, 180));
 
-            canvas.drawText(formatTime(startTime), chartLeft, chartBottom + 29f, paint);
-            String endStr = formatTime(endTime);
-            float endWidth = paint.measureText(endStr);
-            canvas.drawText(endStr, chartRight - endWidth, chartBottom + 29f, paint);
+            canvas.drawText(startTimeStr, chartLeft, chartBottom + 29f, paint);
+            float endWidth = paint.measureText(endTimeStr);
+            canvas.drawText(endTimeStr, chartRight - endWidth, chartBottom + 29f, paint);
         }
     }
 

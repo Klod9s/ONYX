@@ -71,8 +71,7 @@ public class FloatingFpsService extends Service {
     private int currentStyle = -1;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ExecutorService overlayExecutor =
-            Executors.newSingleThreadExecutor();
+
     private final ExecutorService samplingExecutor =
             Executors.newSingleThreadExecutor();
     private MonitoringEngine monitoringEngine;
@@ -109,19 +108,24 @@ public class FloatingFpsService extends Service {
             final int generation = tickGeneration;
 
             try {
-                ensureBackgroundShizukuBinding();
-            } catch (RuntimeException ignored) {
-                // A temporary Shizuku failure must not stop overlay sampling.
-            }
-
-            try {
                 samplingExecutor.execute(() -> {
+                    final long sampleStartMs = android.os.SystemClock.elapsedRealtime();
                     try {
                         boolean recording =
                                 sessionPrefs.getBoolean("recording", false);
                         MetricMask mask = MetricMask.resolve(
                                 FloatingFpsService.this, false, recording, true);
                         Sample sample = monitoringEngine.sample(recording, mask);
+                        if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())) {
+                            handler.post(() -> {
+                                if (!serviceDestroyed && backgroundSamplingEnabled) {
+                                    try {
+                                        ensureBackgroundShizukuBinding();
+                                    } catch (RuntimeException ignored) {
+                                    }
+                                }
+                            });
+                        }
                         if (sample != null) {
                             overlayMetricsStore.publish(
                                     sample.fps,
@@ -156,7 +160,10 @@ public class FloatingFpsService extends Service {
                                     && backgroundSamplingEnabled
                                     && overlayPrefs.getBoolean(
                                     "overlay_enabled", false)) {
-                                handler.postDelayed(backgroundSampleTick, 1000);
+                                long delayMs = Math.max(0L,
+                                        (sampleStartMs + 1000L)
+                                                - android.os.SystemClock.elapsedRealtime());
+                                handler.postDelayed(backgroundSampleTick, delayMs);
                             }
                         });
                     }
@@ -247,17 +254,9 @@ public class FloatingFpsService extends Service {
         @Override
         public void run() {
             if (!attached) return;
-
-            overlayExecutor.execute(() -> {
-                final String[] readings = readOverlayValues();
-
-                handler.post(() -> {
-                    if (!attached) return;
-                    boolean addPoint = (++graphTick % 4 == 0);
-                    refreshOverlay(readings, addPoint);
-                    handler.postDelayed(updater, 500);
-                });
-            });
+            boolean addPoint = (++graphTick % 4 == 0);
+            refreshOverlay(readOverlayValues(), addPoint);
+            handler.postDelayed(updater, 500);
         }
     };
 
@@ -1308,63 +1307,33 @@ public class FloatingFpsService extends Service {
     }
 
     private String[] readOverlayValues() {
-        SharedPreferences livePrefs =
-                getSharedPreferences("overlay_live", MODE_PRIVATE);
-
-        String fps = livePrefs.getString("fps", "--");
-        String temperature =
-                livePrefs.getString("temperature", "--°C");
-        String frameTime =
-                livePrefs.getString("frame_time", "--.- ms");
-        String cpu =
-                livePrefs.getString("cpu_load", "--%");
-        String gpu =
-                livePrefs.getString("gpu_load", "--%");
-        String ram =
-                livePrefs.getString("ram_usage", "--%");
-        String fpsSource = livePrefs.getString("fps_source", "");
-        String thermalStatus = String.valueOf(livePrefs.getInt(
-                "thermal_status", ThermalStatusReader.UNAVAILABLE));
-        String cpuCoolingState = String.valueOf(livePrefs.getInt(
-                "cpu_cooling_state", ThermalCoolingReader.UNAVAILABLE));
-        String cpuCoolingMaxState = String.valueOf(livePrefs.getInt(
-                "cpu_cooling_max_state", ThermalCoolingReader.UNAVAILABLE));
-        String gpuCoolingState = String.valueOf(livePrefs.getInt(
-                "gpu_cooling_state", ThermalCoolingReader.UNAVAILABLE));
-        String gpuCoolingMaxState = String.valueOf(livePrefs.getInt(
-                "gpu_cooling_max_state", ThermalCoolingReader.UNAVAILABLE));
+        String[] values = OverlayMetricsStore.read();
 
         FpsDetector.Result live = backgroundSamplingEnabled && monitoringEngine != null
                 ? monitoringEngine.getLatestFps() : null;
         if (live != null) {
-            fps = String.valueOf(Math.round(live.fps));
-            fpsSource = live.source;
+            values[0] = String.valueOf(Math.round(live.fps));
+            values[11] = live.source;
             if (live.averageFrameTimeMs > 0) {
-                frameTime = String.format(java.util.Locale.US,
+                values[2] = String.format(java.util.Locale.US,
                         "%.1f ms", live.averageFrameTimeMs);
             }
         }
-
-        return new String[]{
-                fps,
-                temperature,
-                frameTime,
-                cpu,
-                gpu,
-                ram,
-                thermalStatus,
-                cpuCoolingState,
-                cpuCoolingMaxState,
-                gpuCoolingState,
-                gpuCoolingMaxState,
-                fpsSource
-        };
+        return values;
     }
 
     private class FrameTimeGraphView extends View {
 
         private final Paint graphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path linePath = new Path();
+        private final Path fillPath = new Path();
+        private final float[] px = new float[60];
+        private final float[] py = new float[60];
+        private float cachedMinY = Float.NaN;
+        private float cachedGlowEnd = Float.NaN;
+        private int cachedAccent = 0;
+        private int cachedStyle = -1;
 
         FrameTimeGraphView(android.content.Context context) {
             super(context);
@@ -1393,13 +1362,11 @@ public class FloatingFpsService extends Service {
 
             float width = getWidth();
             float height = getHeight();
-            int n = frameHistory.size();
+            int n = Math.min(frameHistory.size(), px.length);
 
             if (width <= 0 || height <= 0 || n < 2) return;
 
             float maxFrameTime = currentStyle == STYLE_STRIP ? 20f : 50f;
-            float[] px = new float[n];
-            float[] py = new float[n];
             float minY = height;
 
             for (int i = 0; i < n; i++) {
@@ -1410,44 +1377,50 @@ public class FloatingFpsService extends Service {
             }
 
             // Smooth line (quadratic through midpoints)
-            Path line = new Path();
-            line.moveTo(px[0], py[0]);
+            linePath.reset();
+            linePath.moveTo(px[0], py[0]);
             for (int i = 1; i < n; i++) {
                 float midX = (px[i - 1] + px[i]) / 2f;
                 float midY = (py[i - 1] + py[i]) / 2f;
-                line.quadTo(px[i - 1], py[i - 1], midX, midY);
+                linePath.quadTo(px[i - 1], py[i - 1], midX, midY);
             }
-            line.lineTo(px[n - 1], py[n - 1]);
+            linePath.lineTo(px[n - 1], py[n - 1]);
 
             // Filled area under the line
-            Path fill = new Path(line);
-            fill.lineTo(px[n - 1], height);
-            fill.lineTo(px[0], height);
-            fill.close();
+            fillPath.reset();
+            fillPath.addPath(linePath);
+            fillPath.lineTo(px[n - 1], height);
+            fillPath.lineTo(px[0], height);
+            fillPath.close();
 
-            int r = Color.red(overlayAccentColor);
-            int g = Color.green(overlayAccentColor);
-            int b = Color.blue(overlayAccentColor);
-
-            // Stronger glow for strip mode
             float glowH = currentStyle == STYLE_STRIP
                     ? dpScaled(16)
                     : (height - minY);
-
             float glowEnd = Math.min(height, minY + glowH);
 
-            fillPaint.setShader(new LinearGradient(
-                    0, minY, 0, glowEnd,
-                    Color.argb(
-                            currentStyle == STYLE_STRIP ? 175 : 90,
-                            r, g, b),
-                    Color.argb(0, r, g, b),
-                    Shader.TileMode.CLAMP));
+            if (minY != cachedMinY || glowEnd != cachedGlowEnd
+                    || overlayAccentColor != cachedAccent
+                    || currentStyle != cachedStyle) {
+                int r = Color.red(overlayAccentColor);
+                int g = Color.green(overlayAccentColor);
+                int b = Color.blue(overlayAccentColor);
+                fillPaint.setShader(new LinearGradient(
+                        0, minY, 0, glowEnd,
+                        Color.argb(
+                                currentStyle == STYLE_STRIP ? 175 : 90,
+                                r, g, b),
+                        Color.argb(0, r, g, b),
+                        Shader.TileMode.CLAMP));
+                cachedMinY = minY;
+                cachedGlowEnd = glowEnd;
+                cachedAccent = overlayAccentColor;
+                cachedStyle = currentStyle;
+            }
 
             graphPaint.setColor(overlayAccentColor);
 
-            canvas.drawPath(fill, fillPaint);
-            canvas.drawPath(line, graphPaint);
+            canvas.drawPath(fillPath, fillPaint);
+            canvas.drawPath(linePath, graphPaint);
         }
     }
 
@@ -1576,12 +1549,27 @@ public class FloatingFpsService extends Service {
             }
         } else if (ACTION_ENGINE_STOP.equals(action)) {
             stopBackgroundSampling();
+            if (!attached && !overlayPrefs.getBoolean("overlay_enabled", false)) {
+                stopSelf();
+            }
         } else if (ACTION_TOGGLE.equals(action)) {
             toggleBackgroundRecording();
         } else if (ACTION_START_RECORDING.equals(action)) {
             setBackgroundRecording(true);
         } else if (ACTION_STOP_RECORDING.equals(action)) {
             setBackgroundRecording(false);
+            if (!attached && !overlayPrefs.getBoolean("overlay_enabled", false)) {
+                try {
+                    samplingExecutor.execute(() -> handler.post(() -> {
+                        if (!serviceDestroyed && !attached
+                                && !overlayPrefs.getBoolean("overlay_enabled", false)) {
+                            stopSelf();
+                        }
+                    }));
+                } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                    stopSelf();
+                }
+            }
         }
         return START_STICKY;
     }
@@ -1673,8 +1661,15 @@ public class FloatingFpsService extends Service {
         tickGeneration++;
         overlayPrefs.edit().putBoolean("overlay_engine_active", false).apply();
         handler.removeCallbacks(backgroundSampleTick);
-        monitoringEngine.resetBaselines();
         monitoringEngine.stopFpsLoop();
+        try {
+            samplingExecutor.execute(() -> {
+                if (!backgroundSamplingEnabled) {
+                    monitoringEngine.resetBaselines();
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
     }
 
     private void notifyShizukuDisconnected() {
@@ -1749,7 +1744,6 @@ public class FloatingFpsService extends Service {
         attached = false;
         backgroundSamplingEnabled = false;
         handler.removeCallbacksAndMessages(null);
-        overlayExecutor.shutdownNow();
         // Drain queued recorder finalization and any in-flight sample safely.
         samplingExecutor.shutdown();
         if (monitoringEngine != null) {
