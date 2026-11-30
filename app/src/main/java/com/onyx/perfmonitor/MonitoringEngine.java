@@ -133,13 +133,32 @@ final class MonitoringEngine {
     // ---- Fast FPS loop (Shizuku and root) ----
     private volatile FpsDetector.Result latestFps = null;
     private volatile long latestFpsAtMs = 0;
-    private volatile String fpsPackage = "";
+    private volatile String setFpsPackage("");
     private volatile boolean fpsRunning = false;
     private volatile long lastEnsureMs = 0;
     private Thread fpsThread;
 
 
     private final java.util.ArrayList<Double> pendingIntervals = new java.util.ArrayList<>();
+    private void setFpsPackage(String packageName) {
+        String next = packageName == null ? "" : packageName;
+        if (!fpsPackage.equals(next)) {
+            fpsPackage = next;
+            latestFps = null;
+            latestFpsAtMs = 0;
+            synchronized (pendingIntervals) {
+                pendingIntervals.clear();
+            }
+        }
+    }
+
+    static boolean isFpsProbeCurrent(
+            String probedPackage, String currentPackage,
+            String probedMode, String currentMode) {
+        return probedPackage != null && probedPackage.equals(currentPackage)
+                && probedMode != null && probedMode.equals(currentMode);
+    }
+
 
     private synchronized void ensureFpsLoop() {
         lastEnsureMs = android.os.SystemClock.elapsedRealtime();
@@ -179,8 +198,10 @@ final class MonitoringEngine {
                     if (loopShell != null) {
                         FpsDetector.Result r = fpsDetector.detect(loopShell, pkg);
                         long now = android.os.SystemClock.elapsedRealtime();
-                        if (r.valid()) {
-                            if (!r.frameIntervalsMs.isEmpty()) {
+                        if (isFpsProbeCurrent(
+                                pkg, fpsPackage, loopMode, lastSamplingMode)) {
+                            if (r.valid()) {
+                                if (!r.frameIntervalsMs.isEmpty()) {
                                 synchronized (pendingIntervals) {
                                     pendingIntervals.addAll(r.frameIntervalsMs);
                                     if (pendingIntervals.size() > 20000) {
@@ -189,10 +210,12 @@ final class MonitoringEngine {
                                     }
                                 }
                             }
-                            latestFps = r;
-                            latestFpsAtMs = now;
-                        } else if (now - latestFpsAtMs > 1500) {
-                            latestFps = null;
+                                latestFps = r;
+                                latestFpsAtMs = now;
+                            } else if (now - latestFpsAtMs > 1500) {
+                                latestFps = null;
+                                latestFpsAtMs = 0;
+                            }
                         }
                     }
                     // Static screen (0 FPS): poll half as often. Rendering resumes within ~0.7 s.
@@ -250,12 +273,11 @@ final class MonitoringEngine {
         // calculate across a transition between ROOT, SHIZUKU, and ANDROID.
         if (!mode.equals(lastSamplingMode)) {
             resetBaselines();
-            if ("ROOT".equals(mode) || "ROOT".equals(lastSamplingMode)) {
-                // Drop FPS results produced under the other source.
-                latestFps = null;
-                synchronized (pendingIntervals) {
-                    pendingIntervals.clear();
-                }
+            // Never carry an FPS result across monitoring-mode transitions.
+            latestFps = null;
+            latestFpsAtMs = 0;
+            synchronized (pendingIntervals) {
+                pendingIntervals.clear();
             }
             lastSamplingMode = mode;
         }
@@ -735,7 +757,7 @@ final class MonitoringEngine {
         if (service == null) {
             clearFps(sample);
             fpsDetector.reset();
-            fpsPackage = "";
+            setFpsPackage("");
             latestFps = null;
             return sample;
         }
@@ -782,13 +804,13 @@ final class MonitoringEngine {
             if (foregroundPackage.isEmpty()) {
                 clearFps(sample);
                 fpsDetector.reset();
-                fpsPackage = "";
+                setFpsPackage("");
                 latestFps = null;
                 return sample;
             }
 
             sample.app = foregroundPackage;
-            fpsPackage = foregroundPackage;
+            setFpsPackage(foregroundPackage);
             ensureFpsLoop();
 
             FpsDetector.Result r = getLatestFps();
@@ -897,7 +919,7 @@ final class MonitoringEngine {
                 || now - lastForegroundCheckMs >= rootFgRefreshMs) {
             refreshForegroundRoot(sh);
             String pkg = cachedForegroundPackage;
-            if (!pkg.isEmpty()) fpsPackage = pkg;
+            if (!pkg.isEmpty()) setFpsPackage(pkg);
         }
     }
 
@@ -920,7 +942,7 @@ final class MonitoringEngine {
             if (!pkg.isEmpty()) {
                 cachedForegroundPackage = pkg;
                 lastForegroundCheckMs = now;
-                fpsPackage = pkg;
+                setFpsPackage(pkg);
             }
         }
     }
@@ -957,11 +979,11 @@ final class MonitoringEngine {
      */
     private void applyCachedRootFps(Sample sample) {
         if ("Unknown".equals(sample.app)) {
-            fpsPackage = "";
+            setFpsPackage("");
             fpsDetector.reset();
             latestFps = null;
         } else {
-            fpsPackage = sample.app;
+            setFpsPackage(sample.app);
             ensureFpsLoop();
         }
         FpsDetector.Result r = getLatestFps();
