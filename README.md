@@ -54,7 +54,7 @@ ONYX is a free, open-source Android performance monitor with **no ads and no use
 - Record performance sessions from the app or floating overlay.
 - Save sessions as CSV files, with device and Android information where available.
 - Browse, import, export, compare, and delete saved sessions.
-- View a frame-pacing summary with average frame time, frame-time variation, hitches, jank, big jank, recording gaps, FPS stability, and 1% / 0.1% frame lows when the required frame data is available.
+- View a frame-pacing summary with average frame time, frame-time variation, hitches, jank, big jank, recording gaps, FPS stability, and 1% frame lows and worst 1% lows across 1,000-frame windows when the required frame data is available.
 - Read metric definitions and data-availability guidance from the Frame Pacing Summary information dialog.
 - Explore session charts for FPS, RAM, CPU core load and frequency, GPU load and frequency, CPU/GPU temperatures, and battery metrics.
 - Toggle thermal-throttling indicators directly on the FPS analysis chart.
@@ -78,6 +78,16 @@ ONYX avoids unnecessary continuous sampling while idle. Monitoring runs when a s
 - [Shizuku](https://shizuku.rikka.app/) installed, running, and authorized for ONYX, **or** a rooted device with root access granted.
 
 ### Frame-pacing metric definitions
+
+- **Average frame time:** arithmetic mean of valid individual presentation intervals.
+- **Frame-time variation:** population standard deviation of those intervals.
+- **Hitch:** a frame interval greater than 1.5× the median valid frame interval for the session.
+- **Jank:** a frame interval greater than 1.5× the refresh period captured with its SurfaceFlinger batch.
+- **Big jank:** a frame interval greater than 3× that batch's refresh period.
+- **FPS stability:** percentage of sampled FPS readings within 5% of the median sampled FPS.
+- **1% frame low:** arithmetic mean FPS of the slowest 1% of individual frames. At least 1,000 valid intervals are required, ensuring at least 10 frames contribute to the low.
+- **Worst 1% / 1,000 frames:** the lowest 1% frame low found in overlapping 1,000-frame windows. The window is frame-count-based, not a fixed duration; its elapsed time depends on the observed frame rate. Windows do not cross recording gaps.
+- **Recording gap:** an interval longer than 10 seconds. Gaps are preserved and counted separately, but excluded from frame-time averages, variation, hitches, jank, big jank, and frame-percentile lows.
 
 - **Hitch:** a frame interval greater than 1.5× the session median frame interval. This highlights irregular frame delivery rather than a consistently low frame rate.
 - **Jank:** a frame interval greater than 1.5× the refresh period reported with the SurfaceFlinger latency batch that captured it.
