@@ -50,6 +50,15 @@ final class SensorCandidateRegistry {
     private static final String[] NON_DIE_ZONE_TOKENS = {
             "bcl", "limit", "vdd", "pmic", "batt", "chg", "charger", "skin", "ambient", "quiet"};
 
+    static String nonDieShellCasePatterns() {
+        StringBuilder sb = new StringBuilder();
+        for (String token : NON_DIE_ZONE_TOKENS) {
+            if (sb.length() > 0) sb.append('|');
+            sb.append('*').append(token).append('*');
+        }
+        return sb.toString();
+    }
+
     // The built-in discovery runs find over /sys/devices; the walk below offers the
     // same nodes. Bounded so a huge or odd tree cannot stall the scan.
     private static final String DEVICES_ROOT = "/sys/devices";

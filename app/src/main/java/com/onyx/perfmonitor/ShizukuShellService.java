@@ -514,6 +514,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
             script.append("for Z in /sys/class/thermal/thermal_zone*; do ")
                     .append("T=; IFS= read -r T < \"$Z/type\" 2>/dev/null; ")
                     .append("case \"$(printf '%s' \"$T\" | tr '[:upper:]' '[:lower:]')\" in ");
+            script.append(" ").append(SensorCandidateRegistry.nonDieShellCasePatterns()).append(") continue;; ");
             if (mask.needsCpuTemp() && mask.needsGpuTemp()) {
                 script.append(" *cpu*) K=CPU;; *gpu*) K=GPU;; ")
                         .append(" *kryo*|*cortex*|*big*|*little*|*cluster*) K=CPU;; ")

@@ -685,6 +685,7 @@ final class MonitoringEngine {
                     .append(" for Z in /sys/class/thermal/thermal_zone*; do ")
                     .append("  T=; IFS= read -r T < \"$Z/type\" 2>/dev/null; ")
                     .append("  case \"$(printf '%s' \"$T\" | tr '[:upper:]' '[:lower:]')\" in ")
+                    .append("   ").append(SensorCandidateRegistry.nonDieShellCasePatterns()).append(") continue;; ")
                     .append("   *cpu*) K=CPU;; *gpu*) K=GPU;; ")
                     .append("   *kryo*|*cortex*|*big*|*little*|*cluster*) K=CPU;; ")
                     .append("   ").append(GpuDevfreqMatcher.shellCasePatterns()).append(") K=GPU;; *) continue;; esac; ")

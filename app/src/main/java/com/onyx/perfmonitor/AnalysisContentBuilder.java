@@ -1397,6 +1397,7 @@ public class AnalysisContentBuilder {
         private Path[] cachedLinePaths;
         private Path cachedFillPath;
         private android.graphics.LinearGradient cachedFillShader;
+        private android.graphics.Bitmap cachedBitmap;
 
         private static class ThermalPeriod {
             final int severity;
@@ -1530,8 +1531,13 @@ public class AnalysisContentBuilder {
 
             float plotWidth = Math.max(1f, chartRight - chartLeft);
             float plotHeight = Math.max(1f, chartBottom - chartTop);
-            // Bucket to ~1 px columns: visually identical, caps vertices for multi-hour sessions.
-            int buckets = Math.max(1, (int) Math.ceil(plotWidth));
+            // 3 px stroke width: bucketing every 3 px is visually identical and 3x faster.
+            int buckets = Math.max(1, (int) Math.ceil(plotWidth / 3f));
+
+            if (cachedBitmap != null) {
+                cachedBitmap.recycle();
+                cachedBitmap = null;
+            }
 
             cachedLinePaths = new Path[series.size()];
             cachedFillPath = null;
@@ -1639,6 +1645,17 @@ public class AnalysisContentBuilder {
                             android.graphics.Shader.TileMode.CLAMP);
                 }
             }
+            if (series.size() > 1 && width > 0 && height > 0) {
+                try {
+                    android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                            width, height, android.graphics.Bitmap.Config.ARGB_8888);
+                    android.graphics.Canvas offscreen = new android.graphics.Canvas(bmp);
+                    drawStaticChart(offscreen);
+                    cachedBitmap = bmp;
+                } catch (OutOfMemoryError ignored) {
+                    cachedBitmap = null;
+                }
+            }
         }
 
         private static boolean flushBucket(Path path, boolean started,
@@ -1712,17 +1729,17 @@ public class AnalysisContentBuilder {
         }
 
         @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            if (cachedBitmap != null) {
+                cachedBitmap.recycle();
+                cachedBitmap = null;
+                cachedWidth = -1;
+                cachedHeight = -1;
+            }
+        }
 
-            if (!hasData) return;
-
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-
-            ensureGeometry(w, h);
-
+        private void drawStaticChart(Canvas canvas) {
             paint.setStrokeWidth(1.2f);
             paint.setColor(Color.rgb(65, 78, 94));
             paint.setStyle(Paint.Style.STROKE);
@@ -1761,6 +1778,34 @@ public class AnalysisContentBuilder {
                 paint.setColor(series.size() == 1 ? accent : colorsForCore(s));
                 canvas.drawPath(path, paint);
             }
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextSize(9f * getResources().getDisplayMetrics().scaledDensity);
+            paint.setColor(Color.rgb(145, 160, 180));
+
+            canvas.drawText(startTimeStr, chartLeft, chartBottom + 29f, paint);
+            float endWidth = paint.measureText(endTimeStr);
+            canvas.drawText(endTimeStr, chartRight - endWidth, chartBottom + 29f, paint);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+
+            if (!hasData) return;
+
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            ensureGeometry(w, h);
+
+            if (cachedBitmap != null && !cachedBitmap.isRecycled()) {
+                canvas.drawBitmap(cachedBitmap, 0f, 0f, null);
+                return;
+            }
+
+            drawStaticChart(canvas);
 
             // Mark the exact start and end of each elevated thermal period.
             if (thermalOn() && timeRange > 0 && !thermalPeriods.isEmpty()) {
@@ -1838,15 +1883,6 @@ public class AnalysisContentBuilder {
                     paint.setTypeface(android.graphics.Typeface.DEFAULT);
                 }
             }
-
-            // Start and end timestamps at the bottom
-            paint.setStyle(Paint.Style.FILL);
-            paint.setTextSize(9f * getResources().getDisplayMetrics().scaledDensity);
-            paint.setColor(Color.rgb(145, 160, 180));
-
-            canvas.drawText(startTimeStr, chartLeft, chartBottom + 29f, paint);
-            float endWidth = paint.measureText(endTimeStr);
-            canvas.drawText(endTimeStr, chartRight - endWidth, chartBottom + 29f, paint);
         }
     }
 
