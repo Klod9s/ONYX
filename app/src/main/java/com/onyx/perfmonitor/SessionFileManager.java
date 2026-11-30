@@ -340,16 +340,12 @@ final class SessionFileManager {
                 if (!isSafeSessionFilename(name)) {
                     continue;
                 }
-                try {
-                    resolveSessionFile(filesDir, name).delete();
-                    editor.remove(name + ".original")
-                            .remove(name + ".imported_at");
-                } catch (java.io.IOException ignored) {
-                    // Ignore invalid or non-canonical paths.
-                }
+                editor.remove(name + ".original")
+                        .remove(name + ".imported_at");
             }
 
             editor.apply();
+            deletePendingSessionFiles(filesDir, pendingDeletes);
         }
 
         if (deleteHistoryFile) {
