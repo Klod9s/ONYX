@@ -245,7 +245,16 @@ final class SessionFileManager {
         if (output == null) {
             throw new java.io.IOException("Could not open destination.");
         }
+        return writeSessionsZip(output, filesDir, names);
+    }
 
+    static int writeSessionsZip(
+            java.io.OutputStream output,
+            File filesDir,
+            Collection<String> names) throws java.io.IOException {
+        if (output == null) {
+            throw new java.io.IOException("Could not open destination.");
+        }
         int count = 0;
         try (java.util.zip.ZipOutputStream zip =
                      new java.util.zip.ZipOutputStream(output)) {
