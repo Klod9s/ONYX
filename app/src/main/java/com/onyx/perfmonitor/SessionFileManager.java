@@ -353,10 +353,36 @@ final class SessionFileManager {
         }
 
         if (deleteHistoryFile) {
-            File historyFile = new File(filesDir, "session_history.txt");
-            if (historyFile.exists()) {
-                historyFile.delete();
+            deleteHistoryFile(filesDir);
+        }
+    }
+
+    /** Deletes only safe ONYX session files from the supplied directory. */
+    static void deletePendingSessionFiles(
+            File filesDir, Collection<String> pendingDeletes) {
+        if (filesDir == null || pendingDeletes == null) {
+            return;
+        }
+        for (String name : pendingDeletes) {
+            if (!isSafeSessionFilename(name)) {
+                continue;
             }
+            try {
+                resolveSessionFile(filesDir, name).delete();
+            } catch (java.io.IOException ignored) {
+                // Ignore invalid or non-canonical paths.
+            }
+        }
+    }
+
+    /** Removes the persisted history index when the user clears history. */
+    static void deleteHistoryFile(File filesDir) {
+        if (filesDir == null) {
+            return;
+        }
+        File historyFile = new File(filesDir, "session_history.txt");
+        if (historyFile.isFile()) {
+            historyFile.delete();
         }
     }
 }
