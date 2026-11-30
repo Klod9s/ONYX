@@ -202,14 +202,14 @@ final class MonitoringEngine {
                                 pkg, fpsPackage, loopMode, lastSamplingMode)) {
                             if (r.valid()) {
                                 if (!r.frameIntervalsMs.isEmpty()) {
-                                synchronized (pendingIntervals) {
-                                    pendingIntervals.addAll(r.frameIntervalsMs);
-                                    if (pendingIntervals.size() > 20000) {
-                                        pendingIntervals.subList(0,
-                                                pendingIntervals.size() - 20000).clear();
+                                    synchronized (pendingIntervals) {
+                                        pendingIntervals.addAll(r.frameIntervalsMs);
+                                        if (pendingIntervals.size() > 20000) {
+                                            pendingIntervals.subList(0,
+                                                    pendingIntervals.size() - 20000).clear();
+                                        }
                                     }
                                 }
-                            }
                                 latestFps = r;
                                 latestFpsAtMs = now;
                             } else if (now - latestFpsAtMs > 1500) {
@@ -273,13 +273,14 @@ final class MonitoringEngine {
         // calculate across a transition between ROOT, SHIZUKU, and ANDROID.
         if (!mode.equals(lastSamplingMode)) {
             resetBaselines();
-            // Never carry an FPS result across monitoring-mode transitions.
+            // Publish the new mode before clearing so an in-flight old-mode
+            // probe cannot repopulate the cache after invalidation.
+            lastSamplingMode = mode;
             latestFps = null;
             latestFpsAtMs = 0;
             synchronized (pendingIntervals) {
                 pendingIntervals.clear();
             }
-            lastSamplingMode = mode;
         }
 
         Sample sample;
