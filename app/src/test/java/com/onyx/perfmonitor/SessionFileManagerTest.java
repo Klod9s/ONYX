@@ -178,6 +178,20 @@ public class SessionFileManagerTest {
     }
 
     @Test
+    public void zipExportRejectsUnsafeSessionFilename() throws Exception {
+        ByteArrayOutputStream archive = new ByteArrayOutputStream();
+
+        try {
+            SessionFileManager.writeSessionsZip(
+                    archive, temporaryFolder.getRoot(),
+                    Collections.singleton("../outside.csv"));
+            org.junit.Assert.fail("ZIP export must reject unsafe filenames.");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("Invalid session filename"));
+        }
+    }
+
+    @Test
     public void zipExportWithNoSessionsProducesValidEmptyArchive() throws Exception {
         ByteArrayOutputStream archive = new ByteArrayOutputStream();
 
