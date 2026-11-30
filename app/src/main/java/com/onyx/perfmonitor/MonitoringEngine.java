@@ -1604,40 +1604,21 @@ final class MonitoringEngine {
     private String detectMonitoringMode() {
         long now = android.os.SystemClock.elapsedRealtime();
 
-        // The very first sample must not guess: check root inline once, so the
-        // app doesn't show empty metrics for the first half minute.
-        if (!rootChecked && rootProbeInProgress.compareAndSet(false, true)) {
-            try {
+        // Root checks can trigger a Superuser prompt or wait on su. Always run
+        // them off the sampling thread, including the first check.
+        // Rooted: re-verify every 30 s. Not rooted: retry every second a few times
+        // (covers tapping Allow on a prompt), then only once a minute.
+        long interval = cachedRoot ? 30_000
+                : (rootFailStreak < 3 ? 1_000 : 60_000);
+
+        if (!rootChecked || now - lastRootCheckMs >= interval) {
+            RootProbeRunner.startIfIdle(rootProbeInProgress, () -> {
                 boolean hasRoot = checkRootAccess();
                 cachedRoot = hasRoot;
                 rootFailStreak = hasRoot ? 0 : rootFailStreak + 1;
                 lastRootCheckMs = android.os.SystemClock.elapsedRealtime();
                 rootChecked = true;
-            } finally {
-                rootProbeInProgress.set(false);
-            }
-        }
-
-        // Rooted: re-verify every 30 s. Not rooted: retry every 5 s a few times
-        // (covers tapping Allow on a prompt), then only once a minute.
-        long interval = cachedRoot ? 30_000
-                : (rootFailStreak < 3 ? 1_000 : 60_000);
-
-        if ((!rootChecked || now - lastRootCheckMs >= interval)
-                && rootProbeInProgress.compareAndSet(false, true)) {
-            Thread probe = new Thread(() -> {
-                try {
-                    boolean hasRoot = checkRootAccess();
-                    cachedRoot = hasRoot;
-                    rootFailStreak = hasRoot ? 0 : rootFailStreak + 1;
-                    lastRootCheckMs = android.os.SystemClock.elapsedRealtime();
-                    rootChecked = true;
-                } finally {
-                    rootProbeInProgress.set(false);
-                }
-            }, "OnyxRootProbe");
-            probe.setDaemon(true);
-            probe.start();
+            });
         }
 
         String mode;
