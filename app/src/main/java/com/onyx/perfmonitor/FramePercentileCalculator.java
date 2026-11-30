@@ -28,25 +28,51 @@ final class FramePercentileCalculator {
             return -1;
         }
 
-        List<Double> usable = new ArrayList<>();
+        // A recording gap separates two real gameplay periods. Never join
+        // intervals from either side of a gap into one synthetic window.
+        List<List<Double>> segments = new ArrayList<>();
+        List<Double> current = new ArrayList<>();
         for (Double interval : frameIntervalsMs) {
             if (interval == null || !Double.isFinite(interval)
-                    || interval <= 0
-                    || interval > FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
+                    || interval <= 0) {
                 continue;
             }
-            usable.add(interval);
+            if (interval > FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
+                if (!current.isEmpty()) {
+                    segments.add(current);
+                    current = new ArrayList<>();
+                }
+                continue;
+            }
+            current.add(interval);
         }
+        if (!current.isEmpty()) segments.add(current);
 
         // A window must be long enough for the percentile to be meaningful.
         int minimum = (int) Math.ceil(MIN_PERCENTILE_FRAME_COUNT / percentile);
-        if (usable.size() < Math.max(windowFrameCount, minimum)) return -1;
+        if (windowFrameCount < minimum) return -1;
 
         double worst = -1;
-        for (int start = 0; start + windowFrameCount <= usable.size(); start += windowFrameCount / 2) {
-            List<Double> window = usable.subList(start, start + windowFrameCount);
-            double low = averageLowFps(window, percentile);
-            if (low >= 0 && (worst < 0 || low < worst)) worst = low;
+        int step = Math.max(1, windowFrameCount / 2);
+        for (List<Double> segment : segments) {
+            if (segment.size() < windowFrameCount) continue;
+
+            int lastStart = segment.size() - windowFrameCount;
+            int lastEvaluatedStart = -1;
+            for (int start = 0; start <= lastStart; start += step) {
+                double low = averageLowFps(
+                        segment.subList(start, start + windowFrameCount), percentile);
+                if (low >= 0 && (worst < 0 || low < worst)) worst = low;
+                lastEvaluatedStart = start;
+            }
+
+            // Align one final window to the segment end so a short slowdown
+            // near the end is not missed by the fixed half-window stride.
+            if (lastEvaluatedStart != lastStart) {
+                double low = averageLowFps(
+                        segment.subList(lastStart, lastStart + windowFrameCount), percentile);
+                if (low >= 0 && (worst < 0 || low < worst)) worst = low;
+            }
         }
         return worst;
     }
