@@ -137,22 +137,8 @@ final class SessionFileManager {
                         filesDir, baseName + "-" + suffix++ + ".csv");
             }
 
-            try (java.io.InputStream input = resolver.openInputStream(uri);
-                 java.io.FileOutputStream output =
-                         new java.io.FileOutputStream(dest)) {
-                if (input == null) {
-                    throw new java.io.IOException("Could not open file.");
-                }
-                byte[] buffer = new byte[8192];
-                int count;
-                long totalBytes = 0;
-                while ((count = input.read(buffer)) != -1) {
-                    if (count > MAX_IMPORT_BYTES - totalBytes) {
-                        throw new ImportTooLargeException();
-                    }
-                    totalBytes += count;
-                    output.write(buffer, 0, count);
-                }
+            try (java.io.InputStream input = resolver.openInputStream(uri)) {
+                copyImportStream(input, dest);
             }
 
             if (SessionData.load(dest) == null) {
@@ -195,6 +181,31 @@ final class SessionFileManager {
                 dest.delete();
             }
             return new ImportResult(false, "Import failed: " + e.getMessage());
+        }
+    }
+
+    static void copyImportStream(
+            java.io.InputStream input,
+            File destination) throws java.io.IOException {
+        if (input == null) {
+            throw new java.io.IOException("Could not open file.");
+        }
+        try (java.io.InputStream source = input;
+             java.io.FileOutputStream output =
+                     new java.io.FileOutputStream(destination)) {
+            byte[] buffer = new byte[8192];
+            int count;
+            long totalBytes = 0;
+            while ((count = source.read(buffer)) != -1) {
+                if (count > MAX_IMPORT_BYTES - totalBytes) {
+                    throw new ImportTooLargeException();
+                }
+                totalBytes += count;
+                output.write(buffer, 0, count);
+            }
+        } catch (java.io.IOException e) {
+            destination.delete();
+            throw e;
         }
     }
 
