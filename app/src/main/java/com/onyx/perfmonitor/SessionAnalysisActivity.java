@@ -31,8 +31,6 @@ import java.util.concurrent.Executors;
 public class SessionAnalysisActivity extends Activity {
 
     private static final int REQUEST_EXPORT_IMAGE = 4102;
-    private static final int MAX_IMAGE_DIMENSION = 30000;
-    private static final long MAX_IMAGE_PIXELS = 20_000_000L;
 
     private final ExecutorService loadExecutor =
             Executors.newSingleThreadExecutor(r -> {
@@ -232,23 +230,17 @@ public class SessionAnalysisActivity extends Activity {
         int width = content.getWidth();
         int height = content.getHeight();
 
-        if (width <= 0 || height <= 0) {
+        SessionImageExportSizing.Dimensions dimensions =
+                SessionImageExportSizing.calculate(width, height);
+        if (dimensions == null) {
             Toast.makeText(this, "Could not measure session analysis",
                     Toast.LENGTH_LONG).show();
             return;
         }
 
-        // Keep very long sessions within safe Bitmap dimensions and memory use.
-        double scale = Math.min(1.0,
-                (double) MAX_IMAGE_DIMENSION / Math.max(width, height));
-        long sourcePixels = (long) width * height;
-        if (sourcePixels > MAX_IMAGE_PIXELS) {
-            scale = Math.min(scale,
-                    Math.sqrt((double) MAX_IMAGE_PIXELS / sourcePixels));
-        }
-
-        int bitmapWidth = Math.max(1, (int) Math.floor(width * scale));
-        int bitmapHeight = Math.max(1, (int) Math.floor(height * scale));
+        double scale = dimensions.scale;
+        int bitmapWidth = dimensions.width;
+        int bitmapHeight = dimensions.height;
 
         final Bitmap bitmap;
         try {
