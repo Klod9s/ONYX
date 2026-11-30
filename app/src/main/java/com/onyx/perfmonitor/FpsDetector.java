@@ -876,19 +876,36 @@ public class FpsDetector {
 
         if (out == null) return "";
 
-        String selected = "";
+        String selectedSurfaceView = "";
+        String selectedAppLayer = "";
 
         for (String raw : out.split("\n")) {
-
             String line = raw.trim();
 
             if (!line.contains(pkg)) continue;
-            if (!line.contains("SurfaceView")) continue;
 
+            boolean isSurfaceView = line.contains("SurfaceView");
             boolean isBlast = line.contains("BLAST");
 
-            if (blastOnly && !isBlast) continue;
-            if (!blastOnly && isBlast) continue;
+            if (blastOnly) {
+                if (!isSurfaceView || !isBlast) continue;
+            } else if (isSurfaceView && isBlast) {
+                continue;
+            }
+
+            // Match the production batched lookup: prefer a non-BLAST
+            // SurfaceView, but retain a conservative app-owned layer fallback
+            // for devices that expose no SurfaceView for the foreground app.
+            if (!isSurfaceView) {
+                if (blastOnly || !line.contains("/")
+                        || line.contains("Background")
+                        || line.contains("Task")
+                        || line.contains("Splash")
+                        || line.contains("leash")
+                        || line.contains("Bounds")) {
+                    continue;
+                }
+            }
 
             // Extract the layer name from RequestedLayerState.
             int start = line.indexOf('{');
@@ -898,16 +915,17 @@ public class FpsDetector {
                 line = line.substring(start + 1, end).trim();
             }
 
-            if (blastOnly) {
-                return line;
-            }
+            if (blastOnly) return line;
 
-            if (selected.isEmpty()) {
-                selected = line;
+            if (isSurfaceView) {
+                if (selectedSurfaceView.isEmpty()) selectedSurfaceView = line;
+            } else if (selectedAppLayer.isEmpty()) {
+                selectedAppLayer = line;
             }
         }
 
-        return selected;
+        return selectedSurfaceView.isEmpty()
+                ? selectedAppLayer : selectedSurfaceView;
     }
 
 
