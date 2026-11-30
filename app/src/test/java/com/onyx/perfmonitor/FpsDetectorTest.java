@@ -329,9 +329,9 @@ public class FpsDetectorTest {
 
 
     private static String latencyDumpFromTimestamps(List<Long> timestamps) {
-        StringBuilder dump = new StringBuilder("10000000\\n");
+        StringBuilder dump = new StringBuilder("10000000\n");
         for (long timestamp : timestamps) {
-            dump.append("0 ").append(timestamp).append(" 0\\n");
+            dump.append("0 ").append(timestamp).append(" 0\n");
         }
         return dump.toString();
     }
@@ -340,7 +340,7 @@ public class FpsDetectorTest {
             java.util.function.Supplier<String> latencyDump) {
         return shell(
                 () -> "",
-                () -> "BLAST SurfaceView com.example.game\\n",
+                () -> "BLAST SurfaceView com.example.game\n",
                 layer -> latencyDump.get(),
                 () -> "");
     }
