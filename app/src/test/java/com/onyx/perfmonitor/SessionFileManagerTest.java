@@ -339,6 +339,30 @@ public class SessionFileManagerTest {
     }
 
     @Test
+    public void pendingDeleteReportsOnlyFilesSuccessfullyRemoved() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String removableName = "session_2026-11-27_01-02-03.csv";
+        String blockedName = "session_2026-11-27_01-02-04.csv";
+        File removable = new File(folder, removableName);
+        File blockedDirectory = new File(folder, blockedName);
+        assertTrue(removable.createNewFile());
+        assertTrue(blockedDirectory.mkdir());
+        assertTrue(new File(blockedDirectory, "keep.txt").createNewFile());
+
+        Collection<String> deleted = SessionFileManager.deletePendingSessionFiles(
+                folder, java.util.Arrays.asList(
+                        removableName, blockedName,
+                        "session_2026-11-27_01-02-05.csv",
+                        "../outside.csv"));
+
+        assertEquals(Collections.singleton(removableName),
+                new java.util.HashSet<>(deleted));
+        assertFalse(removable.exists());
+        assertTrue(blockedDirectory.isDirectory());
+        assertTrue(new File(blockedDirectory, "keep.txt").isFile());
+    }
+
+    @Test
     public void historyFileDeletionRemovesOnlyHistoryIndex() throws Exception {
         File folder = temporaryFolder.getRoot();
         File history = new File(folder, "session_history.txt");
