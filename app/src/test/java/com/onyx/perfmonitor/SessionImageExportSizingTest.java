@@ -21,11 +21,11 @@ public class SessionImageExportSizingTest {
     @Test
     public void limitsLongestEdgeToMaximumDimension() {
         SessionImageExportSizing.Dimensions dimensions =
-                SessionImageExportSizing.calculate(40000, 1000);
+                SessionImageExportSizing.calculate(40000, 500);
 
         assertEquals(0.75, dimensions.scale, 0.000001);
         assertEquals(30000, dimensions.width);
-        assertEquals(750, dimensions.height);
+        assertEquals(375, dimensions.height);
         assertTrue(dimensions.width <= SessionImageExportSizing.MAX_IMAGE_DIMENSION);
         assertTrue(dimensions.height <= SessionImageExportSizing.MAX_IMAGE_DIMENSION);
     }
