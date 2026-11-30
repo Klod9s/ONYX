@@ -314,6 +314,54 @@ public class SessionFileManagerTest {
     }
 
     @Test
+    public void deletesOnlySafePendingSessionFiles() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String pendingName = "session_2026-11-27_01-02-03.csv";
+        File pending = new File(folder, pendingName);
+        File unrelated = new File(folder, "notes.csv");
+        File outside = new File(temporaryFolder.getRoot().getParentFile(),
+                "outside-session-delete-test.csv");
+        assertTrue(pending.createNewFile());
+        assertTrue(unrelated.createNewFile());
+        assertTrue(outside.createNewFile());
+        try {
+            SessionFileManager.deletePendingSessionFiles(folder,
+                    java.util.Arrays.asList(
+                            pendingName, "../outside-session-delete-test.csv",
+                            "notes.csv"));
+
+            assertFalse(pending.exists());
+            assertTrue(unrelated.exists());
+            assertTrue(outside.exists());
+        } finally {
+            outside.delete();
+        }
+    }
+
+    @Test
+    public void historyFileDeletionRemovesOnlyHistoryIndex() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        File history = new File(folder, "session_history.txt");
+        File session = new File(folder, "session_2026-11-27_01-02-03.csv");
+        assertTrue(history.createNewFile());
+        assertTrue(session.createNewFile());
+
+        SessionFileManager.deleteHistoryFile(folder);
+
+        assertFalse(history.exists());
+        assertTrue(session.exists());
+    }
+
+    @Test
+    public void deletionHelpersIgnoreNullInputs() {
+        SessionFileManager.deletePendingSessionFiles(null,
+                Collections.<String>emptyList());
+        SessionFileManager.deletePendingSessionFiles(
+                temporaryFolder.getRoot(), null);
+        SessionFileManager.deleteHistoryFile(null);
+    }
+
+    @Test
     public void acceptsOnyxSessionFilenames() {
         assertTrue(SessionFileManager.isSafeSessionFilename(
                 "session_2026-11-27_01-02-03.csv"));
