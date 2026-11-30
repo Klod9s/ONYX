@@ -354,10 +354,10 @@ public class FpsDetectorTest {
         // SurfaceFlinger latency columns are desired-present, actual-present,
         // and frame-ready timestamps. Deliberately make all three differ so
         // this test proves frame pacing uses the actual-present column.
-        String dump = "10000000\\n"
-                + "19790000000 19800000000 19700000000\\n"
-                + "19800000000 19810000000 19750000000\\n"
-                + "19820000000 19830000000 19790000000\\n";
+        String dump = "10000000\n"
+                + "19790000000 19800000000 19700000000\n"
+                + "19800000000 19810000000 19750000000\n"
+                + "19820000000 19830000000 19790000000\n";
 
         FpsDetector.Result result = detector.detect(
                 timestampShell(() -> dump), "com.example.game");
