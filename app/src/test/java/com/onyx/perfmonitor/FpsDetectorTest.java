@@ -263,6 +263,29 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void fallsBackToAppOwnedNonSurfaceViewLayerWhenNoSurfaceViewExists() {
+        AtomicLong clock = new AtomicLong(10_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        AtomicLong latencyCalls = new AtomicLong();
+
+        FpsDetector.Shell shell = shell(
+                () -> "",
+                () -> "com.example.game/com.example.game.MainActivity\\n",
+                layer -> {
+                    assertEquals("com.example.game/com.example.game.MainActivity", layer);
+                    latencyCalls.incrementAndGet();
+                    return latencyDump(clock, 500_000_000L, 100);
+                },
+                () -> "");
+
+        FpsDetector.Result result = detector.detect(shell, "com.example.game");
+
+        assertTrue("App-owned fallback layer should provide FPS", result.valid());
+        assertEquals("SF latency", result.source);
+        assertEquals(1, latencyCalls.get());
+    }
+
+    @Test
     public void fallsBackToSeparateLookupWhenSnapshotIsNull() {
         AtomicLong clock = new AtomicLong(10_000_000_000L);
         AtomicLong layerCalls = new AtomicLong();
