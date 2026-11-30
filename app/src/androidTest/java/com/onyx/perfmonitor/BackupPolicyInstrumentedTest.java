@@ -6,7 +6,6 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageManager;
 import android.content.res.XmlResourceParser;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
