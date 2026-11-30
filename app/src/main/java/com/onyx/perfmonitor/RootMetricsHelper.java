@@ -15,6 +15,8 @@ import java.nio.charset.StandardCharsets;
  * forks one process per value. Protocol (one request per line on stdin):
  *   PING                               -> "OK"
  *   M\t<gpuFreq>\t<gpuLoad>\t<mali>\t<0|1> -> same marker text as readMetrics()
+ *   P\t<profile spec>                  -> same marker text, reading only the nodes
+ *                                         of a saved hardware path profile
  * Every reply is followed by a line holding {@link #END_MARKER}. The process
  * exits on EOF (the app closed the pipe or died) or on "exit".
  */
@@ -49,6 +51,9 @@ public final class RootMetricsHelper {
     private static String handle(ShizukuShellService service, String line) {
         try {
             if (line.equals("PING")) return "OK";
+            if (line.startsWith("P\t")) {
+                return service.readMetricsProfiled(line.substring(2));
+            }
             if (line.startsWith("M\t")) {
                 String[] p = line.split("\t", -1);
                 if (p.length < 5) return "";

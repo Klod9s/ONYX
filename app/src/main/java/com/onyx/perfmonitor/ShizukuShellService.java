@@ -35,6 +35,67 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                 cachedMaliPath, searchMali);
     }
 
+    /** Reads exactly the nodes of a saved hardware path profile; never lists or searches. */
+    @Override
+    public String readMetricsProfiled(String spec) throws RemoteException {
+        return ProfiledMetricsReader.read(spec, new ProfiledMetricsReader.Files() {
+            @Override
+            public String firstLine(String path) {
+                return readFirstLine(path);
+            }
+
+            @Override
+            public String whole(String path) {
+                return readWhole(path);
+            }
+        });
+    }
+
+    /**
+     * Hardware path scan: one bounded, read-only read. Only plain /sys paths and
+     * /proc/stat are accepted. Reply is "STATUS:" followed by the text.
+     */
+    @Override
+    public String probeRead(String path, int maxBytes) throws RemoteException {
+        if (!ProbePaths.isSafe(path)) return "ERROR:";
+        File file = new File(path);
+        if (!file.exists()) return "MISSING:";
+        if (file.isDirectory()) return "ERROR:";
+        int limit = Math.max(1, Math.min(maxBytes, 16 * 1024));
+        try (FileInputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[limit];
+            int length = 0;
+            int read;
+            while (length < limit && (read = in.read(buffer, length, limit - length)) > 0) {
+                length += read;
+            }
+            if (length == 0) return "EMPTY:";
+            return "OK:" + new String(buffer, 0, length, StandardCharsets.UTF_8);
+        } catch (java.io.FileNotFoundException e) {
+            String m = String.valueOf(e.getMessage());
+            return (m.contains("EACCES") || m.contains("EPERM") || m.contains("Permission denied"))
+                    ? "DENIED:" : "MISSING:";
+        } catch (java.io.IOException e) {
+            return "ERROR:";
+        }
+    }
+
+    /** Hardware path scan: names inside a /sys directory, one per line. Read-only. */
+    @Override
+    public String probeList(String dir) throws RemoteException {
+        if (!ProbePaths.isSafe(dir)) return "";
+        String[] names = new File(dir).list();
+        if (names == null) return "";
+        java.util.Arrays.sort(names);
+        StringBuilder sb = new StringBuilder();
+        for (String name : names) {
+            if (name.indexOf('\n') >= 0) continue;
+            sb.append(name).append('\n');
+            if (sb.length() > 64 * 1024) break;
+        }
+        return sb.toString();
+    }
+
     private static String readFirstLine(String path) {
         try (BufferedReader r = new BufferedReader(new FileReader(path))) {
             String s = r.readLine();

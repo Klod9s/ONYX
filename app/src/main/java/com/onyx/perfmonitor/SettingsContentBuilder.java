@@ -11,6 +11,7 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 final class SettingsContentBuilder {
     private final MainActivity activity;
@@ -228,6 +229,7 @@ final class SettingsContentBuilder {
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         resultsParams.topMargin = activity.dp(10);
         checkCard.addView(checkResults, resultsParams);
+        addHardwarePathScan(checkCard);
 
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
@@ -864,11 +866,213 @@ final class SettingsContentBuilder {
                 android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
         activity.appAccentCheckBoxes.add(option); // recolours live when the accent changes
         metricOptions.add(new String[]{key, legacyCategory});
+        option.setTag(title);
+        metricBoxes.put(key, option);
         option.setChecked(metricEnabled(key, legacyCategory));
         option.setOnCheckedChangeListener((button, checked) ->
                 SessionDataPreferences.get(activity).edit().putBoolean(key, checked).apply());
         parent.addView(option, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
+        setBoxAvailability(option, profileMetricFor(key));
+    }
+
+    // ------------------------------------------------------------------
+    // Hardware path scan (a separate subsection of the Device Check card).
+    // Device Check above says which metrics ONYX can read; this scan tests the
+    // individual sensor files and saves the ones that work.
+    // ------------------------------------------------------------------
+
+    private final java.util.LinkedHashMap<String, android.widget.CheckBox> metricBoxes =
+            new java.util.LinkedHashMap<>();
+    private TextView scanStatus;
+    private ActionButton scanButton;
+    private android.widget.ProgressBar scanProgress;
+    private TextView scanProgressText;
+
+    private void addHardwarePathScan(LinearLayout card) {
+        LinearLayout.LayoutParams dividerParams = rowDividerParams();
+        dividerParams.topMargin = activity.dp(14);
+        dividerParams.bottomMargin = activity.dp(12);
+        card.addView(rowDivider(), dividerParams);
+
+        activity.add(card, activity.text("HARDWARE PATH SCAN", 12, true, Color.WHITE), 0, 4);
+
+        activity.add(card, scanNote(
+                "The check above shows which metrics ONYX can read. This scan goes one step further: "
+                        + "it tests the individual sensor files on your device and saves the ones that work, "
+                        + "so dead ones stop being polled. It only reads files, never writes, "
+                        + "and only runs when you start it.",
+                Color.rgb(145, 158, 175)), 0, 10);
+
+        scanStatus = scanNote("", Color.rgb(210, 220, 232));
+        activity.add(card, scanStatus, 0, 10);
+
+        scanButton = new ActionButton(R.drawable.ic_shield_check, "Test & Prune Sensor Paths");
+        activity.add(card, scanButton, 0, 4);
+        activity.add(card, scanNote(
+                "Scan hardware nodes and drop dead paths to reduce polling I/O and CPU overhead.",
+                Color.rgb(145, 158, 175)), 0, 8);
+
+        scanProgress = new android.widget.ProgressBar(
+                activity, null, android.R.attr.progressBarStyleHorizontal);
+        scanProgress.setIndeterminate(true);
+        android.content.res.ColorStateList accent =
+                android.content.res.ColorStateList.valueOf(activity.getAppAccentColor());
+        scanProgress.setIndeterminateTintList(accent);
+        scanProgress.setProgressTintList(accent);
+        scanProgress.setVisibility(View.GONE);
+        activity.add(card, scanProgress, 0, 2);
+
+        scanProgressText = scanNote("", Color.rgb(145, 158, 175));
+        scanProgressText.setVisibility(View.GONE);
+        activity.add(card, scanProgressText, 0, 10);
+
+        ActionButton resetButton = new ActionButton(R.drawable.ic_delete_outline_x, "Reset Default Paths");
+        activity.add(card, resetButton, 0, 4);
+        activity.add(card, scanNote(
+                "Go back to the built-in sensor paths. Session files and settings are not changed.",
+                Color.rgb(145, 158, 175)), 0, 0);
+
+        scanButton.setOnClickListener(v -> onScanClicked());
+        resetButton.setOnClickListener(v -> onResetClicked());
+
+        if (HardwareScanController.isScanning()) {
+            scanButton.setText("Cancel scan");
+            showScanProgress(0, 0);
+        }
+        refreshHardwareProfileUi();
+    }
+
+    private TextView scanNote(String text, int color) {
+        TextView note = new TextView(activity);
+        note.setText(text);
+        note.setTextSize(11);
+        note.setTextColor(color);
+        return note;
+    }
+
+    private void onScanClicked() {
+        if (HardwareScanController.isScanning()) {
+            HardwareScanController.cancel();
+            scanButton.setText("Cancelling…");
+            scanButton.setEnabled(false);
+            return;
+        }
+        boolean started = HardwareScanController.start(activity, new HardwareScanController.Listener() {
+            @Override
+            public void onProgress(int done, int total) {
+                showScanProgress(done, total);
+            }
+
+            @Override
+            public void onFinished(HardwareScanController.Report report) {
+                finishScan(report);
+            }
+        });
+        if (!started) {
+            Toast.makeText(activity, "A scan is already running", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        scanButton.setText("Cancel scan");
+        showScanProgress(0, 0);
+    }
+
+    private void showScanProgress(int done, int total) {
+        if (scanProgress == null) return;
+        scanProgress.setVisibility(View.VISIBLE);
+        scanProgressText.setVisibility(View.VISIBLE);
+        if (total <= 0) {
+            scanProgress.setIndeterminate(true);
+            scanProgressText.setText("Looking for sensor files…");
+        } else {
+            scanProgress.setIndeterminate(false);
+            scanProgress.setMax(total);
+            scanProgress.setProgress(done);
+            scanProgressText.setText("Testing " + done + " of " + total + "…");
+        }
+    }
+
+    private void finishScan(HardwareScanController.Report report) {
+        scanProgress.setVisibility(View.GONE);
+        scanProgressText.setVisibility(View.GONE);
+        scanButton.setText("Test & Prune Sensor Paths");
+        scanButton.setEnabled(true);
+        refreshHardwareProfileUi();
+
+        String title;
+        String message;
+        if (report.kind == HardwarePathScanner.Result.Kind.COMPLETED && report.saved) {
+            title = "Scan complete";
+            message = HardwareScanSummary.format(report.profile)
+                    + "\n\n" + HardwareScanSummary.note(report.engineMode);
+        } else if (report.kind == HardwarePathScanner.Result.Kind.CANCELLED) {
+            title = "Scan cancelled";
+            message = "Nothing was changed. Your previous sensor paths are still in use.";
+        } else {
+            title = report.kind == HardwarePathScanner.Result.Kind.COMPLETED
+                    ? "Scan not saved" : "Scan failed";
+            message = report.message
+                    + "\n\nNothing was changed. Your previous sensor paths are still in use.";
+        }
+        activity.showDarkDialog(new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("OK", null), false);
+    }
+
+    private void onResetClicked() {
+        if (HardwareScanController.isScanning()) {
+            Toast.makeText(activity, "Wait for the scan to finish first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        HardwarePathProfileManager.get(activity).resetAll();
+        refreshHardwareProfileUi();
+        Toast.makeText(activity, "Default sensor paths restored", Toast.LENGTH_SHORT).show();
+    }
+
+    /** Status line plus the availability of every metric row, from the active profile. */
+    void refreshHardwareProfileUi() {
+        if (scanStatus != null) {
+            String mode = activity.monitoringEngine.getMonitoringMode();
+            scanStatus.setText(HardwareScanSummary.status(
+                    mode, HardwarePathProfileManager.get(activity).active(mode)));
+        }
+        for (java.util.Map.Entry<String, android.widget.CheckBox> e : metricBoxes.entrySet()) {
+            setBoxAvailability(e.getValue(), profileMetricFor(e.getKey()));
+        }
+        setBoxAvailability(activity.overlayCpuBox, HardwarePathProfile.CPU_USAGE);
+        setBoxAvailability(activity.overlayGpuBox, HardwarePathProfile.GPU_LOAD);
+    }
+
+    /**
+     * Greys out a metric that a completed scan found no data source for. The
+     * saved preference is never touched, so Reset Default Paths (or a later scan
+     * that finds a source) brings the row back exactly as the user left it.
+     */
+    private void setBoxAvailability(android.widget.CheckBox box, String metric) {
+        if (box == null || metric == null) return;
+        if (box.getTag() == null) box.setTag(box.getText().toString());
+        String title = String.valueOf(box.getTag());
+        boolean unsupported = activity.metricSupport(metric)
+                == HardwarePathProfile.Support.UNSUPPORTED;
+        box.setEnabled(!unsupported);
+        box.setAlpha(unsupported ? 0.45f : 1f);
+        box.setText(unsupported ? title + " (no data source on this device)" : title);
+    }
+
+    /**
+     * Only sysfs/procfs-backed metrics can lose their data source. Battery
+     * (BatteryManager), RAM, thermal status, FPS and frame pacing come from
+     * Android APIs and are never gated.
+     */
+    private static String profileMetricFor(String key) {
+        if (SessionDataPreferences.CPU_USAGE.equals(key)) return HardwarePathProfile.CPU_USAGE;
+        if (SessionDataPreferences.CPU_TEMP.equals(key)) return HardwarePathProfile.CPU_TEMPERATURE;
+        if (SessionDataPreferences.CPU_FREQUENCY.equals(key)) return HardwarePathProfile.CPU_FREQUENCY;
+        if (SessionDataPreferences.GPU_USAGE.equals(key)) return HardwarePathProfile.GPU_LOAD;
+        if (SessionDataPreferences.GPU_TEMP.equals(key)) return HardwarePathProfile.GPU_TEMPERATURE;
+        if (SessionDataPreferences.GPU_FREQUENCY.equals(key)) return HardwarePathProfile.GPU_FREQUENCY;
+        return null;
     }
 }

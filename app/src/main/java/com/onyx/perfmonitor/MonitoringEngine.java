@@ -20,6 +20,10 @@ import java.util.concurrent.TimeUnit;
  */
 final class MonitoringEngine {
     private final Context context;
+    private final HardwarePathProfileManager hardwareProfiles;
+    private int profileGeneration = -1;
+    private HardwarePathProfile scriptProfile;
+    private String profiledScript = "";
     private final BatteryCurrent batteryCurrent;
     private volatile IOnyxUserService shizukuService;
     private final FpsDetector fpsDetector = new FpsDetector();
@@ -73,6 +77,7 @@ final class MonitoringEngine {
 
     MonitoringEngine(Context context) {
         this.context = context.getApplicationContext();
+        this.hardwareProfiles = HardwarePathProfileManager.get(this.context);
         this.batteryCurrent = new BatteryCurrent(this.context);
         try {
             android.hardware.display.DisplayManager dm =
@@ -85,6 +90,35 @@ final class MonitoringEngine {
             if (max > 0) fpsDetector.setMaxDisplayFps(max);
         } catch (Exception ignored) {
         }
+    }
+
+    /**
+     * The saved hardware path profile for an access mode, or null to keep the
+     * built-in discovery. Cheap: an in-memory lookup, no file access. When a
+     * scan or reset changed the profiles, the GPU paths found under the old
+     * settings are forgotten so the right source is used from the next sample.
+     */
+    private HardwarePathProfile profileFor(String mode) {
+        if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return null;
+        int generation = hardwareProfiles.generation();
+        if (generation != profileGeneration) {
+            profileGeneration = generation;
+            cachedGpuFreqPath = "";
+            cachedGpuLoadPath = "";
+            cachedMaliPath = "";
+            maliSearchCompleted = false;
+        }
+        return hardwareProfiles.active(mode);
+    }
+
+    /**
+     * The access mode the sampler is using right now (ROOT, SHIZUKU or ANDROID).
+     * Uses the last sampled mode, because mode detection answers ANDROID until
+     * the background root check has finished, which would mislabel an early scan.
+     */
+    String currentMonitoringMode() {
+        String sampled = cachedMonitoringMode;
+        return (sampled == null || sampled.isEmpty()) ? detectMonitoringMode() : sampled;
     }
 
     void setShizukuService(IOnyxUserService service) {
@@ -293,7 +327,11 @@ final class MonitoringEngine {
                 maybeStartRootHelper();
             }
             // Helper not up yet (or it failed): the shell-script reader still works.
-            if (sample == null) sample = readSample(recording);
+            if (sample == null) {
+                HardwarePathProfile rootProfile = profileFor("ROOT");
+                if (rootProfile != null) sample = readRootProfiledShell(recording, rootProfile);
+                if (sample == null) sample = readSample(recording);
+            }
         } else if ("SHIZUKU".equals(mode)) {
             sample = readShizukuSample(recording);
         } else {
@@ -466,9 +504,12 @@ final class MonitoringEngine {
         if (sample == null) return null;
 
         RootShell helper = rootHelperShell;
-        String freqOutput = helper == null ? null : helper.exec(
-                "M\t" + cachedGpuFreqPath + "\t" + cachedGpuLoadPath + "\t"
-                        + cachedMaliPath + "\t" + (maliSearchCompleted ? "0" : "1"));
+        HardwarePathProfile profile = profileFor("ROOT");
+        String request = profile != null
+                ? "P\t" + profile.readSpec()
+                : "M\t" + cachedGpuFreqPath + "\t" + cachedGpuLoadPath + "\t"
+                        + cachedMaliPath + "\t" + (maliSearchCompleted ? "0" : "1");
+        String freqOutput = helper == null ? null : helper.exec(request);
         if (freqOutput == null || !freqOutput.contains("__END__")) {
             rootHelperFailed("no/short reply");
             return null;
@@ -547,6 +588,44 @@ final class MonitoringEngine {
         rootHelperReady = false;
         RootShell h = rootHelperShell;
         if (h != null) h.close();
+    }
+
+    /**
+     * Root shell reader used when a hardware path profile exists but the root
+     * helper is not running: reads only the saved nodes and answers in the same
+     * format as the helper, so everything after it is shared.
+     */
+    private Sample readRootProfiledShell(boolean recording, HardwarePathProfile profile) {
+        long tStart = android.os.SystemClock.elapsedRealtime();
+        rootFgRefreshMs = recording ? 1000 : 1500;
+        String app = getForegroundAppRoot();
+        long tFg = android.os.SystemClock.elapsedRealtime();
+
+        Sample sample = readAndroidSample(recording);
+        if (sample == null) return null;
+
+        if (scriptProfile != profile) {
+            profiledScript = ProfiledMetricsScript.build(profile);
+            scriptProfile = profile;
+        }
+        String output = rootCommand(profiledScript);
+        long tMetrics = android.os.SystemClock.elapsedRealtime();
+        if (output == null || !output.contains("__END__")) return null;
+
+        try {
+            java.util.Arrays.fill(sample.cpu, -1);
+            java.util.Arrays.fill(sample.cpuFreqMHz, -1);
+            sample.gpuFreqMHz = -1;
+            sample.gpuLoadPercent = -1;
+            applySysfsMetrics(output, sample);
+        } catch (Exception e) {
+            return null;
+        }
+
+        sample.app = (app == null || app.isEmpty()) ? "Unknown" : app;
+        applyCachedRootFps(sample);
+        recordRootPerf(tStart, tFg, tMetrics, false);
+        return sample;
     }
 
     private Sample readSample(boolean recording) {
@@ -772,9 +851,12 @@ final class MonitoringEngine {
                 sample.gpuFreqMHz = -1;
                 sample.gpuLoadPercent = -1;
 
-                String freqOutput = service.readMetrics(
-                        cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
-                        !maliSearchCompleted);
+                HardwarePathProfile profile = profileFor("SHIZUKU");
+                String freqOutput = profile != null
+                        ? service.readMetricsProfiled(profile.readSpec())
+                        : service.readMetrics(
+                                cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
+                                !maliSearchCompleted);
 
                 if (freqOutput != null) {
                     applySysfsMetrics(freqOutput, sample);
@@ -1662,4 +1744,4 @@ final class MonitoringEngine {
         }
         return mode;
     }
-}
+}

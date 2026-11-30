@@ -4,6 +4,11 @@ interface IOnyxUserService {
     void destroy();
     String readMetrics(String cachedGpuFreqPath, String cachedGpuLoadPath,
                        String cachedMaliPath, boolean searchMali);
+    // Hardware path profile: read exactly the saved nodes (no discovery).
+    String readMetricsProfiled(String spec);
+    // Hardware path scan: one bounded, read-only node read / directory listing.
+    String probeRead(String path, int maxBytes);
+    String probeList(String dir);
     String getResumedActivityDump();
     String getWindowDump();
     String getSurfaceFlingerDump();

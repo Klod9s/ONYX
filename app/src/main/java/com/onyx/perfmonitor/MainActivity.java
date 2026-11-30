@@ -60,6 +60,9 @@ public class MainActivity extends Activity {
     public MainActivity() {
     }
     IOnyxUserService shizukuService;
+    SettingsContentBuilder settingsContentBuilder;
+    android.widget.CheckBox overlayCpuBox;
+    android.widget.CheckBox overlayGpuBox;
     boolean shizukuBindRequested = false;
 
     private static final String PREFS = "overlay_settings";
@@ -275,6 +278,12 @@ public class MainActivity extends Activity {
      * the foreground, or an app-owned session) the overlay service stops;
      * otherwise the app stops and the service takes over.
      */
+    /** Whether the active hardware path profile still has a data source for a metric. */
+    HardwarePathProfile.Support metricSupport(String metric) {
+        return HardwarePathProfileManager.get(this)
+                .support(monitoringEngine.getMonitoringMode(), metric);
+    }
+
     void syncSamplingOwner() {
         samplingController.onMonitorTabChanged();   // start/cancel the app loop
         if (samplingController.isNeeded()) {
@@ -515,7 +524,8 @@ public class MainActivity extends Activity {
 
 
     private void buildSettingsContent() {
-        new SettingsContentBuilder(this).build(settingsPage);
+        settingsContentBuilder = new SettingsContentBuilder(this);
+        settingsContentBuilder.build(settingsPage);
     }
 
     private void buildAboutContent() {
@@ -770,6 +780,7 @@ public class MainActivity extends Activity {
         monitoringEngine.resetMonitoringModeCheck();
         updateOverlayButton();
         syncSamplingOwner();
+        if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
     }
 
     @Override
@@ -1416,4 +1427,4 @@ public class MainActivity extends Activity {
 
         super.onDestroy();
     }
-}
+}

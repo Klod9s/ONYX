@@ -1,0 +1,143 @@
+package com.onyx.perfmonitor;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The saved profile reduced to what a reader needs, as one short line that can
+ * cross the Binder or a root-helper pipe (the helper processes cannot read the
+ * app's private storage). Every path is re-checked on both ends.
+ *
+ * <pre>
+ *   CS                      read /proc/stat
+ *   CF3:/sys/.../cpu3/...   cpu frequency candidate for core slot 3
+ *   GF: GL: CT: GT:         gpu freq / gpu load / cpu temp / gpu temp
+ *   BC: BV: BP:             battery current / voltage / percent
+ *   CD:type:/sys/dir        cooling device
+ * </pre>
+ */
+final class ProfiledReadSpec {
+    static final String EMPTY = "-";
+
+    static final class Cooling {
+        final String type;
+        final String dir;
+
+        Cooling(String type, String dir) {
+            this.type = type;
+            this.dir = dir;
+        }
+    }
+
+    static final class Spec {
+        boolean cpuStat;
+        final List<List<String>> cpuFreq = new ArrayList<>();
+        final List<String> gpuFreq = new ArrayList<>();
+        final List<String> gpuLoad = new ArrayList<>();
+        final List<String> cpuTemp = new ArrayList<>();
+        final List<String> gpuTemp = new ArrayList<>();
+        final List<String> batteryCurrent = new ArrayList<>();
+        final List<String> batteryVoltage = new ArrayList<>();
+        final List<String> batteryCapacity = new ArrayList<>();
+        final List<Cooling> cooling = new ArrayList<>();
+
+        Spec() {
+            for (int i = 0; i < CpuTopology.MAX_CORES; i++) {
+                cpuFreq.add(new ArrayList<String>());
+            }
+        }
+    }
+
+    private ProfiledReadSpec() {
+    }
+
+    static String encode(HardwarePathProfile profile) {
+        List<String> tokens = new ArrayList<>();
+        if (profile.has(HardwarePathProfile.CPU_USAGE)) tokens.add("CS");
+        for (HardwarePathProfile.Entry e : profile.entries(HardwarePathProfile.CPU_FREQUENCY)) {
+            if (e.slot >= 0 && e.slot < CpuTopology.MAX_CORES && ProbePaths.isSafe(e.path)) {
+                tokens.add("CF" + e.slot + ":" + e.path);
+            }
+        }
+        addAll(tokens, "GF", profile.entries(HardwarePathProfile.GPU_FREQUENCY));
+        addAll(tokens, "GL", profile.entries(HardwarePathProfile.GPU_LOAD));
+        addAll(tokens, "CT", profile.entries(HardwarePathProfile.CPU_TEMPERATURE));
+        addAll(tokens, "GT", profile.entries(HardwarePathProfile.GPU_TEMPERATURE));
+        addAll(tokens, "BC", profile.entries(HardwarePathProfile.POWER_CURRENT));
+        addAll(tokens, "BV", profile.entries(HardwarePathProfile.POWER_VOLTAGE));
+        addAll(tokens, "BP", profile.entries(HardwarePathProfile.POWER_CAPACITY));
+        for (HardwarePathProfile.Entry e : profile.entries(HardwarePathProfile.THERMAL_COOLING)) {
+            if (ProbePaths.isSafe(e.path)) {
+                tokens.add("CD:" + sanitizeType(e.label) + ":" + e.path);
+            }
+        }
+        if (tokens.isEmpty()) return EMPTY;
+        StringBuilder spec = new StringBuilder();
+        for (String token : tokens) {
+            if (spec.length() > 0) spec.append(';');
+            spec.append(token);
+        }
+        return spec.toString();
+    }
+
+    private static void addAll(List<String> tokens, String tag,
+                               List<HardwarePathProfile.Entry> entries) {
+        for (HardwarePathProfile.Entry e : entries) {
+            if (ProbePaths.isSafe(e.path)) tokens.add(tag + ":" + e.path);
+        }
+    }
+
+    /** Cooling types keep their cpu/gpu/devfreq words but lose anything unusual. */
+    static String sanitizeType(String type) {
+        if (type == null || type.isEmpty()) return "unknown";
+        return type.replaceAll("[^A-Za-z0-9_.-]", "_");
+    }
+
+    static Spec parse(String raw) {
+        Spec spec = new Spec();
+        if (raw == null) return spec;
+        for (String token : raw.split(";")) {
+            token = token.trim();
+            if (token.equals("CS")) {
+                spec.cpuStat = true;
+                continue;
+            }
+            int colon = token.indexOf(':');
+            if (colon <= 0) continue;
+            String tag = token.substring(0, colon);
+            String rest = token.substring(colon + 1);
+
+            if (tag.equals("CD")) {
+                int second = rest.indexOf(':');
+                if (second <= 0) continue;
+                String dir = rest.substring(second + 1);
+                if (ProbePaths.isSafe(dir)) {
+                    spec.cooling.add(new Cooling(rest.substring(0, second), dir));
+                }
+                continue;
+            }
+            if (!ProbePaths.isSafe(rest)) continue;
+
+            if (tag.startsWith("CF") && tag.length() > 2) {
+                try {
+                    int slot = Integer.parseInt(tag.substring(2));
+                    if (slot >= 0 && slot < CpuTopology.MAX_CORES) spec.cpuFreq.get(slot).add(rest);
+                } catch (NumberFormatException ignored) {
+                    // Skip malformed token.
+                }
+                continue;
+            }
+            switch (tag) {
+                case "GF": spec.gpuFreq.add(rest); break;
+                case "GL": spec.gpuLoad.add(rest); break;
+                case "CT": spec.cpuTemp.add(rest); break;
+                case "GT": spec.gpuTemp.add(rest); break;
+                case "BC": spec.batteryCurrent.add(rest); break;
+                case "BV": spec.batteryVoltage.add(rest); break;
+                case "BP": spec.batteryCapacity.add(rest); break;
+                default: break;
+            }
+        }
+        return spec;
+    }
+}

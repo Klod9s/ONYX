@@ -76,6 +76,18 @@ public class FloatingFpsService extends Service {
     private final ExecutorService samplingExecutor =
             Executors.newSingleThreadExecutor();
     private MonitoringEngine monitoringEngine;
+
+    /**
+     * False only when a completed hardware path scan found no data source for
+     * this metric in the current access mode. The saved overlay preference is
+     * never changed; the row just is not drawn while there is nothing to show.
+     */
+    private boolean overlayMetricAvailable(String metric) {
+        MonitoringEngine engine = monitoringEngine;
+        String mode = engine == null ? "ANDROID" : engine.getMonitoringMode();
+        return HardwarePathProfileManager.get(this).support(mode, metric)
+                != HardwarePathProfile.Support.UNSUPPORTED;
+    }
     private OverlayMetricsStore overlayMetricsStore;
     private OverlaySessionRecorder sessionRecorder;
     private boolean backgroundSamplingEnabled = false;
@@ -288,8 +300,10 @@ public class FloatingFpsService extends Service {
                 overlayPrefs.getBoolean("show_temperature", true);
         boolean showGraph =
                 overlayPrefs.getBoolean("show_frame_time_graph", true);
-        boolean showCpu = overlayPrefs.getBoolean("show_cpu", true);
-        boolean showGpu = overlayPrefs.getBoolean("show_gpu", true);
+        boolean showCpu = overlayPrefs.getBoolean("show_cpu", true)
+                && overlayMetricAvailable(HardwarePathProfile.CPU_USAGE);
+        boolean showGpu = overlayPrefs.getBoolean("show_gpu", true)
+                && overlayMetricAvailable(HardwarePathProfile.GPU_LOAD);
         boolean showRam = overlayPrefs.getBoolean("show_ram", true);
         int opacity = overlayPrefs.getInt("overlay_opacity", 85);
         int scalePercent = overlayPrefs.getInt("overlay_scale", 100);
@@ -1183,8 +1197,10 @@ public class FloatingFpsService extends Service {
                 overlayPrefs.getBoolean("show_temperature", true);
         boolean showGraph =
                 overlayPrefs.getBoolean("show_frame_time_graph", true);
-        boolean showCpu = overlayPrefs.getBoolean("show_cpu", true);
-        boolean showGpu = overlayPrefs.getBoolean("show_gpu", true);
+        boolean showCpu = overlayPrefs.getBoolean("show_cpu", true)
+                && overlayMetricAvailable(HardwarePathProfile.CPU_USAGE);
+        boolean showGpu = overlayPrefs.getBoolean("show_gpu", true)
+                && overlayMetricAvailable(HardwarePathProfile.GPU_LOAD);
         boolean showRam = overlayPrefs.getBoolean("show_ram", true);
 
         buildOverlayLayout(
@@ -1784,4 +1800,4 @@ public class FloatingFpsService extends Service {
     public IBinder onBind(Intent intent) {
         return null;
     }
-}
+}

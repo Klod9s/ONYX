@@ -153,6 +153,7 @@ final class MonitorPageBuilder {
                 showCpu.setChecked(activity.getPrefs().getBoolean("show_cpu", true));
                 showCpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_cpu", checked).apply());
+                activity.overlayCpuBox = showCpu;
                 activity.add(overlaySettings, showCpu, 0, 2);
         
                 CheckBox showGpu = new CheckBox(activity);
@@ -161,6 +162,7 @@ final class MonitorPageBuilder {
                 showGpu.setChecked(activity.getPrefs().getBoolean("show_gpu", true));
                 showGpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_gpu", checked).apply());
+                activity.overlayGpuBox = showGpu;
                 activity.add(overlaySettings, showGpu, 0, 2);
 
                 CheckBox showRam = new CheckBox(activity);

@@ -1,0 +1,90 @@
+package com.onyx.perfmonitor;
+
+import java.util.List;
+
+/**
+ * Root-shell equivalent of {@link ProfiledMetricsReader}: a script that only
+ * reads the saved nodes (variable assignment from read, and one cat of
+ * /proc/stat) and prints the same markers. Used when the root helper is not
+ * running. Paths are validated, so they are safe inside single quotes.
+ */
+final class ProfiledMetricsScript {
+
+    private ProfiledMetricsScript() {
+    }
+
+    static String build(HardwarePathProfile profile) {
+        return build(ProfiledReadSpec.parse(profile.readSpec()), CpuTopology.coreCount());
+    }
+
+    static String build(ProfiledReadSpec.Spec spec, int coreCount) {
+        StringBuilder s = new StringBuilder(2048);
+        s.append("rd() { R=; [ -r \"$1\" ] && { IFS= read -r R < \"$1\"; } 2>/dev/null; return 0; }; ");
+
+        s.append("echo __BATTERY_BLOCK__; ");
+        if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
+                || !spec.batteryCapacity.isEmpty()) {
+            appendFirstMatching(s, "BC", spec.batteryCurrent, "''|*[!0-9-]*");
+            appendFirstMatching(s, "BV", spec.batteryVoltage, "''|*[!0-9]*");
+            appendFirstMatching(s, "BP", spec.batteryCapacity, "''|*[!0-9]*");
+            s.append("echo \"$BC $BV $BP\"; ");
+        }
+
+        s.append("echo __PROC_STAT__; ");
+        if (spec.cpuStat) s.append("cat /proc/stat 2>/dev/null; ");
+
+        s.append("echo __CPU_FREQ__; ");
+        for (int i = 0; i < coreCount && i < spec.cpuFreq.size(); i++) {
+            s.append("V=-1; ");
+            for (String path : spec.cpuFreq.get(i)) {
+                s.append("if [ \"$V\" = -1 ]; then rd '").append(path).append("'; ")
+                        .append("case \"$R\" in ''|*[!0-9]*|0*) ;; *) V=$R;; esac; fi; ");
+            }
+            s.append("echo \"$V\"; ");
+        }
+
+        s.append("GV=-1; GP=none; ");
+        for (String path : spec.gpuFreq) {
+            s.append("if [ \"$GV\" = -1 ] || [ \"$GV\" = 0 ]; then rd '").append(path).append("'; ")
+                    .append("[ -n \"$R\" ] && { GV=$R; GP='").append(path).append("'; }; fi; ");
+        }
+        s.append("echo __GPU_FREQ_BLOCK__; echo \"$GV\"; echo \"$GP\"; ");
+
+        s.append("echo __GPU_LOAD_BLOCK__; ");
+        for (String path : spec.gpuLoad) {
+            s.append("rd '").append(path).append("'; [ -n \"$R\" ] && echo \"$R ").append(path).append("\"; ");
+        }
+
+        s.append("echo __THERMAL_BLOCK__; ");
+        appendTemps(s, "CPU", spec.cpuTemp);
+        appendTemps(s, "GPU", spec.gpuTemp);
+
+        s.append("echo __COOLING_BLOCK__; ");
+        for (ProfiledReadSpec.Cooling cooling : spec.cooling) {
+            s.append("rd '").append(cooling.dir).append("/cur_state'; C=$R; ")
+                    .append("rd '").append(cooling.dir).append("/max_state'; M=$R; ")
+                    .append("[ -n \"$C\" ] && [ -n \"$M\" ] && echo \"").append(cooling.type)
+                    .append(" $C $M\"; ");
+        }
+
+        s.append("echo __MALI_BLOCK__; echo none; echo __END__");
+        return s.toString();
+    }
+
+    private static void appendFirstMatching(StringBuilder s, String var, List<String> paths,
+                                            String rejectPattern) {
+        s.append(var).append("=-; ");
+        for (String path : paths) {
+            s.append("if [ \"$").append(var).append("\" = - ]; then rd '").append(path).append("'; ")
+                    .append("case \"$R\" in ").append(rejectPattern).append(") ;; *) ")
+                    .append(var).append("=$R;; esac; fi; ");
+        }
+    }
+
+    private static void appendTemps(StringBuilder s, String kind, List<String> paths) {
+        for (String path : paths) {
+            s.append("rd '").append(path).append("'; case \"$R\" in ''|*[!0-9-]*) ;; *) echo \"")
+                    .append(kind).append(" $R\";; esac; ");
+        }
+    }
+}

@@ -69,7 +69,7 @@ final class ShizukuController {
                 .daemon(false)
                 .processNameSuffix("onyx")
                 .debuggable(false)
-                .version(2);
+                .version(3);
     }
 
     void registerListeners() {
