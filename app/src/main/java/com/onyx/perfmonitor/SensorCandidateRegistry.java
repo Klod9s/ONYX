@@ -46,6 +46,10 @@ final class SensorCandidateRegistry {
     // Extra vocabulary for zones the built-in readers ignore (they only look for "cpu").
     private static final String[] CPU_ZONE_TOKENS = {"kryo", "cortex", "big", "little", "cluster"};
 
+    // Zones carrying these tokens are power/limits/chassis sensors, not CPU/GPU die temps.
+    private static final String[] NON_DIE_ZONE_TOKENS = {
+            "bcl", "limit", "vdd", "pmic", "batt", "chg", "charger", "skin", "ambient", "quiet"};
+
     // The built-in discovery runs find over /sys/devices; the walk below offers the
     // same nodes. Bounded so a huge or odd tree cannot stall the scan.
     private static final String DEVICES_ROOT = "/sys/devices";
@@ -145,6 +149,9 @@ final class SensorCandidateRegistry {
     static String classifyZone(String type) {
         if (type == null) return "";
         String lower = type.toLowerCase(Locale.ROOT);
+        for (String excluded : NON_DIE_ZONE_TOKENS) {
+            if (lower.contains(excluded)) return "";
+        }
         if (lower.contains("cpu")) return "CPU";
         if (lower.contains("gpu")) return "GPU";
         for (String token : CPU_ZONE_TOKENS) {

@@ -23,10 +23,10 @@ public class SensorGlitchFilterTest {
         SensorGlitchFilter f = new SensorGlitchFilter();
         List<String> z = paths(HOT, COOL);
         for (int i = 0; i < SensorGlitchFilter.STUCK_SAMPLES - 1; i++) {
-            assertEquals(105.0, f.pick(z, zones(105.0, 40.0 + i * 0.1)), 0.0001);
+            assertEquals(105.0, f.pick(z, zones(105.0, 75.0 + i * 0.1)), 0.0001);
         }
-        double after = f.pick(z, zones(105.0, 41.9));
-        assertEquals(41.9, after, 0.0001);
+        double after = f.pick(z, zones(105.0, 76.9));
+        assertEquals(76.9, after, 0.0001);
         assertTrue(f.takeChanged());
         assertFalse(f.takeChanged());
     }
@@ -36,7 +36,7 @@ public class SensorGlitchFilterTest {
         SensorGlitchFilter f = new SensorGlitchFilter();
         for (int i = 0; i < 60; i++) {
             double hot = 96.0 + (i % 5) * 0.5;
-            assertEquals(hot, f.pick(zones(hot, 60.0)), 0.0001);
+            assertEquals(hot, f.pick(zones(hot, 75.0)), 0.0001);
         }
         assertFalse(f.takeChanged());
     }
@@ -99,14 +99,14 @@ public class SensorGlitchFilterTest {
     public void sameValueOnAnotherZoneIsNotHidden() {
         SensorGlitchFilter next = new SensorGlitchFilter(learnedHotZone().sentinels());
         // A different zone really reaches 105 C while a cooler zone is at 42 C.
-        assertEquals(105.0, next.pick(paths(OTHER, COOL), zones(105.0, 42.0)), 0.0001);
+        assertEquals(105.0, next.pick(paths(OTHER, COOL), zones(105.0, 75.0)), 0.0001);
     }
 
     @Test
     public void stuckZoneIsTrustedAgainOnceItReportsADifferentValue() {
         SensorGlitchFilter next = new SensorGlitchFilter(learnedHotZone().sentinels());
         assertEquals(42.0, next.pick(paths(HOT, COOL), zones(105.0, 42.0)), 0.0001);
-        assertEquals(97.5, next.pick(paths(HOT, COOL), zones(97.5, 42.0)), 0.0001);
+        assertEquals(97.5, next.pick(paths(HOT, COOL), zones(97.5, 75.0)), 0.0001);
     }
 
     @Test
@@ -115,7 +115,7 @@ public class SensorGlitchFilterTest {
         // Two different zones alternate at 105 C, so neither is constant for 20 samples.
         for (int i = 0; i < 3 * SensorGlitchFilter.STUCK_SAMPLES; i++) {
             String zone = i % 2 == 0 ? HOT : OTHER;
-            assertEquals(105.0, f.pick(paths(zone, COOL), zones(105.0, 40.0 + i % 7)), 0.0001);
+            assertEquals(105.0, f.pick(paths(zone, COOL), zones(105.0, 75.0 + i % 7)), 0.0001);
         }
         assertFalse(f.takeChanged());
         assertTrue(f.sentinels().isEmpty());
@@ -126,9 +126,9 @@ public class SensorGlitchFilterTest {
         SensorGlitchFilter f = new SensorGlitchFilter();
         double last = 0;
         for (int i = 0; i < SensorGlitchFilter.STUCK_SAMPLES; i++) {
-            last = f.pick(zones(105.0, 40.0 + i));
+            last = f.pick(zones(105.0, 75.0 + i * 0.1));
         }
-        assertEquals(59.0, last, 0.0001);
+        assertEquals(76.9, last, 0.0001);
         assertFalse(f.takeChanged());
         assertTrue(f.sentinels().isEmpty());
     }
@@ -138,7 +138,7 @@ public class SensorGlitchFilterTest {
         SensorGlitchFilter f = new SensorGlitchFilter(new java.util.HashSet<>(
                 Arrays.asList("105000", "#105000=105000", HOT + "=oops", "=105000", HOT + "=")));
         assertTrue(f.sentinels().isEmpty());
-        assertEquals(105.0, f.pick(paths(HOT, COOL), zones(105.0, 42.0)), 0.0001);
+        assertEquals(105.0, f.pick(paths(HOT, COOL), zones(105.0, 75.0)), 0.0001);
     }
 
     @Test
@@ -148,7 +148,7 @@ public class SensorGlitchFilterTest {
         f.reset();
         assertTrue(f.sentinels().isEmpty());
         assertTrue(f.takeChanged());
-        assertEquals(105.0, f.pick(paths(HOT, COOL), zones(105.0, 42.0)), 0.0001);
+        assertEquals(105.0, f.pick(paths(HOT, COOL), zones(105.0, 75.0)), 0.0001);
     }
 
     @Test
@@ -168,7 +168,7 @@ public class SensorGlitchFilterTest {
                 new java.util.HashSet<>(Arrays.asList(HOT + "=105000")));
         Sample s = new Sample();
         MonitoringEngine.parseThermalTemperatures(
-                "CPU 105000 " + OTHER + "\nCPU 52000 " + COOL, s, cpu, null);
+                "CPU 105000 " + OTHER + "\nCPU 75000 " + COOL, s, cpu, null);
         assertEquals(105.0, s.cpuTemperatureC, 0.0001);
     }
 
@@ -186,4 +186,44 @@ public class SensorGlitchFilterTest {
         MonitoringEngine.parseThermalTemperatures("CPU  " + HOT + "\nCPU 52000 " + COOL, s, null, null);
         assertEquals(52.0, s.cpuTemperatureC, 0.0001);
     }
+
+    @Test
+    public void isolated95cSpikeDuringGamingIsDroppedOnFirstTick() {
+        SensorGlitchFilter f = new SensorGlitchFilter();
+        List<String> z = paths(HOT, COOL, OTHER);
+        // One zone flashes 95 C while the rest of the die sits at 45-48 C.
+        assertEquals(48.0, f.pick(z, zones(95.0, 45.0, 48.0)), 0.0001);
+        // Transient spike is not persisted as permanently stuck.
+        assertFalse(f.takeChanged());
+        assertTrue(f.sentinels().isEmpty());
+    }
+
+    @Test
+    public void stuck105cZoneIsDroppedOnTickOneAndStillPersistedAfterTwentyTicks() {
+        SensorGlitchFilter f = new SensorGlitchFilter();
+        List<String> z = paths(HOT, COOL);
+        for (int i = 0; i < SensorGlitchFilter.STUCK_SAMPLES; i++) {
+            double cool = 45.0 + i * 0.1;
+            assertEquals(cool, f.pick(z, zones(105.0, cool)), 0.0001);
+        }
+        assertTrue(f.takeChanged());
+        assertEquals(new java.util.HashSet<>(Arrays.asList(HOT + "=105000")), f.sentinels());
+        // Even if the die later warms to 78 C (within OUTLIER_GAP_C), the learned zone stays ignored.
+        assertEquals(78.0, f.pick(z, zones(105.0, 78.0)), 0.0001);
+    }
+
+    @Test
+    public void real95cOverheatWithWarmDieIsKept() {
+        SensorGlitchFilter f = new SensorGlitchFilter();
+        List<String> z = paths(HOT, COOL, OTHER);
+        // Under real heavy thermal load, neighboring zones are also hot (74-82 C).
+        assertEquals(95.0, f.pick(z, zones(95.0, 74.0, 82.0)), 0.0001);
+    }
+
+    @Test
+    public void singleZoneHotReadingIsNeverDroppedAsOutlier() {
+        SensorGlitchFilter f = new SensorGlitchFilter();
+        assertEquals(95.0, f.pick(paths(HOT), zones(95.0)), 0.0001);
+    }
+
 }

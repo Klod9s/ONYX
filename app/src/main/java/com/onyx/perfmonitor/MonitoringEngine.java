@@ -135,11 +135,17 @@ final class MonitoringEngine {
         if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return null;
         int generation = hardwareProfiles.generation();
         if (generation != profileGeneration) {
+            boolean wasInitialized = profileGeneration != -1;
             profileGeneration = generation;
             cachedGpuFreqPath = "";
             cachedGpuLoadPath = "";
             cachedMaliPath = "";
             maliSearchCompleted = false;
+            if (wasInitialized) {
+                cpuTempFilter.reset();
+                gpuTempFilter.reset();
+                persistLearnedSentinels();
+            }
         }
         return hardwareProfiles.active(mode);
     }

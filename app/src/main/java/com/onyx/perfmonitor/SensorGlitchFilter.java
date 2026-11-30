@@ -29,6 +29,14 @@ final class SensorGlitchFilter {
     static final double COOLER_GAP_C = 10;
     static final int STUCK_SAMPLES = 20;
 
+    /**
+     * A reading >= SUSPECT_MIN_C sitting at least this far above the median of
+     * the other zones in the same sample is physically implausible on one SoC
+     * die (transient wake-up spike or disconnected sensor) and is ignored on
+     * tick 1 rather than waiting for STUCK_SAMPLES.
+     */
+    static final double OUTLIER_GAP_C = 35;
+
     /** Prefix for readings without a zone path; these are never persisted. */
     private static final String ANONYMOUS = "#";
 
@@ -162,9 +170,26 @@ final class SensorGlitchFilter {
                     if (!key.startsWith(ANONYMOUS)) changed = true;
                 }
                 if (sentinels.contains(entry)) continue;
+                if (n >= 2) {
+                    double otherMedian = medianExcluding(values, i);
+                    if (v - otherMedian >= OUTLIER_GAP_C) continue;
+                }
             }
             best = Math.max(best, v);
         }
-        return best >= 0 ? best : max(values);
+        return best;
+    }
+
+    private static double medianExcluding(List<Double> values, int skipIndex) {
+        int m = values.size() - 1;
+        double[] others = new double[m];
+        int k = 0;
+        for (int i = 0; i < values.size(); i++) {
+            if (i != skipIndex) others[k++] = values.get(i);
+        }
+        java.util.Arrays.sort(others);
+        return (m % 2 == 1)
+                ? others[m / 2]
+                : (others[m / 2 - 1] + others[m / 2]) / 2.0;
     }
 }
