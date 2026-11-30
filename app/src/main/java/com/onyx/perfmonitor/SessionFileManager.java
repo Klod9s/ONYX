@@ -334,18 +334,18 @@ final class SessionFileManager {
             Collection<String> pendingDeletes,
             boolean deleteHistoryFile) {
         if (!pendingDeletes.isEmpty()) {
-            SharedPreferences.Editor editor = metadata.edit();
-
-            for (String name : pendingDeletes) {
-                if (!isSafeSessionFilename(name)) {
-                    continue;
+            // Preserve import metadata when a session file could not be removed.
+            // A missing file is already deleted, so its stale metadata can be cleared.
+            Collection<String> deleted =
+                    deletePendingSessionFiles(filesDir, pendingDeletes);
+            if (!deleted.isEmpty()) {
+                SharedPreferences.Editor editor = metadata.edit();
+                for (String name : deleted) {
+                    editor.remove(name + ".original")
+                            .remove(name + ".imported_at");
                 }
-                editor.remove(name + ".original")
-                        .remove(name + ".imported_at");
+                editor.apply();
             }
-
-            editor.apply();
-            deletePendingSessionFiles(filesDir, pendingDeletes);
         }
 
         if (deleteHistoryFile) {
@@ -354,21 +354,26 @@ final class SessionFileManager {
     }
 
     /** Deletes only safe ONYX session files from the supplied directory. */
-    static void deletePendingSessionFiles(
+    static Collection<String> deletePendingSessionFiles(
             File filesDir, Collection<String> pendingDeletes) {
+        List<String> deleted = new ArrayList<>();
         if (filesDir == null || pendingDeletes == null) {
-            return;
+            return deleted;
         }
         for (String name : pendingDeletes) {
             if (!isSafeSessionFilename(name)) {
                 continue;
             }
             try {
-                resolveSessionFile(filesDir, name).delete();
+                File file = resolveSessionFile(filesDir, name);
+                if (!file.exists() || file.delete()) {
+                    deleted.add(name);
+                }
             } catch (java.io.IOException ignored) {
                 // Ignore invalid or non-canonical paths.
             }
         }
+        return deleted;
     }
 
     /** Removes the persisted history index when the user clears history. */
