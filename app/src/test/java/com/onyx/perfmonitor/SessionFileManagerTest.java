@@ -232,11 +232,11 @@ public class SessionFileManagerTest {
     public void validImportedSessionIsRetained() throws Exception {
         File valid = new File(temporaryFolder.getRoot(), "valid-import.csv");
         try (FileWriter writer = new FileWriter(valid)) {
-            writer.write("ONYX SESSION\\n");
-            writer.write("Device,Test device\\n");
-            writer.write("PERFORMANCE READINGS\\n");
-            writer.write("Time,Unused,FPS\\n");
-            writer.write("00:00:01,,60\\n");
+            writer.write("ONYX SESSION" + (char) 10);
+            writer.write("Device,Test device" + (char) 10);
+            writer.write("PERFORMANCE READINGS" + (char) 10);
+            writer.write("Time,Unused,FPS" + (char) 10);
+            writer.write("00:00:01,,60" + (char) 10);
         }
 
         assertTrue(SessionFileManager.isValidImportedSession(valid));
