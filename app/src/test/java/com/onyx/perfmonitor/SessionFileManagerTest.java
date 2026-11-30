@@ -3,6 +3,8 @@ package com.onyx.perfmonitor;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.Collections;
@@ -162,6 +164,56 @@ public class SessionFileManagerTest {
             org.junit.Assert.fail("Missing session should be rejected.");
         } catch (java.io.IOException expected) {
             // Expected: missing sessions must not produce an empty export.
+        }
+    }
+
+    @Test
+    public void importStreamCopiesContentsWithoutModification() throws Exception {
+        File destination = new File(temporaryFolder.getRoot(), "import.csv");
+        byte[] csv = "ONYX SESSION\\nDevice,Test phone\\n".getBytes("UTF-8");
+
+        SessionFileManager.copyImportStream(
+                new ByteArrayInputStream(csv), destination);
+
+        assertTrue(destination.isFile());
+        assertEquals(new String(csv, "UTF-8"),
+                new String(java.nio.file.Files.readAllBytes(destination.toPath()),
+                        "UTF-8"));
+    }
+
+    @Test
+    public void importStreamDeletesPartialFileWhenSizeLimitIsExceeded()
+            throws Exception {
+        File destination = new File(temporaryFolder.getRoot(), "oversized.csv");
+        InputStream oversized = new InputStream() {
+            private long remaining = SessionFileManager.MAX_IMPORT_BYTES + 1;
+
+            @Override
+            public int read() {
+                if (remaining == 0) {
+                    return -1;
+                }
+                remaining--;
+                return 'x';
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) {
+                if (remaining == 0) {
+                    return -1;
+                }
+                int count = (int) Math.min(remaining, length);
+                java.util.Arrays.fill(buffer, offset, offset + count, (byte) 'x');
+                remaining -= count;
+                return count;
+            }
+        };
+
+        try {
+            SessionFileManager.copyImportStream(oversized, destination);
+            org.junit.Assert.fail("Oversized imports must be rejected.");
+        } catch (java.io.IOException expected) {
+            assertFalse(destination.exists());
         }
     }
 
