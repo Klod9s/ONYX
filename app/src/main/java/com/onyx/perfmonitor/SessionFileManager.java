@@ -158,7 +158,8 @@ final class SessionFileManager {
             if (SessionData.load(dest) == null) {
                 dest.delete();
                 return new ImportResult(
-                        false, "Not a valid ONYX session CSV");
+                        false, "Not a valid ONYX session CSV, "
+                                + "or too large for this device");
             }
 
             metadata.edit()

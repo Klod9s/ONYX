@@ -89,7 +89,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
         // CPU frequencies
         sb.append("__CPU_FREQ__\n");
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0, cores = CpuTopology.coreCount(); i < cores; i++) {
             String v = readFirstLine(
                     "/sys/devices/system/cpu/cpu" + i + "/cpufreq/scaling_cur_freq");
             boolean ok = v.matches("[0-9]+") && !v.matches("0+");
@@ -155,7 +155,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                                 "done; " +
                                 "echo __PROC_STAT__; cat /proc/stat; " +
                                 "echo __CPU_FREQ__; " +
-                                "for i in 0 1 2 3 4 5 6 7; do " +
+                                "for i in " + CpuTopology.coreIndexList() + "; do " +
                                 "F=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; V=; " +
                                 "[ -r \"$F\" ] && V=$(cat \"$F\" 2>/dev/null); " +
                                 "case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +

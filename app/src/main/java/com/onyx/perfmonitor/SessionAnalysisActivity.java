@@ -65,7 +65,8 @@ public class SessionAnalysisActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
 
                 if (data == null) {
-                    showError("Could not read this session's CSV data.");
+                    showError("Could not read this session. The file may be damaged "
+                            + "or too large for this device.");
                 } else {
                     showAnalysis(data);
                 }

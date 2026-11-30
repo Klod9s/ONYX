@@ -6,7 +6,7 @@ import org.junit.Test;
 public class CpuUsageTrackerTest {
     @Test public void firstSnapshotEstablishesBaseline() {
         double[] loads = new CpuUsageTracker().parse("cpu0 100 0 50 0 50\ncpu1 200 0 100 0 100");
-        assertEquals(8, loads.length);
+        assertEquals(CpuTopology.MAX_CORES, loads.length);
         assertEquals(-1.0, loads[0], 0.0001);
         assertEquals(-1.0, loads[1], 0.0001);
         assertEquals(-1.0, loads[7], 0.0001);
@@ -71,6 +71,14 @@ public class CpuUsageTrackerTest {
         CpuUsageTracker tracker = new CpuUsageTracker();
         tracker.parse("cpu0 100 0 50 0 100");
         assertEquals(100.0, tracker.parse("cpu0 150 0 40 0 80")[0], 0.0001);
+    }
+
+    @Test public void tracksCoresEightAndNineOnTenCoreCpus() {
+        CpuUsageTracker tracker = new CpuUsageTracker();
+        tracker.parse("cpu8 100 0 50 0 50\ncpu9 200 0 100 0 100");
+        double[] loads = tracker.parse("cpu8 150 0 70 0 80\ncpu9 300 0 100 0 200");
+        assertEquals(70.0, loads[8], 0.0001);
+        assertEquals(50.0, loads[9], 0.0001);
     }
 
     @Test public void ignoresCpuCoresWithMoreThanOneDigitWithoutOverwritingCoreOne() {

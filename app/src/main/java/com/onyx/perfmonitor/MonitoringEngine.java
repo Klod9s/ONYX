@@ -336,7 +336,7 @@ final class MonitoringEngine {
                         "done; " +
                         "echo __CPU__; cat /proc/stat; " +
                         "echo __CPU_FREQ__; " +
-                        "for i in 0 1 2 3 4 5 6 7; do " +
+                        "for i in " + CpuTopology.coreIndexList() + "; do " +
                         "F=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; V=; " +
                         "rd \"$F\"; V=$R; " +
                         "case \"$V\" in \"\"|*[!0-9]*) V=;; esac; " +

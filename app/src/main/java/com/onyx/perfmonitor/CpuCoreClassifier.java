@@ -18,7 +18,6 @@ final class CpuCoreClassifier {
     static final int NORMAL = 2;
     static final int PERFORMANCE = 3;
 
-    private static final int CORE_COUNT = 8;
     private static final int[] CORE_TYPES = detectCoreTypes();
 
     private CpuCoreClassifier() {
@@ -129,10 +128,11 @@ final class CpuCoreClassifier {
     }
 
     private static long[] readValues(String relativePath) {
-        long[] values = new long[CORE_COUNT];
+        int coreCount = CpuTopology.coreCount();
+        long[] values = new long[coreCount];
         Arrays.fill(values, -1);
 
-        for (int i = 0; i < CORE_COUNT; i++) {
+        for (int i = 0; i < coreCount; i++) {
             String path = "/sys/devices/system/cpu/cpu" + i + "/" + relativePath;
             try (BufferedReader reader = new BufferedReader(new FileReader(path))) {
                 String line = reader.readLine();

@@ -36,8 +36,8 @@ final class Sample {
     boolean charging;
     boolean batteryUnplugged;
 
-    double[] cpu = new double[8];
-    double[] cpuFreqMHz = new double[8];
+    double[] cpu = new double[CpuTopology.MAX_CORES];
+    double[] cpuFreqMHz = new double[CpuTopology.MAX_CORES];
 
     double gpuFreqMHz = -1;
     double gpuLoadPercent = -1;

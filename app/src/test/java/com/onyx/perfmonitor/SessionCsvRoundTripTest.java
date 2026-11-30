@@ -8,6 +8,8 @@ import java.io.File;
 import java.io.FileWriter;
 import java.util.Arrays;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -16,6 +18,18 @@ public class SessionCsvRoundTripTest {
 
     @Rule
     public TemporaryFolder temporaryFolder = new TemporaryFolder();
+
+    // These tests describe the classic 8-core file layout (38 columns), so pin the
+    // device to 8 cores instead of depending on the machine running the tests.
+    @Before
+    public void pinEightCoreDevice() {
+        CpuTopology.setCoreCountForTesting(8);
+    }
+
+    @After
+    public void restoreCoreDetection() {
+        CpuTopology.setCoreCountForTesting(0);
+    }
 
     @Test
     public void formatterOutputRoundTripsAllCurrentColumns() throws Exception {

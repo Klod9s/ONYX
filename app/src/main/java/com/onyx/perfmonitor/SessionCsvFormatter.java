@@ -35,7 +35,16 @@ final class SessionCsvFormatter {
     }
 
     static void appendHeader(StringBuilder csv) {
-        csv.append(
+        csv.append(headerLine());
+    }
+
+    /** Header row for this device: the legacy columns, then extra cores (if any) at the end. */
+    static String headerLine() {
+        return headerLine(CpuTopology.csvCoreCount());
+    }
+
+    static String headerLine(int csvCoreCount) {
+        StringBuilder header = new StringBuilder(
                 "Time,Time (ms),App,FPS,Current (mA),Voltage (V),Power (W)," +
                         "Battery (%),Temperature (°C)," +
                         "CPU 0 (%),CPU 1 (%),CPU 2 (%),CPU 3 (%)," +
@@ -48,8 +57,33 @@ final class SessionCsvFormatter {
                         "Average Frame Time (ms),Frame Time Std Dev (ms)," +
                         "Hitch Count (sampled window),FPS Source,Frame Intervals (ms)," +
                         "RAM Usage (%),CPU Temperature (°C),GPU Temperature (°C)," +
-                        "Thermal Status,Cooling Device Active,Frame Refresh Period (ms)\n"
-        );
+                        "Thermal Status,Cooling Device Active,Frame Refresh Period (ms)");
+        // Appended after every legacy column so existing readers keep working.
+        for (int core = CpuTopology.LEGACY_CORES; core < csvCoreCount; core++) {
+            header.append(",CPU ").append(core).append(" (%)");
+        }
+        for (int core = CpuTopology.LEGACY_CORES; core < csvCoreCount; core++) {
+            header.append(",CPU ").append(core).append(" Frequency (MHz)");
+        }
+        return header.append('\n').toString();
+    }
+
+    /** Appends cores [from, to) as ",value" cells; unavailable or missing cores are empty. */
+    static void appendCoreCells(StringBuilder row, double[] values, int from, int to) {
+        for (int i = from; i < to; i++) {
+            row.append(',');
+            double value = values != null && i < values.length ? values[i] : -1;
+            if (value >= 0) {
+                row.append(String.format(Locale.US, "%.1f", value));
+            }
+        }
+    }
+
+    /** Cores beyond the legacy 8: usage cells, then frequency cells, matching the header. */
+    static void appendExtraCpuCells(StringBuilder row, double[] usage, double[] frequency) {
+        int count = CpuTopology.csvCoreCount();
+        appendCoreCells(row, usage, CpuTopology.LEGACY_CORES, count);
+        appendCoreCells(row, frequency, CpuTopology.LEGACY_CORES, count);
     }
 
     static void appendSample(StringBuilder csv, Sample sample, android.content.Context context) {
@@ -74,19 +108,8 @@ final class SessionCsvFormatter {
                 .append(String.format(Locale.US,
                         "%.1f", sample.temperatureC));
 
-        for (double value : sample.cpu) {
-            row.append(',');
-            if (value >= 0) {
-                row.append(String.format(Locale.US, "%.1f", value));
-            }
-        }
-
-        for (double value : sample.cpuFreqMHz) {
-            row.append(',');
-            if (value >= 0) {
-                row.append(String.format(Locale.US, "%.1f", value));
-            }
-        }
+        appendCoreCells(row, sample.cpu, 0, CpuTopology.LEGACY_CORES);
+        appendCoreCells(row, sample.cpuFreqMHz, 0, CpuTopology.LEGACY_CORES);
 
         row.append(',');
         if (sample.gpuFreqMHz >= 0) {
@@ -143,6 +166,8 @@ final class SessionCsvFormatter {
         if (sample.frameRefreshPeriodMs > 0) {
             row.append(String.format(Locale.US, "%.6f", sample.frameRefreshPeriodMs));
         }
+
+        appendExtraCpuCells(row, sample.cpu, sample.cpuFreqMHz);
 
         csv.append(row).append('\n');
     }

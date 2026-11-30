@@ -51,7 +51,8 @@ public class SessionCompareActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (a == null || b == null) {
-                    showError("Could not load one of the sessions.");
+                    showError("Could not load one of the sessions. A file may be "
+                            + "damaged or too large for this device.");
                 } else {
                     showComparison(a, b);
                 }

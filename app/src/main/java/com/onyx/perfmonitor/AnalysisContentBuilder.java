@@ -257,14 +257,14 @@ public class AnalysisContentBuilder {
         // CPU chart data
         List<List<Double>> cpuSeries = new ArrayList<>();
         List<String> cpuNames = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < d.activeCpuCoreCount(); i++) {
             cpuSeries.add(d.cpu.get(i));
             cpuNames.add("CPU" + i);
         }
 
         List<List<Double>> cpuFreqSeries = new ArrayList<>();
         List<String> cpuFreqNames = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < d.activeCpuFreqCoreCount(); i++) {
             cpuFreqSeries.add(d.cpuFreq.get(i));
             cpuFreqNames.add("CPU" + i);
         }
@@ -1003,12 +1003,27 @@ public class AnalysisContentBuilder {
             cpuGrid.setOrientation(LinearLayout.VERTICAL);
             cpuGrid.setPadding(0, dp(2), 0, 0);
 
-            for (int row = 0; row < 4; row++) {
+            // Two cards per row; one row per pair of cores this session recorded.
+            int coreCards = title.equals("CPU CORE LOAD")
+                    ? d.activeCpuCoreCount()
+                    : d.activeCpuFreqCoreCount();
+            int cardRows = (coreCards + 1) / 2;
+
+            for (int row = 0; row < cardRows; row++) {
                 LinearLayout cpuRow = new LinearLayout(context);
                 cpuRow.setOrientation(LinearLayout.HORIZONTAL);
 
                 for (int col = 0; col < 2; col++) {
                     int core = row * 2 + col;
+                    if (core >= coreCards) {
+                        // Odd core count: keep the last card the same width as the others.
+                        LinearLayout.LayoutParams spacerParams =
+                                new LinearLayout.LayoutParams(
+                                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                        spacerParams.setMargins(dp(2), dp(2), dp(2), dp(2));
+                        cpuRow.addView(new View(context), spacerParams);
+                        continue;
+                    }
                     List<Double> values = title.equals("CPU CORE LOAD")
                             ? d.cpu.get(core)
                             : d.cpuFreq.get(core);
@@ -1347,7 +1362,9 @@ public class AnalysisContentBuilder {
                             Color.rgb(190, 130, 255),
                             Color.rgb(255, 130, 200),
                             Color.rgb(100, 220, 220),
-                            Color.rgb(220, 220, 220)
+                            Color.rgb(220, 220, 220),
+                            Color.rgb(170, 210, 90),
+                            Color.rgb(240, 150, 100)
                     };
                     return fallback[index % fallback.length];
             }

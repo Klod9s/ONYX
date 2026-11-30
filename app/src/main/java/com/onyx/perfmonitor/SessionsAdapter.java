@@ -77,8 +77,28 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         if (!statsLoading.add(fileName)) return;   // already on its way
 
         statsWorker.execute(() -> {
-            String line = buildStatsLine(
-                    SessionData.load(new File(context.getFilesDir(), fileName)));
+            File file = new File(context.getFilesDir(), fileName);
+            long modified = file.lastModified();
+            long length = file.length();
+            android.content.SharedPreferences stored = context.getSharedPreferences(
+                    SessionStatsCache.PREFS_NAME, Context.MODE_PRIVATE);
+
+            // Reuse the saved summary when the file has not changed; only
+            // parse the whole CSV on a miss.
+            String cachedLine = SessionStatsCache.decode(
+                    stored.getString(fileName, null), modified, length);
+            if (cachedLine == null) {
+                SessionData data = SessionData.load(file);
+                cachedLine = buildStatsLine(data);
+                // Do not persist a failed load: it may be a temporary
+                // low-memory condition rather than a bad file.
+                if (data != null && modified > 0) {
+                    stored.edit().putString(fileName,
+                            SessionStatsCache.encode(modified, length, cachedLine))
+                            .apply();
+                }
+            }
+            final String line = cachedLine;
 
             mainHandler.post(() -> {
                 statsLoading.remove(fileName);
@@ -151,6 +171,27 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         items.clear();
         items.addAll(newItems);
         result.dispatchUpdatesTo(this);
+        pruneStatsCache(newItems);
+    }
+
+    /** Drops saved summaries of sessions that no longer exist. */
+    private void pruneStatsCache(List<SessionItem> current) {
+        final Set<String> keep = new HashSet<>();
+        for (SessionItem item : current) keep.add(item.fileName);
+
+        // Same single worker as loadStats, so the two never interleave.
+        statsWorker.execute(() -> {
+            android.content.SharedPreferences stored = context.getSharedPreferences(
+                    SessionStatsCache.PREFS_NAME, Context.MODE_PRIVATE);
+            android.content.SharedPreferences.Editor editor = null;
+            for (String key : stored.getAll().keySet()) {
+                if (!keep.contains(key)) {
+                    if (editor == null) editor = stored.edit();
+                    editor.remove(key);
+                }
+            }
+            if (editor != null) editor.apply();
+        });
     }
 
     public String fileNameAt(int position) {

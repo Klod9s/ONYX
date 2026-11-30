@@ -4,10 +4,12 @@ import java.util.Arrays;
 
 /** Calculates per-core CPU utilization from consecutive /proc/stat snapshots. */
 final class CpuUsageTracker {
+    private static final int CORES = CpuTopology.MAX_CORES;
+
     private boolean haveBaseline;
-    private final long[] previousTotal = new long[8];
-    private final long[] previousIdle = new long[8];
-    private final boolean[] previousFound = new boolean[8];
+    private final long[] previousTotal = new long[CORES];
+    private final long[] previousIdle = new long[CORES];
+    private final boolean[] previousFound = new boolean[CORES];
 
     void reset() {
         haveBaseline = false;
@@ -17,10 +19,10 @@ final class CpuUsageTracker {
     }
 
     double[] parse(String raw) {
-        double[] loads = new double[8];
-        long[] currentTotal = new long[8];
-        long[] currentIdle = new long[8];
-        boolean[] found = new boolean[8];
+        double[] loads = new double[CORES];
+        long[] currentTotal = new long[CORES];
+        long[] currentIdle = new long[CORES];
+        boolean[] found = new boolean[CORES];
         Arrays.fill(loads, -1);
 
         if (raw != null) {
@@ -36,7 +38,7 @@ final class CpuUsageTracker {
                 } catch (NumberFormatException | IndexOutOfBoundsException ignored) {
                     continue;
                 }
-                if (id < 0 || id >= 8) continue;
+                if (id < 0 || id >= CORES) continue;
 
                 try {
                     long total = 0;
@@ -58,7 +60,7 @@ final class CpuUsageTracker {
         }
 
         if (haveBaseline) {
-            for (int i = 0; i < 8; i++) {
+            for (int i = 0; i < CORES; i++) {
                 if (found[i] && previousFound[i]) {
                     long totalDiff = currentTotal[i] - previousTotal[i];
                     long idleDiff = currentIdle[i] - previousIdle[i];
@@ -70,7 +72,7 @@ final class CpuUsageTracker {
             }
         }
 
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < CORES; i++) {
             if (found[i]) {
                 previousTotal[i] = currentTotal[i];
                 previousIdle[i] = currentIdle[i];

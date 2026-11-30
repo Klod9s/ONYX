@@ -18,20 +18,7 @@ import java.util.Locale;
 final class OverlaySessionRecorder {
     private static final String PREFS = "overlay_session_recorder";
     private static final String ROWS_FILE = "overlay_session_rows.tmp";
-    private static final String HEADER =
-            "Time,Time (ms),App,FPS,Current (mA),Voltage (V),Power (W)," +
-            "Battery (%),Temperature (°C)," +
-            "CPU 0 (%),CPU 1 (%),CPU 2 (%),CPU 3 (%)," +
-            "CPU 4 (%),CPU 5 (%),CPU 6 (%),CPU 7 (%)," +
-            "CPU 0 Frequency (MHz),CPU 1 Frequency (MHz)," +
-            "CPU 2 Frequency (MHz),CPU 3 Frequency (MHz)," +
-            "CPU 4 Frequency (MHz),CPU 5 Frequency (MHz)," +
-            "CPU 6 Frequency (MHz),CPU 7 Frequency (MHz)," +
-            "GPU Frequency (MHz),GPU Load (%)," +
-            "Average Frame Time (ms),Frame Time Std Dev (ms)," +
-            "Hitch Count (sampled window),FPS Source,Frame Intervals (ms)," +
-            "RAM Usage (%),CPU Temperature (°C),GPU Temperature (°C)," +
-            "Thermal Status,Cooling Device Active,Frame Refresh Period (ms)\n";
+    private static final String HEADER = SessionCsvFormatter.headerLine();
 
     private final Context context;
     private final android.content.SharedPreferences prefs;
@@ -187,14 +174,8 @@ final class OverlaySessionRecorder {
                 .append(String.format(Locale.US, "%.0f,%.3f,%.2f,%d",
                         s.currentMa, s.voltage, s.power, s.battery));
         row.append(',').append(String.format(Locale.US, "%.1f", s.temperatureC));
-        for (double value : s.cpu) {
-            row.append(',');
-            if (value >= 0) row.append(String.format(Locale.US, "%.1f", value));
-        }
-        for (double value : s.cpuFreqMHz) {
-            row.append(',');
-            if (value >= 0) row.append(String.format(Locale.US, "%.1f", value));
-        }
+        SessionCsvFormatter.appendCoreCells(row, s.cpu, 0, CpuTopology.LEGACY_CORES);
+        SessionCsvFormatter.appendCoreCells(row, s.cpuFreqMHz, 0, CpuTopology.LEGACY_CORES);
         row.append(',');
         if (s.gpuFreqMHz >= 0) row.append(String.format(Locale.US, "%.1f", s.gpuFreqMHz));
         row.append(',');
@@ -232,6 +213,7 @@ final class OverlaySessionRecorder {
         if (s.frameRefreshPeriodMs > 0) {
             row.append(String.format(Locale.US, "%.6f", s.frameRefreshPeriodMs));
         }
+        SessionCsvFormatter.appendExtraCpuCells(row, s.cpu, s.cpuFreqMHz);
         return row.append('\n').toString();
     }
 

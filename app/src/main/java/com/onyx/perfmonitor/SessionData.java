@@ -10,6 +10,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -60,14 +61,74 @@ public class SessionData {
 
     private boolean foundReadingsMarker = false;
 
+    private static final Pattern CPU_USAGE_HEADER = Pattern.compile("CPU (\\d+) \\(%\\)");
+    private static final Pattern CPU_FREQUENCY_HEADER =
+            Pattern.compile("CPU (\\d+) Frequency \\(MHz\\)");
+
+    /**
+     * Header column of each core beyond the legacy 8 (-1 = not in this file).
+     * The first 8 cores are read by position, as they always were; later cores
+     * are appended at the end of each row, so they are found by header name.
+     */
+    private final int[] extraCpuColumn = unmappedColumns();
+    private final int[] extraCpuFreqColumn = unmappedColumns();
+
     /** True when the file carries a millisecond-precision time column. */
     boolean hasTimeMsColumn = false;
 
     private SessionData() {
-        for (int i = 0; i < 8; i++) {
+        ensureCoreLists(CpuTopology.LEGACY_CORES);
+    }
+
+    private static int[] unmappedColumns() {
+        int[] columns = new int[CpuTopology.MAX_CORES];
+        Arrays.fill(columns, -1);
+        return columns;
+    }
+
+    private void ensureCoreLists(int coreCount) {
+        while (cpu.size() < coreCount) {
             cpu.add(new ArrayList<>());
             cpuFreq.add(new ArrayList<>());
         }
+    }
+
+    /** Records "CPU 8 (%)" / "CPU 8 Frequency (MHz)" header columns for cores beyond the legacy 8. */
+    private void registerCoreColumn(String name, int column) {
+        Matcher usage = CPU_USAGE_HEADER.matcher(name);
+        Matcher frequency = CPU_FREQUENCY_HEADER.matcher(name);
+        boolean isUsage = usage.matches();
+        if (!isUsage && !frequency.matches()) return;
+
+        int core;
+        try {
+            core = Integer.parseInt((isUsage ? usage : frequency).group(1));
+        } catch (NumberFormatException e) {
+            return;
+        }
+        if (core < CpuTopology.LEGACY_CORES || core >= CpuTopology.MAX_CORES) return;
+
+        (isUsage ? extraCpuColumn : extraCpuFreqColumn)[core] = column;
+        ensureCoreLists(core + 1);
+    }
+
+    /** Cores to show for CPU load: highest core with any reading, plus one (0 = none). */
+    public int activeCpuCoreCount() {
+        return activeCores(cpu);
+    }
+
+    /** Cores to show for CPU frequency: highest core with any reading, plus one (0 = none). */
+    public int activeCpuFreqCoreCount() {
+        return activeCores(cpuFreq);
+    }
+
+    private static int activeCores(List<List<Double>> series) {
+        for (int core = series.size() - 1; core >= 0; core--) {
+            for (double value : series.get(core)) {
+                if (Double.isFinite(value) && value >= 0) return core + 1;
+            }
+        }
+        return 0;
     }
 
     // ---------- Public API ----------
@@ -180,6 +241,8 @@ public class SessionData {
                             frameRefreshPeriodColumn = i;
                         } else if ("Time (ms)".equalsIgnoreCase(name)) {
                             timeMsColumn = i;
+                        } else {
+                            data.registerCoreColumn(name, i);
                         }
                     }
 
@@ -197,6 +260,10 @@ public class SessionData {
             return data;
 
         } catch (Exception e) {
+            return null;
+        } catch (OutOfMemoryError e) {
+            // A very large session can exceed the app's heap. Treat it as
+            // unreadable instead of crashing the loading thread.
             return null;
         }
     }
@@ -229,11 +296,16 @@ public class SessionData {
                 ? number(columns, 7 + timeOffset) : -1);
         temperature.add(number(columns, 8 + offset));
 
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < CpuTopology.LEGACY_CORES; i++) {
             cpu.get(i).add(number(columns, 9 + offset + i));
         }
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < CpuTopology.LEGACY_CORES; i++) {
             cpuFreq.get(i).add(number(columns, 17 + offset + i));
+        }
+        // Cores beyond the legacy 8 (only present when the header names them).
+        for (int core = CpuTopology.LEGACY_CORES; core < cpu.size(); core++) {
+            cpu.get(core).add(number(columns, extraCpuColumn[core]));
+            cpuFreq.get(core).add(number(columns, extraCpuFreqColumn[core]));
         }
 
         gpuFreq.add(number(columns, 25 + offset));
