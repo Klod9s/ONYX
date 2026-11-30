@@ -170,6 +170,30 @@ public class SessionFileManagerTest {
     }
 
     @Test
+    public void individualCsvExportPropagatesDestinationWriteFailure() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String filename = "session_2026-11-27_01-02-03.csv";
+        try (FileWriter writer = new FileWriter(new File(folder, filename))) {
+            writer.write("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:01,60\\n");
+        }
+
+        java.io.OutputStream failingOutput = new java.io.OutputStream() {
+            @Override
+            public void write(int value) throws java.io.IOException {
+                throw new java.io.IOException("Simulated destination failure");
+            }
+        };
+
+        try {
+            SessionFileManager.copySessionToOutputStream(
+                    folder, filename, failingOutput);
+            org.junit.Assert.fail("Destination write failures must be propagated.");
+        } catch (java.io.IOException expected) {
+            assertEquals("Simulated destination failure", expected.getMessage());
+        }
+    }
+
+    @Test
     public void individualCsvExportRejectsUnsafeAndMissingFiles() throws Exception {
         File folder = temporaryFolder.getRoot();
         try {
