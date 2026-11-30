@@ -24,8 +24,8 @@ public final class BatteryCurrent {
     private SharedPreferences prefs;
     private boolean rawInMilliamps;
 
-    private final SignCalibration batteryManagerCalibration;
-    private final SignCalibration sysfsCalibration;
+    private SignCalibration batteryManagerCalibration;
+    private SignCalibration sysfsCalibration;
 
     public BatteryCurrent(Context context) {
         Context appContext = context.getApplicationContext();
