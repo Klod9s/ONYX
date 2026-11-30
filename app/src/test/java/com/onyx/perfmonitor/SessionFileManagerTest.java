@@ -178,6 +178,21 @@ public class SessionFileManagerTest {
     }
 
     @Test
+    public void zipExportWithNoSessionsProducesValidEmptyArchive() throws Exception {
+        ByteArrayOutputStream archive = new ByteArrayOutputStream();
+
+        int exported = SessionFileManager.writeSessionsZip(
+                archive, temporaryFolder.getRoot(),
+                Collections.<String>emptyList());
+
+        assertEquals(0, exported);
+        try (ZipInputStream zip = new ZipInputStream(
+                new ByteArrayInputStream(archive.toByteArray()))) {
+            assertEquals(null, zip.getNextEntry());
+        }
+    }
+
+    @Test
     public void individualCsvExportPreservesExactFileContents() throws Exception {
         File folder = temporaryFolder.getRoot();
         String filename = "session_2026-11-27_01-02-03.csv";
