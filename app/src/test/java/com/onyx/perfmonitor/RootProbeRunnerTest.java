@@ -40,6 +40,10 @@ public class RootProbeRunnerTest {
 
         releaseProbe.countDown();
         assertTrue(probeFinished.await(1, TimeUnit.SECONDS));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+        while (inProgress.get() && System.nanoTime() < deadline) {
+            Thread.yield();
+        }
         assertFalse(inProgress.get());
     }
 }
