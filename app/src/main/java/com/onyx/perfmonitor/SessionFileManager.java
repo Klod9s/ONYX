@@ -221,17 +221,33 @@ final class SessionFileManager {
         if (!source.isFile()) {
             throw new java.io.IOException("Session file not found.");
         }
-        try (java.io.FileInputStream input =
-                     new java.io.FileInputStream(source);
-             java.io.OutputStream output = resolver.openOutputStream(uri)) {
-            if (output == null) {
-                throw new java.io.IOException("Could not open destination.");
-            }
+        java.io.OutputStream output = resolver.openOutputStream(uri);
+        copySessionToOutputStream(source, output);
+    }
 
+    static void copySessionToOutputStream(
+            File filesDir,
+            String filename,
+            java.io.OutputStream output) throws java.io.IOException {
+        File source = resolveSessionFile(filesDir, filename);
+        if (!source.isFile()) {
+            throw new java.io.IOException("Session file not found.");
+        }
+        copySessionToOutputStream(source, output);
+    }
+
+    private static void copySessionToOutputStream(
+            File source,
+            java.io.OutputStream output) throws java.io.IOException {
+        if (output == null) {
+            throw new java.io.IOException("Could not open destination.");
+        }
+        try (java.io.FileInputStream input = new java.io.FileInputStream(source);
+             java.io.OutputStream destination = output) {
             byte[] buffer = new byte[8192];
             int length;
             while ((length = input.read(buffer)) != -1) {
-                output.write(buffer, 0, length);
+                destination.write(buffer, 0, length);
             }
         }
     }
