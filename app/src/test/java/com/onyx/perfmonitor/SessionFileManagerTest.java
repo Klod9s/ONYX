@@ -71,6 +71,28 @@ public class SessionFileManagerTest {
         assertEquals("Older device", items.get(1).deviceLabel);
     }
 
+    @Test
+    public void historyItemsPreferSessionFilenameDateOverFileModifiedTime()
+            throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String filename = "session_2026-11-27_01-02-03.csv";
+        File session = writeSessionFile(folder, filename, "Test device");
+        long modifiedTime = 1_000L;
+        assertTrue(session.setLastModified(modifiedTime));
+
+        List<SessionItem> items = SessionFileManager.loadHistoryItems(
+                null, folder, Collections.<String>emptySet());
+
+        assertEquals(1, items.size());
+        assertEquals(modifiedTime, items.get(0).lastModified);
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat(
+                "yyyy-MM-dd_HH-mm-ss", java.util.Locale.US);
+        long filenameTime = format.parse("2026-11-27_01-02-03").getTime();
+        assertEquals(filenameTime, items.get(0).sessionTimeMs);
+        org.junit.Assert.assertNotEquals(
+                items.get(0).lastModified, items.get(0).sessionTimeMs);
+    }
+
     private File writeSessionFile(File folder, String name, String device)
             throws Exception {
         File file = new File(folder, name);
