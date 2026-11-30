@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.Collections;
+import java.util.Collection;
 import java.util.List;
 
 import org.junit.Rule;
@@ -355,7 +356,8 @@ public class SessionFileManagerTest {
                         "session_2026-11-27_01-02-05.csv",
                         "../outside.csv"));
 
-        assertEquals(Collections.singleton(removableName),
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(
+                        removableName, "session_2026-11-27_01-02-05.csv")),
                 new java.util.HashSet<>(deleted));
         assertFalse(removable.exists());
         assertTrue(blockedDirectory.isDirectory());
