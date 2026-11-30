@@ -2,7 +2,6 @@ package com.onyx.perfmonitor;
 
 import java.io.File;
 import java.io.FileWriter;
-import java.io.FileInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -96,20 +95,14 @@ public class SessionFileManagerTest {
             writer.write("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:02,90\\n");
         }
 
-        File archive = new File(folder, "sessions.zip");
-        android.content.ContentResolver resolver =
-                org.mockito.Mockito.mock(android.content.ContentResolver.class);
-        org.mockito.Mockito.when(resolver.openOutputStream(
-                org.mockito.ArgumentMatchers.any(android.net.Uri.class)))
-                .thenReturn(new java.io.FileOutputStream(archive));
-        android.net.Uri uri = android.net.Uri.parse("content://test/sessions.zip");
-
+        ByteArrayOutputStream archive = new ByteArrayOutputStream();
         int exported = SessionFileManager.writeSessionsZip(
-                resolver, uri, folder,
+                archive, folder,
                 java.util.Arrays.asList(firstName, missingName, secondName));
 
         assertEquals(2, exported);
-        try (ZipInputStream zip = new ZipInputStream(new FileInputStream(archive))) {
+        try (ZipInputStream zip = new ZipInputStream(
+                new java.io.ByteArrayInputStream(archive.toByteArray()))) {
             ZipEntry entry = zip.getNextEntry();
             assertEquals(firstName, entry.getName());
             assertEquals("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:01,60\\n",
