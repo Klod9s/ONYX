@@ -14,8 +14,22 @@ import java.util.Locale;
 public final class OverlayMetricsStore {
 
     private static volatile String[] latestSnapshot = emptySnapshot();
-    private static volatile Sample latestSample;
-    private static volatile String latestMode = "ANDROID";
+    static final class SampleSnapshot {
+        final Sample sample;
+        final String mode;
+        final long timestampMs;
+        final int generation;
+
+        SampleSnapshot(Sample sample, String mode, long timestampMs, int generation) {
+            this.sample = sample;
+            this.mode = (mode == null || mode.isEmpty()) ? "ANDROID" : mode;
+            this.timestampMs = timestampMs;
+            this.generation = generation;
+        }
+    }
+
+    private static volatile SampleSnapshot latestSampleSnapshot;
+    private static volatile int activeSampleGeneration = 0;
     private static volatile boolean monitorVisible;
 
     private final String[] lastPublished = new String[7];
@@ -50,17 +64,24 @@ public final class OverlayMetricsStore {
     public static String[] read() {
         return latestSnapshot.clone();
     }
-    static void publishSample(Sample sample, String mode) {
-        latestSample = sample;
-        if (mode != null && !mode.isEmpty()) latestMode = mode;
+    static int nextSampleGeneration() {
+        int next = ++activeSampleGeneration;
+        latestSampleSnapshot = null;
+        return next;
     }
 
-    static Sample readSample() {
-        return latestSample;
+    static void publishSample(Sample sample, String mode, int generation) {
+        if (generation != activeSampleGeneration) return;
+        if (sample == null) {
+            latestSampleSnapshot = null;
+            return;
+        }
+        latestSampleSnapshot = new SampleSnapshot(
+                sample, mode, android.os.SystemClock.elapsedRealtime(), generation);
     }
 
-    static String readMode() {
-        return latestMode;
+    static SampleSnapshot readSampleSnapshot() {
+        return latestSampleSnapshot;
     }
 
     static void setMonitorVisible(boolean visible) {

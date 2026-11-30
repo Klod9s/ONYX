@@ -61,15 +61,29 @@ final class RootPathReader implements PathReader {
     public List<String> findDeepGpuDirs() {
         List<String> out = exec(
                 "find /sys/devices -maxdepth 9 -type d "
-                        + "\\( -name devfreq -o -name '*.mali' \\) 2>/dev/null");
+                        + "\\( -name devfreq -o -name '*.mali' \\) 2>/dev/null; "
+                        + "echo __FIND_RC$?");
         if (out == null) return null;
+        int rc = -1;
         List<String> dirs = new ArrayList<>();
         for (String line : out) {
-            String path = line.trim();
-            if (path.startsWith("/sys/devices/") && ProbePaths.isSafe(path)) {
-                dirs.add(path);
+            String trimmed = line.trim();
+            if (trimmed.startsWith("__FIND_RC")) {
+                try {
+                    rc = Integer.parseInt(trimmed.substring("__FIND_RC".length()).trim());
+                } catch (NumberFormatException ignored) {
+                    rc = -1;
+                }
+                continue;
+            }
+            if (trimmed.startsWith("/sys/devices/") && ProbePaths.isSafe(trimmed)) {
+                dirs.add(trimmed);
             }
         }
+        // Only fall back to BFS if find failed AND produced no GPU dirs.
+        // On Android /sys/devices, find can return 1 on a single unreadable node
+        // while still finding every valid GPU directory.
+        if (dirs.isEmpty() && rc != 0) return null;
         return dirs;
     }
 

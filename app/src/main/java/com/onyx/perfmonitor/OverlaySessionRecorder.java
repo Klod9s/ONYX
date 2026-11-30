@@ -39,7 +39,7 @@ final class OverlaySessionRecorder {
     synchronized void start() {
         closeRowStream();
         File rows = new File(context.getFilesDir(), ROWS_FILE);
-        if (rows.exists()) rows.delete();
+        preserveUnfinishedRows(rows, context.getFilesDir());
         try {
             rowStream = new BufferedOutputStream(new FileOutputStream(rows, false), 8192);
             rowStream.write(HEADER.getBytes(StandardCharsets.UTF_8));
@@ -74,6 +74,32 @@ final class OverlaySessionRecorder {
             }
             rowStream = null;
             unflushedRows = 0;
+        }
+    }
+
+    synchronized boolean hasUnfinishedRows() {
+        File rows = new File(context.getFilesDir(), ROWS_FILE);
+        return rows.exists() && rows.length()
+                > HEADER.getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    private static void preserveUnfinishedRows(File rows, File filesDir) {
+        if (!rows.exists()) return;
+        if (rows.length() <= HEADER.getBytes(StandardCharsets.UTF_8).length) {
+            rows.delete();
+            return;
+        }
+        String stamp = new SimpleDateFormat(
+                "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
+        File backup = new File(filesDir, "overlay_recovery_" + stamp + ".tmp");
+        int suffix = 1;
+        while (backup.exists() && suffix < 1000) {
+            backup = new File(filesDir,
+                    "overlay_recovery_" + stamp + "-" + suffix++ + ".tmp");
+        }
+        if (!rows.renameTo(backup)) {
+            // Keep the file untouched if renaming fails; avoid silently deleting data.
+            return;
         }
     }
 

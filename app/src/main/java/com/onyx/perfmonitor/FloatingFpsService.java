@@ -154,7 +154,9 @@ public class FloatingFpsService extends Service {
                                         monitoringEngine.getMonitoringMode());
                             }
                             OverlayMetricsStore.publishSample(
-                                    sample, monitoringEngine.getMonitoringMode());
+                                    sample,
+                                    monitoringEngine.getMonitoringMode(),
+                                    generation);
                         }
                     } catch (RuntimeException ignored) {
                         // Keep the sampling loop alive after an individual failure.
@@ -1633,7 +1635,15 @@ public class FloatingFpsService extends Service {
                     }
                 } else {
                     monitoringEngine.endFrameCapture();
-                    if (sessionRecorder != null) sessionRecorder.finish();
+                    if (sessionRecorder != null) {
+                        boolean saved = sessionRecorder.finish();
+                        if (!saved && sessionRecorder.hasUnfinishedRows()) {
+                            handler.post(() -> Toast.makeText(
+                                    getApplicationContext(),
+                                    "Could not save session. Temporary data was preserved.",
+                                    Toast.LENGTH_LONG).show());
+                        }
+                    }
                 }
 
                 sendRecordingStateChanged();
@@ -1655,7 +1665,7 @@ public class FloatingFpsService extends Service {
     private void startBackgroundSampling() {
         if (!overlayPrefs.getBoolean("overlay_enabled", false)) return;
         backgroundSamplingEnabled = true;
-        tickGeneration++;
+        tickGeneration = OverlayMetricsStore.nextSampleGeneration();
         overlayPrefs.edit().putBoolean("overlay_engine_active", true).apply();
         handler.removeCallbacks(backgroundSampleTick);
         handler.postDelayed(backgroundSampleTick, 500);
@@ -1663,8 +1673,7 @@ public class FloatingFpsService extends Service {
 
     private void stopBackgroundSampling() {
         backgroundSamplingEnabled = false;
-        OverlayMetricsStore.publishSample(null, null);
-        tickGeneration++;
+        tickGeneration = OverlayMetricsStore.nextSampleGeneration();
         overlayPrefs.edit().putBoolean("overlay_engine_active", false).apply();
         handler.removeCallbacks(backgroundSampleTick);
         monitoringEngine.stopFpsLoop();
@@ -1749,7 +1758,7 @@ public class FloatingFpsService extends Service {
         serviceDestroyed = true;
         attached = false;
         backgroundSamplingEnabled = false;
-        OverlayMetricsStore.publishSample(null, null);
+        tickGeneration = OverlayMetricsStore.nextSampleGeneration();
         handler.removeCallbacksAndMessages(null);
         // Drain queued recorder finalization and any in-flight sample safely.
         samplingExecutor.shutdown();
