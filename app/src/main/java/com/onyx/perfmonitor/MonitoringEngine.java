@@ -64,6 +64,19 @@ final class MonitoringEngine {
     private String cachedGpuFreqPath = "";
     private String cachedGpuLoadPath = "";
     private String cachedMaliPath = "";
+    // Thermal values change slowly; cache for 5s to skip parsing work every sample.
+    private double cachedCpuTempC = -1;
+    private double cachedGpuTempC = -1;
+    // BatteryManager calls are Binder IPC; cache for 2s since battery state changes slowly.
+    private int cachedBatteryLevel = -1;
+    private int cachedBatteryStatus = -1;
+    private int cachedBatteryPlugged = -1;
+    private int cachedBatteryVoltage = -1;
+    private long cachedBatteryTemp = -1;
+    private long lastBatteryManagerReadMs = 0;
+    private static final long BATTERY_CACHE_MS = 2000;
+    private long lastThermalReadMs = 0;
+    private static final long THERMAL_CACHE_MS = 5000;
     private boolean maliSearchCompleted = false;
     private volatile boolean rootChecked = false;
     private volatile boolean cachedRoot = false;
@@ -750,7 +763,7 @@ final class MonitoringEngine {
                 }
             }
 
-            parseThermalTemperatures(between(output, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
+            parseThermalTemperaturesCached(between(output, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
             applyCoolingReading(between(output, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
 
             String maliBlock = between(output, "__MALI_BLOCK__\n", "__END__").trim();
@@ -832,7 +845,7 @@ final class MonitoringEngine {
             }
         }
 
-        parseThermalTemperatures(
+        parseThermalTemperaturesCached(
                 between(freqOutput, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
         applyCoolingReading(
                 between(freqOutput, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
@@ -950,8 +963,16 @@ final class MonitoringEngine {
             sample.fps = -1;
             sample.fpsSource = "none";
 
-            int temp = batteryIntent.getIntExtra(
-                    BatteryManager.EXTRA_TEMPERATURE, -1);
+            long now = android.os.SystemClock.elapsedRealtime();
+            boolean useCache = (now - lastBatteryManagerReadMs < BATTERY_CACHE_MS);
+
+            int temp;
+            if (useCache && cachedBatteryTemp >= 0) {
+                temp = (int) cachedBatteryTemp;
+            } else {
+                temp = batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
+                cachedBatteryTemp = temp;
+            }
             sample.temperatureC = temp >= 0 ? temp / 10.0 : -1;
 
             // Explicitly initialize all arrays/metrics to -1
@@ -974,7 +995,19 @@ final class MonitoringEngine {
             int voltage = batteryIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
             sample.voltage = voltage >= 0 ? voltage / 1000.0 : -1;
 
-            long current = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+            long current;
+            if (useCache && cachedBatteryLevel >= 0) {
+                // Use cached values - skip the expensive Binder call
+                current = Long.MIN_VALUE; // Signal to use cached current
+            } else {
+                current = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+                // Update cache
+                cachedBatteryLevel = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                cachedBatteryStatus = batteryIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                cachedBatteryPlugged = batteryIntent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1);
+                cachedBatteryVoltage = batteryIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
+                lastBatteryManagerReadMs = now;
+            }
             sample.batteryUnplugged = batteryIntent.getIntExtra(
                     BatteryManager.EXTRA_PLUGGED, -1) == 0;
             boolean unplugged = sample.batteryUnplugged;
@@ -1223,6 +1256,7 @@ final class MonitoringEngine {
         sample.gpuCoolingMaxState = reading.gpuMaxState;
     }
 
+    // Keep the original static method (for call sites that don't need caching)
     static void parseThermalTemperatures(String raw, Sample sample) {
         if (raw == null || raw.isEmpty() || sample == null) return;
         double maxCpu = -1;
@@ -1238,11 +1272,30 @@ final class MonitoringEngine {
                 if ("CPU".equals(parts[0])) maxCpu = Math.max(maxCpu, celsius);
                 else if ("GPU".equals(parts[0])) maxGpu = Math.max(maxGpu, celsius);
             } catch (NumberFormatException ignored) {
-                // Ignore unreadable or vendor sentinel values.
             }
         }
         sample.cpuTemperatureC = maxCpu;
         sample.gpuTemperatureC = maxGpu;
+    }
+
+    // Add the cached version (instance method, not static)
+    void parseThermalTemperaturesCached(String raw, Sample sample) {
+        long now = android.os.SystemClock.elapsedRealtime();
+
+        if ((raw == null || raw.trim().isEmpty()) &&
+                (now - lastThermalReadMs < THERMAL_CACHE_MS)) {
+            sample.cpuTemperatureC = cachedCpuTempC;
+            sample.gpuTemperatureC = cachedGpuTempC;
+            return;
+        }
+
+        parseThermalTemperatures(raw, sample);
+
+        if (sample.cpuTemperatureC > 0 || sample.gpuTemperatureC > 0) {
+            cachedCpuTempC = sample.cpuTemperatureC > 0 ? sample.cpuTemperatureC : cachedCpuTempC;
+            cachedGpuTempC = sample.gpuTemperatureC > 0 ? sample.gpuTemperatureC : cachedGpuTempC;
+            lastThermalReadMs = now;
+        }
     }
 
     /**

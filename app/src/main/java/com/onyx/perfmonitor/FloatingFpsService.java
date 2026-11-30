@@ -154,7 +154,7 @@ public class FloatingFpsService extends Service {
                                     && backgroundSamplingEnabled
                                     && overlayPrefs.getBoolean(
                                     "overlay_enabled", false)) {
-                                handler.postDelayed(backgroundSampleTick, 500);
+                                handler.postDelayed(backgroundSampleTick, 1000);
                             }
                         });
                     }
@@ -1800,4 +1800,4 @@ public class FloatingFpsService extends Service {
     public IBinder onBind(Intent intent) {
         return null;
     }
-}
+}
