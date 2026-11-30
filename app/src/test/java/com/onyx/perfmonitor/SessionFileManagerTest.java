@@ -89,10 +89,10 @@ public class SessionFileManagerTest {
         File first = new File(folder, firstName);
         File second = new File(folder, secondName);
         try (FileWriter writer = new FileWriter(first)) {
-            writer.write("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:01,60\\n");
+            writer.write("ONYX SESSION\nPERFORMANCE READINGS\nTime,FPS\n00:00:01,60\n");
         }
         try (FileWriter writer = new FileWriter(second)) {
-            writer.write("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:02,90\\n");
+            writer.write("ONYX SESSION\nPERFORMANCE READINGS\nTime,FPS\n00:00:02,90\n");
         }
 
         ByteArrayOutputStream archive = new ByteArrayOutputStream();
@@ -105,13 +105,13 @@ public class SessionFileManagerTest {
                 new java.io.ByteArrayInputStream(archive.toByteArray()))) {
             ZipEntry entry = zip.getNextEntry();
             assertEquals(firstName, entry.getName());
-            assertEquals("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:01,60\\n",
+            assertEquals("ONYX SESSION\nPERFORMANCE READINGS\nTime,FPS\n00:00:01,60\n",
                     readZipEntry(zip));
             zip.closeEntry();
 
             entry = zip.getNextEntry();
             assertEquals(secondName, entry.getName());
-            assertEquals("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:02,90\\n",
+            assertEquals("ONYX SESSION\nPERFORMANCE READINGS\nTime,FPS\n00:00:02,90\n",
                     readZipEntry(zip));
             zip.closeEntry();
             assertEquals(null, zip.getNextEntry());
