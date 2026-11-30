@@ -2,6 +2,10 @@ package com.onyx.perfmonitor;
 
 import java.io.File;
 import java.io.FileWriter;
+import java.io.FileInputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.Collections;
 import java.util.List;
 
@@ -75,6 +79,60 @@ public class SessionFileManagerTest {
             writer.write("Mode,ROOT\n");
         }
         return file;
+    }
+
+    @Test
+    public void zipExportIncludesRequestedSessionsAndSkipsMissingFiles() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String firstName = "session_2026-11-27_01-02-03.csv";
+        String secondName = "session_imported_2026-11-27_01-02-04.csv";
+        String missingName = "session_2026-11-27_01-02-05.csv";
+        File first = new File(folder, firstName);
+        File second = new File(folder, secondName);
+        try (FileWriter writer = new FileWriter(first)) {
+            writer.write("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:01,60\\n");
+        }
+        try (FileWriter writer = new FileWriter(second)) {
+            writer.write("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:02,90\\n");
+        }
+
+        File archive = new File(folder, "sessions.zip");
+        android.content.ContentResolver resolver =
+                org.mockito.Mockito.mock(android.content.ContentResolver.class);
+        org.mockito.Mockito.when(resolver.openOutputStream(
+                org.mockito.ArgumentMatchers.any(android.net.Uri.class)))
+                .thenReturn(new java.io.FileOutputStream(archive));
+        android.net.Uri uri = android.net.Uri.parse("content://test/sessions.zip");
+
+        int exported = SessionFileManager.writeSessionsZip(
+                resolver, uri, folder,
+                java.util.Arrays.asList(firstName, missingName, secondName));
+
+        assertEquals(2, exported);
+        try (ZipInputStream zip = new ZipInputStream(new FileInputStream(archive))) {
+            ZipEntry entry = zip.getNextEntry();
+            assertEquals(firstName, entry.getName());
+            assertEquals("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:01,60\\n",
+                    readZipEntry(zip));
+            zip.closeEntry();
+
+            entry = zip.getNextEntry();
+            assertEquals(secondName, entry.getName());
+            assertEquals("ONYX SESSION\\nPERFORMANCE READINGS\\nTime,FPS\\n00:00:02,90\\n",
+                    readZipEntry(zip));
+            zip.closeEntry();
+            assertEquals(null, zip.getNextEntry());
+        }
+    }
+
+    private String readZipEntry(ZipInputStream zip) throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[256];
+        int length;
+        while ((length = zip.read(buffer)) != -1) {
+            output.write(buffer, 0, length);
+        }
+        return output.toString("UTF-8");
     }
 
     @Test
