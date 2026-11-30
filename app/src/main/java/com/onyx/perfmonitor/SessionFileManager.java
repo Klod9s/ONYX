@@ -194,9 +194,10 @@ final class SessionFileManager {
             return -1L;
         }
         try {
-            java.util.Date when = new java.text.SimpleDateFormat(
-                    "yyyy-MM-dd_HH-mm-ss", java.util.Locale.US)
-                    .parse(matcher.group(1));
+            java.text.SimpleDateFormat format = new java.text.SimpleDateFormat(
+                    "yyyy-MM-dd_HH-mm-ss", java.util.Locale.US);
+            format.setLenient(false);
+            java.util.Date when = format.parse(matcher.group(1));
             return when == null ? -1L : when.getTime();
         } catch (java.text.ParseException ignored) {
             return -1L;
