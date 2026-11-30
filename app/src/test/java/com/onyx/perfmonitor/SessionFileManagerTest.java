@@ -218,6 +218,41 @@ public class SessionFileManagerTest {
     }
 
     @Test
+    public void importStreamDeletesPartialFileWhenSourceReadFails() throws Exception {
+        File destination = new File(temporaryFolder.getRoot(), "failed-read.csv");
+        InputStream failing = new InputStream() {
+            private boolean firstRead = true;
+
+            @Override
+            public int read() throws java.io.IOException {
+                if (firstRead) {
+                    firstRead = false;
+                    return 'x';
+                }
+                throw new java.io.IOException("Simulated source failure");
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length)
+                    throws java.io.IOException {
+                if (firstRead) {
+                    firstRead = false;
+                    buffer[offset] = 'x';
+                    return 1;
+                }
+                throw new java.io.IOException("Simulated source failure");
+            }
+        };
+
+        try {
+            SessionFileManager.copyImportStream(failing, destination);
+            org.junit.Assert.fail("A source read failure must be propagated.");
+        } catch (java.io.IOException expected) {
+            assertFalse(destination.exists());
+        }
+    }
+
+    @Test
     public void invalidImportedSessionIsRejectedAndDeleted() throws Exception {
         File invalid = new File(temporaryFolder.getRoot(), "invalid-import.csv");
         try (FileWriter writer = new FileWriter(invalid)) {
