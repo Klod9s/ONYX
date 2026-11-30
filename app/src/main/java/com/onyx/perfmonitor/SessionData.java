@@ -198,7 +198,7 @@ public class SessionData {
 
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(new FileInputStream(file),
-                        StandardCharsets.UTF_8))) {
+                        StandardCharsets.UTF_8), 64 * 1024)) {
 
             String line;
             boolean inReadings = false;
@@ -206,6 +206,9 @@ public class SessionData {
             boolean hasSecondsPerPercentColumn = true;
             int frameRefreshPeriodColumn = -1;
             int timeMsColumn = -1;
+
+            List<String> rowColumns = new ArrayList<>(48);
+            StringBuilder cellBuf = new StringBuilder(128);
 
             while ((line = reader.readLine()) != null) {
 
@@ -253,7 +256,8 @@ public class SessionData {
                     continue;
                 }
 
-                data.addRow(parseCsvLine(line), hasSecondsPerPercentColumn,
+                parseCsvLineInto(line, rowColumns, cellBuf);
+                data.addRow(rowColumns, hasSecondsPerPercentColumn,
                         frameRefreshPeriodColumn, timeMsColumn);
             }
 
@@ -328,16 +332,25 @@ public class SessionData {
     private void addFrameIntervals(String encoded, double refreshPeriodMs) {
         if (encoded == null || encoded.isEmpty()) return;
 
-        for (String part : encoded.split(";")) {
-            try {
-                double interval = Double.parseDouble(part.trim());
-                if (Double.isFinite(interval) && interval > 0) {
-                    frameIntervalsMs.add(interval);
-                    frameIntervalRefreshPeriodsMs.add(refreshPeriodMs);
+        int start = 0;
+        int len = encoded.length();
+        while (start <= len) {
+            int sep = encoded.indexOf(';', start);
+            int end = sep < 0 ? len : sep;
+            if (end > start) {
+                try {
+                    double interval = Double.parseDouble(
+                            encoded.substring(start, end).trim());
+                    if (Double.isFinite(interval) && interval > 0) {
+                        frameIntervalsMs.add(interval);
+                        frameIntervalRefreshPeriodsMs.add(refreshPeriodMs);
+                    }
+                } catch (NumberFormatException ignored) {
+                    // Ignore malformed interval values in imported or edited CSVs.
                 }
-            } catch (NumberFormatException ignored) {
-                // Ignore malformed interval values in imported or edited CSVs.
             }
+            if (sep < 0) break;
+            start = sep + 1;
         }
     }
 
@@ -348,7 +361,13 @@ public class SessionData {
 
     private static List<String> parseCsvLine(String line) {
         List<String> result = new ArrayList<>();
-        StringBuilder value = new StringBuilder();
+        parseCsvLineInto(line, result, new StringBuilder());
+        return result;
+    }
+
+    private static void parseCsvLineInto(String line, List<String> result, StringBuilder value) {
+        result.clear();
+        value.setLength(0);
         boolean quoted = false;
 
         for (int i = 0; i < line.length(); i++) {
@@ -371,7 +390,6 @@ public class SessionData {
         }
 
         result.add(value.toString());
-        return result;
     }
 
     private static double number(List<String> columns, int index) {

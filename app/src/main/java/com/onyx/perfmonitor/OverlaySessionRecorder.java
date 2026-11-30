@@ -7,6 +7,7 @@ import android.os.SystemClock;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.BufferedOutputStream;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,11 @@ final class OverlaySessionRecorder {
     private final android.content.SharedPreferences prefs;
     private long previousSampleTime = -1;
     private int previousBattery = -1;
+    private int cachedStartBattery = -1;
+    private int cachedEndBattery = -1;
+    private String cachedMode = "";
+    private BufferedOutputStream rowStream;
+    private int unflushedRows = 0;
 
     OverlaySessionRecorder(Context context) {
         this.context = context.getApplicationContext();
@@ -31,10 +37,14 @@ final class OverlaySessionRecorder {
     }
 
     synchronized void start() {
+        closeRowStream();
         File rows = new File(context.getFilesDir(), ROWS_FILE);
         if (rows.exists()) rows.delete();
-        try (FileOutputStream out = new FileOutputStream(rows, false)) {
-            out.write(HEADER.getBytes(StandardCharsets.UTF_8));
+        try {
+            rowStream = new BufferedOutputStream(new FileOutputStream(rows, false), 8192);
+            rowStream.write(HEADER.getBytes(StandardCharsets.UTF_8));
+            rowStream.flush();
+            unflushedRows = 0;
             long now = System.currentTimeMillis();
             prefs.edit()
                     .putLong("start_wall_ms", now)
@@ -46,8 +56,24 @@ final class OverlaySessionRecorder {
                     .apply();
             previousSampleTime = -1;
             previousBattery = -1;
+            cachedStartBattery = -1;
+            cachedEndBattery = -1;
+            cachedMode = "ANDROID";
         } catch (Exception ignored) {
+            closeRowStream();
             prefs.edit().putBoolean("recording", false).apply();
+        }
+    }
+
+    private void closeRowStream() {
+        if (rowStream != null) {
+            try {
+                rowStream.flush();
+                rowStream.close();
+            } catch (Exception ignored) {
+            }
+            rowStream = null;
+            unflushedRows = 0;
         }
     }
 
@@ -61,8 +87,8 @@ final class OverlaySessionRecorder {
         long elapsed = startElapsed >= 0
                 ? Math.max(0, SystemClock.elapsedRealtime() - startElapsed)
                 : Math.max(0, System.currentTimeMillis() - prefs.getLong(
-                        "start_wall_ms",
-                        prefs.getLong("start_ms", System.currentTimeMillis())));
+                "start_wall_ms",
+                prefs.getLong("start_ms", System.currentTimeMillis())));
         sample.timeMs = elapsed;
 
         if (previousSampleTime >= 0 && previousBattery >= 0
@@ -77,28 +103,48 @@ final class OverlaySessionRecorder {
         previousSampleTime = elapsed;
         previousBattery = sample.battery;
 
-        if (SessionDataPreferences.metricEnabledForSettings(
-                context, SessionDataPreferences.BATTERY_LEVEL, SessionDataPreferences.BATTERY)
-                && prefs.getInt("start_battery", -1) < 0
-                && sample.battery >= 0 && sample.battery <= 100) {
-            prefs.edit().putInt("start_battery", sample.battery).apply();
-        }
-        if (SessionDataPreferences.metricEnabledForSettings(
-                context, SessionDataPreferences.BATTERY_LEVEL, SessionDataPreferences.BATTERY)
-                && sample.battery >= 0 && sample.battery <= 100) {
-            prefs.edit().putInt("end_battery", sample.battery).apply();
-        }
-        if (mode != null) prefs.edit().putString("mode", mode).apply();
+        boolean batEnabled = SessionDataPreferences.metricEnabledForSettings(
+                context, SessionDataPreferences.BATTERY_LEVEL, SessionDataPreferences.BATTERY);
+        boolean batValid = sample.battery >= 0 && sample.battery <= 100;
+        boolean updateStart = batEnabled && batValid && cachedStartBattery < 0;
+        boolean updateEnd = batEnabled && batValid && sample.battery != cachedEndBattery;
+        boolean updateMode = mode != null && !mode.equals(cachedMode);
 
-        File rows = new File(context.getFilesDir(), ROWS_FILE);
-        try (FileOutputStream out = new FileOutputStream(rows, true)) {
+        if (updateStart || updateEnd || updateMode) {
+            android.content.SharedPreferences.Editor editor = prefs.edit();
+            if (updateStart) {
+                cachedStartBattery = sample.battery;
+                editor.putInt("start_battery", sample.battery);
+            }
+            if (updateEnd) {
+                cachedEndBattery = sample.battery;
+                editor.putInt("end_battery", sample.battery);
+            }
+            if (updateMode) {
+                cachedMode = mode;
+                editor.putString("mode", mode);
+            }
+            editor.apply();
+        }
+
+        try {
+            if (rowStream == null) {
+                File rows = new File(context.getFilesDir(), ROWS_FILE);
+                rowStream = new BufferedOutputStream(new FileOutputStream(rows, true), 8192);
+            }
             Sample sessionSample = SessionDataPreferences.forSession(sample, context);
-            out.write(makeRow(sessionSample).getBytes(StandardCharsets.UTF_8));
+            rowStream.write(makeRow(sessionSample).getBytes(StandardCharsets.UTF_8));
+            if (++unflushedRows >= 10) {
+                rowStream.flush();
+                unflushedRows = 0;
+            }
         } catch (Exception ignored) {
+            closeRowStream();
         }
     }
 
     synchronized void finish() {
+        closeRowStream();
         prefs.edit().putBoolean("recording", false).apply();
         long startWall = prefs.getLong("start_wall_ms",
                 prefs.getLong("start_ms", System.currentTimeMillis()));

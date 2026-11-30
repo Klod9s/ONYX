@@ -1802,10 +1802,9 @@ public class AnalysisContentBuilder {
 
             if (cachedBitmap != null && !cachedBitmap.isRecycled()) {
                 canvas.drawBitmap(cachedBitmap, 0f, 0f, null);
-                return;
+            } else {
+                drawStaticChart(canvas);
             }
-
-            drawStaticChart(canvas);
 
             // Mark the exact start and end of each elevated thermal period.
             if (thermalOn() && timeRange > 0 && !thermalPeriods.isEmpty()) {

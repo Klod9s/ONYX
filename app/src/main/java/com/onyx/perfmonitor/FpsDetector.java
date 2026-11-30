@@ -137,6 +137,12 @@ public class FpsDetector {
 
     private static final Pattern FRAME_RE =
             Pattern.compile("frame=([0-9]+)");
+    private static final Pattern TIMESTATS_LAYER_RE =
+            Pattern.compile("^layerName\\s*=\\s*(.+)$");
+    private static final Pattern TIMESTATS_FRAMES_RE =
+            Pattern.compile("^totalFrames\\s*=\\s*([0-9]+)");
+    private static final Pattern WHITESPACE_RE =
+            Pattern.compile("\\s+");
 
 
     private final java.util.function.LongSupplier elapsedRealtime;
@@ -549,6 +555,9 @@ public class FpsDetector {
                     otherLayerName = findLayer(shell, false);
                 }
                 otherLayerCheckMs = now;
+                if (otherLayerName.isEmpty()) {
+                    otherLookupFailMs = now;
+                }
             }
 
             selectedLayer = otherLayerName;
@@ -956,26 +965,20 @@ public class FpsDetector {
             return NONE;
         }
 
-        List<String> liveLayers = new ArrayList<>();
+        java.util.HashSet<String> normalizedLiveLayers = new java.util.HashSet<>();
 
         for (String raw : layers.split("\n")) {
             String line = raw.trim();
 
             if (line.contains("SurfaceView")
                     && line.contains(pkg)) {
-                liveLayers.add(line);
+                normalizedLiveLayers.add(normalizeLayerName(line));
             }
         }
 
-        if (liveLayers.isEmpty()) {
+        if (normalizedLiveLayers.isEmpty()) {
             return NONE;
         }
-
-        Pattern layerPattern =
-                Pattern.compile("^layerName\\s*=\\s*(.+)$");
-
-        Pattern framesPattern =
-                Pattern.compile("^totalFrames\\s*=\\s*([0-9]+)");
 
         String currentLayer = null;
         String selectedLayer = null;
@@ -984,41 +987,19 @@ public class FpsDetector {
         for (String raw : dump.split("\n")) {
             String line = raw.trim();
 
-            Matcher layerMatcher = layerPattern.matcher(line);
+            Matcher layerMatcher = TIMESTATS_LAYER_RE.matcher(line);
 
             if (layerMatcher.find()) {
                 currentLayer = layerMatcher.group(1).trim();
                 continue;
             }
 
-            Matcher framesMatcher = framesPattern.matcher(line);
+            Matcher framesMatcher = TIMESTATS_FRAMES_RE.matcher(line);
 
             if (currentLayer != null && framesMatcher.find()) {
-                boolean isLiveLayer = false;
-
-                String normalizedCurrent = currentLayer
-                        .replace("\\(", "(")
-                        .replace("\\)", ")")
-                        .replaceAll("\\s+", " ")
-                        .trim();
-
-                for (String liveLayer : liveLayers) {
-                    String normalizedLive = liveLayer
-                            .replace("\\(", "(")
-                            .replace("\\)", ")")
-                            .replaceAll("\\s+", " ")
-                            .trim();
-
-                    if (normalizedLive.equals(normalizedCurrent)) {
-                        isLiveLayer = true;
-                        break;
-                    }
-                }
-
                 if (currentLayer.contains(pkg)
                         && currentLayer.contains("SurfaceView")
-                        && isLiveLayer) {
-
+                        && normalizedLiveLayers.contains(normalizeLayerName(currentLayer))) {
                     try {
                         selectedLayer = currentLayer;
                         selectedFrames = Long.parseLong(
@@ -1074,4 +1055,10 @@ public class FpsDetector {
         return new Result(fps, "TimeStats", false);
     }
 
+    private static String normalizeLayerName(String name) {
+        return WHITESPACE_RE.matcher(
+                        name.replace("\\(", "(").replace("\\)", ")"))
+                .replaceAll(" ")
+                .trim();
+    }
 }
