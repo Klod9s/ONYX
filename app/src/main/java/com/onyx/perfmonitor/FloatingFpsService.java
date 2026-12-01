@@ -1249,8 +1249,11 @@ public class FloatingFpsService extends Service {
         }
 
         try {
-            // The refresh loop survives a re-add on its own; only restart it
-            // when it had stopped, or each re-add stacks another loop.
+            if (attached && overlayRoot.isAttachedToWindow()) {
+                windowManager.updateViewLayout(overlayRoot, overlayParams);
+                reattachAttempts = 0;
+                return;
+            }
             boolean refreshLoopStopped = !attached;
             if (attached) {
                 windowManager.removeViewImmediate(overlayRoot);

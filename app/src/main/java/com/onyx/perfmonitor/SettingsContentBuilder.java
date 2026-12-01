@@ -245,8 +245,7 @@ final class SettingsContentBuilder {
 
         appAppearanceCard.setBackground(activity.cardBg(16));
 
-        addInfoSectionHeader(appAppearanceCard, "APP APPEARANCE",
-                "Customize the appearance of the ONYX interface.", false);
+        activity.add(appAppearanceCard, plainSection("APP ACCENT COLOR"), 0, 8);
 
         LinearLayout appColorRow = new LinearLayout(activity);
         appColorRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -382,9 +381,6 @@ final class SettingsContentBuilder {
         overlayCardBg.setStroke(activity.dp(1), Color.rgb(43, 52, 65));
 
         overlayAppearanceCard.setBackground(activity.cardBg(16));
-
-        addInfoSectionHeader(overlayAppearanceCard, "OVERLAY APPEARANCE",
-                "Customize the appearance of your floating performance overlay.", false);
 
         activity.overlayColorRefreshers.clear();
 
@@ -543,7 +539,7 @@ final class SettingsContentBuilder {
                 dataCollectionCard, analysisDisplayCard);
 
         addGroup(content, "advanced", "ADVANCED", false,
-                () -> "Device check · Background activity",
+                () -> "Device check · Hardware Path Scan · Background activity",
                 checkCard, backgroundCard);
     }
 
@@ -789,8 +785,6 @@ final class SettingsContentBuilder {
         boolean isSubHeader = "HARDWARE PATH SCAN".equals(title);
         boolean whiteTitle = isSubHeader
                 || "DATA COLLECTION".equals(title)
-                || "APP APPEARANCE".equals(title)
-                || "OVERLAY APPEARANCE".equals(title)
                 || "DEVICE CHECK".equals(title)
                 || "BACKGROUND ACTIVITY".equals(title);
         TextView sectionTitle = whiteTitle
@@ -976,6 +970,11 @@ final class SettingsContentBuilder {
         }
         scanButton.setText("Cancel scan");
         showScanProgress(0, 0);
+        android.widget.Toast.makeText(
+                activity,
+                "Scroll up and down rapidly to wake CPU/GPU sensors",
+                android.widget.Toast.LENGTH_LONG
+        ).show();
     }
 
     private void showScanProgress(int done, int total) {

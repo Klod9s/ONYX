@@ -244,9 +244,9 @@ final class GlassStyle {
         }
     }
 
-    /** START SESSION button: steel-blue glass with a diagonal reflection and bright top/bottom edge glints. */
+    /** START SESSION button: accent-tinted glass with a diagonal reflection and bright top/bottom edge glints. */
     static Drawable primaryButton(int accent, float radiusPx, float strokePx) {
-        return new GlassButtonDrawable(radiusPx, strokePx, GlassButtonDrawable.BLUE);
+        return new GlassButtonDrawable(radiusPx, strokePx, GlassButtonDrawable.fromAccent(accent));
     }
 
     /** STOP SESSION button (recording): the same glass construction in crimson. */
@@ -281,6 +281,25 @@ final class GlassStyle {
                 Color.rgb(150, 38, 54), Color.rgb(116, 30, 50),
                 Color.rgb(250, 205, 212), Color.rgb(186, 108, 120),
                 Color.rgb(255, 206, 212), Color.rgb(255, 170, 180), 24, 10);
+
+        static Tint fromAccent(int accent) {
+            return new Tint(
+                    mix(Color.rgb(24, 29, 36), accent, 0.24f),
+                    mix(Color.rgb(22, 28, 36), accent, 0.34f),
+                    mix(Color.WHITE, accent, 0.28f),
+                    mix(Color.rgb(122, 126, 132), accent, 0.22f),
+                    mix(Color.WHITE, accent, 0.33f),
+                    mix(Color.WHITE, accent, 0.38f),
+                    20, 8);
+        }
+
+        private static int mix(int base, int tint, float amount) {
+            float inv = 1f - amount;
+            int r = Math.round(Color.red(base) * inv + Color.red(tint) * amount);
+            int g = Math.round(Color.green(base) * inv + Color.green(tint) * amount);
+            int b = Math.round(Color.blue(base) * inv + Color.blue(tint) * amount);
+            return Color.rgb(r, g, b);
+        }
 
         // Glint strength (0..255) at fixed positions across the button width.
         private static final float[] GLINT_POS_TOP = {0f, 0.09f, 0.23f, 0.45f, 0.65f, 0.79f, 0.93f, 1f};
