@@ -28,6 +28,7 @@ final class OverlaySessionRecorder {
     private int cachedStartBattery = -1;
     private int cachedEndBattery = -1;
     private String cachedMode = "";
+    private static final Object ROWS_FILE_LOCK = new Object();
     private static volatile boolean activeInProcess = false;
 
     private BufferedOutputStream rowStream;
@@ -37,45 +38,57 @@ final class OverlaySessionRecorder {
         return activeInProcess;
     }
 
+    static boolean preserveOrphanedRows(File filesDir) {
+        if (filesDir == null) return false;
+        synchronized (ROWS_FILE_LOCK) {
+            if (activeInProcess) return false;
+            File rows = new File(filesDir, ROWS_FILE);
+            if (!rows.isFile()) return false;
+            return preserveUnfinishedRows(rows, filesDir);
+        }
+    }
+
     OverlaySessionRecorder(Context context) {
         this.context = context.getApplicationContext();
         prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     synchronized boolean start() {
-        closeRowStream();
-        File filesDir = context.getFilesDir();
-        File rows = new File(filesDir, ROWS_FILE);
-        if (!preserveUnfinishedRows(rows, filesDir)) {
-            prefs.edit().putBoolean("recording", false).apply();
-            return false;
-        }
-        try {
-            rowStream = new BufferedOutputStream(new FileOutputStream(rows, false), 8192);
-            rowStream.write(HEADER.getBytes(StandardCharsets.UTF_8));
-            rowStream.flush();
-            unflushedRows = 0;
-            long now = System.currentTimeMillis();
-            prefs.edit()
-                    .putLong("start_wall_ms", now)
-                    .putLong("start_elapsed_ms", SystemClock.elapsedRealtime())
-                    .putInt("start_battery", -1)
-                    .putInt("end_battery", -1)
-                    .putString("mode", "ANDROID")
-                    .putBoolean("recording", true)
-                    .apply();
-            previousSampleTime = -1;
-            previousBattery = -1;
-            cachedStartBattery = -1;
-            cachedEndBattery = -1;
-            cachedMode = "ANDROID";
-            activeInProcess = true;
-            return true;
-        } catch (Exception ignored) {
-            activeInProcess = false;
+        synchronized (ROWS_FILE_LOCK) {
             closeRowStream();
-            prefs.edit().putBoolean("recording", false).apply();
-            return false;
+            File filesDir = context.getFilesDir();
+            File rows = new File(filesDir, ROWS_FILE);
+            if (!preserveUnfinishedRows(rows, filesDir)) {
+                prefs.edit().putBoolean("recording", false).apply();
+                return false;
+            }
+            activeInProcess = true;
+            try {
+                rowStream = new BufferedOutputStream(new FileOutputStream(rows, false), 8192);
+                rowStream.write(HEADER.getBytes(StandardCharsets.UTF_8));
+                rowStream.flush();
+                unflushedRows = 0;
+                long now = System.currentTimeMillis();
+                prefs.edit()
+                        .putLong("start_wall_ms", now)
+                        .putLong("start_elapsed_ms", SystemClock.elapsedRealtime())
+                        .putInt("start_battery", -1)
+                        .putInt("end_battery", -1)
+                        .putString("mode", "ANDROID")
+                        .putBoolean("recording", true)
+                        .apply();
+                previousSampleTime = -1;
+                previousBattery = -1;
+                cachedStartBattery = -1;
+                cachedEndBattery = -1;
+                cachedMode = "ANDROID";
+                return true;
+            } catch (Exception ignored) {
+                activeInProcess = false;
+                closeRowStream();
+                prefs.edit().putBoolean("recording", false).apply();
+                return false;
+            }
         }
     }
 
@@ -186,9 +199,10 @@ final class OverlaySessionRecorder {
     }
 
     synchronized boolean finishInto(File filesDir) {
-        activeInProcess = false;
-        closeRowStream();
-        prefs.edit().putBoolean("recording", false).apply();
+        synchronized (ROWS_FILE_LOCK) {
+            try {
+                closeRowStream();
+                prefs.edit().putBoolean("recording", false).apply();
         long startWall = prefs.getLong("start_wall_ms",
                 prefs.getLong("start_ms", System.currentTimeMillis()));
         long startElapsed = prefs.getLong("start_elapsed_ms", -1);
@@ -230,7 +244,11 @@ final class OverlaySessionRecorder {
                 "Mode," + prefs.getString("mode", "ANDROID") + "\n" +
                 "Summary\n\"" + summary.replace("\"", "\"\"") +
                 "\"\n\nPERFORMANCE READINGS\n";
-        return finalizeRowsFile(rows, filesDir, baseName, meta);
+                return finalizeRowsFile(rows, filesDir, baseName, meta);
+            } finally {
+                activeInProcess = false;
+            }
+        }
     }
 
     static boolean finalizeRowsFile(File rows, File filesDir, String baseName, String meta) {

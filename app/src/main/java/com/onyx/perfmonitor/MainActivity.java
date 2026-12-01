@@ -995,8 +995,7 @@ public class MainActivity extends Activity {
         final int generation = ++historyGeneration;
 
         fileWorker.execute(() -> {
-            SessionFileManager.preserveOrphanedOverlayRows(
-                    folder, OverlaySessionRecorder.isRecordingInProcess());
+            OverlaySessionRecorder.preserveOrphanedRows(folder);
             java.util.List<SessionItem> items =
                     SessionFileManager.loadHistoryItems(this, folder, hidden);
             java.util.List<String> pendingRecoveries =
