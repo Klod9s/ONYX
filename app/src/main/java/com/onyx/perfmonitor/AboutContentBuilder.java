@@ -129,7 +129,7 @@ final class AboutContentBuilder {
                 "Battery temperature, power draw, and thermal throttling detection. On supported devices, the overlay battery icon changes to indicate throttling:", 6);
         activity.add(metricsCard, thermalLegendRow(), 0, 10);
         addAboutBullet(metricsCard, "Smart Foreground Refresh",
-                "Overlay metrics and UI only update when actively in use, ensuring zero background battery drain.", 10);
+                "Overlay metrics and UI only update when actively in use, minimizing background battery drain.", 10);
 
         View metricsDivider = new View(activity);
         metricsDivider.setBackgroundColor(Color.rgb(43, 52, 65));
@@ -184,7 +184,7 @@ final class AboutContentBuilder {
         licensesRow.setOnClickListener(v -> activity.showDarkDialog(
                 activity.darkDialogBuilder()
                         .setTitle("Open Source Licenses")
-                        .setMessage("• AndroidX Libraries & Jetpack Compose\n"
+                        .setMessage("• AndroidX Libraries\n"
                                 + "  License: Apache License 2.0\n\n"
                                 + "• Shizuku API & Provider (RikkaApps)\n"
                                 + "  License: Apache License 2.0\n\n"
@@ -356,20 +356,22 @@ final class AboutContentBuilder {
     private CharSequence buildMetricGuideMessage() {
         android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
         sb.append("\u2022 1% Frame Low\n"
-                + "Averages the slowest 1% of individual frame intervals across the session (requires at least 1,000 valid frames) and converts that average frame time to FPS.\n\n"
+                + "Converts each valid frame interval to FPS first (requires at least 1,000 valid frames), then averages the slowest 1% of those FPS values.\n\n"
                 + "\u2022 Worst 1% / 1,000 Frames\n"
-                + "Slides a 1,000-frame window across the session (skipping capture gaps) and reports the lowest 1% low found in any window to surface localized dips.\n\n"
+                + "Slides a 1,000-frame window with a 500-frame step across the session (skipping capture gaps) and reports the lowest 1% low found in any window.\n\n"
                 + "\u2022 Hitches\n"
                 + "Counts frames whose interval spikes significantly above the session's median frame time. Older or imported CSVs without raw frame intervals fall back to sampled Legacy Stutters.\n\n"
                 + "\u2022 Jank & Big Jank\n"
                 + "Counts frames that exceed the display's refresh-period budget (requires refresh-rate data alongside frame intervals).\n\n"
                 + "\u2022 FPS Stability\n"
-                + "Percentage of valid FPS samples staying within \u00B15% of the session's median FPS.\n\n"
+                + "Percentage of positive, valid FPS samples staying within \u00B15% of the session's median FPS (zero or invalid readings are excluded).\n\n"
                 + "\u2022 Recording & Capture Gaps\n"
                 + "Excluded from frame-pacing math when timestamps were delayed or dropped so pauses do not artificially lower frame-low scores.\n\n"
                 + "\u2022 Frequency Residency\n"
-                + "Sampled percentage of time spent at each rounded MHz step (grouped by CPU cluster via a representative core, plus GPU), computed directly from logged CSV samples.\n\n"
-                + "\n ");
+                + "Sampled share of logged readings at each rounded MHz step (grouped by CPU cluster using a representative core, plus GPU) from recorded session data.\n\n"
+                + "\u2022 Measurement Notes\n"
+                + "Display-sourced FPS reflects panel/composition rate and may differ from foreground app FPS. CPU load is system-wide, and battery power reflects device-level power.\n\n"
+                );
         return sb;
     }
 }

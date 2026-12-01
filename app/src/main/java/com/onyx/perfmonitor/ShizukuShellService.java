@@ -14,8 +14,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 
 public class ShizukuShellService extends IOnyxUserService.Stub {
-    // Keep Binder replies comfortably below the transaction-size limit.
-    private static final int MAX_OUTPUT_CHARS = 256 * 1024;
+    // Keep Binder replies comfortably below the ~1 MB shared transaction buffer (~200 KB UTF-16).
+    private static final int MAX_OUTPUT_CHARS = 100 * 1024;
     private static final int MAX_COMPONENT_OUTPUT_CHARS = 8 * 1024;
     private static final long COMMAND_TIMEOUT_SECONDS = 15;
 
@@ -623,6 +623,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private static boolean isSafeLayerName(String value) {
         return value != null && !value.isEmpty() && value.length() <= 512
+                && !value.startsWith("-")
                 && value.matches("[A-Za-z0-9_ .:/()\\[\\]{}#@+\\-=,]+");
     }
 

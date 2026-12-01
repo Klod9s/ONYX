@@ -388,7 +388,7 @@ public class AnalysisContentBuilder {
             int lastCore = cores.get(cores.size() - 1);
             String clusterLabel = cores.size() == 1
                     ? "CPU" + repCore
-                    : "CPU" + repCore + "\u2013CPU" + lastCore;
+                    : "CPU" + repCore + "\u2013CPU" + lastCore + " (via CPU" + repCore + ")";
             int color = ChartView.colorsForCore(repCore);
 
             List<ResidencyEntry> entries = computeResidency(d.cpuFreq.get(repCore), 5);
