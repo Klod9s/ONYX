@@ -40,6 +40,8 @@ public class SessionAnalysisActivity extends Activity {
             });
 
     private ScrollView analysisScroll;
+    private SessionData currentData;
+    private AnalysisContentBuilder.PrecomputedSummary currentSummary;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -99,6 +101,8 @@ public class SessionAnalysisActivity extends Activity {
 
     private void showAnalysis(SessionData data,
                               AnalysisContentBuilder.PrecomputedSummary summary) {
+        this.currentData = data;
+        this.currentSummary = summary;
         int accent = AppColors.accent(this);
 
         LinearLayout root = new LinearLayout(this);
@@ -134,11 +138,9 @@ public class SessionAnalysisActivity extends Activity {
         header.addView(title, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        ZoomLayout zoomLayout = new ZoomLayout(this);
-        zoomLayout.setZoomPercent(AnalysisContentBuilder.savedChartZoom(this));
-
         android.widget.ImageView zoomBtn = ChartZoomControl.createButton(
-                this, accent, zoomLayout::setZoomPercent);
+                this, accent, (percent, settled) ->
+                        AnalysisContentBuilder.applyContentScale(analysisScroll, percent, settled));
         LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(dp(36), dp(36));
         zoomParams.rightMargin = dp(8);
         header.addView(zoomBtn, zoomParams);
@@ -181,13 +183,10 @@ public class SessionAnalysisActivity extends Activity {
         analysisScroll = new ScrollView(this);
         analysisScroll.setFillViewport(true);
         analysisScroll.setBackgroundColor(Color.rgb(13, 18, 26));
-        zoomLayout.addView(new AnalysisContentBuilder(this, data)
+        analysisScroll.addView(new AnalysisContentBuilder(this, data)
                 .showHeader(false)
                 .precomputedSummary(summary)
                 .build());
-        analysisScroll.addView(zoomLayout, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT,
-                ScrollView.LayoutParams.WRAP_CONTENT));
 
         root.addView(analysisScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -204,6 +203,26 @@ public class SessionAnalysisActivity extends Activity {
                     v.setPadding(0, bars.top, 0, bars.bottom);
                     return insets;
                 });
+    }
+
+    private void rebuildAnalysisContent() {
+        if (analysisScroll == null || analysisScroll.getChildCount() == 0 || currentData == null) {
+            return;
+        }
+        int oldMax = Math.max(1, analysisScroll.getChildAt(0).getHeight() - analysisScroll.getHeight());
+        float scrollRatio = analysisScroll.getScrollY() / (float) oldMax;
+
+        analysisScroll.removeAllViews();
+        analysisScroll.addView(new AnalysisContentBuilder(this, currentData)
+                .showHeader(false)
+                .precomputedSummary(currentSummary)
+                .build());
+
+        analysisScroll.post(() -> {
+            if (analysisScroll.getChildCount() == 0) return;
+            int newMax = Math.max(0, analysisScroll.getChildAt(0).getHeight() - analysisScroll.getHeight());
+            analysisScroll.scrollTo(0, Math.round(scrollRatio * newMax));
+        });
     }
 
     private void requestImageExport() {

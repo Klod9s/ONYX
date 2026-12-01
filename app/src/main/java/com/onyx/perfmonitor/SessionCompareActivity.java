@@ -103,11 +103,6 @@ public class SessionCompareActivity extends Activity {
 
         ScrollView scrollA = new ScrollView(this);
         ScrollView scrollB = new ScrollView(this);
-        int initialZoom = AnalysisContentBuilder.savedChartZoom(this);
-        ZoomLayout zoomA = new ZoomLayout(this);
-        zoomA.setZoomPercent(initialZoom);
-        ZoomLayout zoomB = new ZoomLayout(this);
-        zoomB.setZoomPercent(initialZoom);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -143,9 +138,9 @@ public class SessionCompareActivity extends Activity {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         android.widget.ImageView zoomBtn = ChartZoomControl.createButton(
-                this, accent, percent -> {
-                    zoomA.setZoomPercent(percent);
-                    zoomB.setZoomPercent(percent);
+                this, accent, (percent, settled) -> {
+                    AnalysisContentBuilder.applyContentScale(scrollA, percent, settled);
+                    AnalysisContentBuilder.applyContentScale(scrollB, percent, settled);
                 });
         LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(dp(34), dp(34));
         zoomParams.rightMargin = dp(8);
@@ -218,9 +213,9 @@ public class SessionCompareActivity extends Activity {
         panes.setOrientation(landscape
                 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 
-        panes.addView(buildPane("A", a, summaryA, accent, scrollA, zoomA), paneParams(landscape));
+        panes.addView(buildPane("A", a, summaryA, accent, scrollA), paneParams(landscape));
         addDivider(panes, landscape);
-        panes.addView(buildPane("B", b, summaryB, colorB, scrollB, zoomB), paneParams(landscape));
+        panes.addView(buildPane("B", b, summaryB, colorB, scrollB), paneParams(landscape));
 
         root.addView(panes, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -256,7 +251,7 @@ public class SessionCompareActivity extends Activity {
     /** Pinned label bar + scrolling analysis content. */
     private LinearLayout buildPane(String tag, SessionData d,
                                    AnalysisContentBuilder.PrecomputedSummary summary,
-                                   int color, ScrollView scroll, ZoomLayout zoom) {
+                                   int color, ScrollView scroll) {
         LinearLayout pane = new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
 
@@ -311,18 +306,37 @@ public class SessionCompareActivity extends Activity {
 
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(Color.rgb(13, 18, 26));
-        zoom.addView(new AnalysisContentBuilder(this, d)
+        scroll.addView(new AnalysisContentBuilder(this, d)
                 .showHeader(false)
                 .chartHeightDp(160)
                 .precomputedSummary(summary)
                 .build());
-        scroll.addView(zoom, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT,
-                ScrollView.LayoutParams.WRAP_CONTENT));
 
         pane.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         return pane;
+    }
+
+    private void rebuildPaneScroll(ScrollView scroll, SessionData d,
+                                   AnalysisContentBuilder.PrecomputedSummary summary) {
+        if (scroll == null || scroll.getChildCount() == 0 || d == null) return;
+        int oldMax = Math.max(1, scroll.getChildAt(0).getHeight() - scroll.getHeight());
+        float scrollRatio = scroll.getScrollY() / (float) oldMax;
+
+        scroll.removeAllViews();
+        scroll.addView(new AnalysisContentBuilder(this, d)
+                .showHeader(false)
+                .chartHeightDp(160)
+                .precomputedSummary(summary)
+                .build());
+
+        scroll.post(() -> {
+            if (scroll.getChildCount() == 0) return;
+            int newMax = Math.max(0, scroll.getChildAt(0).getHeight() - scroll.getHeight());
+            syncing = true;
+            scroll.scrollTo(0, Math.round(scrollRatio * newMax));
+            syncing = false;
+        });
     }
 
     /** Scrolling "from" moves "to" to the same offset. syncing blocks the echo. */

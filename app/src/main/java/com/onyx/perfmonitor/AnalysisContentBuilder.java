@@ -33,6 +33,7 @@ public class AnalysisContentBuilder {
 
     private boolean showHeader = true;
     private int chartHeightDp = 180;
+    private float contentScale = 1f;
 
     private PrecomputedSummary precomputedSummary;
 
@@ -101,6 +102,7 @@ public class AnalysisContentBuilder {
     public AnalysisContentBuilder(Context context, SessionData data) {
         this.context = context;
         this.d = data;
+        this.contentScale = savedChartZoom(context) / 100f;
     }
 
     /** false = hide the big ONYX title (used inside the compare panes). */
@@ -128,6 +130,125 @@ public class AnalysisContentBuilder {
         int clamped = Math.max(MIN_CHART_ZOOM, Math.min(MAX_CHART_ZOOM, percent));
         context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
                 .edit().putInt(PREF_CHART_ZOOM, clamped).apply();
+    }
+
+    private static final java.util.WeakHashMap<View, BaseMetrics> BASE_METRICS =
+            new java.util.WeakHashMap<>();
+
+    private static final class BaseMetrics {
+        final float padL, padT, padR, padB;
+        final float minW, minH;
+        final float lpW, lpH;
+        final float marL, marT, marR, marB;
+        final float textSizePx;
+        final float compoundPad;
+
+        BaseMetrics(View v, float initialScale) {
+            float s = initialScale > 0f ? initialScale : 1f;
+            padL = v.getPaddingLeft() / s;
+            padT = v.getPaddingTop() / s;
+            padR = v.getPaddingRight() / s;
+            padB = v.getPaddingBottom() / s;
+            minW = v.getMinimumWidth() / s;
+            minH = v.getMinimumHeight() / s;
+
+            android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+            lpW = (lp != null && lp.width > 0) ? lp.width / s : -1f;
+            lpH = (lp != null && lp.height > 0) ? lp.height / s : -1f;
+            if (lp instanceof android.view.ViewGroup.MarginLayoutParams) {
+                android.view.ViewGroup.MarginLayoutParams mlp =
+                        (android.view.ViewGroup.MarginLayoutParams) lp;
+                marL = mlp.leftMargin / s;
+                marT = mlp.topMargin / s;
+                marR = mlp.rightMargin / s;
+                marB = mlp.bottomMargin / s;
+            } else {
+                marL = marT = marR = marB = 0f;
+            }
+
+            if (v instanceof TextView) {
+                TextView tv = (TextView) v;
+                textSizePx = tv.getTextSize() / s;
+                compoundPad = tv.getCompoundDrawablePadding() / s;
+            } else {
+                textSizePx = -1f;
+                compoundPad = 0f;
+            }
+        }
+    }
+
+    private static void captureBaseMetrics(View v, float initialScale) {
+        BASE_METRICS.put(v, new BaseMetrics(v, initialScale));
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                captureBaseMetrics(group.getChildAt(i), initialScale);
+            }
+        }
+    }
+
+    static void applyContentScale(View root, int zoomPercent, boolean settled) {
+        if (root == null) return;
+        float scale = Math.max(MIN_CHART_ZOOM, Math.min(MAX_CHART_ZOOM, zoomPercent)) / 100f;
+        applyScaleRecursive(root, scale, settled);
+    }
+
+    private static void applyScaleRecursive(View v, float scale, boolean settled) {
+        BaseMetrics b = BASE_METRICS.get(v);
+        if (b != null) {
+            v.setPadding(
+                    Math.round(b.padL * scale),
+                    Math.round(b.padT * scale),
+                    Math.round(b.padR * scale),
+                    Math.round(b.padB * scale));
+            if (b.minW > 0) v.setMinimumWidth(Math.max(1, Math.round(b.minW * scale)));
+            if (b.minH > 0) v.setMinimumHeight(Math.max(1, Math.round(b.minH * scale)));
+
+            android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp != null) {
+                boolean changed = false;
+                if (b.lpW > 0) {
+                    int nw = Math.max(1, Math.round(b.lpW * scale));
+                    if (lp.width != nw) { lp.width = nw; changed = true; }
+                }
+                if (b.lpH > 0) {
+                    int nh = Math.max(1, Math.round(b.lpH * scale));
+                    if (lp.height != nh) { lp.height = nh; changed = true; }
+                }
+                if (lp instanceof android.view.ViewGroup.MarginLayoutParams) {
+                    android.view.ViewGroup.MarginLayoutParams mlp =
+                            (android.view.ViewGroup.MarginLayoutParams) lp;
+                    int ml = Math.round(b.marL * scale);
+                    int mt = Math.round(b.marT * scale);
+                    int mr = Math.round(b.marR * scale);
+                    int mb = Math.round(b.marB * scale);
+                    if (mlp.leftMargin != ml || mlp.topMargin != mt
+                            || mlp.rightMargin != mr || mlp.bottomMargin != mb) {
+                        mlp.setMargins(ml, mt, mr, mb);
+                        changed = true;
+                    }
+                }
+                if (changed) v.setLayoutParams(lp);
+            }
+
+            if (v instanceof TextView && b.textSizePx > 0) {
+                TextView tv = (TextView) v;
+                tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, b.textSizePx * scale);
+                if (b.compoundPad > 0) {
+                    tv.setCompoundDrawablePadding(Math.round(b.compoundPad * scale));
+                }
+            }
+            if (v instanceof ChartView) {
+                ((ChartView) v).setTextScale(scale, settled);
+            }
+        }
+
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyScaleRecursive(group.getChildAt(i), scale, settled);
+            }
+        }
     }
 
     static int scaledChartHeightPx(Context context, int baseHeightDp, int zoomPercent) {
@@ -163,7 +284,11 @@ public class AnalysisContentBuilder {
     // ---------- Helpers ----------
 
     private int dp(float value) {
-        return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
+        return (int) (value * contentScale * context.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private float sp(float value) {
+        return value * contentScale;
     }
 
     private int accentOverride = 0;
@@ -195,7 +320,7 @@ public class AnalysisContentBuilder {
         int accent = getAppAccentColor();
         TextView heading = new TextView(context);
         heading.setText(value);
-        heading.setTextSize(13);
+        heading.setTextSize(sp(13));
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
         heading.setTextColor(accent);
         heading.setCompoundDrawablesRelativeWithIntrinsicBounds(
@@ -204,6 +329,202 @@ public class AnalysisContentBuilder {
         heading.setCompoundDrawableTintList(
                 android.content.res.ColorStateList.valueOf(accent));
         return heading;
+    }
+
+    private static final class ResidencyEntry {
+        final String label;
+        final double percent;
+
+        ResidencyEntry(String label, double percent) {
+            this.label = label;
+            this.percent = percent;
+        }
+    }
+
+    private void addResidencySection(LinearLayout card, boolean isCpu, int accent) {
+        int muted = Color.rgb(145, 160, 180);
+
+        View divider = new View(context);
+        divider.setBackgroundColor(Color.rgb(65, 82, 101));
+        LinearLayout.LayoutParams divParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        divParams.topMargin = dp(8);
+        card.addView(divider, divParams);
+
+        LinearLayout toggleRow = new LinearLayout(context);
+        toggleRow.setOrientation(LinearLayout.HORIZONTAL);
+        toggleRow.setGravity(Gravity.CENTER_VERTICAL);
+        toggleRow.setPadding(dp(2), dp(8), dp(2), dp(2));
+
+        TextView toggleLabel = new TextView(context);
+        toggleLabel.setText("FREQUENCY RESIDENCY");
+        toggleLabel.setTextSize(sp(10));
+        toggleLabel.setTypeface(null, android.graphics.Typeface.BOLD);
+        toggleLabel.setLetterSpacing(0.08f);
+        toggleLabel.setTextColor(muted);
+        toggleRow.addView(toggleLabel, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView chevron = new TextView(context);
+        chevron.setText("\u25B8");
+        chevron.setTextSize(sp(12));
+        chevron.setTextColor(muted);
+        toggleRow.addView(chevron);
+
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(2), dp(6), dp(2), dp(2));
+        body.setVisibility(View.GONE);
+
+        final boolean[] populated = {false};
+        toggleRow.setOnClickListener(v -> {
+            boolean expanding = body.getVisibility() != View.VISIBLE;
+            if (expanding && !populated[0]) {
+                populated[0] = true;
+                contentScale = savedChartZoom(context) / 100f;
+                if (isCpu) {
+                    populateCpuResidency(body);
+                } else {
+                    populateGpuResidency(body, accent);
+                }
+                captureBaseMetrics(body, contentScale);
+            }
+            body.setVisibility(expanding ? View.VISIBLE : View.GONE);
+            chevron.setText(expanding ? "\u25BE" : "\u25B8");
+        });
+
+        card.addView(toggleRow);
+        card.addView(body);
+    }
+
+    private void populateCpuResidency(LinearLayout body) {
+        int coreCount = d.activeCpuFreqCoreCount();
+        // Group active cores by cluster type while preserving core order.
+        java.util.LinkedHashMap<Integer, List<Integer>> clusters =
+                new java.util.LinkedHashMap<>();
+        for (int core = 0; core < coreCount; core++) {
+            int type = CpuCoreClassifier.getCoreType(core);
+            List<Integer> list = clusters.get(type);
+            if (list == null) {
+                list = new ArrayList<>();
+                clusters.put(type, list);
+            }
+            list.add(core);
+        }
+
+        boolean first = true;
+        for (List<Integer> cores : clusters.values()) {
+            int repCore = cores.get(0);
+            int lastCore = cores.get(cores.size() - 1);
+            String clusterLabel = cores.size() == 1
+                    ? "CPU" + repCore
+                    : "CPU" + repCore + "\u2013CPU" + lastCore;
+            int color = ChartView.colorsForCore(repCore);
+
+            List<ResidencyEntry> entries = computeResidency(d.cpuFreq.get(repCore), 5);
+            if (entries.isEmpty()) continue;
+
+            TextView header = new TextView(context);
+            header.setText(clusterLabel);
+            header.setTextSize(sp(10));
+            header.setTypeface(null, android.graphics.Typeface.BOLD);
+            header.setTextColor(color);
+            header.setPadding(0, first ? 0 : dp(8), 0, dp(4));
+            body.addView(header);
+            first = false;
+
+            addResidencyBars(body, entries, color);
+        }
+    }
+
+    private void populateGpuResidency(LinearLayout body, int accent) {
+        List<ResidencyEntry> entries = computeResidency(d.gpuFreq, 6);
+        if (entries.isEmpty()) {
+            TextView empty = new TextView(context);
+            empty.setText("No frequency samples recorded.");
+            empty.setTextSize(sp(10));
+            empty.setTextColor(Color.rgb(145, 160, 180));
+            body.addView(empty);
+            return;
+        }
+        addResidencyBars(body, entries, accent);
+    }
+
+    private void addResidencyBars(LinearLayout container,
+                                  List<ResidencyEntry> entries, int barColor) {
+        int muted = Color.rgb(145, 160, 180);
+        for (ResidencyEntry entry : entries) {
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(2), 0, dp(2));
+
+            TextView freqLabel = new TextView(context);
+            freqLabel.setText(entry.label);
+            freqLabel.setTextSize(sp(10));
+            freqLabel.setTextColor(Color.rgb(215, 224, 235));
+            freqLabel.setSingleLine(true);
+            row.addView(freqLabel, new LinearLayout.LayoutParams(
+                    dp(68), LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            android.widget.ProgressBar bar = new android.widget.ProgressBar(
+                    context, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(1000);
+            bar.setProgress((int) Math.round(entry.percent * 10.0));
+            bar.setProgressTintList(
+                    android.content.res.ColorStateList.valueOf(barColor));
+            bar.setProgressBackgroundTintList(
+                    android.content.res.ColorStateList.valueOf(Color.rgb(38, 49, 64)));
+            LinearLayout.LayoutParams barParams =
+                    new LinearLayout.LayoutParams(0, dp(6), 1f);
+            barParams.setMargins(dp(6), 0, dp(8), 0);
+            row.addView(bar, barParams);
+
+            TextView pctLabel = new TextView(context);
+            pctLabel.setText(String.format(Locale.US, "%.1f%%", entry.percent));
+            pctLabel.setTextSize(sp(10));
+            pctLabel.setTypeface(null, android.graphics.Typeface.BOLD);
+            pctLabel.setTextColor(muted);
+            pctLabel.setGravity(Gravity.END);
+            pctLabel.setSingleLine(true);
+            row.addView(pctLabel, new LinearLayout.LayoutParams(
+                    dp(42), LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            container.addView(row);
+        }
+    }
+
+    private List<ResidencyEntry> computeResidency(List<Double> values, int maxEntries) {
+        java.util.HashMap<Integer, Integer> counts = new java.util.HashMap<>();
+        int total = 0;
+        for (double v : values) {
+            if (!Double.isFinite(v) || v <= 0) continue;
+            int mhz = (int) Math.round(v);
+            Integer cur = counts.get(mhz);
+            counts.put(mhz, cur == null ? 1 : cur + 1);
+            total++;
+        }
+        List<ResidencyEntry> result = new ArrayList<>();
+        if (total == 0) return result;
+
+        List<java.util.Map.Entry<Integer, Integer>> sorted =
+                new ArrayList<>(counts.entrySet());
+        sorted.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+
+        int otherCount = 0;
+        for (int i = 0; i < sorted.size(); i++) {
+            java.util.Map.Entry<Integer, Integer> e = sorted.get(i);
+            if (i < maxEntries) {
+                result.add(new ResidencyEntry(
+                        e.getKey() + " MHz", (e.getValue() * 100.0) / total));
+            } else {
+                otherCount += e.getValue();
+            }
+        }
+        if (otherCount > 0) {
+            result.add(new ResidencyEntry("Other", (otherCount * 100.0) / total));
+        }
+        return result;
     }
 
     private android.graphics.drawable.GradientDrawable cardBackground() {
@@ -233,7 +554,7 @@ public class AnalysisContentBuilder {
         if (showHeader) {
             TextView brand = new TextView(context);
             brand.setText("ONYX");
-            brand.setTextSize(36);
+            brand.setTextSize(sp(36));
             brand.setTypeface(android.graphics.Typeface.create(
                     "sans-serif-black",
                     android.graphics.Typeface.NORMAL));
@@ -244,7 +565,7 @@ public class AnalysisContentBuilder {
 
             TextView heading = new TextView(context);
             heading.setText("PERFORMANCE MONITOR");
-            heading.setTextSize(12);
+            heading.setTextSize(sp(12));
             heading.setTypeface(null, android.graphics.Typeface.BOLD);
             heading.setLetterSpacing(0.22f);
             heading.setTextColor(getAppAccentColor());
@@ -266,30 +587,30 @@ public class AnalysisContentBuilder {
                 "hh:mm a", Locale.getDefault()).format(when);
 
         android.text.SpannableStringBuilder titleText =
-                new android.text.SpannableStringBuilder(datePart + "  ·  " + timePart);
+                new android.text.SpannableStringBuilder(datePart + "  \u00B7  " + timePart);
         titleText.setSpan(
                 new android.text.style.ForegroundColorSpan(getAppAccentColor()),
                 datePart.length() + 5, titleText.length(), 0);
 
         TextView sessionName = new TextView(context);
         sessionName.setText(titleText);
-        sessionName.setTextSize(15);
+        sessionName.setTextSize(sp(15));
         sessionName.setTypeface(null, android.graphics.Typeface.BOLD);
         sessionName.setTextColor(white);
         infoCard.addView(sessionName);
 
         TextView deviceLine = new TextView(context);
         deviceLine.setText(d.deviceLabel()
-                + (d.mode.isEmpty() ? "" : "  ·  " + d.mode));
-        deviceLine.setTextSize(12);
+                + (d.mode.isEmpty() ? "" : "  \u00B7  " + d.mode));
+        deviceLine.setTextSize(sp(12));
         deviceLine.setTextColor(getAppAccentColor());
         deviceLine.setPadding(0, dp(5), 0, 0);
         infoCard.addView(deviceLine);
 
         if (d.imported) {
             TextView importedLine = new TextView(context);
-            importedLine.setText("IMPORTED  ·  " + d.originalName);
-            importedLine.setTextSize(11);
+            importedLine.setText("IMPORTED  \u00B7  " + d.originalName);
+            importedLine.setTextSize(sp(11));
             importedLine.setTypeface(null, android.graphics.Typeface.BOLD);
             importedLine.setTextColor(Color.rgb(255, 190, 80));
             importedLine.setPadding(0, dp(4), 0, 0);
@@ -298,15 +619,15 @@ public class AnalysisContentBuilder {
 
         TextView readings = new TextView(context);
         readings.setText(coverageText(d));
-        readings.setTextSize(12);
+        readings.setTextSize(sp(12));
         readings.setTextColor(muted);
         readings.setPadding(0, dp(5), 0, 0);
         infoCard.addView(readings);
 
         if (hasPanelRateSource()) {
             TextView sourceLine = new TextView(context);
-            sourceLine.setText("FPS SOURCE: PANEL / COMPOSITION RATE — may not represent individual-app FPS");
-            sourceLine.setTextSize(10);
+            sourceLine.setText("FPS SOURCE: PANEL / COMPOSITION RATE \u2014 may not represent individual-app FPS");
+            sourceLine.setTextSize(sp(10));
             sourceLine.setTextColor(muted);
             sourceLine.setPadding(0, dp(4), 0, 0);
             infoCard.addView(sourceLine);
@@ -315,9 +636,9 @@ public class AnalysisContentBuilder {
         if (d.frameCaptureGapCount > 0) {
             TextView gapBadge = new TextView(context);
             gapBadge.setText(d.frameCaptureGapCount == 1
-                    ? "1 FRAME CAPTURE GAP · some frame intervals were missed"
-                    : d.frameCaptureGapCount + " FRAME CAPTURE GAPS · some frame intervals were missed");
-            gapBadge.setTextSize(10);
+                    ? "1 FRAME CAPTURE GAP \u00B7 some frame intervals were missed"
+                    : d.frameCaptureGapCount + " FRAME CAPTURE GAPS \u00B7 some frame intervals were missed");
+            gapBadge.setTextSize(sp(10));
             gapBadge.setTypeface(null, android.graphics.Typeface.BOLD);
             gapBadge.setTextColor(Color.rgb(252, 211, 77));
             gapBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -338,7 +659,7 @@ public class AnalysisContentBuilder {
 
         TextView fileLine = new TextView(context);
         fileLine.setText(d.fileName);
-        fileLine.setTextSize(10);
+        fileLine.setTextSize(sp(10));
         fileLine.setTextColor(Color.rgb(125, 136, 150));
         fileLine.setPadding(0, dp(2), 0, 0);
         infoCard.addView(fileLine);
@@ -385,10 +706,10 @@ public class AnalysisContentBuilder {
         if (hasFps) addChart(layout, "FPS OVER TIME", d.fps, "FPS");
         if (hasAny(d.ramUsage)) addChart(layout, "RAM USAGE", d.ramUsage, "%");
         if (hasAny(d.cpuTemperature)) {
-            addChart(layout, "CPU TEMPERATURE", d.cpuTemperature, "°C");
+            addChart(layout, "CPU TEMPERATURE", d.cpuTemperature, "\u00B0C");
         }
         if (hasAny(d.gpuTemperature)) {
-            addChart(layout, "GPU TEMPERATURE", d.gpuTemperature, "°C");
+            addChart(layout, "GPU TEMPERATURE", d.gpuTemperature, "\u00B0C");
         }
 
         // CPU chart data
@@ -431,7 +752,7 @@ public class AnalysisContentBuilder {
         }
 
         // BATTERY charts and drain summary
-        if (hasAny(d.temperature)) addChart(layout, "BATTERY TEMPERATURE", d.temperature, "°C");
+        if (hasAny(d.temperature)) addChart(layout, "BATTERY TEMPERATURE", d.temperature, "\u00B0C");
         if (hasAny(d.battery)) addChart(layout, "BATTERY LEVEL", d.battery, "%");
         if (hasAnySigned(d.current)) addChart(layout, "BATTERY CURRENT", d.current, "mA");
         if (hasAny(d.voltage)) addChart(layout, "BATTERY VOLTAGE", d.voltage, "V");
@@ -439,6 +760,7 @@ public class AnalysisContentBuilder {
         // Seconds per 1% Drain chart removed from analysis and comparison.
         if (hasAny(d.battery)) addBatteryDrain(layout, green, white, muted);
 
+        captureBaseMetrics(layout, contentScale);
         return layout;
     }
 
@@ -497,8 +819,8 @@ public class AnalysisContentBuilder {
 
                 TextView percentage = new TextView(context);
                 percentage.setText(String.format(Locale.US,
-                        "%d%% → %d%%", previousBattery, currentBattery));
-                percentage.setTextSize(16);
+                        "%d%% \u2192 %d%%", previousBattery, currentBattery));
+                percentage.setTextSize(sp(16));
                 percentage.setTypeface(null, android.graphics.Typeface.BOLD);
                 percentage.setTextColor(white);
 
@@ -514,13 +836,13 @@ public class AnalysisContentBuilder {
 
                 TextView timeValue = new TextView(context);
                 timeValue.setText(elapsed);
-                timeValue.setTextSize(22);
+                timeValue.setTextSize(sp(22));
                 timeValue.setTypeface(null, android.graphics.Typeface.BOLD);
                 timeValue.setTextColor(green);
 
                 TextView timeLabel = new TextView(context);
                 timeLabel.setText("Time between drops");
-                timeLabel.setTextSize(10);
+                timeLabel.setTextSize(sp(10));
                 timeLabel.setTextColor(muted);
 
                 timeColumn.addView(timeValue);
@@ -547,7 +869,7 @@ public class AnalysisContentBuilder {
         if (dropNumber == 0) {
             TextView empty = new TextView(context);
             empty.setText("No battery percentage drops recorded.");
-            empty.setTextSize(14);
+            empty.setTextSize(sp(14));
             empty.setTextColor(muted);
             empty.setPadding(0, dp(12), 0, dp(12));
             intervalList.addView(empty);
@@ -568,7 +890,7 @@ public class AnalysisContentBuilder {
 
         TextView totalLabel = new TextView(context);
         totalLabel.setText("TOTAL DROPS");
-        totalLabel.setTextSize(12);
+        totalLabel.setTextSize(sp(12));
         totalLabel.setTypeface(null, android.graphics.Typeface.BOLD);
         totalLabel.setTextColor(muted);
 
@@ -580,7 +902,7 @@ public class AnalysisContentBuilder {
 
         TextView totalValue = new TextView(context);
         totalValue.setText(String.valueOf(dropNumber));
-        totalValue.setTextSize(22);
+        totalValue.setTextSize(sp(22));
         totalValue.setTypeface(null, android.graphics.Typeface.BOLD);
         totalValue.setTextColor(white);
 
@@ -618,7 +940,7 @@ public class AnalysisContentBuilder {
         int coverage = (int) Math.round(100.0 * collected / expected);
         if (coverage > 100) coverage = 100;
 
-        return collected + " readings collected · "
+        return collected + " readings collected \u00B7 "
                 + Math.min(coverage, 100) + "% coverage";
     }
 
@@ -655,7 +977,7 @@ public class AnalysisContentBuilder {
 
         TextView infoIcon = new TextView(context);
         infoIcon.setText("i");
-        infoIcon.setTextSize(11);
+        infoIcon.setTextSize(sp(11));
         infoIcon.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         infoIcon.setTextColor(muted);
         infoIcon.setGravity(Gravity.CENTER);
@@ -740,7 +1062,7 @@ public class AnalysisContentBuilder {
                     .append(" valid frame intervals analyzed");
             if (frameSummary.recordingGapCount > 0) {
                 infoMessage.append(String.format(Locale.US,
-                        " · %d recording gaps excluded (%.1f s total)",
+                        " \u00B7 %d recording gaps excluded (%.1f s total)",
                         frameSummary.recordingGapCount,
                         frameSummary.recordingGapDurationMs / 1000.0));
             }
@@ -889,7 +1211,7 @@ public class AnalysisContentBuilder {
 
             TextView label = new TextView(context);
             label.setText(labels[i]);
-            label.setTextSize(10);
+            label.setTextSize(sp(10));
             label.setTextColor(muted);
             label.setGravity(Gravity.CENTER);
             label.setMaxLines(2);
@@ -900,7 +1222,7 @@ public class AnalysisContentBuilder {
 
             TextView value = new TextView(context);
             value.setText(values[i]);
-            value.setTextSize(20);
+            value.setTextSize(sp(20));
             value.setTypeface(null, android.graphics.Typeface.BOLD);
             value.setTextColor(white);
             value.setGravity(Gravity.CENTER);
@@ -912,7 +1234,7 @@ public class AnalysisContentBuilder {
 
             TextView unit = new TextView(context);
             unit.setText(units[i]);
-            unit.setTextSize(12);
+            unit.setTextSize(sp(12));
             unit.setTextColor(muted);
             unit.setGravity(Gravity.CENTER);
             unit.setIncludeFontPadding(false);
@@ -1034,7 +1356,8 @@ public class AnalysisContentBuilder {
         ChartView chart = new ChartView(context, series, times, getAppAccentColor(),
                 "CPU CORE LOAD".equals(title),
                 isFpsChart ? d.thermalStatus : null,
-                thermalOn);
+                thermalOn,
+                contentScale);
 
         android.graphics.drawable.GradientDrawable chartBg =
                 new android.graphics.drawable.GradientDrawable();
@@ -1056,8 +1379,8 @@ public class AnalysisContentBuilder {
             thermalLegend.setPadding(dp(3), 0, 0, dp(5));
 
             TextView statusLabel = new TextView(context);
-            statusLabel.setText("THERMAL THROTTLING  ·");
-            statusLabel.setTextSize(10);
+            statusLabel.setText("THERMAL THROTTLING  \u00B7");
+            statusLabel.setTextSize(sp(10));
             statusLabel.setTextColor(muted);
             statusLabel.setSingleLine(true);
             thermalLegend.addView(statusLabel,
@@ -1066,8 +1389,8 @@ public class AnalysisContentBuilder {
                             LinearLayout.LayoutParams.WRAP_CONTENT));
 
             TextView lightLabel = new TextView(context);
-            lightLabel.setText("🟠 LIGHT");
-            lightLabel.setTextSize(10);
+            lightLabel.setText("\uD83D\uDFE0 LIGHT");
+            lightLabel.setTextSize(sp(10));
             lightLabel.setTextColor(muted);
             lightLabel.setGravity(Gravity.CENTER);
             lightLabel.setSingleLine(true);
@@ -1076,8 +1399,8 @@ public class AnalysisContentBuilder {
                             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView moderateLabel = new TextView(context);
-            moderateLabel.setText("🔴 MODERATE+");
-            moderateLabel.setTextSize(10);
+            moderateLabel.setText("\uD83D\uDD34 MODERATE+");
+            moderateLabel.setTextSize(sp(10));
             moderateLabel.setTextColor(muted);
             moderateLabel.setGravity(Gravity.CENTER);
             moderateLabel.setSingleLine(true);
@@ -1158,7 +1481,7 @@ public class AnalysisContentBuilder {
 
                     TextView coreName = new TextView(context);
                     coreName.setText("CPU " + core);
-                    coreName.setTextSize(11);
+                    coreName.setTextSize(sp(11));
                     coreName.setTypeface(null, android.graphics.Typeface.BOLD);
                     coreName.setTextColor(ChartView.colorsForCore(core));
 
@@ -1184,11 +1507,11 @@ public class AnalysisContentBuilder {
 
                         TextView avgLabel = new TextView(context);
                         avgLabel.setText("AVG LOAD");
-                        avgLabel.setTextSize(8);
+                        avgLabel.setTextSize(sp(8));
                         avgLabel.setTextColor(muted);
 
                         avgValue = new TextView(context);
-                        avgValue.setTextSize(14);
+                        avgValue.setTextSize(sp(14));
                         avgValue.setTypeface(null, android.graphics.Typeface.BOLD);
                         avgValue.setTextColor(green);
 
@@ -1227,11 +1550,11 @@ public class AnalysisContentBuilder {
                         minMax.setPadding(dp(3), 0, 0, 0);
 
                         TextView minValue = new TextView(context);
-                        minValue.setTextSize(8);
+                        minValue.setTextSize(sp(8));
                         minValue.setTextColor(muted);
 
                         TextView maxValue = new TextView(context);
-                        maxValue.setTextSize(8);
+                        maxValue.setTextSize(sp(8));
                         maxValue.setTextColor(muted);
 
                         if (count > 0) {
@@ -1268,12 +1591,12 @@ public class AnalysisContentBuilder {
 
                         TextView minLabel = new TextView(context);
                         minLabel.setText("MIN");
-                        minLabel.setTextSize(8);
+                        minLabel.setTextSize(sp(8));
                         minLabel.setTextColor(muted);
 
                         TextView maxLabel = new TextView(context);
                         maxLabel.setText("MAX");
-                        maxLabel.setTextSize(8);
+                        maxLabel.setTextSize(sp(8));
                         maxLabel.setTextColor(muted);
 
                         labelCol.addView(minLabel);
@@ -1284,12 +1607,12 @@ public class AnalysisContentBuilder {
                         valueCol.setGravity(Gravity.START);
 
                         TextView minValue = new TextView(context);
-                        minValue.setTextSize(8);
+                        minValue.setTextSize(sp(8));
                         minValue.setTextColor(muted);
                         minValue.setSingleLine(true);
 
                         TextView maxValue = new TextView(context);
-                        maxValue.setTextSize(8);
+                        maxValue.setTextSize(sp(8));
                         maxValue.setTextColor(muted);
                         maxValue.setSingleLine(true);
 
@@ -1397,7 +1720,7 @@ public class AnalysisContentBuilder {
                 if (series.size() > 1) {
                     TextView seriesName = new TextView(context);
                     seriesName.setText(names.get(s));
-                    seriesName.setTextSize(11);
+                    seriesName.setTextSize(sp(11));
                     seriesName.setTextColor(muted);
                     seriesName.setTypeface(null, android.graphics.Typeface.BOLD);
                     seriesName.setPadding(0, dp(8), 0, dp(4));
@@ -1418,14 +1741,14 @@ public class AnalysisContentBuilder {
 
                     TextView statLabel = new TextView(context);
                     statLabel.setText(statLabels[i]);
-                    statLabel.setTextSize(10);
+                    statLabel.setTextSize(sp(10));
                     statLabel.setTextColor(muted);
                     statLabel.setGravity(Gravity.CENTER);
                     statLabel.setIncludeFontPadding(false);
 
                     TextView statValue = new TextView(context);
                     statValue.setText(statValues[i]);
-                    statValue.setTextSize(15);
+                    statValue.setTextSize(sp(15));
                     statValue.setTypeface(null, android.graphics.Typeface.BOLD);
                     statValue.setTextColor(Color.WHITE);
                     statValue.setGravity(Gravity.CENTER);
@@ -1467,15 +1790,15 @@ public class AnalysisContentBuilder {
             legendRow.setPadding(dp(3), dp(7), dp(3), 0);
 
             String[] legendLabels = {
-                    "🟥 Performance",
-                    "🟩 Normal",
-                    "🟦 Efficiency"
+                    "\uD83D\uDD34 Performance",
+                    "\uD83D\uDFE2 Normal",
+                    "\uD83D\uDD35 Efficiency"
             };
 
             for (String label : legendLabels) {
                 TextView legend = new TextView(context);
                 legend.setText(label);
-                legend.setTextSize(10);
+                legend.setTextSize(sp(10));
                 legend.setTextColor(muted);
                 legend.setGravity(Gravity.CENTER);
                 legend.setSingleLine(true);
@@ -1492,6 +1815,12 @@ public class AnalysisContentBuilder {
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT);
         cardParams.topMargin = dp(10);
+
+        if (title.equals("CPU CORE FREQUENCY")) {
+            addResidencySection(card, true, getAppAccentColor());
+        } else if (title.equals("GPU FREQUENCY")) {
+            addResidencySection(card, false, getAppAccentColor());
+        }
 
         layout.addView(card, cardParams);
     }
@@ -1545,6 +1874,24 @@ public class AnalysisContentBuilder {
         private final double timeRange;
         private final boolean hasData;
         private final List<ThermalPeriod> thermalPeriods;
+        private float textScale;
+        private boolean liveScaling = false;
+        private final android.graphics.RectF liveDestRect = new android.graphics.RectF();
+
+        void setTextScale(float scale, boolean settled) {
+            boolean scaleChanged = Math.abs(this.textScale - scale) >= 0.001f;
+            this.textScale = scale;
+            if (settled) {
+                if (liveScaling || scaleChanged) {
+                    liveScaling = false;
+                    cachedWidth = -1;
+                    invalidate();
+                }
+            } else {
+                liveScaling = true;
+                invalidate();
+            }
+        }
         private final String startTimeStr;
         private final String endTimeStr;
 
@@ -1578,7 +1925,8 @@ public class AnalysisContentBuilder {
                   int accent,
                   boolean wholeNumberYAxis,
                   List<Double> thermalStatus,
-                  boolean thermalEnabled) {
+                  boolean thermalEnabled,
+                  float textScale) {
             super(context);
             this.series = series;
             this.times = times;
@@ -1586,6 +1934,7 @@ public class AnalysisContentBuilder {
             this.wholeNumberYAxis = wholeNumberYAxis;
             this.thermalStatus = thermalStatus;
             this.thermalEnabled = thermalEnabled;
+            this.textScale = textScale;
             this.boundaryDash = new DashPathEffect(
                     new float[]{dp(4), dp(3)}, 0);
 
@@ -1802,7 +2151,7 @@ public class AnalysisContentBuilder {
                             android.graphics.Shader.TileMode.CLAMP);
                 }
             }
-            if (series.size() > 1 && width > 0 && height > 0) {
+            if (width > 0 && height > 0) {
                 try {
                     android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
                             width, height, android.graphics.Bitmap.Config.ARGB_8888);
@@ -1937,7 +2286,7 @@ public class AnalysisContentBuilder {
             }
 
             paint.setStyle(Paint.Style.FILL);
-            paint.setTextSize(9f * getResources().getDisplayMetrics().scaledDensity);
+            paint.setTextSize(9f * textScale * getResources().getDisplayMetrics().scaledDensity);
             paint.setColor(Color.rgb(145, 160, 180));
 
             float labelY = chartBottom + 29f;
@@ -1974,6 +2323,12 @@ public class AnalysisContentBuilder {
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
+
+            if (liveScaling && cachedBitmap != null && !cachedBitmap.isRecycled()) {
+                liveDestRect.set(0, 0, w, h);
+                canvas.drawBitmap(cachedBitmap, null, liveDestRect, null);
+                return;
+            }
 
             ensureGeometry(w, h);
 
@@ -2044,7 +2399,7 @@ public class AnalysisContentBuilder {
                             ? "MODERATE+ THERMAL STATUS" : "LIGHT THERMAL STATUS")
                             + " (" + formatTime(selected.start)
                             + " - " + formatTime(selected.end) + ")";
-                    paint.setTextSize(9f * getResources().getDisplayMetrics().scaledDensity);
+                    paint.setTextSize(9f * textScale * getResources().getDisplayMetrics().scaledDensity);
                     paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                     float textWidth = paint.measureText(label);
                     float boxWidth = Math.min(w - dp(12), textWidth + dp(14));

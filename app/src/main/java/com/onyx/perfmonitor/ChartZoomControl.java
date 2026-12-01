@@ -14,11 +14,11 @@ import android.widget.PopupWindow;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-/** Floating non-dimming chart-size slider anchored below a header settings icon. */
+/** Floating non-dimming zoom slider anchored below a header settings icon. */
 final class ChartZoomControl {
 
     interface Listener {
-        void onZoomChanged(int percent);
+        void onZoomChanged(int percent, boolean settled);
     }
 
     private ChartZoomControl() {
@@ -31,7 +31,7 @@ final class ChartZoomControl {
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int pad = dp(context, 8);
         button.setPadding(pad, pad, pad, pad);
-        button.setContentDescription("Adjust chart size");
+        button.setContentDescription("Adjust zoom");
 
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.rgb(31, 48, 65));
@@ -82,10 +82,10 @@ final class ChartZoomControl {
         card.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 75% to 125% in 5% steps (0..10) so 100% is easy to hit cleanly.
+        int steps = AnalysisContentBuilder.MAX_CHART_ZOOM - AnalysisContentBuilder.MIN_CHART_ZOOM;
         SeekBar slider = new SeekBar(context);
-        slider.setMax(10);
-        slider.setProgress(Math.round((initialZoom - AnalysisContentBuilder.MIN_CHART_ZOOM) / 5f));
+        slider.setMax(steps);
+        slider.setProgress(initialZoom - AnalysisContentBuilder.MIN_CHART_ZOOM);
         slider.setProgressTintList(ColorStateList.valueOf(accent));
         slider.setThumbTintList(ColorStateList.valueOf(accent));
         slider.setProgressBackgroundTintList(
@@ -99,10 +99,10 @@ final class ChartZoomControl {
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int percent = AnalysisContentBuilder.MIN_CHART_ZOOM + progress * 5;
+                int percent = AnalysisContentBuilder.MIN_CHART_ZOOM + progress;
                 valueLabel.setText(percent + "%");
                 if (fromUser && listener != null) {
-                    listener.onZoomChanged(percent);
+                    listener.onZoomChanged(percent, false);
                 }
             }
 
@@ -112,17 +112,19 @@ final class ChartZoomControl {
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
-                int percent = AnalysisContentBuilder.MIN_CHART_ZOOM + seekBar.getProgress() * 5;
+                int percent = AnalysisContentBuilder.MIN_CHART_ZOOM + seekBar.getProgress();
                 AnalysisContentBuilder.saveChartZoom(context, percent);
+                if (listener != null) {
+                    listener.onZoomChanged(percent, true);
+                }
             }
         });
 
-        // Tapping the percentage snaps back to 100%.
         valueLabel.setOnClickListener(v -> {
-            slider.setProgress((100 - AnalysisContentBuilder.MIN_CHART_ZOOM) / 5);
+            slider.setProgress(100 - AnalysisContentBuilder.MIN_CHART_ZOOM);
             valueLabel.setText("100%");
             AnalysisContentBuilder.saveChartZoom(context, 100);
-            if (listener != null) listener.onZoomChanged(100);
+            if (listener != null) listener.onZoomChanged(100, true);
         });
 
         PopupWindow popup = new PopupWindow(
