@@ -136,7 +136,9 @@ public class FloatingFpsService extends Service {
                                     sample.temperatureC,
                                     sample.averageFrameTimeMs,
                                     sample.cpu,
+                                    sample.cpuFreqMHz,
                                     sample.gpuLoadPercent,
+                                    sample.gpuFreqMHz,
                                     sample.ramUsagePercent,
                                     sample.thermalStatus,
                                     sample.cpuCoolingState,
@@ -231,6 +233,8 @@ public class FloatingFpsService extends Service {
     private ImageView batteryIconView;
     private TextView frameTimeView;
     private TextView cpuView;
+    private TextView cpuFreqView;
+    private TextView gpuFreqView;
     private TextView gpuView;
     private TextView ramView;
     private FrameTimeGraphView frameTimeGraph;
@@ -296,6 +300,8 @@ public class FloatingFpsService extends Service {
         String gpu = readings[4];
         String ram = readings[5];
         String fpsSource = readings.length > 11 ? readings[11] : "";
+        String cpuFreq = readings.length > 12 ? readings[12] : "-- GHz";
+        String gpuFreq = readings.length > 13 ? readings[13] : "-- MHz";
         int thermalStatus;
         try {
             thermalStatus = Integer.parseInt(readings[6]);
@@ -310,14 +316,20 @@ public class FloatingFpsService extends Service {
                 overlayPrefs.getBoolean("show_frame_time_graph", true);
         boolean showCpu = overlayPrefs.getBoolean("show_cpu", true)
                 && overlayMetricAvailable(HardwarePathProfile.CPU_USAGE);
+        boolean showCpuFreq = overlayPrefs.getBoolean("show_cpu_freq", true)
+                && overlayMetricAvailable(HardwarePathProfile.CPU_FREQUENCY);
         boolean showGpu = overlayPrefs.getBoolean("show_gpu", true)
                 && overlayMetricAvailable(HardwarePathProfile.GPU_LOAD);
+        boolean showGpuFreq = overlayPrefs.getBoolean("show_gpu_freq", true)
+                && overlayMetricAvailable(HardwarePathProfile.GPU_FREQUENCY);
         boolean showRam = overlayPrefs.getBoolean("show_ram", true);
+        boolean hasCpu = showCpu || showCpuFreq;
+        boolean hasGpu = showGpu || showGpuFreq;
         int opacity = overlayPrefs.getInt("overlay_opacity", 85);
         int scalePercent = overlayPrefs.getInt("overlay_scale", 100);
         int style = overlayPrefs.getInt("overlay_style", STYLE_CLASSIC);
 
-        int layoutMode = showGraph ? 1 : (showCpu || showGpu || showRam ? 2 : 3);
+        int layoutMode = showGraph ? 1 : (hasCpu || hasGpu || showRam ? 2 : 3);
 
         int layoutConfig =
                 (showFps ? 1 : 0)
@@ -325,7 +337,9 @@ public class FloatingFpsService extends Service {
                         | (showGraph ? 4 : 0)
                         | (showCpu ? 8 : 0)
                         | (showGpu ? 16 : 0)
-                        | (showRam ? 32 : 0);
+                        | (showRam ? 32 : 0)
+                        | (showCpuFreq ? 64 : 0)
+                        | (showGpuFreq ? 128 : 0);
 
         if (scalePercent != currentScale) {
             applyScale(scalePercent);
@@ -400,11 +414,16 @@ public class FloatingFpsService extends Service {
         }
 
         if (cpuView != null) {
-            cpuView.setVisibility(showCpu ? View.VISIBLE : View.GONE);
+            cpuView.setVisibility(hasCpu ? View.VISIBLE : View.GONE);
         }
-
+        if (cpuFreqView != null) {
+            cpuFreqView.setVisibility(showCpuFreq ? View.VISIBLE : View.GONE);
+        }
         if (gpuView != null) {
-            gpuView.setVisibility(showGpu ? View.VISIBLE : View.GONE);
+            gpuView.setVisibility(hasGpu ? View.VISIBLE : View.GONE);
+        }
+        if (gpuFreqView != null) {
+            gpuFreqView.setVisibility(showGpuFreq ? View.VISIBLE : View.GONE);
         }
         if (ramView != null) {
             ramView.setVisibility(showRam ? View.VISIBLE : View.GONE);
@@ -438,8 +457,10 @@ public class FloatingFpsService extends Service {
             }
         }
         if (frameTimeView != null) frameTimeView.setText(frameTime);
-        if (cpuView != null) cpuView.setText("CPU " + cpu);
-        if (gpuView != null) gpuView.setText("GPU " + gpu);
+        if (cpuView != null) cpuView.setText(showCpu ? "CPU " + cpu : "CPU");
+        if (cpuFreqView != null) cpuFreqView.setText("@ " + cpuFreq);
+        if (gpuView != null) gpuView.setText(showGpu ? "GPU " + gpu : "GPU");
+        if (gpuFreqView != null) gpuFreqView.setText("@ " + gpuFreq);
         if (ramView != null) ramView.setText("RAM " + ram);
 
         if (addToGraph
@@ -637,6 +658,39 @@ public class FloatingFpsService extends Service {
         gpuView.setGravity(Gravity.CENTER);
         ramView.setGravity(Gravity.CENTER);
 
+        final boolean showCpuFreq = overlayPrefs.getBoolean("show_cpu_freq", true)
+                && overlayMetricAvailable(HardwarePathProfile.CPU_FREQUENCY);
+        final boolean showGpuFreq = overlayPrefs.getBoolean("show_gpu_freq", true)
+                && overlayMetricAvailable(HardwarePathProfile.GPU_FREQUENCY);
+        final boolean hasCpu = showCpu || showCpuFreq;
+        final boolean hasGpu = showGpu || showGpuFreq;
+
+        int freqColor = Color.argb(175,
+                Color.red(overlayTextColor),
+                Color.green(overlayTextColor),
+                Color.blue(overlayTextColor));
+
+        cpuFreqView = createMetricView("@ --.-- GHz");
+        setOverlayTextSize(cpuFreqView, 6);
+        cpuFreqView.setTextColor(freqColor);
+        cpuFreqView.setGravity(Gravity.CENTER);
+
+        gpuFreqView = createMetricView("@ --- MHz");
+        setOverlayTextSize(gpuFreqView, 6);
+        gpuFreqView.setTextColor(freqColor);
+        gpuFreqView.setGravity(Gravity.CENTER);
+
+        if (!showCpu && showCpuFreq) {
+            setOverlayTextSize(cpuView, 6);
+            cpuView.setText("CPU");
+            cpuView.setGravity(Gravity.START);
+        }
+        if (!showGpu && showGpuFreq) {
+            setOverlayTextSize(gpuView, 6);
+            gpuView.setText("GPU");
+            gpuView.setGravity(Gravity.START);
+        }
+
         // fixed widths so values don't make the strip jitter
         int fpsNumW = (int) Math.ceil(fpsView.getPaint().measureText("000"));
         int tempTextW = (int) Math.ceil(
@@ -645,6 +699,12 @@ public class FloatingFpsService extends Service {
                 cpuView.getPaint().measureText("CPU 100%"),
                 Math.max(gpuView.getPaint().measureText("GPU 100%"),
                         ramView.getPaint().measureText("RAM 100%")))) + dpScaled(2);
+        if (showCpuFreq || showGpuFreq) {
+            int freqSlot = (int) Math.ceil(Math.max(
+                    cpuFreqView.getPaint().measureText("@ 4.80 GHz"),
+                    gpuFreqView.getPaint().measureText("@ 1200 MHz"))) + dpScaled(2);
+            slot = Math.max(slot, freqSlot);
+        }
 
         overlayContent = new LinearLayout(this);
         overlayContent.setOrientation(LinearLayout.HORIZONTAL);
@@ -712,17 +772,19 @@ public class FloatingFpsService extends Service {
         }
 
         // section 3: CPU · GPU
-        if (showCpu || showGpu || showRam) {
+        if (hasCpu || hasGpu || showRam) {
             LinearLayout stats = new LinearLayout(this);
             stats.setOrientation(LinearLayout.HORIZONTAL);
             stats.setGravity(Gravity.CENTER_VERTICAL);
             stats.setClipChildren(false);
 
-            if (showCpu) {
-                stats.addView(cpuView, new LinearLayout.LayoutParams(
-                        slot, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (hasCpu) {
+                stats.addView(
+                        makeMetricSlot(cpuView, cpuFreqView, showCpu, showCpuFreq),
+                        new LinearLayout.LayoutParams(
+                                slot, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
-            if (showCpu && showGpu) {
+            if (hasCpu && hasGpu) {
                 TextView dot = createMetricView("·");
                 dot.setGravity(Gravity.CENTER);
                 LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(
@@ -732,19 +794,21 @@ public class FloatingFpsService extends Service {
                 dp.rightMargin = dpScaled(4);
                 stats.addView(dot, dp);
             }
-            if (showGpu) {
-                stats.addView(gpuView, new LinearLayout.LayoutParams(
-                        slot, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (hasGpu) {
+                stats.addView(
+                        makeMetricSlot(gpuView, gpuFreqView, showGpu, showGpuFreq),
+                        new LinearLayout.LayoutParams(
+                                slot, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
             if (showRam) {
-                if (showCpu || showGpu) addStripSeparator(stats);
+                if (hasCpu || hasGpu) addStripSeparator(stats);
                 stats.addView(ramView, new LinearLayout.LayoutParams(
                         slot, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
             addStripSection(stats);
         }
 
-        currentLayoutMode = showGraph ? 1 : ((showCpu || showGpu || showRam) ? 2 : 3);
+        currentLayoutMode = showGraph ? 1 : ((hasCpu || hasGpu || showRam) ? 2 : 3);
 
         overlay.addView(overlayContent);
         overlay.setPadding(dpScaled(8), dpScaled(3), dpScaled(8), dpScaled(3));
@@ -786,6 +850,27 @@ public class FloatingFpsService extends Service {
         overlayContent.addView(section);
     }
 
+    private View makeMetricSlot(
+            TextView primary, TextView freq, boolean showLoad, boolean showFreq) {
+        if (!showFreq) return primary;
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(showLoad
+                ? Gravity.CENTER
+                : (Gravity.START | Gravity.CENTER_VERTICAL));
+        col.addView(primary, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams freqParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (!showLoad) {
+            freqParams.leftMargin = dpScaled(4);
+        }
+        col.addView(freq, freqParams);
+        return col;
+    }
+
     private void buildClassicLayout(
             boolean showFps,
             boolean showTemperature,
@@ -798,7 +883,13 @@ public class FloatingFpsService extends Service {
         overlay.setClipChildren(false);
         overlay.setClipToPadding(false);
 
-        final boolean showCpuGpu = showCpu || showGpu;
+        final boolean showCpuFreq = overlayPrefs.getBoolean("show_cpu_freq", true)
+                && overlayMetricAvailable(HardwarePathProfile.CPU_FREQUENCY);
+        final boolean showGpuFreq = overlayPrefs.getBoolean("show_gpu_freq", true)
+                && overlayMetricAvailable(HardwarePathProfile.GPU_FREQUENCY);
+        final boolean hasCpu = showCpu || showCpuFreq;
+        final boolean hasGpu = showGpu || showGpuFreq;
+        final boolean showCpuGpu = hasCpu || hasGpu;
         final boolean compactFps = showRam && showTemperature;
 
         // ---------- views (always created; the updater touches all of them) ----------
@@ -827,6 +918,31 @@ public class FloatingFpsService extends Service {
 
         cpuView = createMetricView("CPU --%");
         gpuView = createMetricView("GPU --%");
+        int freqColor = Color.argb(175,
+                Color.red(overlayTextColor),
+                Color.green(overlayTextColor),
+                Color.blue(overlayTextColor));
+
+        cpuFreqView = createMetricView("@ --.-- GHz");
+        setOverlayTextSize(cpuFreqView, 7);
+        cpuFreqView.setTextColor(freqColor);
+        cpuFreqView.setGravity(Gravity.CENTER);
+
+        gpuFreqView = createMetricView("@ --- MHz");
+        setOverlayTextSize(gpuFreqView, 7);
+        gpuFreqView.setTextColor(freqColor);
+        gpuFreqView.setGravity(Gravity.CENTER);
+
+        if (!showCpu && showCpuFreq) {
+            setOverlayTextSize(cpuView, 6);
+            cpuView.setText("CPU");
+            cpuView.setGravity(Gravity.START);
+        }
+        if (!showGpu && showGpuFreq) {
+            setOverlayTextSize(gpuView, 6);
+            gpuView.setText("GPU");
+            gpuView.setGravity(Gravity.START);
+        }
         ramView = createMetricView("RAM --%");
         cpuView.setGravity(Gravity.CENTER);
         gpuView.setGravity(Gravity.CENTER);
@@ -854,14 +970,20 @@ public class FloatingFpsService extends Service {
 
         int ramW = (int) Math.ceil(ramView.getPaint().measureText("RAM 100%"))
                 + dpScaled(2);
+        int freqSlot = (int) Math.ceil(Math.max(
+                cpuFreqView.getPaint().measureText("@ 4.80 GHz"),
+                gpuFreqView.getPaint().measureText("@ 1200 MHz"))) + dpScaled(2);
         int slot = (int) Math.ceil(Math.max(
                 cpuView.getPaint().measureText("CPU 100%"),
                 gpuView.getPaint().measureText("GPU 100%"))) + dpScaled(2);
+        if (showCpuFreq || showGpuFreq) {
+            slot = Math.max(slot, freqSlot);
+        }
         int sepMargin = dpScaled(5);
         int sepW = (int) Math.ceil(cpuView.getPaint().measureText("|"))
                 + sepMargin * 2;
-        int cpuGpuRowW = (showCpu ? slot : 0) + (showGpu ? slot : 0)
-                + (showCpu && showGpu ? sepW : 0);
+        int cpuGpuRowW = (hasCpu ? slot : 0) + (hasGpu ? slot : 0)
+                + (hasCpu && hasGpu ? sepW : 0);
 
         int leftW = Math.max(
                 Math.max(showFps ? fpsRowW : 0, showTemperature ? tempRowW : 0),
@@ -875,13 +997,15 @@ public class FloatingFpsService extends Service {
         int graphH = dpScaled(36);
         int tempH = dpScaled(16);
         int ramH = dpScaled(16);
-        int cpuRowH = dpScaled(16);
+        int cpuRowH = dpScaled((showCpuFreq || showGpuFreq) ? 26 : 16);
 
         int lineH = dpScaled(1);
-        int lineMargin = dpScaled(1);
-        int stackH = (showCpu ? dpScaled(18) : 0)
-                + (showGpu ? dpScaled(18) : 0)
-                + (showCpu && showGpu ? lineH + lineMargin * 2 : 0);
+        int lineMargin = dpScaled((showCpuFreq || showGpuFreq) ? 3 : 1);
+        int cpuStackItemH = dpScaled(showCpuFreq ? 26 : 18);
+        int gpuStackItemH = dpScaled(showGpuFreq ? 26 : 18);
+        int stackH = (hasCpu ? cpuStackItemH : 0)
+                + (hasGpu ? gpuStackItemH : 0)
+                + (hasCpu && hasGpu ? lineH + lineMargin * 2 : 0);
 
         // Items with a partner in their column share rows; lone items center
         boolean leftTwo = showFps && showTemperature;
@@ -993,12 +1117,14 @@ public class FloatingFpsService extends Service {
                 cpuGpuRow.setOrientation(LinearLayout.HORIZONTAL);
                 cpuGpuRow.setGravity(Gravity.CENTER_VERTICAL);
 
-                if (showCpu) {
-                    cpuGpuRow.addView(cpuView, new LinearLayout.LayoutParams(
-                            slot, ViewGroup.LayoutParams.WRAP_CONTENT));
+                if (hasCpu) {
+                    cpuGpuRow.addView(
+                            makeMetricSlot(cpuView, cpuFreqView, showCpu, showCpuFreq),
+                            new LinearLayout.LayoutParams(
+                                    slot, ViewGroup.LayoutParams.WRAP_CONTENT));
                 }
 
-                if (showCpu && showGpu) {
+                if (hasCpu && hasGpu) {
                     TextView separator = createMetricView("|");
                     separator.setGravity(Gravity.CENTER);
                     LinearLayout.LayoutParams sepParams =
@@ -1010,21 +1136,24 @@ public class FloatingFpsService extends Service {
                     cpuGpuRow.addView(separator, sepParams);
                 }
 
-                if (showGpu) {
-                    cpuGpuRow.addView(gpuView, new LinearLayout.LayoutParams(
-                            slot, ViewGroup.LayoutParams.WRAP_CONTENT));
+                if (hasGpu) {
+                    cpuGpuRow.addView(
+                            makeMetricSlot(gpuView, gpuFreqView, showGpu, showGpuFreq),
+                            new LinearLayout.LayoutParams(
+                                    slot, ViewGroup.LayoutParams.WRAP_CONTENT));
                 }
             } else {
                 // stacked CPU / line / GPU
                 cpuGpuRow.setOrientation(LinearLayout.VERTICAL);
                 cpuGpuRow.setGravity(Gravity.CENTER_HORIZONTAL);
 
-                if (showCpu) {
-                    cpuGpuRow.addView(cpuView, new LinearLayout.LayoutParams(
-                            slot, dpScaled(18)));
+                if (hasCpu) {
+                    cpuGpuRow.addView(
+                            makeMetricSlot(cpuView, cpuFreqView, showCpu, showCpuFreq),
+                            new LinearLayout.LayoutParams(slot, cpuStackItemH));
                 }
 
-                if (showCpu && showGpu) {
+                if (hasCpu && hasGpu) {
                     View line = new View(this);
                     line.setBackgroundColor(DIVIDER);
                     LinearLayout.LayoutParams lineParams =
@@ -1034,9 +1163,10 @@ public class FloatingFpsService extends Service {
                     cpuGpuRow.addView(line, lineParams);
                 }
 
-                if (showGpu) {
-                    cpuGpuRow.addView(gpuView, new LinearLayout.LayoutParams(
-                            slot, dpScaled(18)));
+                if (hasGpu) {
+                    cpuGpuRow.addView(
+                            makeMetricSlot(gpuView, gpuFreqView, showGpu, showGpuFreq),
+                            new LinearLayout.LayoutParams(slot, gpuStackItemH));
                 }
             }
         }

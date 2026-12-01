@@ -60,7 +60,9 @@ public class MainActivity extends Activity {
     IOnyxUserService shizukuService;
     SettingsContentBuilder settingsContentBuilder;
     android.widget.CheckBox overlayCpuBox;
+    android.widget.CheckBox overlayCpuFreqBox;
     android.widget.CheckBox overlayGpuBox;
+    android.widget.CheckBox overlayGpuFreqBox;
     boolean shizukuBindRequested = false;
 
     private static final String PREFS = "overlay_settings";
@@ -95,6 +97,7 @@ public class MainActivity extends Activity {
     TextView pinBannerText, pinBannerCancel;
     android.graphics.drawable.GradientDrawable pinBannerBg;
     LinearLayout recoveryBanner;
+    View sessionsNavBadge;
     TextView recoveryBannerText, recoveryBannerRecover, recoveryBannerDelete;
     final ArrayList<String> recoveryFiles = new ArrayList<>();
     private LinearLayout bottomNavigation;
@@ -302,11 +305,12 @@ public class MainActivity extends Activity {
         String owner = sessionState.getString(
                 "owner", FloatingFpsService.SESSION_OWNER_NONE);
         if (recording
-                && FloatingFpsService.SESSION_OWNER_OVERLAY.equals(owner)) {
+                && FloatingFpsService.SESSION_OWNER_OVERLAY.equals(owner)
+                && OverlaySessionRecorder.isRecordingInProcess()) {
             sessionController.restoreOverlaySession();
         } else if (recording) {
-            // An app-owned session cannot be resumed after its in-memory samples
-            // have been lost with the Activity process.
+            // Either an app-owned session or a dead overlay recording from a
+            // previous process cannot be resumed; reset back to Start Session.
             sessionState.edit()
                     .putBoolean("recording", false)
                     .putString("owner", FloatingFpsService.SESSION_OWNER_NONE)
@@ -1022,8 +1026,11 @@ public class MainActivity extends Activity {
     }
 
     private void updateRecoveryBanner() {
-        if (recoveryBanner == null) return;
         int count = recoveryFiles.size();
+        if (sessionsNavBadge != null) {
+            sessionsNavBadge.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
+        }
+        if (recoveryBanner == null) return;
         if (count == 0) {
             recoveryBanner.setVisibility(View.GONE);
             return;

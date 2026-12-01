@@ -176,7 +176,9 @@ final class MetricMask {
         // Battery temp and the thermal-status flame that sits beside it.
         if (p.getBoolean("show_temperature", true)) b |= BATTERY_TEMP | THERMAL;
         if (p.getBoolean("show_cpu", true)) b |= CPU_USAGE;
+        if (p.getBoolean("show_cpu_freq", true)) b |= CPU_FREQUENCY;
         if (p.getBoolean("show_gpu", true)) b |= GPU_USAGE;
+        if (p.getBoolean("show_gpu_freq", true)) b |= GPU_FREQUENCY;
         if (p.getBoolean("show_ram", true)) b |= RAM;
         return new MetricMask(b);
     }

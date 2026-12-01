@@ -488,7 +488,7 @@ final class SettingsContentBuilder {
         // ---- Collapsible groups ----
         final String[] overlayKeys = {
                 "show_fps", "show_temperature", "show_frame_time_graph",
-                "show_cpu", "show_gpu", "show_ram"};
+                "show_cpu", "show_cpu_freq", "show_gpu", "show_gpu_freq", "show_ram"};
 
         if (activity.overlaySettingsCard != null) {
             LinearLayout overlayCard = activity.overlaySettingsCard;
@@ -1043,7 +1043,9 @@ final class SettingsContentBuilder {
             setBoxAvailability(e.getValue(), profileMetricFor(e.getKey()));
         }
         setBoxAvailability(activity.overlayCpuBox, HardwarePathProfile.CPU_USAGE);
+        setBoxAvailability(activity.overlayCpuFreqBox, HardwarePathProfile.CPU_FREQUENCY);
         setBoxAvailability(activity.overlayGpuBox, HardwarePathProfile.GPU_LOAD);
+        setBoxAvailability(activity.overlayGpuFreqBox, HardwarePathProfile.GPU_FREQUENCY);
     }
 
     /**

@@ -33,7 +33,7 @@ public final class OverlayMetricsStore {
     private static final Object SAMPLE_LOCK = new Object();
     private static volatile boolean monitorVisible;
 
-    private final String[] lastPublished = new String[7];
+    private final String[] lastPublished = new String[9];
     private int lastThermalStatus = Integer.MIN_VALUE;
     private int lastCpuCoolingState = Integer.MIN_VALUE;
     private int lastCpuCoolingMaxState = Integer.MIN_VALUE;
@@ -58,7 +58,9 @@ public final class OverlayMetricsStore {
                 String.valueOf(ThermalCoolingReader.UNAVAILABLE),
                 String.valueOf(ThermalCoolingReader.UNAVAILABLE),
                 String.valueOf(ThermalCoolingReader.UNAVAILABLE),
-                ""
+                "",
+                "-- GHz",
+                "-- MHz"
         };
     }
 
@@ -117,6 +119,28 @@ public final class OverlayMetricsStore {
             int gpuCoolingState,
             int gpuCoolingMaxState
     ) {
+        publish(fps, fpsSource, temperatureC, averageFrameTimeMs,
+                cpu, null, gpuLoadPercent, -1, ramUsagePercent,
+                thermalStatus, cpuCoolingState, cpuCoolingMaxState,
+                gpuCoolingState, gpuCoolingMaxState);
+    }
+
+    public void publish(
+            double fps,
+            String fpsSource,
+            double temperatureC,
+            double averageFrameTimeMs,
+            double[] cpu,
+            double[] cpuFreqMHz,
+            double gpuLoadPercent,
+            double gpuFreqMHz,
+            double ramUsagePercent,
+            int thermalStatus,
+            int cpuCoolingState,
+            int cpuCoolingMaxState,
+            int gpuCoolingState,
+            int gpuCoolingMaxState
+    ) {
         double cpuTotal = 0;
         int cpuCount = 0;
 
@@ -131,6 +155,23 @@ public final class OverlayMetricsStore {
 
         double averageCpu = cpuCount > 0 ? cpuTotal / cpuCount : -1;
 
+        double maxCpuFreq = -1;
+        if (cpuFreqMHz != null) {
+            for (double value : cpuFreqMHz) {
+                if (Double.isFinite(value) && value > maxCpuFreq) {
+                    maxCpuFreq = value;
+                }
+            }
+        }
+        String cpuFreqText = maxCpuFreq <= 0 ? "-- GHz"
+                : (maxCpuFreq >= 1000.0
+                ? String.format(Locale.US, "%.2f GHz", maxCpuFreq / 1000.0)
+                : String.format(Locale.US, "%.0f MHz", maxCpuFreq));
+        String gpuFreqText = (!Double.isFinite(gpuFreqMHz) || gpuFreqMHz <= 0) ? "-- MHz"
+                : (gpuFreqMHz >= 1000.0
+                ? String.format(Locale.US, "%.2f GHz", gpuFreqMHz / 1000.0)
+                : String.format(Locale.US, "%.0f MHz", gpuFreqMHz));
+
         String[] values = {
                 fps < 0 ? "--" : String.valueOf(Math.round(fps)),
                 temperatureC < 0 ? "--°C"
@@ -143,7 +184,9 @@ public final class OverlayMetricsStore {
                         : String.format(Locale.US, "%.0f%%", gpuLoadPercent),
                 ramUsagePercent < 0 ? "--%"
                         : String.format(Locale.US, "%.0f%%", ramUsagePercent),
-                fpsSource == null ? "" : fpsSource
+                fpsSource == null ? "" : fpsSource,
+                cpuFreqText,
+                gpuFreqText
         };
 
         if (Arrays.equals(values, lastPublished)
@@ -172,7 +215,9 @@ public final class OverlayMetricsStore {
                 String.valueOf(cpuCoolingMaxState),
                 String.valueOf(gpuCoolingState),
                 String.valueOf(gpuCoolingMaxState),
-                values[6]
+                values[6],
+                values[7],
+                values[8]
         };
     }
 }

@@ -29,10 +29,30 @@ final class NavigationItemBuilder {
     
             icon.setImageResource(iconResources[tab]);
             icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-    
-            LinearLayout.LayoutParams iconParams =
-                    new LinearLayout.LayoutParams(activity.dp(24), activity.dp(24));
-            item.addView(icon, iconParams);
+
+            android.widget.FrameLayout iconHolder = new android.widget.FrameLayout(activity);
+            iconHolder.addView(icon, new android.widget.FrameLayout.LayoutParams(
+                    activity.dp(24), activity.dp(24), Gravity.CENTER));
+
+            if (tab == 1) {
+                View badge = new View(activity);
+                android.graphics.drawable.GradientDrawable dot =
+                        new android.graphics.drawable.GradientDrawable();
+                dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                dot.setColor(android.graphics.Color.rgb(245, 158, 11));
+                badge.setBackground(dot);
+                badge.setVisibility(View.GONE);
+                android.widget.FrameLayout.LayoutParams badgeParams =
+                        new android.widget.FrameLayout.LayoutParams(
+                                activity.dp(7), activity.dp(7),
+                                Gravity.TOP | Gravity.END);
+                badgeParams.rightMargin = activity.dp(1);
+                iconHolder.addView(badge, badgeParams);
+                activity.sessionsNavBadge = badge;
+            }
+
+            item.addView(iconHolder, new LinearLayout.LayoutParams(
+                    activity.dp(32), activity.dp(24)));
     
             TextView text = new TextView(activity);
             text.setText(label);

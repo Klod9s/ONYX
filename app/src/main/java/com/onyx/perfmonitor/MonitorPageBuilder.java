@@ -155,6 +155,15 @@ final class MonitorPageBuilder {
                         activity.getPrefs().edit().putBoolean("show_cpu", checked).apply());
                 activity.overlayCpuBox = showCpu;
                 activity.add(overlaySettings, showCpu, 0, 2);
+
+                CheckBox showCpuFreq = new CheckBox(activity);
+                showCpuFreq.setText("Show CPU frequency");
+                activity.styleCheckBox(showCpuFreq);
+                showCpuFreq.setChecked(activity.getPrefs().getBoolean("show_cpu_freq", true));
+                showCpuFreq.setOnCheckedChangeListener((button, checked) ->
+                        activity.getPrefs().edit().putBoolean("show_cpu_freq", checked).apply());
+                activity.overlayCpuFreqBox = showCpuFreq;
+                activity.add(overlaySettings, showCpuFreq, 0, 2);
         
                 CheckBox showGpu = new CheckBox(activity);
                 showGpu.setText("Show GPU load");
@@ -164,6 +173,15 @@ final class MonitorPageBuilder {
                         activity.getPrefs().edit().putBoolean("show_gpu", checked).apply());
                 activity.overlayGpuBox = showGpu;
                 activity.add(overlaySettings, showGpu, 0, 2);
+
+                CheckBox showGpuFreq = new CheckBox(activity);
+                showGpuFreq.setText("Show GPU frequency");
+                activity.styleCheckBox(showGpuFreq);
+                showGpuFreq.setChecked(activity.getPrefs().getBoolean("show_gpu_freq", true));
+                showGpuFreq.setOnCheckedChangeListener((button, checked) ->
+                        activity.getPrefs().edit().putBoolean("show_gpu_freq", checked).apply());
+                activity.overlayGpuFreqBox = showGpuFreq;
+                activity.add(overlaySettings, showGpuFreq, 0, 2);
 
                 CheckBox showRam = new CheckBox(activity);
                 showRam.setText("Show RAM usage");
