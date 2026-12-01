@@ -388,4 +388,144 @@ final class SessionFileManager {
             historyFile.delete();
         }
     }
+
+    /**
+     * Accept only ONYX-owned overlay recovery filenames inside filesDir.
+     */
+    static boolean isSafeRecoveryFilename(String filename) {
+        return filename != null
+                && filename.length() <= 96
+                && filename.matches("overlay_recovery_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{1,6})?\\.tmp");
+    }
+
+    private static File resolveRecoveryFile(File filesDir, String filename)
+            throws java.io.IOException {
+        if (filesDir == null || !isSafeRecoveryFilename(filename)) {
+            throw new java.io.IOException("Invalid recovery filename.");
+        }
+        File root = filesDir.getCanonicalFile();
+        File file = new File(root, filename).getCanonicalFile();
+        if (!root.equals(file.getParentFile())) {
+            throw new java.io.IOException("Invalid recovery path.");
+        }
+        return file;
+    }
+
+    static List<String> listRecoveryFileNames(File filesDir) {
+        List<String> names = new ArrayList<>();
+        if (filesDir == null) {
+            return names;
+        }
+        File[] files = filesDir.listFiles((dir, name) -> isSafeRecoveryFilename(name));
+        if (files != null) {
+            java.util.Arrays.sort(files,
+                    (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            for (File file : files) {
+                if (file.isFile()) {
+                    names.add(file.getName());
+                }
+            }
+        }
+        return names;
+    }
+
+    static boolean deleteRecoveryFile(File filesDir, String filename) {
+        try {
+            File file = resolveRecoveryFile(filesDir, filename);
+            return !file.exists() || file.delete();
+        } catch (java.io.IOException ignored) {
+            return false;
+        }
+    }
+
+    static boolean recoverSessionFile(File filesDir, String filename) {
+        return recoverSessionFile(
+                filesDir,
+                filename,
+                OverlaySessionRecorder.deviceName(),
+                android.os.Build.VERSION.RELEASE);
+    }
+
+    static boolean recoverSessionFile(
+            File filesDir,
+            String filename,
+            String device,
+            String androidRelease) {
+        File recoveryFile;
+        try {
+            recoveryFile = resolveRecoveryFile(filesDir, filename);
+        } catch (java.io.IOException ignored) {
+            return false;
+        }
+        if (!recoveryFile.isFile()) {
+            return false;
+        }
+
+        String stamp = extractRecoveryStamp(filename);
+        String baseName = "session_" + stamp;
+        long lastTimeMs = readLastRowTimeMs(recoveryFile);
+
+        String summary = lastTimeMs >= 0
+                ? String.format(java.util.Locale.US,
+                "Run time: %.1f minutes (recovered)\nBattery level: unavailable",
+                lastTimeMs / 60000.0)
+                : "Recovered from interrupted overlay recording";
+
+        String safeDevice = device != null && !device.isEmpty() ? device : "Unknown device";
+        String safeAndroid = androidRelease != null && !androidRelease.isEmpty()
+                ? androidRelease : "Unknown";
+
+        String meta = "SESSION INFO\nDevice,\"" +
+                safeDevice.replace("\"", "\"\"") + "\"\n" +
+                "Android," + safeAndroid + "\n" +
+                "Mode,RECOVERED\n" +
+                "Summary\n\"" + summary.replace("\"", "\"\"") +
+                "\"\n\nPERFORMANCE READINGS\n";
+
+        return OverlaySessionRecorder.finalizeRowsFile(
+                recoveryFile, filesDir, baseName, meta);
+    }
+
+    private static String extractRecoveryStamp(String filename) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2})")
+                .matcher(filename);
+        if (matcher.find()) {
+            return matcher.group(1);
+        }
+        return new java.text.SimpleDateFormat(
+                "yyyy-MM-dd_HH-mm-ss", java.util.Locale.US)
+                .format(new java.util.Date());
+    }
+
+    private static long readLastRowTimeMs(File recoveryFile) {
+        long lastTimeMs = -1L;
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(
+                        new java.io.FileInputStream(recoveryFile),
+                        java.nio.charset.StandardCharsets.UTF_8))) {
+            // Skip CSV header line.
+            reader.readLine();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isEmpty()) continue;
+                // Column 0 is MM:SS, column 1 is elapsed timeMs (both before quoted app name).
+                String[] prefix = line.split(",", 3);
+                if (prefix.length >= 2) {
+                    try {
+                        long parsed = Long.parseLong(prefix[1].trim());
+                        if (parsed >= 0) {
+                            lastTimeMs = parsed;
+                        }
+                    } catch (NumberFormatException ignored) {
+                        // Ignore truncated trailing lines from an abrupt kill.
+                    }
+                }
+            }
+        } catch (java.io.IOException ignored) {
+            return -1L;
+        }
+        return lastTimeMs;
+    }
 }
+

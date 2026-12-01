@@ -94,6 +94,9 @@ public class MainActivity extends Activity {
     LinearLayout pinBanner;
     TextView pinBannerText, pinBannerCancel;
     android.graphics.drawable.GradientDrawable pinBannerBg;
+    LinearLayout recoveryBanner;
+    TextView recoveryBannerText, recoveryBannerRecover, recoveryBannerDelete;
+    final ArrayList<String> recoveryFiles = new ArrayList<>();
     private LinearLayout bottomNavigation;
     int selectedTab = 0;
     TextView[] navLabels = new TextView[4];
@@ -994,6 +997,8 @@ public class MainActivity extends Activity {
         fileWorker.execute(() -> {
             java.util.List<SessionItem> items =
                     SessionFileManager.loadHistoryItems(this, folder, hidden);
+            java.util.List<String> pendingRecoveries =
+                    SessionFileManager.listRecoveryFileNames(folder);
 
             runOnUiThread(() -> {
                 if (generation != historyGeneration) return;
@@ -1005,11 +1010,91 @@ public class MainActivity extends Activity {
                 if (sessionsCount != null) {
                     sessionsCount.setText(items.size() + " SAVED");
                 }
+                recoveryFiles.clear();
+                recoveryFiles.addAll(pendingRecoveries);
+                updateRecoveryBanner();
                 boolean empty = items.isEmpty();
                 sessionsEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
                 sessionsList.setVisibility(empty ? View.GONE : View.VISIBLE);
             });
         });
+    }
+
+    private void updateRecoveryBanner() {
+        if (recoveryBanner == null) return;
+        int count = recoveryFiles.size();
+        if (count == 0) {
+            recoveryBanner.setVisibility(View.GONE);
+            return;
+        }
+        recoveryBannerText.setText(count == 1
+                ? "1 interrupted recording found"
+                : count + " interrupted recordings found");
+        recoveryBannerRecover.setText(count == 1 ? "Recover" : "Recover all");
+        recoveryBannerRecover.setEnabled(true);
+        recoveryBannerDelete.setEnabled(true);
+        recoveryBanner.setVisibility(View.VISIBLE);
+    }
+
+    void recoverPendingRecordings() {
+        if (recoveryFiles.isEmpty()) return;
+        final java.util.List<String> toRecover = new java.util.ArrayList<>(recoveryFiles);
+        if (recoveryBannerRecover != null) recoveryBannerRecover.setEnabled(false);
+        if (recoveryBannerDelete != null) recoveryBannerDelete.setEnabled(false);
+
+        fileWorker.execute(() -> {
+            File folder = getFilesDir();
+            int recovered = 0;
+            for (String name : toRecover) {
+                if (SessionFileManager.recoverSessionFile(folder, name)) {
+                    recovered++;
+                }
+            }
+            final int recoveredCount = recovered;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                loadHistory(true);
+                String msg = recoveredCount > 0
+                        ? (recoveredCount == 1
+                        ? "Recovered 1 session"
+                        : "Recovered " + recoveredCount + " sessions")
+                        : "Could not recover recording";
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    void confirmDeleteRecoveryRecordings() {
+        if (recoveryFiles.isEmpty()) return;
+        final java.util.List<String> toDelete = new java.util.ArrayList<>(recoveryFiles);
+        int count = toDelete.size();
+        showDarkDialog(
+                darkDialogBuilder()
+                        .setTitle(count == 1
+                                ? "Delete interrupted recording?"
+                                : "Delete " + count + " interrupted recordings?")
+                        .setMessage("Unrecovered data from the interrupted overlay session will be permanently removed.")
+                        .setNegativeButton("CANCEL", null)
+                        .setPositiveButton("DELETE", (dialog, which) -> {
+                            if (recoveryBannerRecover != null) recoveryBannerRecover.setEnabled(false);
+                            if (recoveryBannerDelete != null) recoveryBannerDelete.setEnabled(false);
+                            fileWorker.execute(() -> {
+                                File folder = getFilesDir();
+                                for (String name : toDelete) {
+                                    SessionFileManager.deleteRecoveryFile(folder, name);
+                                }
+                                runOnUiThread(() -> {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    loadHistory();
+                                    Toast.makeText(this,
+                                            count == 1
+                                                    ? "Interrupted recording deleted"
+                                                    : "Interrupted recordings deleted",
+                                            Toast.LENGTH_SHORT).show();
+                                });
+                            });
+                        }),
+                true);
     }
 
     void importSession() {

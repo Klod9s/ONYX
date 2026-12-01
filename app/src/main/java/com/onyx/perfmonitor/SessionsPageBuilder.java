@@ -90,6 +90,50 @@ final class SessionsPageBuilder {
         bannerParams.bottomMargin = activity.dp(12);
         page.addView(activity.pinBanner, bannerParams);
 
+        // Interrupted overlay recording recovery banner
+        activity.recoveryBanner = new LinearLayout(activity);
+        activity.recoveryBanner.setOrientation(LinearLayout.HORIZONTAL);
+        activity.recoveryBanner.setGravity(Gravity.CENTER_VERTICAL);
+        activity.recoveryBanner.setPadding(
+                activity.dp(12), activity.dp(8), activity.dp(6), activity.dp(8));
+        activity.recoveryBanner.setVisibility(View.GONE);
+
+        android.graphics.drawable.GradientDrawable recoveryBg =
+                new android.graphics.drawable.GradientDrawable();
+        recoveryBg.setColor(Color.argb(30, 245, 158, 11));
+        recoveryBg.setCornerRadius(activity.dp(10));
+        recoveryBg.setStroke(activity.dp(1), Color.argb(110, 245, 158, 11));
+        activity.recoveryBanner.setBackground(recoveryBg);
+
+        activity.recoveryBannerText = activity.text(
+                "", 12, true, Color.rgb(252, 211, 77));
+        activity.recoveryBanner.addView(
+                activity.recoveryBannerText,
+                new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        activity.recoveryBannerRecover = activity.text(
+                "Recover", 12, true, Color.WHITE);
+        activity.recoveryBannerRecover.setPadding(
+                activity.dp(10), activity.dp(6), activity.dp(10), activity.dp(6));
+        activity.recoveryBannerRecover.setOnClickListener(
+                v -> activity.recoverPendingRecordings());
+        activity.recoveryBanner.addView(activity.recoveryBannerRecover);
+
+        activity.recoveryBannerDelete = activity.text(
+                "Delete", 12, true, Color.rgb(240, 104, 122));
+        activity.recoveryBannerDelete.setPadding(
+                activity.dp(8), activity.dp(6), activity.dp(10), activity.dp(6));
+        activity.recoveryBannerDelete.setOnClickListener(
+                v -> activity.confirmDeleteRecoveryRecordings());
+        activity.recoveryBanner.addView(activity.recoveryBannerDelete);
+
+        LinearLayout.LayoutParams recoveryParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        recoveryParams.bottomMargin = activity.dp(12);
+        page.addView(activity.recoveryBanner, recoveryParams);
+
         // Empty-state card
         activity.sessionsEmpty = activity.text(
                 "No saved sessions yet.\nStart a session on the Monitor tab and it will show up here.",

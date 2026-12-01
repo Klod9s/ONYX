@@ -266,6 +266,30 @@ public class AnalysisContentBuilder {
             infoCard.addView(sourceLine);
         }
 
+        if (d.frameCaptureGapCount > 0) {
+            TextView gapBadge = new TextView(context);
+            gapBadge.setText(d.frameCaptureGapCount == 1
+                    ? "1 FRAME CAPTURE GAP · some frame intervals were missed"
+                    : d.frameCaptureGapCount + " FRAME CAPTURE GAPS · some frame intervals were missed");
+            gapBadge.setTextSize(10);
+            gapBadge.setTypeface(null, android.graphics.Typeface.BOLD);
+            gapBadge.setTextColor(Color.rgb(252, 211, 77));
+            gapBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
+
+            android.graphics.drawable.GradientDrawable gapBg =
+                    new android.graphics.drawable.GradientDrawable();
+            gapBg.setColor(Color.argb(30, 245, 158, 11));
+            gapBg.setCornerRadius(dp(6));
+            gapBg.setStroke(dp(1), Color.argb(110, 245, 158, 11));
+            gapBadge.setBackground(gapBg);
+
+            LinearLayout.LayoutParams gapParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            gapParams.topMargin = dp(6);
+            infoCard.addView(gapBadge, gapParams);
+        }
+
         TextView fileLine = new TextView(context);
         fileLine.setText(d.fileName);
         fileLine.setTextSize(10);
@@ -680,6 +704,14 @@ public class AnalysisContentBuilder {
                                 + "This session has ")
                         .append(frameSummary.validIntervalCount).append(".");
             }
+        }
+        if (d.frameCaptureGapCount > 0) {
+            infoMessage.append("\n\n")
+                    .append(d.frameCaptureGapCount)
+                    .append(d.frameCaptureGapCount == 1
+                            ? " frame capture gap was detected during recording. "
+                            : " frame capture gaps were detected during recording. ")
+                    .append("Some frame timestamps were dropped before analysis.");
         }
 
         LinearLayout headingRow = new LinearLayout(context);

@@ -325,7 +325,7 @@ final class OverlaySessionRecorder {
         return row.append('\n').toString();
     }
 
-    private String deviceName() {
+    static String deviceName() {
         String soc = "";
         if (Build.VERSION.SDK_INT >= 31
                 && !"unknown".equalsIgnoreCase(Build.SOC_MODEL)) {

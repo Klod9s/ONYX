@@ -537,4 +537,80 @@ public class SessionFileManagerTest {
         assertFalse(SessionFileManager.isSafeSessionFilename(""));
         assertFalse(SessionFileManager.isSafeSessionFilename(null));
     }
+
+    @Test
+    public void acceptsOnlySafeRecoveryFilenames() {
+        assertTrue(SessionFileManager.isSafeRecoveryFilename(
+                "overlay_recovery_2026-11-27_01-02-03.tmp"));
+        assertTrue(SessionFileManager.isSafeRecoveryFilename(
+                "overlay_recovery_2026-11-27_01-02-03-2.tmp"));
+
+        assertFalse(SessionFileManager.isSafeRecoveryFilename(
+                "../overlay_recovery_2026-11-27_01-02-03.tmp"));
+        assertFalse(SessionFileManager.isSafeRecoveryFilename(
+                "overlay_session_rows.tmp"));
+        assertFalse(SessionFileManager.isSafeRecoveryFilename(
+                "session_2026-11-27_01-02-03.csv"));
+        assertFalse(SessionFileManager.isSafeRecoveryFilename(null));
+    }
+
+    @Test
+    public void listsRecoveryFilesNewestFirstAndIgnoresOtherFiles() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        File older = new File(folder, "overlay_recovery_2026-11-26_01-02-03.tmp");
+        File newer = new File(folder, "overlay_recovery_2026-11-27_01-02-03.tmp");
+        File active = new File(folder, "overlay_session_rows.tmp");
+        File saved = new File(folder, "session_2026-11-27_01-02-03.csv");
+        assertTrue(older.createNewFile());
+        assertTrue(newer.createNewFile());
+        assertTrue(active.createNewFile());
+        assertTrue(saved.createNewFile());
+        assertTrue(older.setLastModified(1000L));
+        assertTrue(newer.setLastModified(3000L));
+
+        List<String> names = SessionFileManager.listRecoveryFileNames(folder);
+
+        assertEquals(2, names.size());
+        assertEquals(newer.getName(), names.get(0));
+        assertEquals(older.getName(), names.get(1));
+    }
+
+    @Test
+    public void recoverSessionFileFinalizesIntoValidCsvAndRemovesTmp() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String recoveryName = "overlay_recovery_2026-11-27_01-02-03.tmp";
+        File recovery = new File(folder, recoveryName);
+        try (FileWriter writer = new FileWriter(recovery)) {
+            writer.write(SessionCsvFormatter.headerLine());
+            writer.write("00:01,1000,\"Test App\",60.0,1000,4.000,4.00,80,35.0\n");
+            writer.write("00:02,2000,\"Test App\",59.5,1050,3.990,4.19,80,35.2\n");
+        }
+
+        boolean ok = SessionFileManager.recoverSessionFile(
+                folder, recoveryName, "Test Phone", "16");
+
+        assertTrue(ok);
+        assertFalse(recovery.exists());
+        File finalized = new File(folder, "session_2026-11-27_01-02-03.csv");
+        assertTrue(finalized.isFile());
+        SessionData loaded = SessionData.load(finalized);
+        assertTrue(loaded != null);
+        assertEquals("Test Phone", loaded.deviceLabel());
+    }
+
+    @Test
+    public void deleteRecoveryFileRemovesOnlySafeRecoveryFile() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String recoveryName = "overlay_recovery_2026-11-27_01-02-03.tmp";
+        File recovery = new File(folder, recoveryName);
+        File saved = new File(folder, "session_2026-11-27_01-02-03.csv");
+        assertTrue(recovery.createNewFile());
+        assertTrue(saved.createNewFile());
+
+        assertTrue(SessionFileManager.deleteRecoveryFile(folder, recoveryName));
+        assertFalse(recovery.exists());
+        assertFalse(SessionFileManager.deleteRecoveryFile(folder, saved.getName()));
+        assertTrue(saved.exists());
+    }
+
 }
