@@ -28,8 +28,14 @@ final class OverlaySessionRecorder {
     private int cachedStartBattery = -1;
     private int cachedEndBattery = -1;
     private String cachedMode = "";
+    private static volatile boolean activeInProcess = false;
+
     private BufferedOutputStream rowStream;
     private int unflushedRows = 0;
+
+    static boolean isRecordingInProcess() {
+        return activeInProcess;
+    }
 
     OverlaySessionRecorder(Context context) {
         this.context = context.getApplicationContext();
@@ -63,8 +69,10 @@ final class OverlaySessionRecorder {
             cachedStartBattery = -1;
             cachedEndBattery = -1;
             cachedMode = "ANDROID";
+            activeInProcess = true;
             return true;
         } catch (Exception ignored) {
+            activeInProcess = false;
             closeRowStream();
             prefs.edit().putBoolean("recording", false).apply();
             return false;
@@ -94,8 +102,10 @@ final class OverlaySessionRecorder {
         if (rows.length() <= HEADER.getBytes(StandardCharsets.UTF_8).length) {
             return rows.delete();
         }
+        long stampMs = rows.lastModified() > 0
+                ? rows.lastModified() : System.currentTimeMillis();
         String stamp = new SimpleDateFormat(
-                "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
+                "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date(stampMs));
         File backup = new File(filesDir, "overlay_recovery_" + stamp + ".tmp");
         int suffix = 1;
         while (backup.exists() && suffix < 1000) {
@@ -176,6 +186,7 @@ final class OverlaySessionRecorder {
     }
 
     synchronized boolean finishInto(File filesDir) {
+        activeInProcess = false;
         closeRowStream();
         prefs.edit().putBoolean("recording", false).apply();
         long startWall = prefs.getLong("start_wall_ms",
@@ -223,6 +234,15 @@ final class OverlaySessionRecorder {
     }
 
     static boolean finalizeRowsFile(File rows, File filesDir, String baseName, String meta) {
+        return finalizeRowsFile(rows, filesDir, baseName, meta, false);
+    }
+
+    static boolean finalizeRowsFile(
+            File rows,
+            File filesDir,
+            String baseName,
+            String meta,
+            boolean validateBeforeDelete) {
         File destination = null;
         File staging = null;
         try {
@@ -257,6 +277,10 @@ final class OverlaySessionRecorder {
                 throw new java.io.IOException("Could not finalize session file.");
             }
             staging = null;
+            if (validateBeforeDelete && SessionData.load(destination) == null) {
+                destination.delete();
+                return false;
+            }
             rows.delete();
             return true;
         } catch (Exception ignored) {

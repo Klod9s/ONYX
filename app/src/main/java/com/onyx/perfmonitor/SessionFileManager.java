@@ -411,6 +411,21 @@ final class SessionFileManager {
         return file;
     }
 
+    /**
+     * Moves an orphaned overlay_session_rows.tmp into overlay_recovery_*.tmp
+     * when no overlay recording is actively running in this process.
+     */
+    static boolean preserveOrphanedOverlayRows(File filesDir, boolean recordingInProcess) {
+        if (filesDir == null || recordingInProcess) {
+            return false;
+        }
+        File rows = new File(filesDir, "overlay_session_rows.tmp");
+        if (!rows.isFile()) {
+            return false;
+        }
+        return OverlaySessionRecorder.preserveUnfinishedRows(rows, filesDir);
+    }
+
     static List<String> listRecoveryFileNames(File filesDir) {
         List<String> names = new ArrayList<>();
         if (filesDir == null) {
@@ -483,7 +498,7 @@ final class SessionFileManager {
                 "\"\n\nPERFORMANCE READINGS\n";
 
         return OverlaySessionRecorder.finalizeRowsFile(
-                recoveryFile, filesDir, baseName, meta);
+                recoveryFile, filesDir, baseName, meta, true);
     }
 
     private static String extractRecoveryStamp(String filename) {

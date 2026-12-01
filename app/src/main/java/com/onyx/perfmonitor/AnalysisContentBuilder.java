@@ -61,7 +61,7 @@ public class AnalysisContentBuilder {
             double onePercentLow = FramePercentileCalculator.averageLowFps(
                     d.frameIntervalsMs, 0.01);
             double worstOnePercentLow = FramePercentileCalculator.worstWindowedLowFps(
-                    d.frameIntervalsMs, 0.01, 1000);
+                    d.frameIntervalsMs, 0.01, 1000, d.frameCaptureGapIndices);
             double fpsStability = computeFpsStability(d.fps);
             return new PrecomputedSummary(
                     frameSummary, onePercentLow, worstOnePercentLow, fpsStability);

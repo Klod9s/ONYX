@@ -613,4 +613,41 @@ public class SessionFileManagerTest {
         assertTrue(saved.exists());
     }
 
+    @Test
+    public void preserveOrphanedOverlayRowsMovesFileOnlyWhenNotRecording() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        File rows = new File(folder, "overlay_session_rows.tmp");
+        try (FileWriter writer = new FileWriter(rows)) {
+            writer.write(SessionCsvFormatter.headerLine());
+            writer.write("00:01,1000,\"Test App\",60.0,1000,4.000,4.00,80,35.0\n");
+        }
+
+        // Must never touch the file while a recording is active.
+        assertFalse(SessionFileManager.preserveOrphanedOverlayRows(folder, true));
+        assertTrue(rows.isFile());
+        assertTrue(SessionFileManager.listRecoveryFileNames(folder).isEmpty());
+
+        // When no recording is active, move it into overlay_recovery_*.tmp.
+        assertTrue(SessionFileManager.preserveOrphanedOverlayRows(folder, false));
+        assertFalse(rows.exists());
+        assertEquals(1, SessionFileManager.listRecoveryFileNames(folder).size());
+    }
+
+    @Test
+    public void recoverSessionFileRejectsMalformedTmpAndPreservesOriginal() throws Exception {
+        File folder = temporaryFolder.getRoot();
+        String recoveryName = "overlay_recovery_2026-11-27_01-02-03.tmp";
+        File recovery = new File(folder, recoveryName);
+        try (FileWriter writer = new FileWriter(recovery)) {
+            writer.write("not a valid csv header or data\n");
+        }
+
+        boolean ok = SessionFileManager.recoverSessionFile(
+                folder, recoveryName, "Test Phone", "16");
+
+        assertFalse(ok);
+        assertTrue(recovery.isFile());
+        assertFalse(new File(folder, "session_2026-11-27_01-02-03.csv").exists());
+    }
+
 }

@@ -1615,39 +1615,44 @@ public class FloatingFpsService extends Service {
                 .apply();
 
         try {
-            if (serviceDestroyed) return;
-            if (start) {
-                // Match the dashboard path: CPU load must only be computed
-                // from samples taken inside the session, so discard any
-                // baseline carried over from before record was pressed.
-                monitoringEngine.resetCpuBaseline();
-                boolean started = sessionRecorder != null && sessionRecorder.start();
-                if (!started || !sessionRecorder.isRecording()) {
-                    sessionPrefs.edit()
-                            .putBoolean("recording", false)
-                            .putString("owner", SESSION_OWNER_NONE)
-                            .apply();
-                    handler.post(() -> Toast.makeText(
-                            getApplicationContext(),
-                            "Could not start recording. Previous temporary data was preserved.",
-                            Toast.LENGTH_LONG).show());
-                } else if (SessionDataPreferences.framePacingEnabled(this)) {
-                    monitoringEngine.beginFrameCapture();
-                }
-            } else {
-                monitoringEngine.endFrameCapture();
-                if (sessionRecorder != null) {
-                    boolean saved = sessionRecorder.finish();
-                    if (!saved && sessionRecorder.hasUnfinishedRows()) {
-                        handler.post(() -> Toast.makeText(
-                                getApplicationContext(),
-                                "Could not save session. Temporary data was preserved.",
-                                Toast.LENGTH_LONG).show());
+            samplingExecutor.execute(() -> {
+                if (serviceDestroyed) return;
+                if (start) {
+                    // Match the dashboard path: CPU load must only be computed
+                    // from samples taken inside the session, so discard any
+                    // baseline carried over from before record was pressed.
+                    monitoringEngine.resetCpuBaseline();
+                    boolean started = sessionRecorder != null && sessionRecorder.start();
+                    if (!started || !sessionRecorder.isRecording()) {
+                        sessionPrefs.edit()
+                                .putBoolean("recording", false)
+                                .putString("owner", SESSION_OWNER_NONE)
+                                .apply();
+                        handler.post(() -> {
+                            Toast.makeText(
+                                    getApplicationContext(),
+                                    "Could not start recording. Previous temporary data was preserved.",
+                                    Toast.LENGTH_LONG).show();
+                            if (attached) updater.run();
+                        });
+                    } else if (SessionDataPreferences.framePacingEnabled(this)) {
+                        monitoringEngine.beginFrameCapture();
+                    }
+                } else {
+                    monitoringEngine.endFrameCapture();
+                    if (sessionRecorder != null) {
+                        boolean saved = sessionRecorder.finish();
+                        if (!saved && sessionRecorder.hasUnfinishedRows()) {
+                            handler.post(() -> Toast.makeText(
+                                    getApplicationContext(),
+                                    "Could not save session. Temporary data was preserved.",
+                                    Toast.LENGTH_LONG).show());
+                        }
                     }
                 }
-            }
 
-            sendRecordingStateChanged();
+                sendRecordingStateChanged();
+            });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
             // The service is shutting down; no further recording work can run.
         }

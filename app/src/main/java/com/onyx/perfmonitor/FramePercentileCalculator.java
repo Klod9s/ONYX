@@ -21,6 +21,15 @@ final class FramePercentileCalculator {
      */
     static double worstWindowedLowFps(
             List<Double> frameIntervalsMs, double percentile, int windowFrameCount) {
+        return worstWindowedLowFps(
+                frameIntervalsMs, percentile, windowFrameCount, Collections.<Integer>emptySet());
+    }
+
+    static double worstWindowedLowFps(
+            List<Double> frameIntervalsMs,
+            double percentile,
+            int windowFrameCount,
+            java.util.Set<Integer> captureGapIndices) {
         if (frameIntervalsMs == null || frameIntervalsMs.isEmpty()
                 || windowFrameCount < MIN_PERCENTILE_FRAME_COUNT
                 || !Double.isFinite(percentile)
@@ -28,11 +37,17 @@ final class FramePercentileCalculator {
             return -1;
         }
 
-        // A recording gap separates two real gameplay periods. Never join
-        // intervals from either side of a gap into one synthetic window.
+        // A recording gap or frame capture gap separates two continuous periods.
+        // Never join intervals from either side of a gap into one synthetic window.
         List<List<Double>> segments = new ArrayList<>();
         List<Double> current = new ArrayList<>();
-        for (Double interval : frameIntervalsMs) {
+        for (int i = 0; i < frameIntervalsMs.size(); i++) {
+            if (captureGapIndices != null && captureGapIndices.contains(i)
+                    && !current.isEmpty()) {
+                segments.add(current);
+                current = new ArrayList<>();
+            }
+            Double interval = frameIntervalsMs.get(i);
             if (interval == null || !Double.isFinite(interval)
                     || interval <= 0) {
                 continue;

@@ -222,15 +222,18 @@ final class MonitoringEngine {
             droppedGaps += batchDroppedGaps;
             if (batch == null || batch.isEmpty()) return;
 
+            boolean hadIntervals = !intervals.isEmpty();
             intervals.addAll(batch);
             if (intervals.size() > 20000) {
                 intervals.subList(0, intervals.size() - 20000).clear();
                 droppedGaps++;
             }
-            if (batchRefreshMs > 0) {
-                if (refreshPeriodMs <= 0) {
+            boolean hasValidRefresh = Double.isFinite(batchRefreshMs) && batchRefreshMs > 0;
+            if (hasValidRefresh) {
+                if (!hadIntervals) {
                     refreshPeriodMs = batchRefreshMs;
-                } else if (Math.abs(refreshPeriodMs - batchRefreshMs) > 0.05) {
+                } else if (refreshPeriodMs <= 0
+                        || Math.abs(refreshPeriodMs - batchRefreshMs) > 0.05) {
                     mixedRefreshPeriods = true;
                 }
             } else if (refreshPeriodMs > 0) {

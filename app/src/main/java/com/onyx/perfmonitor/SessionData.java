@@ -54,6 +54,9 @@ public class SessionData {
 
     /** Number of SurfaceFlinger buffer/queue gaps where frame intervals were lost. */
     public int frameCaptureGapCount = 0;
+    /** Indices in frameIntervalsMs where a capture gap broke frame continuity. */
+    public final java.util.Set<Integer> frameCaptureGapIndices = new java.util.HashSet<>();
+
     public final List<Double> frameIntervalRefreshPeriodsMs = new ArrayList<>();
     public final List<Double> ramUsage = new ArrayList<>();
     public final List<Double> cpuTemperature = new ArrayList<>();
@@ -323,6 +326,15 @@ public class SessionData {
         averageFrameTime.add(number(columns, 27 + offset));
         frameTimeStdDev.add(number(columns, 28 + offset));
         stutterCount.add(number(columns, 29 + offset));
+        if (frameCaptureGapsColumn >= 0) {
+            double gaps = number(columns, frameCaptureGapsColumn);
+            if (gaps > 0) {
+                frameCaptureGapCount += (int) Math.round(gaps);
+                if (!frameIntervalsMs.isEmpty()) {
+                    frameCaptureGapIndices.add(frameIntervalsMs.size());
+                }
+            }
+        }
         if (columns.size() > 31 + offset) {
             double refreshPeriod = frameRefreshPeriodColumn >= 0
                     ? number(columns, frameRefreshPeriodColumn) : -1;
@@ -333,10 +345,6 @@ public class SessionData {
         gpuTemperature.add(number(columns, 34 + offset));
         thermalStatus.add(number(columns, 35 + offset));
         coolingDeviceActive.add(number(columns, 36 + offset));
-        if (frameCaptureGapsColumn >= 0) {
-            double gaps = number(columns, frameCaptureGapsColumn);
-            if (gaps > 0) frameCaptureGapCount += (int) Math.round(gaps);
-        }
     }
 
     private void addFrameIntervals(String encoded, double refreshPeriodMs) {
