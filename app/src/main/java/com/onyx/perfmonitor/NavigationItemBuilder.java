@@ -46,13 +46,12 @@ final class NavigationItemBuilder {
                         new android.widget.FrameLayout.LayoutParams(
                                 activity.dp(7), activity.dp(7),
                                 Gravity.TOP | Gravity.END);
-                badgeParams.rightMargin = activity.dp(1);
                 iconHolder.addView(badge, badgeParams);
                 activity.sessionsNavBadge = badge;
             }
 
             item.addView(iconHolder, new LinearLayout.LayoutParams(
-                    activity.dp(32), activity.dp(24)));
+                    activity.dp(40), activity.dp(24)));
     
             TextView text = new TextView(activity);
             text.setText(label);

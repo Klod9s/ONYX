@@ -1174,26 +1174,20 @@ public class AnalysisContentBuilder {
                                 new LinearLayout.LayoutParams(0, dp(36), 1f));
                     }
 
-                    LinearLayout minMax = new LinearLayout(context);
-                    minMax.setOrientation(LinearLayout.VERTICAL);
-                    minMax.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-                    minMax.setPadding(dp(3), 0, 0, 0);
-
-                    TextView minValue = new TextView(context);
-                    minValue.setTextSize(8);
-                    minValue.setTextColor(muted);
-
-                    TextView maxValue = new TextView(context);
-                    maxValue.setTextSize(8);
-                    maxValue.setTextColor(muted);
-
-                    minMax.addView(minValue);
-                    minMax.addView(maxValue);
-
-                    statsRow.addView(minMax);
-                    coreCard.addView(statsRow);
-
                     if (title.equals("CPU CORE LOAD")) {
+                        LinearLayout minMax = new LinearLayout(context);
+                        minMax.setOrientation(LinearLayout.VERTICAL);
+                        minMax.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+                        minMax.setPadding(dp(3), 0, 0, 0);
+
+                        TextView minValue = new TextView(context);
+                        minValue.setTextSize(8);
+                        minValue.setTextColor(muted);
+
+                        TextView maxValue = new TextView(context);
+                        maxValue.setTextSize(8);
+                        maxValue.setTextColor(muted);
+
                         if (count > 0) {
                             double average = total / count;
 
@@ -1211,17 +1205,74 @@ public class AnalysisContentBuilder {
                             maxValue.setText("MAX --");
                             bar.setProgress(0);
                         }
+
+                        minMax.addView(minValue);
+                        minMax.addView(maxValue);
+
+                        statsRow.addView(minMax);
                     } else {
+                        LinearLayout minMax = new LinearLayout(context);
+                        minMax.setOrientation(LinearLayout.HORIZONTAL);
+                        minMax.setGravity(Gravity.CENTER_VERTICAL);
+                        minMax.setPadding(dp(3), 0, 0, 0);
+
+                        LinearLayout labelCol = new LinearLayout(context);
+                        labelCol.setOrientation(LinearLayout.VERTICAL);
+                        labelCol.setGravity(Gravity.START);
+
+                        TextView minLabel = new TextView(context);
+                        minLabel.setText("MIN");
+                        minLabel.setTextSize(8);
+                        minLabel.setTextColor(muted);
+
+                        TextView maxLabel = new TextView(context);
+                        maxLabel.setText("MAX");
+                        maxLabel.setTextSize(8);
+                        maxLabel.setTextColor(muted);
+
+                        labelCol.addView(minLabel);
+                        labelCol.addView(maxLabel);
+
+                        LinearLayout valueCol = new LinearLayout(context);
+                        valueCol.setOrientation(LinearLayout.VERTICAL);
+                        valueCol.setGravity(Gravity.START);
+
+                        TextView minValue = new TextView(context);
+                        minValue.setTextSize(8);
+                        minValue.setTextColor(muted);
+                        minValue.setSingleLine(true);
+
+                        TextView maxValue = new TextView(context);
+                        maxValue.setTextSize(8);
+                        maxValue.setTextColor(muted);
+                        maxValue.setSingleLine(true);
+
                         if (count > 0) {
-                            minValue.setText(String.format(
-                                    Locale.US, "MIN %.1f MHz", min));
-                            maxValue.setText(String.format(
-                                    Locale.US, "MAX %.1f MHz", max));
+                            minValue.setText(String.format(Locale.US, "%.1f MHz", min));
+                            maxValue.setText(String.format(Locale.US, "%.1f MHz", max));
                         } else {
-                            minValue.setText("MIN --");
-                            maxValue.setText("MAX --");
+                            minValue.setText("--");
+                            maxValue.setText("--");
                         }
+
+                        valueCol.addView(minValue);
+                        valueCol.addView(maxValue);
+
+                        int valueColW = (int) Math.ceil(
+                                minValue.getPaint().measureText("9999.9 MHz")) + dp(2);
+
+                        LinearLayout.LayoutParams labelParams =
+                                new LinearLayout.LayoutParams(
+                                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                        labelParams.rightMargin = dp(4);
+                        minMax.addView(labelCol, labelParams);
+                        minMax.addView(valueCol, new LinearLayout.LayoutParams(
+                                valueColW, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+                        statsRow.addView(minMax);
                     }
+                    coreCard.addView(statsRow);
 
                     LinearLayout.LayoutParams cardParams =
                             new LinearLayout.LayoutParams(
@@ -1268,7 +1319,11 @@ public class AnalysisContentBuilder {
                 }
 
                 boolean minMaxOnly = title.equals("CPU TEMPERATURE")
-                        || title.equals("GPU TEMPERATURE");
+                        || title.equals("GPU TEMPERATURE")
+                        || title.equals("GPU FREQUENCY")
+                        || title.equals("BATTERY TEMPERATURE")
+                        || title.equals("BATTERY VOLTAGE")
+                        || title.equals("BATTERY LEVEL");
                 String[] statLabels = minMaxOnly
                         ? new String[]{"MIN", "MAX"}
                         : new String[]{"AVG", "MIN", "MAX"};
@@ -1289,9 +1344,8 @@ public class AnalysisContentBuilder {
                         : new String[]{"--", "--", "--"});
 
                 if (title.equals("GPU FREQUENCY") && count > 0) {
-                    statValues[1] = String.format(Locale.US, "%.1f %s", min, unit);
-                    statValues[2] = String.format(Locale.US, "%.1f %s", max, unit);
-                    statValues[0] = String.format(Locale.US, "%.1f %s", total / count, unit);
+                    statValues[0] = String.format(Locale.US, "%.1f %s", min, unit);
+                    statValues[1] = String.format(Locale.US, "%.1f %s", max, unit);
                 }
 
                 if (series.size() > 1) {
@@ -1840,9 +1894,29 @@ public class AnalysisContentBuilder {
             paint.setTextSize(9f * getResources().getDisplayMetrics().scaledDensity);
             paint.setColor(Color.rgb(145, 160, 180));
 
-            canvas.drawText(startTimeStr, chartLeft, chartBottom + 29f, paint);
+            float labelY = chartBottom + 29f;
+            float startWidth = paint.measureText(startTimeStr);
             float endWidth = paint.measureText(endTimeStr);
-            canvas.drawText(endTimeStr, chartRight - endWidth, chartBottom + 29f, paint);
+            float endLeft = chartRight - endWidth;
+
+            canvas.drawText(startTimeStr, chartLeft, labelY, paint);
+            canvas.drawText(endTimeStr, endLeft, labelY, paint);
+
+            if (timeRange >= 4.0) {
+                float minGap = dp(6);
+                float lastRight = chartLeft + startWidth;
+                float span = chartRight - chartLeft;
+                for (int i = 1; i <= 3; i++) {
+                    double frac = i / 4.0;
+                    String label = formatTime(startTime + timeRange * frac);
+                    float wLabel = paint.measureText(label);
+                    float x = chartLeft + span * (float) frac - (wLabel / 2f);
+                    if (x >= lastRight + minGap && x + wLabel + minGap <= endLeft) {
+                        canvas.drawText(label, x, labelY, paint);
+                        lastRight = x + wLabel;
+                    }
+                }
+            }
         }
 
         @Override
