@@ -205,26 +205,6 @@ public class SessionAnalysisActivity extends Activity {
                 });
     }
 
-    private void rebuildAnalysisContent() {
-        if (analysisScroll == null || analysisScroll.getChildCount() == 0 || currentData == null) {
-            return;
-        }
-        int oldMax = Math.max(1, analysisScroll.getChildAt(0).getHeight() - analysisScroll.getHeight());
-        float scrollRatio = analysisScroll.getScrollY() / (float) oldMax;
-
-        analysisScroll.removeAllViews();
-        analysisScroll.addView(new AnalysisContentBuilder(this, currentData)
-                .showHeader(false)
-                .precomputedSummary(currentSummary)
-                .build());
-
-        analysisScroll.post(() -> {
-            if (analysisScroll.getChildCount() == 0) return;
-            int newMax = Math.max(0, analysisScroll.getChildAt(0).getHeight() - analysisScroll.getHeight());
-            analysisScroll.scrollTo(0, Math.round(scrollRatio * newMax));
-        });
-    }
-
     private void requestImageExport() {
         String timestamp = new SimpleDateFormat(
                 "yyyyMMdd_HHmmss", Locale.US).format(new Date());

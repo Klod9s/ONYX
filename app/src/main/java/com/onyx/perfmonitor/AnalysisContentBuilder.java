@@ -251,36 +251,6 @@ public class AnalysisContentBuilder {
         }
     }
 
-    static int scaledChartHeightPx(Context context, int baseHeightDp, int zoomPercent) {
-        int clamped = Math.max(MIN_CHART_ZOOM, Math.min(MAX_CHART_ZOOM, zoomPercent));
-        float heightDp = baseHeightDp * (clamped / 100f);
-        return (int) (heightDp * context.getResources().getDisplayMetrics().density + 0.5f);
-    }
-
-    /** Resizes every ChartView inside root without rebuilding the layout. */
-    static void applyChartZoom(View root, int baseHeightDp, int zoomPercent) {
-        if (root == null) return;
-        int heightPx = scaledChartHeightPx(root.getContext(), baseHeightDp, zoomPercent);
-        applyChartHeightRecursive(root, heightPx);
-    }
-
-    private static void applyChartHeightRecursive(View view, int heightPx) {
-        if (view instanceof ChartView) {
-            android.view.ViewGroup.LayoutParams lp = view.getLayoutParams();
-            if (lp != null && lp.height != heightPx) {
-                lp.height = heightPx;
-                view.setLayoutParams(lp);
-            }
-            return;
-        }
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                applyChartHeightRecursive(group.getChildAt(i), heightPx);
-            }
-        }
-    }
-
     // ---------- Helpers ----------
 
     private int dp(float value) {

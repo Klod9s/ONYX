@@ -317,28 +317,6 @@ public class SessionCompareActivity extends Activity {
         return pane;
     }
 
-    private void rebuildPaneScroll(ScrollView scroll, SessionData d,
-                                   AnalysisContentBuilder.PrecomputedSummary summary) {
-        if (scroll == null || scroll.getChildCount() == 0 || d == null) return;
-        int oldMax = Math.max(1, scroll.getChildAt(0).getHeight() - scroll.getHeight());
-        float scrollRatio = scroll.getScrollY() / (float) oldMax;
-
-        scroll.removeAllViews();
-        scroll.addView(new AnalysisContentBuilder(this, d)
-                .showHeader(false)
-                .chartHeightDp(160)
-                .precomputedSummary(summary)
-                .build());
-
-        scroll.post(() -> {
-            if (scroll.getChildCount() == 0) return;
-            int newMax = Math.max(0, scroll.getChildAt(0).getHeight() - scroll.getHeight());
-            syncing = true;
-            scroll.scrollTo(0, Math.round(scrollRatio * newMax));
-            syncing = false;
-        });
-    }
-
     /** Scrolling "from" moves "to" to the same offset. syncing blocks the echo. */
     private void link(ScrollView from, ScrollView to) {
         from.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
