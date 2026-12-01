@@ -32,6 +32,7 @@ public class SessionCompareActivity extends Activity {
 
     private boolean linked = true;
     private boolean syncing = false;
+    private ScrollView activeLeader = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -101,8 +102,8 @@ public class SessionCompareActivity extends Activity {
         final int accent = getAppAccentColor();
         final int colorB = compareBColor();
 
-        ScrollView scrollA = new ScrollView(this);
-        ScrollView scrollB = new ScrollView(this);
+        LinkedScrollView scrollA = new LinkedScrollView(this);
+        LinkedScrollView scrollB = new LinkedScrollView(this);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -185,9 +186,17 @@ public class SessionCompareActivity extends Activity {
             linked = !linked;
             refreshLink.run();
             if (linked) {                       // snap B to A when linking again
+                activeLeader = scrollA;
+                scrollA.blockFling = false;
+                scrollB.blockFling = true;
+                scrollA.fling(0);
+                scrollB.fling(0);
                 syncing = true;
                 scrollB.scrollTo(0, scrollA.getScrollY());
                 syncing = false;
+            } else {
+                scrollA.blockFling = false;
+                scrollB.blockFling = false;
             }
         });
         header.addView(linkPill);
@@ -317,14 +326,47 @@ public class SessionCompareActivity extends Activity {
         return pane;
     }
 
-    /** Scrolling "from" moves "to" to the same offset. syncing blocks the echo. */
-    private void link(ScrollView from, ScrollView to) {
+    /** Scrolling "from" moves "to" to the same offset. Only the last-touched pane leads. */
+    private void link(LinkedScrollView from, LinkedScrollView to) {
+        from.onTouchDown = () -> {
+            activeLeader = from;
+            from.blockFling = false;
+            if (linked) {
+                to.blockFling = true;
+                to.fling(0);
+            }
+        };
         from.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
             if (!linked || syncing) return;
+            if (activeLeader != null && activeLeader != from) return;
             syncing = true;
             to.scrollTo(0, y);
             syncing = false;
         });
+    }
+
+    private static final class LinkedScrollView extends ScrollView {
+        Runnable onTouchDown;
+        boolean blockFling = false;
+
+        LinkedScrollView(android.content.Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+                    && onTouchDown != null) {
+                onTouchDown.run();
+            }
+            return super.dispatchTouchEvent(ev);
+        }
+
+        @Override
+        public void computeScroll() {
+            if (blockFling) return;
+            super.computeScroll();
+        }
     }
 
     private LinearLayout.LayoutParams paneParams(boolean landscape) {

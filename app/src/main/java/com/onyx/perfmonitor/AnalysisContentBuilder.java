@@ -627,12 +627,14 @@ public class AnalysisContentBuilder {
             infoCard.addView(gapBadge, gapParams);
         }
 
-        TextView fileLine = new TextView(context);
-        fileLine.setText(d.fileName);
-        fileLine.setTextSize(sp(10));
-        fileLine.setTextColor(Color.rgb(125, 136, 150));
-        fileLine.setPadding(0, dp(2), 0, 0);
-        infoCard.addView(fileLine);
+        if (!d.imported) {
+            TextView fileLine = new TextView(context);
+            fileLine.setText(d.fileName);
+            fileLine.setTextSize(sp(10));
+            fileLine.setTextColor(Color.rgb(125, 136, 150));
+            fileLine.setPadding(0, dp(2), 0, 0);
+            infoCard.addView(fileLine);
+        }
 
         layout.addView(infoCard);
 
@@ -1327,7 +1329,8 @@ public class AnalysisContentBuilder {
                 "CPU CORE LOAD".equals(title),
                 isFpsChart ? d.thermalStatus : null,
                 thermalOn,
-                contentScale);
+                contentScale,
+                unit);
 
         android.graphics.drawable.GradientDrawable chartBg =
                 new android.graphics.drawable.GradientDrawable();
@@ -1844,9 +1847,17 @@ public class AnalysisContentBuilder {
         private final double timeRange;
         private final boolean hasData;
         private final List<ThermalPeriod> thermalPeriods;
+        private final String unit;
+        private final float touchSlop;
         private float textScale;
         private boolean liveScaling = false;
         private final android.graphics.RectF liveDestRect = new android.graphics.RectF();
+
+        private int scrubIndex = -1;
+        private boolean scrubDragging = false;
+        private float touchDownX;
+        private float touchDownY;
+        private final android.graphics.RectF scrubRect = new android.graphics.RectF();
 
         void setTextScale(float scale, boolean settled) {
             boolean scaleChanged = Math.abs(this.textScale - scale) >= 0.001f;
@@ -1896,7 +1907,8 @@ public class AnalysisContentBuilder {
                   boolean wholeNumberYAxis,
                   List<Double> thermalStatus,
                   boolean thermalEnabled,
-                  float textScale) {
+                  float textScale,
+                  String unit) {
             super(context);
             this.series = series;
             this.times = times;
@@ -1905,6 +1917,8 @@ public class AnalysisContentBuilder {
             this.thermalStatus = thermalStatus;
             this.thermalEnabled = thermalEnabled;
             this.textScale = textScale;
+            this.unit = unit != null ? unit : "";
+            this.touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
             this.boundaryDash = new DashPathEffect(
                     new float[]{dp(4), dp(3)}, 0);
 
@@ -2157,28 +2171,135 @@ public class AnalysisContentBuilder {
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            if (!thermalOn() || !hasData || timeRange <= 0) return false;
-            if (event.getAction() == MotionEvent.ACTION_UP) {
-                int hit = -1;
-                if (event.getY() <= chartTop + dp(12)) {
-                    for (int i = 0; i < thermalPeriods.size(); i++) {
-                        ThermalPeriod period = thermalPeriods.get(i);
-                        float left = chartLeft + (chartRight - chartLeft)
-                                * (float) ((period.start - startTime) / timeRange);
-                        float right = chartLeft + (chartRight - chartLeft)
-                                * (float) ((period.end - startTime) / timeRange);
-                        if (event.getX() >= left - dp(8) && event.getX() <= right + dp(8)) {
-                            hit = i;
-                            break;
+            if (!hasData || times.isEmpty()) return false;
+
+            float x = event.getX();
+            float y = event.getY();
+
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    touchDownX = x;
+                    touchDownY = y;
+                    scrubDragging = false;
+                    return true;
+
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = Math.abs(x - touchDownX);
+                    float dy = Math.abs(y - touchDownY);
+                    if (!scrubDragging && dx > touchSlop && dx > dy) {
+                        scrubDragging = true;
+                        selectedThermalPeriod = -1;
+                        if (getParent() != null) {
+                            getParent().requestDisallowInterceptTouchEvent(true);
                         }
                     }
+                    if (scrubDragging) {
+                        int idx = findNearestIndex(x);
+                        if (idx != scrubIndex) {
+                            scrubIndex = idx;
+                            invalidate();
+                        }
+                    }
+                    return true;
                 }
-                selectedThermalPeriod = hit;
-                invalidate();
-                performClick();
-                return true;
+
+                case MotionEvent.ACTION_UP:
+                    if (scrubDragging) {
+                        scrubDragging = false;
+                        scrubIndex = -1;
+                        if (getParent() != null) {
+                            getParent().requestDisallowInterceptTouchEvent(false);
+                        }
+                        invalidate();
+                        performClick();
+                        return true;
+                    }
+
+                    // Tap on the thermal timeline bar (FPS chart only).
+                    if (thermalOn() && timeRange > 0 && y <= chartTop + dp(12)) {
+                        int hit = -1;
+                        for (int i = 0; i < thermalPeriods.size(); i++) {
+                            ThermalPeriod period = thermalPeriods.get(i);
+                            float left = chartLeft + (chartRight - chartLeft)
+                                    * (float) ((period.start - startTime) / timeRange);
+                            float right = chartLeft + (chartRight - chartLeft)
+                                    * (float) ((period.end - startTime) / timeRange);
+                            if (x >= left - dp(8) && x <= right + dp(8)) {
+                                hit = i;
+                                break;
+                            }
+                        }
+                        selectedThermalPeriod = hit;
+                        scrubIndex = -1;
+                        invalidate();
+                        performClick();
+                        return true;
+                    }
+
+                    // Tap inside the plot area to pin/unpin the scrubber.
+                    selectedThermalPeriod = -1;
+                    if (x >= chartLeft - dp(8) && x <= chartRight + dp(8)
+                            && y >= chartTop && y <= chartBottom + dp(12)) {
+                        int idx = findNearestIndex(x);
+                        if (scrubIndex >= 0 && Math.abs(idx - scrubIndex) <= Math.max(2, times.size() / 40)) {
+                            scrubIndex = -1;
+                        } else {
+                            scrubIndex = idx;
+                        }
+                    } else {
+                        scrubIndex = -1;
+                    }
+                    invalidate();
+                    performClick();
+                    return true;
+
+                case MotionEvent.ACTION_CANCEL:
+                    if (scrubDragging && getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    scrubDragging = false;
+                    if (scrubIndex != -1) {
+                        scrubIndex = -1;
+                        invalidate();
+                    }
+                    return true;
+
+                default:
+                    return super.onTouchEvent(event);
             }
-            return true;
+        }
+
+        private int findNearestIndex(float touchX) {
+            int n = times.size();
+            if (n <= 1) return 0;
+
+            float span = Math.max(1f, chartRight - chartLeft);
+            double frac = Math.max(0.0, Math.min(1.0, (touchX - chartLeft) / span));
+            if (timeRange <= 0) {
+                return Math.min(n - 1, (int) Math.round(frac * (n - 1)));
+            }
+
+            double target = startTime + frac * timeRange;
+            int lo = 0;
+            int hi = n - 1;
+            while (lo < hi) {
+                int mid = (lo + hi) >>> 1;
+                double t = times.get(mid);
+                if (!Double.isFinite(t) || t < target) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            if (lo > 0) {
+                double tCur = times.get(lo);
+                double tPrev = times.get(lo - 1);
+                if (Double.isFinite(tPrev) && (!Double.isFinite(tCur)
+                        || Math.abs(target - tPrev) <= Math.abs(tCur - target))) {
+                    return lo - 1;
+                }
+            }
+            return lo;
         }
 
         private int dp(float value) {
@@ -2382,6 +2503,149 @@ public class AnalysisContentBuilder {
                             ? Color.rgb(255, 125, 125) : Color.rgb(255, 194, 105));
                     canvas.drawText(label, boxLeft + dp(7), chartTop - dp(9), paint);
                     paint.setTypeface(android.graphics.Typeface.DEFAULT);
+                }
+            }
+
+            if (scrubIndex >= 0 && scrubIndex < times.size()) {
+                drawScrubOverlay(canvas, w);
+            }
+        }
+
+        private void drawScrubOverlay(Canvas canvas, int w) {
+            double scrubTime = times.get(scrubIndex);
+            if (!Double.isFinite(scrubTime)) return;
+
+            float plotWidth = Math.max(1f, chartRight - chartLeft);
+            float plotHeight = Math.max(1f, chartBottom - chartTop);
+            double timePos = timeRange > 0
+                    ? (scrubTime - startTime) / timeRange
+                    : (double) scrubIndex / Math.max(1, times.size() - 1);
+            float scrubX = chartLeft + plotWidth * (float) Math.max(0.0, Math.min(1.0, timePos));
+
+            // Vertical crosshair line.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1));
+            paint.setColor(Color.argb(170, 220, 232, 245));
+            canvas.drawLine(scrubX, chartTop, scrubX, chartBottom, paint);
+
+            // Highlight dot on each series at scrubX.
+            float dotR = dp(3.5f);
+            for (int s = 0; s < series.size(); s++) {
+                List<Double> values = series.get(s);
+                if (scrubIndex >= values.size()) continue;
+                double v = values.get(scrubIndex);
+                if (!Double.isFinite(v) || v == -1) continue;
+
+                float y = chartBottom - (float) ((v - minVal) / valRange) * plotHeight;
+                int dotColor = series.size() == 1 ? accent : colorsForCore(s);
+
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(dotColor);
+                canvas.drawCircle(scrubX, y, dotR, paint);
+
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1.2f));
+                paint.setColor(Color.rgb(13, 18, 26));
+                canvas.drawCircle(scrubX, y, dotR, paint);
+            }
+
+            float scaledDensity = getResources().getDisplayMetrics().scaledDensity;
+            String timeLabel = formatTime(scrubTime);
+
+            if (series.size() == 1) {
+                List<Double> values = series.get(0);
+                double v = scrubIndex < values.size() ? values.get(scrubIndex) : Double.NaN;
+                String valStr = (Double.isFinite(v) && v != -1)
+                        ? String.format(Locale.US, wholeNumberYAxis ? "%.0f" : "%.1f", v)
+                        + (unit.isEmpty() ? "" : " " + unit)
+                        : "--";
+                String text = timeLabel + "  \u00B7  " + valStr;
+
+                paint.setStyle(Paint.Style.FILL);
+                paint.setTextSize(9.5f * textScale * scaledDensity);
+                paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                Paint.FontMetrics fm = paint.getFontMetrics();
+                float textH = fm.descent - fm.ascent;
+                float padX = dp(8);
+                float padY = dp(4);
+                float boxW = paint.measureText(text) + padX * 2f;
+                float boxH = textH + padY * 2f;
+
+                float boxLeft = Math.max(chartLeft, Math.min(chartRight - boxW, scrubX - boxW / 2f));
+                float boxTop = chartTop + dp(4);
+                scrubRect.set(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH);
+
+                paint.setColor(Color.argb(235, 22, 31, 44));
+                canvas.drawRoundRect(scrubRect, dp(6), dp(6), paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1));
+                paint.setColor(accent);
+                canvas.drawRoundRect(scrubRect, dp(6), dp(6), paint);
+
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Color.WHITE);
+                canvas.drawText(text, boxLeft + padX, boxTop + padY - fm.ascent, paint);
+                paint.setTypeface(android.graphics.Typeface.DEFAULT);
+            } else {
+                // Multi-series (CPU cores): compact 2-column readout beside the crosshair.
+                paint.setStyle(Paint.Style.FILL);
+                paint.setTextSize(8.5f * textScale * scaledDensity);
+                Paint.FontMetrics fm = paint.getFontMetrics();
+                float lineH = (fm.descent - fm.ascent) + dp(2);
+
+                int count = series.size();
+                int cols = count > 1 ? 2 : 1;
+                int rows = (count + cols - 1) / cols;
+                String header = unit.isEmpty() ? timeLabel : timeLabel + "  \u00B7  " + unit;
+
+                String[] cells = new String[count];
+                float colW = 0f;
+                for (int s = 0; s < count; s++) {
+                    List<Double> values = series.get(s);
+                    double v = scrubIndex < values.size() ? values.get(scrubIndex) : Double.NaN;
+                    String valStr = (Double.isFinite(v) && v != -1)
+                            ? String.format(Locale.US, wholeNumberYAxis ? "%.0f%%" : "%.0f", v)
+                            : "--";
+                    cells[s] = "C" + s + " " + valStr;
+                    colW = Math.max(colW, paint.measureText(cells[s]));
+                }
+
+                float padX = dp(7);
+                float padY = dp(5);
+                float colGap = dp(8);
+                paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                float headerW = paint.measureText(header);
+                float contentW = Math.max(headerW, colW * cols + colGap * (cols - 1));
+                float boxW = contentW + padX * 2f;
+                float boxH = lineH * (rows + 1) + padY * 2f;
+
+                float gap = dp(8);
+                float boxLeft = (scrubX + gap + boxW <= chartRight)
+                        ? scrubX + gap
+                        : Math.max(chartLeft + dp(2), scrubX - gap - boxW);
+                float boxTop = chartTop + dp(4);
+                scrubRect.set(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH);
+
+                paint.setColor(Color.argb(235, 22, 31, 44));
+                canvas.drawRoundRect(scrubRect, dp(6), dp(6), paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1));
+                paint.setColor(Color.rgb(75, 92, 114));
+                canvas.drawRoundRect(scrubRect, dp(6), dp(6), paint);
+
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Color.WHITE);
+                float yBase = boxTop + padY - fm.ascent;
+                canvas.drawText(header, boxLeft + padX, yBase, paint);
+
+                paint.setTypeface(android.graphics.Typeface.DEFAULT);
+                for (int s = 0; s < count; s++) {
+                    int r = s / cols;
+                    int c = s % cols;
+                    float tx = boxLeft + padX + c * (colW + colGap);
+                    float ty = yBase + lineH * (r + 1);
+                    paint.setColor(colorsForCore(s));
+                    canvas.drawText(cells[s], tx, ty, paint);
                 }
             }
         }
