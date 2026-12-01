@@ -64,4 +64,32 @@ public class OverlaySessionRecorderTest {
         assertTrue("Temporary rows file must not be deleted when save fails",
                 rows.exists() && rows.length() > 0);
     }
+
+    @Test
+    public void preserveUnfinishedRowsRenamesFileWhenBackupSucceeds() throws Exception {
+        File filesDir = temp.newFolder("preserve_ok");
+        File rows = writeTempRows(filesDir);
+
+        assertTrue(OverlaySessionRecorder.preserveUnfinishedRows(rows, filesDir));
+        assertFalse("Original temp file should be moved to backup", rows.exists());
+
+        File[] backups = filesDir.listFiles(
+                (dir, name) -> name.startsWith("overlay_recovery_") && name.endsWith(".tmp"));
+        assertNotNull(backups);
+        assertEquals(1, backups.length);
+        assertTrue(backups[0].length() > 0);
+    }
+
+    @Test
+    public void preserveUnfinishedRowsReturnsFalseAndKeepsOriginalWhenRenameFails() throws Exception {
+        File filesDir = temp.newFolder("preserve_fail");
+        File rows = writeTempRows(filesDir);
+        long originalLength = rows.length();
+        File missingBackupDir = new File(filesDir, "nonexistent_dir");
+
+        assertFalse(OverlaySessionRecorder.preserveUnfinishedRows(rows, missingBackupDir));
+        assertTrue("Original unfinished recording must remain intact", rows.exists());
+        assertEquals(originalLength, rows.length());
+    }
+
 }

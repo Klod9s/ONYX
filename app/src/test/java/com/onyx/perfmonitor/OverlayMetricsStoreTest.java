@@ -1,0 +1,44 @@
+package com.onyx.perfmonitor;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+
+import org.junit.Test;
+
+public class OverlayMetricsStoreTest {
+
+    @Test
+    public void oldGenerationCannotPublishAfterInvalidation() {
+        int oldGen = OverlayMetricsStore.nextSampleGeneration();
+        int newGen = OverlayMetricsStore.nextSampleGeneration();
+
+        Sample staleSample = new Sample();
+        staleSample.fps = 60.0;
+        OverlayMetricsStore.publishSample(staleSample, "ROOT", oldGen, 1000L);
+
+        assertNull("Stale generation must not publish after invalidation",
+                OverlayMetricsStore.readSampleSnapshot());
+
+        Sample freshSample = new Sample();
+        freshSample.fps = 120.0;
+        OverlayMetricsStore.publishSample(freshSample, "ROOT", newGen, 2000L);
+
+        OverlayMetricsStore.SampleSnapshot snap = OverlayMetricsStore.readSampleSnapshot();
+        assertNotNull(snap);
+        assertSame(freshSample, snap.sample);
+        assertEquals(newGen, snap.generation);
+        assertEquals(2000L, snap.timestampMs);
+    }
+
+    @Test
+    public void nextGenerationClearsExistingSnapshot() {
+        int gen = OverlayMetricsStore.nextSampleGeneration();
+        OverlayMetricsStore.publishSample(new Sample(), "SHIZUKU", gen, 1000L);
+        assertNotNull(OverlayMetricsStore.readSampleSnapshot());
+
+        OverlayMetricsStore.nextSampleGeneration();
+        assertNull(OverlayMetricsStore.readSampleSnapshot());
+    }
+}

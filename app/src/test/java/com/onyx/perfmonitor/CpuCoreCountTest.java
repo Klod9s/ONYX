@@ -17,7 +17,7 @@ import org.junit.rules.TemporaryFolder;
 /** Core-count detection and the 8-to-10-core CSV layout. */
 public class CpuCoreCountTest {
 
-    private static final int LEGACY_COLUMNS = 38;
+    private static final int LEGACY_COLUMNS = 39;
 
     @Rule
     public TemporaryFolder temporaryFolder = new TemporaryFolder();
@@ -77,7 +77,8 @@ public class CpuCoreCountTest {
         CpuTopology.setCoreCountForTesting(10);
         String[] header = SessionCsvFormatter.headerLine().trim().split(",", -1);
         assertEquals(LEGACY_COLUMNS + 4, header.length);
-        assertEquals("Frame Refresh Period (ms)", header[LEGACY_COLUMNS - 1]);
+        assertEquals("Frame Refresh Period (ms)", header[LEGACY_COLUMNS - 2]);
+        assertEquals("Frame Capture Gaps", header[LEGACY_COLUMNS - 1]);
         assertEquals("CPU 8 (%)", header[LEGACY_COLUMNS]);
         assertEquals("CPU 9 (%)", header[LEGACY_COLUMNS + 1]);
         assertEquals("CPU 8 Frequency (MHz)", header[LEGACY_COLUMNS + 2]);

@@ -212,15 +212,50 @@ final class MonitoringEngine {
     private Thread fpsThread;
 
 
-    private final java.util.ArrayList<Double> pendingIntervals = new java.util.ArrayList<>();
+    static final class PendingFrameBuffer {
+        final java.util.ArrayList<Double> intervals = new java.util.ArrayList<>();
+        double refreshPeriodMs = -1;
+        boolean mixedRefreshPeriods = false;
+        int droppedGaps = 0;
+
+        void add(java.util.List<Double> batch, double batchRefreshMs, int batchDroppedGaps) {
+            droppedGaps += batchDroppedGaps;
+            if (batch == null || batch.isEmpty()) return;
+
+            intervals.addAll(batch);
+            if (intervals.size() > 20000) {
+                intervals.subList(0, intervals.size() - 20000).clear();
+                droppedGaps++;
+            }
+            if (batchRefreshMs > 0) {
+                if (refreshPeriodMs <= 0) {
+                    refreshPeriodMs = batchRefreshMs;
+                } else if (Math.abs(refreshPeriodMs - batchRefreshMs) > 0.05) {
+                    mixedRefreshPeriods = true;
+                }
+            } else if (refreshPeriodMs > 0) {
+                mixedRefreshPeriods = true;
+            }
+        }
+
+        void clear() {
+            intervals.clear();
+            refreshPeriodMs = -1;
+            mixedRefreshPeriods = false;
+            droppedGaps = 0;
+        }
+    }
+
+    private final PendingFrameBuffer pendingFrames = new PendingFrameBuffer();
+
     private void setFpsPackage(String packageName) {
         String next = packageName == null ? "" : packageName;
         if (!fpsPackage.equals(next)) {
             fpsPackage = next;
             latestFps = null;
             latestFpsAtMs = 0;
-            synchronized (pendingIntervals) {
-                pendingIntervals.clear();
+            synchronized (pendingFrames) {
+                pendingFrames.clear();
             }
         }
     }
@@ -275,13 +310,12 @@ final class MonitoringEngine {
                         if (isFpsProbeCurrent(
                                 pkg, fpsPackage, loopMode, lastSamplingMode)) {
                             if (r.valid()) {
-                                if (!r.frameIntervalsMs.isEmpty()) {
-                                    synchronized (pendingIntervals) {
-                                        pendingIntervals.addAll(r.frameIntervalsMs);
-                                        if (pendingIntervals.size() > 20000) {
-                                            pendingIntervals.subList(0,
-                                                    pendingIntervals.size() - 20000).clear();
-                                        }
+                                if (!r.frameIntervalsMs.isEmpty() || r.droppedGapCount > 0) {
+                                    synchronized (pendingFrames) {
+                                        pendingFrames.add(
+                                                r.frameIntervalsMs,
+                                                r.frameRefreshPeriodMs,
+                                                r.droppedGapCount);
                                     }
                                 }
                                 latestFps = r;
@@ -327,11 +361,27 @@ final class MonitoringEngine {
         }
         return null;
     }
-    private java.util.List<Double> drainIntervals() {
-        synchronized (pendingIntervals) {
-            java.util.ArrayList<Double> copy = new java.util.ArrayList<>(pendingIntervals);
-            pendingIntervals.clear();
-            return copy;
+    private void drainFramesInto(Sample sample, FpsDetector.Result latest) {
+        java.util.ArrayList<Double> drained;
+        double batchRefreshMs;
+        boolean mixed;
+        int gaps;
+        synchronized (pendingFrames) {
+            drained = new java.util.ArrayList<>(pendingFrames.intervals);
+            batchRefreshMs = pendingFrames.refreshPeriodMs;
+            mixed = pendingFrames.mixedRefreshPeriods;
+            gaps = pendingFrames.droppedGaps;
+            pendingFrames.clear();
+        }
+        sample.frameIntervalsMs.addAll(drained);
+        sample.droppedFrameGaps = gaps;
+        if (!drained.isEmpty()) {
+            // Use the refresh period captured with these intervals, not a later
+            // fallback tick. Mark unavailable (-1) if VRR switched mid-sample.
+            sample.frameRefreshPeriodMs = mixed ? -1 : batchRefreshMs;
+        } else {
+            sample.frameRefreshPeriodMs = (latest != null && latest.valid())
+                    ? latest.frameRefreshPeriodMs : -1;
         }
     }
 
@@ -372,8 +422,8 @@ final class MonitoringEngine {
             lastSamplingMode = mode;
             latestFps = null;
             latestFpsAtMs = 0;
-            synchronized (pendingIntervals) {
-                pendingIntervals.clear();
+            synchronized (pendingFrames) {
+                pendingFrames.clear();
             }
         }
 
@@ -428,6 +478,7 @@ final class MonitoringEngine {
             s.stutterCount = -1;
             s.frameRefreshPeriodMs = -1;
             s.frameIntervalsMs.clear();
+            s.droppedFrameGaps = 0;
         }
         if (!m.needsBatteryCurrent()) s.currentMa = -1;
         if (!m.needsBatteryVoltage()) s.voltage = -1;
@@ -1240,11 +1291,10 @@ final class MonitoringEngine {
                 sample.averageFrameTimeMs = r.averageFrameTimeMs;
                 sample.frameTimeStdDevMs = r.frameTimeStdDevMs;
                 sample.stutterCount = r.stutterCount;
-                sample.frameRefreshPeriodMs = r.frameRefreshPeriodMs;
-                sample.frameIntervalsMs.addAll(drainIntervals());
             } else {
                 clearFps(sample);
             }
+            drainFramesInto(sample, r);
 
         } catch (Exception e) {
             clearFps(sample);
@@ -1449,15 +1499,10 @@ final class MonitoringEngine {
             sample.averageFrameTimeMs = r.averageFrameTimeMs;
             sample.frameTimeStdDevMs = r.frameTimeStdDevMs;
             sample.stutterCount = r.stutterCount;
-            sample.frameRefreshPeriodMs = r.frameRefreshPeriodMs;
-            sample.frameIntervalsMs.addAll(drainIntervals());
         } else {
-            sample.fps = -1;
-            sample.fpsSource = "none";
-            sample.averageFrameTimeMs = -1;
-            sample.frameTimeStdDevMs = -1;
-            sample.stutterCount = -1;
+            clearFps(sample);
         }
+        drainFramesInto(sample, r);
     }
 
     private void recordRootPerf(long tStart, long tFg, long tMetrics, boolean viaHelper) {

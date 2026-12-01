@@ -2,6 +2,10 @@ package com.onyx.perfmonitor;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
+
+import java.util.Arrays;
+import java.util.Collections;
 
 import org.junit.Test;
 
@@ -24,4 +28,36 @@ public class MonitoringEngineTest {
         assertTrue(MonitoringEngine.isFpsProbeCurrent(
                 "com.example.game", "com.example.game", "ROOT", "ROOT"));
     }
+
+    @Test
+    public void pendingFrameBufferPreservesMatchingRefreshPeriod() {
+        MonitoringEngine.PendingFrameBuffer buf = new MonitoringEngine.PendingFrameBuffer();
+        buf.add(Arrays.asList(8.33, 8.34), 8.333, 0);
+        buf.add(Arrays.asList(8.32, 8.35), 8.334, 0);
+
+        assertFalse(buf.mixedRefreshPeriods);
+        assertEquals(8.333, buf.refreshPeriodMs, 0.001);
+        assertEquals(4, buf.intervals.size());
+        assertEquals(0, buf.droppedGaps);
+    }
+
+    @Test
+    public void pendingFrameBufferMarksMixedWhenRefreshRateChanges() {
+        MonitoringEngine.PendingFrameBuffer buf = new MonitoringEngine.PendingFrameBuffer();
+        buf.add(Arrays.asList(8.33, 8.34), 8.333, 0);
+        buf.add(Arrays.asList(16.66, 16.67), 16.667, 0);
+
+        assertTrue(buf.mixedRefreshPeriods);
+        assertEquals(4, buf.intervals.size());
+    }
+
+    @Test
+    public void pendingFrameBufferCountsGapWhenCapacityExceeded() {
+        MonitoringEngine.PendingFrameBuffer buf = new MonitoringEngine.PendingFrameBuffer();
+        buf.add(Collections.nCopies(20_005, 8.33), 8.333, 0);
+
+        assertEquals(20_000, buf.intervals.size());
+        assertEquals(1, buf.droppedGaps);
+    }
+
 }

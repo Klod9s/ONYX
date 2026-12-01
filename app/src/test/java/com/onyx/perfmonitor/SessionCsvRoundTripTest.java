@@ -52,6 +52,7 @@ public class SessionCsvRoundTripTest {
         sample.frameTimeStdDevMs = 1.25;
         sample.stutterCount = 3;
         sample.frameRefreshPeriodMs = 8.333333;
+        sample.droppedFrameGaps = 2;
         sample.fpsSource = "SURFACE_FLINGER";
         sample.frameIntervalsMs.add(16.667);
         sample.frameIntervalsMs.add(33.333);
@@ -68,7 +69,7 @@ public class SessionCsvRoundTripTest {
 
         String[] lines = csv.toString().split("\\n");
         assertEquals(2, lines.length);
-        assertEquals(38, lines[0].split(",", -1).length);
+        assertEquals(39, lines[0].split(",", -1).length);
         org.junit.Assert.assertTrue(lines[0].contains("Hitch Count (sampled window)"));
 
         File file = temporaryFolder.newFile("round_trip.csv");
@@ -102,6 +103,7 @@ public class SessionCsvRoundTripTest {
         assertEquals(Arrays.asList(16.667, 33.333, 10_001.0), data.frameIntervalsMs);
         assertEquals(Arrays.asList(8.333333, 8.333333, 8.333333),
                 data.frameIntervalRefreshPeriodsMs);
+        assertEquals(2, data.frameCaptureGapCount);
         assertEquals(64.2, data.ramUsage.get(0), 0.0001);
         assertEquals(52.1, data.cpuTemperature.get(0), 0.0001);
         assertEquals(46.7, data.gpuTemperature.get(0), 0.0001);
@@ -123,10 +125,10 @@ public class SessionCsvRoundTripTest {
         String[] lines = csv.toString().split("\\n");
         String[] columns = lines[1].split(",", -1);
 
-        assertEquals(38, columns.length);
+        assertEquals(39, columns.length);
         assertEquals("", columns[35]);
         assertEquals("", columns[36]);
-        assertEquals("", columns[37]);
+        assertEquals("", columns[38]);
     }
 
     @Test

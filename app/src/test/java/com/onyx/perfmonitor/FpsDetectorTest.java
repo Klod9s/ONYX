@@ -454,6 +454,7 @@ public class FpsDetectorTest {
                 timestampShell(() -> latencyDumpFromTimestamps(firstRead)),
                 "com.example.game");
         assertEquals(java.util.Arrays.asList(100.0, 100.0), first.frameIntervalsMs);
+        assertEquals(0, first.droppedGapCount);
 
         clock.set(20_200_000_000L);
         List<Long> overwrittenRead = java.util.Arrays.asList(
@@ -467,6 +468,7 @@ public class FpsDetectorTest {
         // only the following intervals are added to the recording.
         assertEquals(java.util.Arrays.asList(100.0, 100.0),
                 afterOverwrite.frameIntervalsMs);
+        assertEquals(1, afterOverwrite.droppedGapCount);
     }
 
 

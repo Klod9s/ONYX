@@ -50,6 +50,7 @@ final class Sample {
     int stutterCount = -1; // Sampled median-based hitch count; legacy CSV column position.
     double frameRefreshPeriodMs = -1;
     final List<Double> frameIntervalsMs = new ArrayList<>();
+    int droppedFrameGaps = 0;
 
     Sample() {
         Arrays.fill(cpuFreqMHz, -1);

@@ -57,7 +57,8 @@ final class SessionCsvFormatter {
                         "Average Frame Time (ms),Frame Time Std Dev (ms)," +
                         "Hitch Count (sampled window),FPS Source,Frame Intervals (ms)," +
                         "RAM Usage (%),CPU Temperature (°C),GPU Temperature (°C)," +
-                        "Thermal Status,Cooling Device Active,Frame Refresh Period (ms)");
+                        "Thermal Status,Cooling Device Active,Frame Refresh Period (ms)," +
+                        "Frame Capture Gaps");
         // Appended after every legacy column so existing readers keep working.
         for (int core = CpuTopology.LEGACY_CORES; core < csvCoreCount; core++) {
             header.append(",CPU ").append(core).append(" (%)");
@@ -165,6 +166,10 @@ final class SessionCsvFormatter {
         row.append(',');
         if (sample.frameRefreshPeriodMs > 0) {
             row.append(String.format(Locale.US, "%.6f", sample.frameRefreshPeriodMs));
+        }
+        row.append(',');
+        if (sample.droppedFrameGaps > 0) {
+            row.append(sample.droppedFrameGaps);
         }
 
         appendExtraCpuCells(row, sample.cpu, sample.cpuFreqMHz);

@@ -63,6 +63,7 @@ public class FpsDetector {
         public final int stutterCount;
         public final double frameRefreshPeriodMs;
         public final List<Double> frameIntervalsMs;
+        public final int droppedGapCount;
 
         Result(double fps, String source, boolean pending) {
             this(fps, source, pending, -1, -1, -1, -1, Collections.emptyList());
@@ -80,22 +81,19 @@ public class FpsDetector {
         }
 
         Result(
-                double fps,
-                String source,
-                boolean pending,
-                double averageFrameTimeMs,
-                double frameTimeStdDevMs,
-                int stutterCount,
+                double fps, String source, boolean pending,
+                double averageFrameTimeMs, double frameTimeStdDevMs,
+                int stutterCount, double frameRefreshPeriodMs,
                 List<Double> frameIntervalsMs) {
             this(fps, source, pending, averageFrameTimeMs, frameTimeStdDevMs,
-                    stutterCount, -1, frameIntervalsMs);
+                    stutterCount, frameRefreshPeriodMs, frameIntervalsMs, 0);
         }
 
         Result(
                 double fps, String source, boolean pending,
                 double averageFrameTimeMs, double frameTimeStdDevMs,
                 int stutterCount, double frameRefreshPeriodMs,
-                List<Double> frameIntervalsMs) {
+                List<Double> frameIntervalsMs, int droppedGapCount) {
 
             this.fps = fps;
             this.source = source;
@@ -106,6 +104,7 @@ public class FpsDetector {
             this.frameRefreshPeriodMs = frameRefreshPeriodMs;
             this.frameIntervalsMs = Collections.unmodifiableList(
                     new ArrayList<>(frameIntervalsMs));
+            this.droppedGapCount = droppedGapCount;
         }
 
         public boolean valid() {
@@ -673,7 +672,7 @@ public class FpsDetector {
         }
 
         int frameIntervals = windowPresents.size() - 1;
-        List<Double> capturedFrameIntervals = collectNewFrameIntervals(presents);
+        CapturedIntervals captured = collectNewFrameIntervals(presents);
 
         double fps = frameIntervals * 1.0e9 / (last - first);
 
@@ -729,7 +728,8 @@ public class FpsDetector {
                 standardDeviation,
                 stutterCount,
                 refreshPeriodMs,
-                capturedFrameIntervals
+                captured.intervals,
+                captured.droppedGapCount
         );
     }
 
@@ -746,18 +746,26 @@ public class FpsDetector {
      * contribute the same frame twice. The first read after session start is
      * used only to establish a baseline, excluding frames from before recording.
      */
-    private List<Double> collectNewFrameIntervals(List<Long> presents) {
+    private static final class CapturedIntervals {
+        final List<Double> intervals;
+        final int droppedGapCount;
+
+        CapturedIntervals(List<Double> intervals, int droppedGapCount) {
+            this.intervals = intervals;
+            this.droppedGapCount = droppedGapCount;
+        }
+    }
+
+    private CapturedIntervals collectNewFrameIntervals(List<Long> presents) {
         if (!frameCaptureActive || presents.isEmpty()) {
-            return Collections.emptyList();
+            return new CapturedIntervals(Collections.emptyList(), 0);
         }
 
         long latest = presents.get(presents.size() - 1);
         int previousIndex;
+        int droppedGaps = 0;
 
         if (frameCaptureBaselinePending || lastCapturedPresentationNs == 0) {
-            // On the first read, start at the first presented frame at or
-            // after the session start time. After a detector/layer reset,
-            // Long.MAX_VALUE means re-baseline at the newest frame instead.
             if (frameCaptureStartNs == Long.MAX_VALUE) {
                 previousIndex = presents.size() - 1;
             } else {
@@ -769,7 +777,7 @@ public class FpsDetector {
                 if (previousIndex >= presents.size()) {
                     lastCapturedPresentationNs = latest;
                     frameCaptureBaselinePending = false;
-                    return Collections.emptyList();
+                    return new CapturedIntervals(Collections.emptyList(), 0);
                 }
             }
             lastCapturedPresentationNs = presents.get(previousIndex);
@@ -778,18 +786,12 @@ public class FpsDetector {
             previousIndex = Collections.binarySearch(
                     presents, lastCapturedPresentationNs);
             if (previousIndex < 0) {
-                // The rolling buffer may have overwritten the previous cursor
-                // while sampling was delayed. Resume at the first timestamp
-                // newer than the cursor. The interval ending at that first
-                // timestamp is unknowable, but all following intervals are
-                // valid and have not yet been consumed.
+                // Rolling buffer overwrote our cursor or reset: record a capture gap.
+                droppedGaps = 1;
                 int insertionPoint = -previousIndex - 1;
                 if (insertionPoint >= presents.size()) {
-                    // All timestamps are older than the cursor: likely a
-                    // layer recreation or timestamp reset. Establish a fresh
-                    // baseline without emitting intervals.
                     lastCapturedPresentationNs = latest;
-                    return Collections.emptyList();
+                    return new CapturedIntervals(Collections.emptyList(), droppedGaps);
                 }
                 previousIndex = insertionPoint;
             }
@@ -806,7 +808,7 @@ public class FpsDetector {
         }
 
         lastCapturedPresentationNs = latest;
-        return intervals;
+        return new CapturedIntervals(intervals, droppedGaps);
     }
 
     private static final class LayerLatencySnapshot {

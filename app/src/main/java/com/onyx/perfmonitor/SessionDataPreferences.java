@@ -103,6 +103,7 @@ final class SessionDataPreferences {
             s.stutterCount = source.stutterCount;
             s.frameRefreshPeriodMs = source.frameRefreshPeriodMs;
             s.frameIntervalsMs.addAll(source.frameIntervalsMs);
+            s.droppedFrameGaps = source.droppedFrameGaps;
         }
 
         if (metricEnabled(context, BATTERY_CURRENT, BATTERY)) {

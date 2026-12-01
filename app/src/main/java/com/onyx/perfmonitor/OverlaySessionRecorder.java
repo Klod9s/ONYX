@@ -36,10 +36,14 @@ final class OverlaySessionRecorder {
         prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    synchronized void start() {
+    synchronized boolean start() {
         closeRowStream();
-        File rows = new File(context.getFilesDir(), ROWS_FILE);
-        preserveUnfinishedRows(rows, context.getFilesDir());
+        File filesDir = context.getFilesDir();
+        File rows = new File(filesDir, ROWS_FILE);
+        if (!preserveUnfinishedRows(rows, filesDir)) {
+            prefs.edit().putBoolean("recording", false).apply();
+            return false;
+        }
         try {
             rowStream = new BufferedOutputStream(new FileOutputStream(rows, false), 8192);
             rowStream.write(HEADER.getBytes(StandardCharsets.UTF_8));
@@ -59,9 +63,11 @@ final class OverlaySessionRecorder {
             cachedStartBattery = -1;
             cachedEndBattery = -1;
             cachedMode = "ANDROID";
+            return true;
         } catch (Exception ignored) {
             closeRowStream();
             prefs.edit().putBoolean("recording", false).apply();
+            return false;
         }
     }
 
@@ -83,11 +89,10 @@ final class OverlaySessionRecorder {
                 > HEADER.getBytes(StandardCharsets.UTF_8).length;
     }
 
-    private static void preserveUnfinishedRows(File rows, File filesDir) {
-        if (!rows.exists()) return;
+    static boolean preserveUnfinishedRows(File rows, File filesDir) {
+        if (!rows.exists()) return true;
         if (rows.length() <= HEADER.getBytes(StandardCharsets.UTF_8).length) {
-            rows.delete();
-            return;
+            return rows.delete();
         }
         String stamp = new SimpleDateFormat(
                 "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
@@ -97,10 +102,7 @@ final class OverlaySessionRecorder {
             backup = new File(filesDir,
                     "overlay_recovery_" + stamp + "-" + suffix++ + ".tmp");
         }
-        if (!rows.renameTo(backup)) {
-            // Keep the file untouched if renaming fails; avoid silently deleting data.
-            return;
-        }
+        return rows.renameTo(backup);
     }
 
     synchronized boolean isRecording() {
@@ -314,6 +316,10 @@ final class OverlaySessionRecorder {
         row.append(',');
         if (s.frameRefreshPeriodMs > 0) {
             row.append(String.format(Locale.US, "%.6f", s.frameRefreshPeriodMs));
+        }
+        row.append(',');
+        if (s.droppedFrameGaps > 0) {
+            row.append(s.droppedFrameGaps);
         }
         SessionCsvFormatter.appendExtraCpuCells(row, s.cpu, s.cpuFreqMHz);
         return row.append('\n').toString();

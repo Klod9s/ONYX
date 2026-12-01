@@ -30,6 +30,7 @@ public final class OverlayMetricsStore {
 
     private static volatile SampleSnapshot latestSampleSnapshot;
     private static volatile int activeSampleGeneration = 0;
+    private static final Object SAMPLE_LOCK = new Object();
     private static volatile boolean monitorVisible;
 
     private final String[] lastPublished = new String[7];
@@ -38,6 +39,7 @@ public final class OverlayMetricsStore {
     private int lastCpuCoolingMaxState = Integer.MIN_VALUE;
     private int lastGpuCoolingState = Integer.MIN_VALUE;
     private int lastGpuCoolingMaxState = Integer.MIN_VALUE;
+
 
     public OverlayMetricsStore(Context context) {
         // Context kept for constructor compatibility; storage is in-memory.
@@ -65,23 +67,32 @@ public final class OverlayMetricsStore {
         return latestSnapshot.clone();
     }
     static int nextSampleGeneration() {
-        int next = ++activeSampleGeneration;
-        latestSampleSnapshot = null;
-        return next;
+        synchronized (SAMPLE_LOCK) {
+            int next = ++activeSampleGeneration;
+            latestSampleSnapshot = null;
+            return next;
+        }
     }
 
     static void publishSample(Sample sample, String mode, int generation) {
-        if (generation != activeSampleGeneration) return;
-        if (sample == null) {
-            latestSampleSnapshot = null;
-            return;
+        publishSample(sample, mode, generation, android.os.SystemClock.elapsedRealtime());
+    }
+
+    static void publishSample(Sample sample, String mode, int generation, long timestampMs) {
+        synchronized (SAMPLE_LOCK) {
+            if (generation != activeSampleGeneration) return;
+            if (sample == null) {
+                latestSampleSnapshot = null;
+                return;
+            }
+            latestSampleSnapshot = new SampleSnapshot(sample, mode, timestampMs, generation);
         }
-        latestSampleSnapshot = new SampleSnapshot(
-                sample, mode, android.os.SystemClock.elapsedRealtime(), generation);
     }
 
     static SampleSnapshot readSampleSnapshot() {
-        return latestSampleSnapshot;
+        synchronized (SAMPLE_LOCK) {
+            return latestSampleSnapshot;
+        }
     }
 
     static void setMonitorVisible(boolean visible) {

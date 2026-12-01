@@ -51,7 +51,9 @@ public class SessionData {
     public final List<Double> stutterCount = new ArrayList<>();
     boolean legacyStutterCountColumn = false;
     public final List<Double> frameIntervalsMs = new ArrayList<>();
-    /** Refresh period (ms) captured with each frame interval; -1 when unavailable. */
+
+    /** Number of SurfaceFlinger buffer/queue gaps where frame intervals were lost. */
+    public int frameCaptureGapCount = 0;
     public final List<Double> frameIntervalRefreshPeriodsMs = new ArrayList<>();
     public final List<Double> ramUsage = new ArrayList<>();
     public final List<Double> cpuTemperature = new ArrayList<>();
@@ -205,6 +207,7 @@ public class SessionData {
             boolean skipHeader = false;
             boolean hasSecondsPerPercentColumn = true;
             int frameRefreshPeriodColumn = -1;
+            int frameCaptureGapsColumn = -1;
             int timeMsColumn = -1;
 
             List<String> rowColumns = new ArrayList<>(48);
@@ -242,6 +245,8 @@ public class SessionData {
                         String name = headerColumns.get(i).trim();
                         if ("Frame Refresh Period (ms)".equals(name)) {
                             frameRefreshPeriodColumn = i;
+                        } else if ("Frame Capture Gaps".equals(name)) {
+                            frameCaptureGapsColumn = i;
                         } else if ("Time (ms)".equalsIgnoreCase(name)) {
                             timeMsColumn = i;
                         } else {
@@ -258,7 +263,7 @@ public class SessionData {
 
                 parseCsvLineInto(line, rowColumns, cellBuf);
                 data.addRow(rowColumns, hasSecondsPerPercentColumn,
-                        frameRefreshPeriodColumn, timeMsColumn);
+                        frameRefreshPeriodColumn, frameCaptureGapsColumn, timeMsColumn);
             }
 
             return data;
@@ -273,7 +278,8 @@ public class SessionData {
     }
 
     private void addRow(List<String> columns, boolean hasSecondsPerPercentColumn,
-                        int frameRefreshPeriodColumn, int timeMsColumn) {
+                        int frameRefreshPeriodColumn, int frameCaptureGapsColumn,
+                        int timeMsColumn) {
         if (columns.size() < 8) return;
 
         // Files without the drain column are one shorter from that point on;
@@ -327,6 +333,10 @@ public class SessionData {
         gpuTemperature.add(number(columns, 34 + offset));
         thermalStatus.add(number(columns, 35 + offset));
         coolingDeviceActive.add(number(columns, 36 + offset));
+        if (frameCaptureGapsColumn >= 0) {
+            double gaps = number(columns, frameCaptureGapsColumn);
+            if (gaps > 0) frameCaptureGapCount += (int) Math.round(gaps);
+        }
     }
 
     private void addFrameIntervals(String encoded, double refreshPeriodMs) {
