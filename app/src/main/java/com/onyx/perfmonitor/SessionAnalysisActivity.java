@@ -134,6 +134,15 @@ public class SessionAnalysisActivity extends Activity {
         header.addView(title, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
+        ZoomLayout zoomLayout = new ZoomLayout(this);
+        zoomLayout.setZoomPercent(AnalysisContentBuilder.savedChartZoom(this));
+
+        android.widget.ImageView zoomBtn = ChartZoomControl.createButton(
+                this, accent, zoomLayout::setZoomPercent);
+        LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(dp(36), dp(36));
+        zoomParams.rightMargin = dp(8);
+        header.addView(zoomBtn, zoomParams);
+
         TextView export = new TextView(this);
         export.setText("EXPORT PNG");
         export.setTextSize(10);
@@ -172,10 +181,13 @@ public class SessionAnalysisActivity extends Activity {
         analysisScroll = new ScrollView(this);
         analysisScroll.setFillViewport(true);
         analysisScroll.setBackgroundColor(Color.rgb(13, 18, 26));
-        analysisScroll.addView(new AnalysisContentBuilder(this, data)
+        zoomLayout.addView(new AnalysisContentBuilder(this, data)
                 .showHeader(false)
                 .precomputedSummary(summary)
                 .build());
+        analysisScroll.addView(zoomLayout, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
 
         root.addView(analysisScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));

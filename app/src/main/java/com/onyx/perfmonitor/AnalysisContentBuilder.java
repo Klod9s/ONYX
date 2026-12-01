@@ -114,6 +114,52 @@ public class AnalysisContentBuilder {
         return this;
     }
 
+    static final String PREF_CHART_ZOOM = "chart_zoom_percent";
+    static final int MIN_CHART_ZOOM = 75;
+    static final int MAX_CHART_ZOOM = 125;
+
+    static int savedChartZoom(Context context) {
+        int v = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .getInt(PREF_CHART_ZOOM, 100);
+        return Math.max(MIN_CHART_ZOOM, Math.min(MAX_CHART_ZOOM, v));
+    }
+
+    static void saveChartZoom(Context context, int percent) {
+        int clamped = Math.max(MIN_CHART_ZOOM, Math.min(MAX_CHART_ZOOM, percent));
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .edit().putInt(PREF_CHART_ZOOM, clamped).apply();
+    }
+
+    static int scaledChartHeightPx(Context context, int baseHeightDp, int zoomPercent) {
+        int clamped = Math.max(MIN_CHART_ZOOM, Math.min(MAX_CHART_ZOOM, zoomPercent));
+        float heightDp = baseHeightDp * (clamped / 100f);
+        return (int) (heightDp * context.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    /** Resizes every ChartView inside root without rebuilding the layout. */
+    static void applyChartZoom(View root, int baseHeightDp, int zoomPercent) {
+        if (root == null) return;
+        int heightPx = scaledChartHeightPx(root.getContext(), baseHeightDp, zoomPercent);
+        applyChartHeightRecursive(root, heightPx);
+    }
+
+    private static void applyChartHeightRecursive(View view, int heightPx) {
+        if (view instanceof ChartView) {
+            android.view.ViewGroup.LayoutParams lp = view.getLayoutParams();
+            if (lp != null && lp.height != heightPx) {
+                lp.height = heightPx;
+                view.setLayoutParams(lp);
+            }
+            return;
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyChartHeightRecursive(group.getChildAt(i), heightPx);
+            }
+        }
+    }
+
     // ---------- Helpers ----------
 
     private int dp(float value) {

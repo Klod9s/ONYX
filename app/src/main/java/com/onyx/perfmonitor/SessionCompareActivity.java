@@ -103,6 +103,11 @@ public class SessionCompareActivity extends Activity {
 
         ScrollView scrollA = new ScrollView(this);
         ScrollView scrollB = new ScrollView(this);
+        int initialZoom = AnalysisContentBuilder.savedChartZoom(this);
+        ZoomLayout zoomA = new ZoomLayout(this);
+        zoomA.setZoomPercent(initialZoom);
+        ZoomLayout zoomB = new ZoomLayout(this);
+        zoomB.setZoomPercent(initialZoom);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -136,6 +141,15 @@ public class SessionCompareActivity extends Activity {
         title.setSingleLine(true);
         header.addView(title, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        android.widget.ImageView zoomBtn = ChartZoomControl.createButton(
+                this, accent, percent -> {
+                    zoomA.setZoomPercent(percent);
+                    zoomB.setZoomPercent(percent);
+                });
+        LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(dp(34), dp(34));
+        zoomParams.rightMargin = dp(8);
+        header.addView(zoomBtn, zoomParams);
 
         // link pill: dot + label, same style as the status pill on Monitor
         LinearLayout linkPill = new LinearLayout(this);
@@ -204,9 +218,9 @@ public class SessionCompareActivity extends Activity {
         panes.setOrientation(landscape
                 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 
-        panes.addView(buildPane("A", a, summaryA, accent, scrollA), paneParams(landscape));
+        panes.addView(buildPane("A", a, summaryA, accent, scrollA, zoomA), paneParams(landscape));
         addDivider(panes, landscape);
-        panes.addView(buildPane("B", b, summaryB, colorB, scrollB), paneParams(landscape));
+        panes.addView(buildPane("B", b, summaryB, colorB, scrollB, zoomB), paneParams(landscape));
 
         root.addView(panes, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -242,7 +256,7 @@ public class SessionCompareActivity extends Activity {
     /** Pinned label bar + scrolling analysis content. */
     private LinearLayout buildPane(String tag, SessionData d,
                                    AnalysisContentBuilder.PrecomputedSummary summary,
-                                   int color, ScrollView scroll) {
+                                   int color, ScrollView scroll, ZoomLayout zoom) {
         LinearLayout pane = new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
 
@@ -297,11 +311,14 @@ public class SessionCompareActivity extends Activity {
 
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(Color.rgb(13, 18, 26));
-        scroll.addView(new AnalysisContentBuilder(this, d)
+        zoom.addView(new AnalysisContentBuilder(this, d)
                 .showHeader(false)
                 .chartHeightDp(160)
                 .precomputedSummary(summary)
                 .build());
+        scroll.addView(zoom, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
 
         pane.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
