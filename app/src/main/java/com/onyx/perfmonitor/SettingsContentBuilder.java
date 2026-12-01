@@ -786,13 +786,15 @@ final class SettingsContentBuilder {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
-        boolean whiteTitle = "DATA COLLECTION".equals(title)
+        boolean isSubHeader = "HARDWARE PATH SCAN".equals(title);
+        boolean whiteTitle = isSubHeader
+                || "DATA COLLECTION".equals(title)
                 || "APP APPEARANCE".equals(title)
                 || "OVERLAY APPEARANCE".equals(title)
                 || "DEVICE CHECK".equals(title)
                 || "BACKGROUND ACTIVITY".equals(title);
         TextView sectionTitle = whiteTitle
-                ? activity.text(title, 14, true, Color.WHITE)
+                ? activity.text(title, isSubHeader ? 12 : 14, true, Color.WHITE)
                 : (showMark ? activity.section(title) : plainSection(title));
         header.addView(sectionTitle, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -896,14 +898,12 @@ final class SettingsContentBuilder {
         dividerParams.bottomMargin = activity.dp(12);
         card.addView(rowDivider(), dividerParams);
 
-        activity.add(card, activity.text("HARDWARE PATH SCAN", 12, true, Color.WHITE), 0, 4);
-
-        activity.add(card, scanNote(
+        addInfoSectionHeader(card, "HARDWARE PATH SCAN",
                 "The check above shows which metrics ONYX can read. This scan goes one step further: "
                         + "it tests the individual sensor files on your device and saves the ones that work, "
                         + "so dead ones stop being polled. It only reads files, never writes, "
                         + "and only runs when you start it.",
-                Color.rgb(145, 158, 175)), 0, 10);
+                false);
 
         scanStatus = scanNote("", Color.rgb(210, 220, 232));
         activity.add(card, scanStatus, 0, 10);

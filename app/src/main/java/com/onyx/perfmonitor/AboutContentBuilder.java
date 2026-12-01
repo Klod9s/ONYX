@@ -122,13 +122,38 @@ final class AboutContentBuilder {
         activity.add(metricsCard, activity.section("HOW METRICS WORK"), 0, 10);
 
         addAboutBullet(metricsCard, "Frame Pacing & Analysis",
-                "Real-time FPS, frametime graph, 1% and 0.1% lows, hitches, jank, and recording-gap counts for deep performance analysis.", 10);
-        addAboutBullet(metricsCard, "Hardware Telemetry",
-                "Live CPU and GPU utilization percentages fetched directly from hardware performance counters.", 10);
+                "Real-time FPS, frametime graph, 1% frame lows, worst 1% / 1,000-frame windows, hitches, refresh-rate jank, and recording-gap exclusion.", 10);
+        addAboutBullet(metricsCard, "Hardware Telemetry & Residency",
+                "Live CPU/GPU load, per-core clocks, and sampled frequency residency grouped by CPU cluster and GPU.", 10);
         addAboutBullet(metricsCard, "Thermal & Power",
-                "Battery temperature and power state monitoring to help identify performance throttling.", 10);
+                "Battery temperature, power draw, and thermal throttling detection. On supported devices, the overlay battery icon changes to indicate throttling:", 6);
+        activity.add(metricsCard, thermalLegendRow(), 0, 10);
         addAboutBullet(metricsCard, "Smart Foreground Refresh",
-                "Overlay metrics and UI only update when actively in use, ensuring zero background battery drain.", 0);
+                "Overlay metrics and UI only update when actively in use, ensuring zero background battery drain.", 10);
+
+        View metricsDivider = new View(activity);
+        metricsDivider.setBackgroundColor(Color.rgb(43, 52, 65));
+        metricsCard.addView(metricsDivider, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, activity.dp(1)));
+
+        LinearLayout guideRow = new LinearLayout(activity);
+        guideRow.setOrientation(LinearLayout.HORIZONTAL);
+        guideRow.setGravity(Gravity.CENTER_VERTICAL);
+        guideRow.setPadding(0, activity.dp(12), 0, activity.dp(2));
+
+        guideRow.addView(activity.text("Metric Calculation Guide", 14, false, Color.WHITE),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        guideRow.addView(activity.text("\u203A", 20, false, Color.rgb(145, 158, 175)));
+
+        guideRow.setOnClickListener(v -> activity.showDarkDialog(
+                activity.darkDialogBuilder()
+                        .setTitle("Metric Calculation Guide")
+                        .setMessage(buildMetricGuideMessage())
+                        .setPositiveButton("CLOSE", null),
+                false));
+        metricsCard.addView(guideRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         activity.add(content, metricsCard, 0, 14);
 
@@ -277,5 +302,74 @@ final class AboutContentBuilder {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         activity.add(card, row, 0, bottom);
+    }
+
+    private LinearLayout thermalLegendRow() {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(activity.dp(17), 0, 0, 0);
+
+        row.addView(thermalChip(R.drawable.ic_battery_temp, Color.WHITE, "Normal"),
+                chipParams(true));
+        row.addView(thermalChip(R.drawable.ic_thermal_flame, Color.rgb(255, 174, 66), "Light"),
+                chipParams(true));
+        row.addView(thermalChip(R.drawable.ic_thermal_flame, Color.rgb(245, 91, 91), "Moderate+"),
+                chipParams(false));
+        return row;
+    }
+
+    private LinearLayout.LayoutParams chipParams(boolean rightGap) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        if (rightGap) lp.rightMargin = activity.dp(6);
+        return lp;
+    }
+
+    private LinearLayout thermalChip(int iconRes, int tint, String label) {
+        LinearLayout chip = new LinearLayout(activity);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(activity.dp(8), activity.dp(4), activity.dp(8), activity.dp(4));
+
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setColor(Color.rgb(27, 38, 54));
+        bg.setCornerRadius(activity.dp(8));
+        bg.setStroke(activity.dp(1), Color.rgb(55, 70, 88));
+        chip.setBackground(bg);
+
+        android.widget.ImageView icon = new android.widget.ImageView(activity);
+        icon.setImageResource(iconRes);
+        icon.setImageTintList(android.content.res.ColorStateList.valueOf(tint));
+        LinearLayout.LayoutParams ip =
+                new LinearLayout.LayoutParams(activity.dp(13), activity.dp(13));
+        ip.rightMargin = activity.dp(5);
+        chip.addView(icon, ip);
+
+        TextView text = activity.text(label, 11, true, Color.rgb(215, 224, 235));
+        text.setSingleLine(true);
+        chip.addView(text);
+        return chip;
+    }
+
+    private CharSequence buildMetricGuideMessage() {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        sb.append("\u2022 1% Frame Low\n"
+                + "Averages the slowest 1% of individual frame intervals across the session (requires at least 1,000 valid frames) and converts that average frame time to FPS.\n\n"
+                + "\u2022 Worst 1% / 1,000 Frames\n"
+                + "Slides a 1,000-frame window across the session (skipping capture gaps) and reports the lowest 1% low found in any window to surface localized dips.\n\n"
+                + "\u2022 Hitches\n"
+                + "Counts frames whose interval spikes significantly above the session's median frame time. Older or imported CSVs without raw frame intervals fall back to sampled Legacy Stutters.\n\n"
+                + "\u2022 Jank & Big Jank\n"
+                + "Counts frames that exceed the display's refresh-period budget (requires refresh-rate data alongside frame intervals).\n\n"
+                + "\u2022 FPS Stability\n"
+                + "Percentage of valid FPS samples staying within \u00B15% of the session's median FPS.\n\n"
+                + "\u2022 Recording & Capture Gaps\n"
+                + "Excluded from frame-pacing math when timestamps were delayed or dropped so pauses do not artificially lower frame-low scores.\n\n"
+                + "\u2022 Frequency Residency\n"
+                + "Sampled percentage of time spent at each rounded MHz step (grouped by CPU cluster via a representative core, plus GPU), computed directly from logged CSV samples.\n\n"
+                + "\n ");
+        return sb;
     }
 }

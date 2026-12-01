@@ -78,7 +78,7 @@ final class HardwareScanSummary {
         String when = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                 .format(new Date(active.scannedAt));
         String suffix = "NONE".equals(mode) ? " Information only in NONE mode." : "";
-        return mode + " profile active: " + t[0] + " valid, " + t[1] + " pruned. Scanned "
+        return mode + " profile active: " + t[0] + " valid, " + t[1] + " pruned.\nScanned "
                 + when + "." + suffix;
     }
 

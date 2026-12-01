@@ -1023,8 +1023,7 @@ public class AnalysisContentBuilder {
         card.setBackground(cardBackground());
         card.setElevation(dp(4));
 
-        // Keep the existing concise session notes in the info dialog.
-        // Detailed metric definitions and methodology will be documented in Settings later.
+        // Concise session notes; full formulas live in About > How Metrics Work.
         StringBuilder infoMessage = new StringBuilder();
         if (frameSummary.validIntervalCount == 0) {
             infoMessage.append("Frame-level lows unavailable: no valid individual frame "
@@ -1053,6 +1052,7 @@ public class AnalysisContentBuilder {
                             : " frame capture gaps were detected during recording. ")
                     .append("Some frame timestamps were dropped before analysis.");
         }
+        infoMessage.append("\n\nSee About > How Metrics Work for calculation details.");
 
         LinearLayout headingRow = new LinearLayout(context);
         headingRow.setOrientation(LinearLayout.HORIZONTAL);

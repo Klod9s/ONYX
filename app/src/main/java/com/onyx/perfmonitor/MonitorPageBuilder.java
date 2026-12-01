@@ -345,17 +345,6 @@ final class MonitorPageBuilder {
                 summaryCard.addView(activity.summary);
         
                 activity.add(page, summaryCard, 0, 22);
-        
-                // FOOTNOTE
-                TextView note = activity.text(
-                        "Display-sourced FPS is a panel / composition rate and may not represent " +
-                                "the foreground app. CPU loads are system-wide. Battery power is battery-side " +
-                                "power; unplug the phone for discharge measurements. " +
-                                "Root access or Shizuku is required.",
-                        11, false, Color.rgb(115, 130, 148));
-        
-                note.setLineSpacing(activity.dp(3), 1f);
-                activity.add(page, note, 0, 12);
     }
 
     private void equalHeight(LinearLayout row) {
