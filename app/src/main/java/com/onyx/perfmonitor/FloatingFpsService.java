@@ -430,13 +430,15 @@ public class FloatingFpsService extends Service {
         }
 
         // Text is re-applied after a rebuild, so nothing flashes back to "--"
-        if (fpsView != null) fpsView.setText(fps);
-        if (fpsLabelView != null) {
+        setTextIfChanged(fpsView, fps);
+        if (fpsLabelView != null && !"FPS".contentEquals(fpsLabelView.getText())) {
             fpsLabelView.setText("FPS");
             fpsLabelView.setContentDescription("Frames per second");
         }
-        if (temperatureView != null) temperatureView.setText(temperature);
-        if (batteryIconView != null) {
+        setTextIfChanged(temperatureView, temperature);
+        if (batteryIconView != null
+                && !Integer.valueOf(thermalStatus).equals(batteryIconView.getTag())) {
+            batteryIconView.setTag(thermalStatus);
             int thermalLevel = ThermalStatusReader.overlayLevel(thermalStatus);
             if (thermalLevel > 0) {
                 batteryIconView.setImageResource(R.drawable.ic_thermal_flame);
@@ -456,12 +458,12 @@ public class FloatingFpsService extends Service {
                                 : "Normal Android thermal status");
             }
         }
-        if (frameTimeView != null) frameTimeView.setText(frameTime);
-        if (cpuView != null) cpuView.setText(showCpu ? "CPU " + cpu : "CPU");
-        if (cpuFreqView != null) cpuFreqView.setText("@ " + cpuFreq);
-        if (gpuView != null) gpuView.setText(showGpu ? "GPU " + gpu : "GPU");
-        if (gpuFreqView != null) gpuFreqView.setText("@ " + gpuFreq);
-        if (ramView != null) ramView.setText("RAM " + ram);
+        setTextIfChanged(frameTimeView, frameTime);
+        setTextIfChanged(cpuView, showCpu ? "CPU " + cpu : "CPU");
+        setTextIfChanged(cpuFreqView, "@ " + cpuFreq);
+        setTextIfChanged(gpuView, showGpu ? "GPU " + gpu : "GPU");
+        setTextIfChanged(gpuFreqView, "@ " + gpuFreq);
+        setTextIfChanged(ramView, "RAM " + ram);
 
         if (addToGraph
                 && frameTimeGraph != null
@@ -1237,6 +1239,12 @@ public class FloatingFpsService extends Service {
         bg.setCornerRadius(dp(6));
         bg.setStroke(dp(1), Color.argb(100, 255, 255, 255));
         return bg;
+    }
+
+    private static void setTextIfChanged(TextView view, String value) {
+        if (view != null && !value.contentEquals(view.getText())) {
+            view.setText(value);
+        }
     }
 
     private int reattachAttempts = 0;

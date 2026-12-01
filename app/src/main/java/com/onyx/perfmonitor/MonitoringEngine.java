@@ -330,9 +330,9 @@ final class MonitoringEngine {
                         }
                     }
                     consecutiveErrors = 0;
-                    // Static screen (0 FPS): poll half as often. Rendering resumes within ~0.7 s.
+                    // Static screen (0 FPS): poll half as often. 450 ms stays well within the 127-frame buffer even at 144 Hz.
                     FpsDetector.Result last = latestFps;
-                    long sleepMs = (last != null && last.fps == 0) ? 600 : 300;
+                    long sleepMs = (last != null && last.fps == 0) ? 900 : 450;
                     Thread.sleep(sleepMs);
                 } catch (InterruptedException e) {
                     return;
