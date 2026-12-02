@@ -421,25 +421,35 @@ public class FpsDetector {
         String[] lines = out.split("\n");
         long totalFrames = -1;
 
-        // Prefer SurfaceView, then any layer belonging to the app.
-        for (String type : new String[]{"SurfaceView", "Layer"}) {
+        // Prefer SurfaceView, then VRI- (ViewRootImpl), then any app layer.
+        for (String type : new String[]{"SurfaceView", "VRI-", "Layer"}) {
 
             for (int i = 0;
                  i < lines.length - 1 && totalFrames < 0;
                  i++) {
 
-                if (lines[i].contains(type)
-                        && lines[i].contains(pkg)
-                        && lines[i + 1].contains("frame=")) {
+                if (!lines[i].contains(type)
+                        || !lines[i].contains(pkg)
+                        || lines[i].contains("InputSink")
+                        || lines[i].contains("leash")
+                        || lines[i].contains("Bounds")) {
+                    continue;
+                }
 
-                    Matcher frameMatcher =
-                            FRAME_RE.matcher(lines[i + 1]);
-
-                    if (frameMatcher.find()) {
-                        try {
-                            totalFrames = Long.parseLong(
-                                    frameMatcher.group(1));
-                        } catch (NumberFormatException ignored) {
+                int limit = Math.min(lines.length, i + 12);
+                for (int j = i + 1; j < limit; j++) {
+                    if (lines[j].startsWith("Layer [")
+                            || lines[j].startsWith("RequestedLayerState{")) {
+                        break;
+                    }
+                    if (lines[j].contains("frame=")) {
+                        Matcher frameMatcher = FRAME_RE.matcher(lines[j]);
+                        if (frameMatcher.find()) {
+                            try {
+                                totalFrames = Long.parseLong(frameMatcher.group(1));
+                                break;
+                            } catch (NumberFormatException ignored) {
+                            }
                         }
                     }
                 }
@@ -879,8 +889,9 @@ public class FpsDetector {
                 " if (start > 0 && end > start) line=substr(line,start+1,end-start-1);" +
                 " if (blast) { if (isSv && isBlast && sv==\"\") sv=line }" +
                 " else if (isSv) { if (!isBlast && sv==\"\") sv=line }" +
-                " else if (w==\"\" && index(line,\"/\")>0 && line !~ /Background|Task|Splash|leash|Bounds/) w=line;" +
-                "} END { if (sv!=\"\") print sv; else if (!blast) print w }'); " +
+                " else if (index(line,\"VRI-\")==1 && vri==\"\") vri=line;" +
+                " else if (w==\"\" && index(line,\"/\")>0 && line !~ /Background|Task|Splash|leash|Bounds|InputSink/) w=line;" +
+                "} END { if (sv!=\"\") print sv; else if (!blast) { if (vri!=\"\") print vri; else print w } }'); " +
                 "echo __ONYX_SELECTED_LAYER__; echo \"$SELECTED\"; " +
                 "echo __ONYX_LATENCY__; " +
                 "if [ -n \"$SELECTED\" ]; then " +
@@ -895,6 +906,7 @@ public class FpsDetector {
         if (out == null) return "";
 
         String selectedSurfaceView = "";
+        String selectedVriLayer = "";
         String selectedAppLayer = "";
 
         for (String raw : out.split("\n")) {
@@ -911,16 +923,14 @@ public class FpsDetector {
                 continue;
             }
 
-            // Match the production batched lookup: prefer a non-BLAST
-            // SurfaceView, but retain a conservative app-owned layer fallback
-            // for devices that expose no SurfaceView for the foreground app.
             if (!isSurfaceView) {
                 if (blastOnly || !line.contains("/")
                         || line.contains("Background")
                         || line.contains("Task")
                         || line.contains("Splash")
                         || line.contains("leash")
-                        || line.contains("Bounds")) {
+                        || line.contains("Bounds")
+                        || line.contains("InputSink")) {
                     continue;
                 }
             }
@@ -937,15 +947,16 @@ public class FpsDetector {
 
             if (isSurfaceView) {
                 if (selectedSurfaceView.isEmpty()) selectedSurfaceView = line;
+            } else if (line.startsWith("VRI-")) {
+                if (selectedVriLayer.isEmpty()) selectedVriLayer = line;
             } else if (selectedAppLayer.isEmpty()) {
                 selectedAppLayer = line;
             }
         }
 
-        return selectedSurfaceView.isEmpty()
-                ? selectedAppLayer : selectedSurfaceView;
+        if (!selectedSurfaceView.isEmpty()) return selectedSurfaceView;
+        return !selectedVriLayer.isEmpty() ? selectedVriLayer : selectedAppLayer;
     }
-
 
     // ------------------------------------------------------------
     // TIMESTATS

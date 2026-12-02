@@ -99,6 +99,20 @@ final class HardwareScanController {
         } else if ("SHIZUKU".equals(engineMode)) {
             IOnyxUserService service = activity.shizukuService;
             if (service == null) {
+                activity.runOnUiThread(activity::startShizukuService);
+                long deadline = android.os.SystemClock.elapsedRealtime() + 2500;
+                while (!cancel.get() && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    service = activity.shizukuService;
+                    if (service != null) break;
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            if (service == null) {
                 return new Report(HardwarePathScanner.Result.Kind.FAILED, engineMode,
                         "Shizuku is not connected yet. Open Shizuku, then try again.", null, false);
             }

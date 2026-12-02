@@ -34,12 +34,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         boolean needGpuFreq = mask.needsGpuFrequency();
         boolean needGpuLoad = mask.needsGpuUsage();
         boolean needGpuDiscovery = (needGpuFreq || needGpuLoad) && searchMali;
-        boolean gpuPathsReady = (!needGpuFreq || !freqPath.isEmpty())
-                && (!needGpuLoad || !loadPath.isEmpty());
 
-        // Fast path when no GPU discovery is needed (either GPU metrics are masked
-        // off, or every requested GPU node is already cached).
-        if (!needGpuDiscovery && gpuPathsReady) {
+        if (!needGpuDiscovery) {
             String fast = readMetricsJava(freqPath, loadPath, safeSysfsPath(cachedMaliPath), mask);
             if (fast != null) return fast;
         }
@@ -201,16 +197,10 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     /** Same marker format as the shell script. Returns null if a requested GPU node can't be read. */
     private static String readMetricsJava(String freqPath, String loadPath,
                                           String maliPath, MetricMask mask) {
-        String gpuFreq = "";
-        if (mask.needsGpuFrequency()) {
-            gpuFreq = readFirstLine(freqPath);
-            if (gpuFreq.isEmpty()) return null;
-        }
-        String gpuLoad = "";
-        if (mask.needsGpuUsage()) {
-            gpuLoad = readFirstLine(loadPath);
-            if (gpuLoad.isEmpty()) return null;
-        }
+        String gpuFreq = (mask.needsGpuFrequency() && !freqPath.isEmpty())
+                ? readFirstLine(freqPath) : "";
+        String gpuLoad = (mask.needsGpuUsage() && !loadPath.isEmpty())
+                ? readFirstLine(loadPath) : "";
 
         StringBuilder sb = new StringBuilder(8192);
 
@@ -286,11 +276,11 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
         // GPU
         sb.append("__GPU_FREQ_BLOCK__\n");
-        if (mask.needsGpuFrequency()) {
+        if (mask.needsGpuFrequency() && !gpuFreq.isEmpty()) {
             sb.append(gpuFreq).append('\n').append(freqPath).append('\n');
         }
         sb.append("__GPU_LOAD_BLOCK__\n");
-        if (mask.needsGpuUsage()) {
+        if (mask.needsGpuUsage() && !gpuLoad.isEmpty()) {
             sb.append(gpuLoad).append(' ').append(loadPath).append('\n');
         }
 

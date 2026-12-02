@@ -167,6 +167,11 @@ final class MonitoringEngine {
         this.shizukuService = service;
     }
 
+    boolean hasLiveShizukuService() {
+        IOnyxUserService svc = shizukuService;
+        return svc != null && svc.asBinder().pingBinder();
+    }
+
     String getMonitoringMode() {
         return cachedMonitoringMode.isEmpty() ? "ANDROID" : cachedMonitoringMode;
     }
@@ -1237,7 +1242,8 @@ final class MonitoringEngine {
         if (sample == null) return null;
 
         IOnyxUserService service = shizukuService;
-        if (service == null) {
+        if (service == null || !service.asBinder().pingBinder()) {
+            if (service != null) shizukuService = null;
             clearFps(sample);
             fpsDetector.reset();
             setFpsPackage("");
@@ -1270,9 +1276,17 @@ final class MonitoringEngine {
                             !maliSearchCompleted, mask.bits);
                 }
 
+
                 if (freqOutput != null) {
                     applySysfsMetrics(freqOutput, sample);
                 }
+            } catch (android.os.RemoteException dead) {
+                shizukuService = null;
+                clearFps(sample);
+                fpsDetector.reset();
+                setFpsPackage("");
+                latestFps = null;
+                return sample;
             } catch (Exception ignored) {
                 // Keep metrics unavailable if the command fails
             }

@@ -22,6 +22,7 @@ final class ShizukuController {
     private final Shizuku.OnBinderReceivedListener binderReceivedListener;
 
     private final Shizuku.OnBinderDeadListener binderDeadListener;
+    private long bindRequestedAtMs = 0;
 
     ShizukuController(MainActivity activity) {
         this.activity = activity;
@@ -106,8 +107,13 @@ final class ShizukuController {
                 activity.shizukuBindRequested = false;
                 return;
             }
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (activity.shizukuBindRequested && now - bindRequestedAtMs < 4000) {
+                return;
+            }
 
             activity.shizukuBindRequested = true;
+            bindRequestedAtMs = now;
             Shizuku.bindUserService(serviceArgs, serviceConnection);
         } catch (Exception e) {
             Toast.makeText(activity,
@@ -177,6 +183,9 @@ final class ShizukuController {
         public void onServiceDisconnected(ComponentName name) {
             setService(null);
             activity.shizukuBindRequested = false;
+            if (Shizuku.pingBinder()) {
+                activity.runOnUiThread(ShizukuController.this::startService);
+            }
         }
     }
 }

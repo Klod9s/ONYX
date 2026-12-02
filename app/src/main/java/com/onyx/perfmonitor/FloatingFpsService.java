@@ -91,6 +91,7 @@ public class FloatingFpsService extends Service {
     private OverlaySessionRecorder sessionRecorder;
     private boolean backgroundSamplingEnabled = false;
     private boolean backgroundShizukuBindRequested = false;
+    private long backgroundShizukuBindAtMs = 0;
     private boolean backgroundShizukuBound = false;
     private boolean shizukuDisconnectToastShown = false;
     private Shizuku.UserServiceArgs backgroundShizukuArgs;
@@ -1860,6 +1861,18 @@ public class FloatingFpsService extends Service {
             return;
         }
 
+        // If the engine detected a dead binder, reset our bound state so we rebind immediately.
+        if (backgroundShizukuBound && !monitoringEngine.hasLiveShizukuService()) {
+            backgroundShizukuBound = false;
+            backgroundShizukuBindRequested = false;
+        }
+
+        // Unstick bind requests that never received onServiceConnected after 4 seconds.
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (backgroundShizukuBindRequested && now - backgroundShizukuBindAtMs >= 4000) {
+            backgroundShizukuBindRequested = false;
+        }
+
         if (backgroundShizukuBindRequested || backgroundShizukuBound) return;
 
         try {
@@ -1868,11 +1881,12 @@ public class FloatingFpsService extends Service {
                         new ComponentName(getPackageName(),
                                 ShizukuShellService.class.getName()))
                         .daemon(false)
-                        .processNameSuffix("onyx-overlay")
+                        .processNameSuffix("onyx")
                         .debuggable(false)
-                        .version(1);
+                        .version(3);
             }
             backgroundShizukuBindRequested = true;
+            backgroundShizukuBindAtMs = now;
             Shizuku.bindUserService(
                     backgroundShizukuArgs, backgroundShizukuConnection);
         } catch (Exception ignored) {
