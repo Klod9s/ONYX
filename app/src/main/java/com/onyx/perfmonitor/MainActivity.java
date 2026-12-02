@@ -57,7 +57,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     public MainActivity() {
     }
-    IOnyxUserService shizukuService;
+    volatile IOnyxUserService shizukuService;
     SettingsContentBuilder settingsContentBuilder;
     android.widget.CheckBox overlayCpuBox;
     android.widget.CheckBox overlayCpuFreqBox;

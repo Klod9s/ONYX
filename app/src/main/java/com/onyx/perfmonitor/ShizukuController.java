@@ -13,6 +13,7 @@ final class ShizukuController {
 
     private final MainActivity activity;
     private final Shizuku.UserServiceArgs serviceArgs;
+    private boolean holdsShizukuClient = false;
 
     private final Shizuku.OnRequestPermissionResultListener permissionListener;
 
@@ -73,6 +74,19 @@ final class ShizukuController {
                 .version(3);
     }
 
+    private static final java.util.concurrent.atomic.AtomicInteger ACTIVE_CLIENTS =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+
+    static void acquireUserServiceClient() {
+        ACTIVE_CLIENTS.incrementAndGet();
+    }
+
+    /** Decrements the count and returns true only when no clients remain. */
+    static boolean releaseUserServiceClient() {
+        int remaining = ACTIVE_CLIENTS.updateAndGet(v -> Math.max(0, v - 1));
+        return remaining == 0;
+    }
+
     void registerListeners() {
         Shizuku.addBinderDeadListener(binderDeadListener);
         Shizuku.addBinderReceivedListener(binderReceivedListener);
@@ -101,6 +115,7 @@ final class ShizukuController {
             return;
         }
 
+        boolean acquiredHere = false;
         try {
             if (activity.shizukuService != null
                     && activity.shizukuService.asBinder().pingBinder()) {
@@ -114,8 +129,17 @@ final class ShizukuController {
 
             activity.shizukuBindRequested = true;
             bindRequestedAtMs = now;
+            if (!holdsShizukuClient) {
+                holdsShizukuClient = true;
+                acquiredHere = true;
+                acquireUserServiceClient();
+            }
             Shizuku.bindUserService(serviceArgs, serviceConnection);
         } catch (Exception e) {
+            if (acquiredHere) {
+                holdsShizukuClient = false;
+                releaseUserServiceClient();
+            }
             Toast.makeText(activity,
                     "Failed to start Shizuku service: " + e.getMessage(),
                     Toast.LENGTH_LONG).show();
@@ -124,11 +148,13 @@ final class ShizukuController {
     }
 
     void unbindService() {
-        activity.shizukuBindRequested = false;
-        setService(null);
-        try {
-            Shizuku.unbindUserService(serviceArgs, serviceConnection, true);
-        } catch (Exception ignored) {
+        if (holdsShizukuClient && serviceArgs != null) {
+            holdsShizukuClient = false;
+            boolean removeService = releaseUserServiceClient();
+            try {
+                Shizuku.unbindUserService(serviceArgs, serviceConnection, removeService);
+            } catch (Exception ignored) {
+            }
         }
     }
 

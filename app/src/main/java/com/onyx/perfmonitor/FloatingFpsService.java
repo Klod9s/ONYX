@@ -91,6 +91,7 @@ public class FloatingFpsService extends Service {
     private OverlaySessionRecorder sessionRecorder;
     private boolean backgroundSamplingEnabled = false;
     private boolean backgroundShizukuBindRequested = false;
+    private boolean holdsShizukuClient = false;
     private long backgroundShizukuBindAtMs = 0;
     private boolean backgroundShizukuBound = false;
     private boolean shizukuDisconnectToastShown = false;
@@ -249,6 +250,11 @@ public class FloatingFpsService extends Service {
     private final ArrayList<Float> frameHistory = new ArrayList<>();
 
     private boolean attached = false;
+
+    private void setAttached(boolean value) {
+        attached = value;
+        isOverlayAttached = value;
+    }
 
     private int x, y;
     private float downRawX, downRawY;
@@ -1250,6 +1256,8 @@ public class FloatingFpsService extends Service {
         }
     }
 
+
+
     private int reattachAttempts = 0;
 
     private final Runnable reattachOverlayRunnable = () -> {
@@ -1268,10 +1276,10 @@ public class FloatingFpsService extends Service {
             boolean refreshLoopStopped = !attached;
             if (attached) {
                 windowManager.removeViewImmediate(overlayRoot);
-                attached = false;
+                setAttached(false);
             }
             windowManager.addView(overlayRoot, overlayParams);
-            attached = true;
+            setAttached(true);
             reattachAttempts = 0;
             if (refreshLoopStopped) {
                 handler.removeCallbacks(updater);
@@ -1433,7 +1441,7 @@ public class FloatingFpsService extends Service {
             applyScale(overlayPrefs.getInt("overlay_scale", 100));
 
             windowManager.addView(overlayRoot, overlayParams);
-            attached = true;
+            setAttached(true);
             overlay.post(() -> {
                 if (!attached) return;
 
@@ -1877,6 +1885,7 @@ public class FloatingFpsService extends Service {
 
         if (backgroundShizukuBindRequested || backgroundShizukuBound) return;
 
+        boolean acquiredHere = false;
         try {
             if (backgroundShizukuArgs == null) {
                 backgroundShizukuArgs = new Shizuku.UserServiceArgs(
@@ -1887,12 +1896,21 @@ public class FloatingFpsService extends Service {
                         .debuggable(false)
                         .version(3);
             }
+            if (!holdsShizukuClient) {
+                holdsShizukuClient = true;
+                acquiredHere = true;
+                ShizukuController.acquireUserServiceClient();
+            }
             backgroundShizukuBindRequested = true;
             backgroundShizukuBindAtMs = now;
             Shizuku.bindUserService(
                     backgroundShizukuArgs, backgroundShizukuConnection);
         } catch (Exception ignored) {
             backgroundShizukuBindRequested = false;
+            if (acquiredHere) {
+                holdsShizukuClient = false;
+                ShizukuController.releaseUserServiceClient();
+            }
         }
     }
 
@@ -1918,7 +1936,7 @@ public class FloatingFpsService extends Service {
         }
 
         serviceDestroyed = true;
-        attached = false;
+        setAttached(false);
         backgroundSamplingEnabled = false;
         tickGeneration = OverlayMetricsStore.nextSampleGeneration();
         handler.removeCallbacksAndMessages(null);
@@ -1933,11 +1951,12 @@ public class FloatingFpsService extends Service {
             cleanup.start();
         }
         Shizuku.removeBinderDeadListener(backgroundBinderDeadListener);
-        if ((backgroundShizukuBindRequested || backgroundShizukuBound)
-                && backgroundShizukuArgs != null) {
+        if (holdsShizukuClient && backgroundShizukuArgs != null) {
+            holdsShizukuClient = false;
+            boolean removeService = ShizukuController.releaseUserServiceClient();
             try {
                 Shizuku.unbindUserService(
-                        backgroundShizukuArgs, backgroundShizukuConnection, true);
+                        backgroundShizukuArgs, backgroundShizukuConnection, removeService);
             } catch (Exception ignored) {
             }
         }
@@ -1964,8 +1983,7 @@ public class FloatingFpsService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         if (overlayRoot == null || !overlayRoot.isAttachedToWindow()) {
-            attached = false;
-            isOverlayAttached = false;
+            setAttached(false);
             if (overlayPrefs != null) {
                 overlayPrefs.edit()
                         .putBoolean("overlay_enabled", false)

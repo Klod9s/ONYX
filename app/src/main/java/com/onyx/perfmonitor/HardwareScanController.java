@@ -98,12 +98,12 @@ final class HardwareScanController {
             reader = new RootPathReader();
         } else if ("SHIZUKU".equals(engineMode)) {
             IOnyxUserService service = activity.shizukuService;
-            if (service == null) {
+            if (!isShizukuAlive(service)) {
                 activity.runOnUiThread(activity::startShizukuService);
                 long deadline = android.os.SystemClock.elapsedRealtime() + 2500;
                 while (!cancel.get() && android.os.SystemClock.elapsedRealtime() < deadline) {
                     service = activity.shizukuService;
-                    if (service != null) break;
+                    if (isShizukuAlive(service)) break;
                     try {
                         Thread.sleep(100);
                     } catch (InterruptedException ie) {
@@ -112,7 +112,7 @@ final class HardwareScanController {
                     }
                 }
             }
-            if (service == null) {
+            if (!isShizukuAlive(service)) {
                 return new Report(HardwarePathScanner.Result.Kind.FAILED, engineMode,
                         "Shizuku is not connected yet. Open Shizuku, then try again.", null, false);
             }
@@ -137,5 +137,11 @@ final class HardwareScanController {
         return new Report(result.kind, engineMode,
                 saved ? "" : "The scan finished but its result could not be saved.",
                 result.profile, saved, result.pruneReasons);
+    }
+
+    private static boolean isShizukuAlive(IOnyxUserService service) {
+        return service != null
+                && service.asBinder() != null
+                && service.asBinder().pingBinder();
     }
 }
