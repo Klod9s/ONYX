@@ -138,6 +138,9 @@ ONYX supports two methods for privileged access.
 
 ### Method 1: Shizuku
 
+> [!IMPORTANT]
+> **Shizuku 13.5.4 is recommended.** On some devices running Android 16, certain performance metrics may not appear when using Shizuku 13.6.0. If you encounter missing stats, try switching to Shizuku 13.5.4, restarting the Shizuku service, and reconnecting ONYX.
+
 1. Install and set up [Shizuku](https://shizuku.rikka.app/).
 2. Start the Shizuku service.
 3. Install and open ONYX.
