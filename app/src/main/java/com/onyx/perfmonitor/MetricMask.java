@@ -168,8 +168,11 @@ final class MetricMask {
 
     /** What the floating overlay currently draws. */
     static MetricMask fromOverlaySettings(Context context) {
-        SharedPreferences p = context.getSharedPreferences(
-                "overlay_settings", Context.MODE_PRIVATE);
+        return fromOverlaySettings(OverlayProfileStore.global(context));
+    }
+
+    static MetricMask fromOverlaySettings(OverlayProfileStore.Config p) {
+        if (p.hidden) return NONE;
         int b = 0;
         if (p.getBoolean("show_fps", true)) b |= FPS;
         if (p.getBoolean("show_frame_time_graph", true)) b |= FRAME_PACING;

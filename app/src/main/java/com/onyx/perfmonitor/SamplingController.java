@@ -19,11 +19,12 @@ final class SamplingController {
             final int currentSessionId = activity.sessionId;
             final boolean recording = activity.running
                     && !activity.isOverlaySession();
+            final boolean overlayActive = MetricMask.overlayActive(activity);
             final MetricMask mask = MetricMask.resolve(
                     activity,
                     activity.isAppForeground && activity.selectedTab == 0,
                     recording,
-                    MetricMask.overlayActive(activity));
+                    false);
 
             activity.worker.execute(() -> {
                 String detected = "ANDROID";
@@ -31,7 +32,7 @@ final class SamplingController {
                 final long sampleStartMs = android.os.SystemClock.elapsedRealtime();
 
                 try {
-                    taken = activity.monitoringEngine.sample(recording, mask);
+                    taken = activity.monitoringEngine.sample(recording, mask, overlayActive);
                     detected = activity.monitoringEngine.getMonitoringMode();
                     activity.cachedMonitoringMode = detected;
 

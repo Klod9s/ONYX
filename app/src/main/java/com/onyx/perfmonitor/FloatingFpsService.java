@@ -121,8 +121,8 @@ public class FloatingFpsService extends Service {
                                 FloatingFpsService.this,
                                 OverlayMetricsStore.isMonitorVisible(),
                                 recording,
-                                true);
-                        Sample sample = monitoringEngine.sample(recording, mask);
+                                false);
+                        Sample sample = monitoringEngine.sample(recording, mask, true);
                         if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())) {
                             handler.post(() -> {
                                 if (!serviceDestroyed && backgroundSamplingEnabled) {
@@ -219,6 +219,7 @@ public class FloatingFpsService extends Service {
         notifyShizukuDisconnected();
     };
     private SharedPreferences overlayPrefs;
+    private OverlayProfileStore.Config effectiveOverlay;
     private SharedPreferences sessionPrefs;
     private int overlayAccentColor = Color.rgb(69, 168, 245);
     private int overlayTextColor = Color.WHITE;
@@ -306,6 +307,13 @@ public class FloatingFpsService extends Service {
             };
 
     private void refreshOverlay(String[] readings, boolean addToGraph) {
+        effectiveOverlay = OverlayProfileStore.resolve(this, OverlayProfileStore.currentPackage());
+        if (overlayRoot != null && effectiveOverlay.hidden) {
+            if (overlayRoot.getVisibility() != View.GONE) {
+                overlayRoot.setVisibility(View.GONE);
+            }
+            return;
+        }
         String fps = readings[0];
         String temperature = readings[1];
         String frameTime = readings[2];
@@ -322,25 +330,25 @@ public class FloatingFpsService extends Service {
             thermalStatus = ThermalStatusReader.UNAVAILABLE;
         }
 
-        boolean showFps = overlayPrefs.getBoolean("show_fps", true);
+        boolean showFps = effectiveOverlay.getBoolean("show_fps", true);
         boolean showTemperature =
-                overlayPrefs.getBoolean("show_temperature", true);
+                effectiveOverlay.getBoolean("show_temperature", true);
         boolean showGraph =
-                overlayPrefs.getBoolean("show_frame_time_graph", true);
-        boolean showCpu = overlayPrefs.getBoolean("show_cpu", true)
+                effectiveOverlay.getBoolean("show_frame_time_graph", true);
+        boolean showCpu = effectiveOverlay.getBoolean("show_cpu", true)
                 && overlayMetricAvailable(HardwarePathProfile.CPU_USAGE);
-        boolean showCpuFreq = overlayPrefs.getBoolean("show_cpu_freq", true)
+        boolean showCpuFreq = effectiveOverlay.getBoolean("show_cpu_freq", true)
                 && overlayMetricAvailable(HardwarePathProfile.CPU_FREQUENCY);
-        boolean showGpu = overlayPrefs.getBoolean("show_gpu", true)
+        boolean showGpu = effectiveOverlay.getBoolean("show_gpu", true)
                 && overlayMetricAvailable(HardwarePathProfile.GPU_LOAD);
-        boolean showGpuFreq = overlayPrefs.getBoolean("show_gpu_freq", true)
+        boolean showGpuFreq = effectiveOverlay.getBoolean("show_gpu_freq", true)
                 && overlayMetricAvailable(HardwarePathProfile.GPU_FREQUENCY);
-        boolean showRam = overlayPrefs.getBoolean("show_ram", true);
+        boolean showRam = effectiveOverlay.getBoolean("show_ram", true);
         boolean hasCpu = showCpu || showCpuFreq;
         boolean hasGpu = showGpu || showGpuFreq;
-        int opacity = overlayPrefs.getInt("overlay_opacity", 85);
-        int scalePercent = overlayPrefs.getInt("overlay_scale", 100);
-        int style = overlayPrefs.getInt("overlay_style", STYLE_CLASSIC);
+        int opacity = effectiveOverlay.getInt("overlay_opacity", 85);
+        int scalePercent = effectiveOverlay.getInt("overlay_scale", 100);
+        int style = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
 
         int layoutMode = showGraph ? 1 : (hasCpu || hasGpu || showRam ? 2 : 3);
 
@@ -361,11 +369,11 @@ public class FloatingFpsService extends Service {
         if (style != currentStyle
                 || layoutMode != currentLayoutMode
                 || layoutConfig != currentLayoutConfig
-                || overlayPrefs.getInt("overlay_accent_color",
+                || effectiveOverlay.getInt("overlay_accent_color",
                 Color.rgb(69, 168, 245)) != overlayAccentColor
-                || overlayPrefs.getInt("overlay_text_color",
+                || effectiveOverlay.getInt("overlay_text_color",
                 Color.WHITE) != overlayTextColor
-                || overlayPrefs.getInt("overlay_background_color",
+                || effectiveOverlay.getInt("overlay_background_color",
                 Color.rgb(20, 25, 32)) != overlayBackgroundColor) {
 
             buildOverlayLayout(
@@ -478,6 +486,10 @@ public class FloatingFpsService extends Service {
         setTextIfChanged(gpuFreqView, "@ " + gpuFreq);
         setTextIfChanged(ramView, "RAM " + ram);
 
+        if (overlayRoot != null && overlayRoot.getVisibility() != View.VISIBLE) {
+            overlayRoot.setVisibility(View.VISIBLE);
+        }
+
         if (addToGraph
                 && frameTimeGraph != null
                 && frameTimeGraph.getVisibility() == View.VISIBLE) {
@@ -494,6 +506,7 @@ public class FloatingFpsService extends Service {
         super.onCreate();
 
         overlayPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        effectiveOverlay = OverlayProfileStore.global(this);
         sessionPrefs = getSharedPreferences("session_state", MODE_PRIVATE);
         monitoringEngine = new MonitoringEngine(getApplicationContext());
         overlayMetricsStore = new OverlayMetricsStore(getApplicationContext());
@@ -501,6 +514,7 @@ public class FloatingFpsService extends Service {
         Shizuku.addBinderDeadListener(backgroundBinderDeadListener);
 
         overlayPrefs.registerOnSharedPreferenceChangeListener(prefListener);
+        OverlayProfileStore.prefs(this).registerOnSharedPreferenceChangeListener(prefListener);
         sessionPrefs.registerOnSharedPreferenceChangeListener(prefListener);
 
         createChannel();
@@ -600,7 +614,7 @@ public class FloatingFpsService extends Service {
         view.setText(text);
         setOverlayTextSize(view, 10);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        overlayTextColor = overlayPrefs.getInt(
+        overlayTextColor = effectiveOverlay.getInt(
                 "overlay_text_color",
                 Color.WHITE
         );
@@ -616,7 +630,7 @@ public class FloatingFpsService extends Service {
             boolean showFps, boolean showTemperature, boolean showGraph,
             boolean showCpu, boolean showGpu, boolean showRam) {
 
-        currentStyle = overlayPrefs.getInt("overlay_style", STYLE_CLASSIC);
+        currentStyle = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
 
         if (currentStyle == STYLE_STRIP) {
             buildStripLayout(showFps, showTemperature, showGraph, showCpu, showGpu, showRam);
@@ -636,7 +650,7 @@ public class FloatingFpsService extends Service {
         // Strip mode always keeps the larger FPS number and its label.
         final boolean compactFps = false;
 
-        overlayAccentColor = overlayPrefs.getInt(
+        overlayAccentColor = effectiveOverlay.getInt(
                 "overlay_accent_color", Color.rgb(69, 168, 245));
 
         // views (always created, the updater touches all of them)
@@ -673,9 +687,9 @@ public class FloatingFpsService extends Service {
         gpuView.setGravity(Gravity.CENTER);
         ramView.setGravity(Gravity.CENTER);
 
-        final boolean showCpuFreq = overlayPrefs.getBoolean("show_cpu_freq", true)
+        final boolean showCpuFreq = effectiveOverlay.getBoolean("show_cpu_freq", true)
                 && overlayMetricAvailable(HardwarePathProfile.CPU_FREQUENCY);
-        final boolean showGpuFreq = overlayPrefs.getBoolean("show_gpu_freq", true)
+        final boolean showGpuFreq = effectiveOverlay.getBoolean("show_gpu_freq", true)
                 && overlayMetricAvailable(HardwarePathProfile.GPU_FREQUENCY);
         final boolean hasCpu = showCpu || showCpuFreq;
         final boolean hasGpu = showGpu || showGpuFreq;
@@ -828,8 +842,8 @@ public class FloatingFpsService extends Service {
         overlay.addView(overlayContent);
         overlay.setPadding(dpScaled(8), dpScaled(3), dpScaled(8), dpScaled(3));
 
-        int opacity = overlayPrefs.getInt("overlay_opacity", 85);
-        overlayBackgroundColor = overlayPrefs.getInt(
+        int opacity = effectiveOverlay.getInt("overlay_opacity", 85);
+        overlayBackgroundColor = effectiveOverlay.getInt(
                 "overlay_background_color", Color.rgb(20, 25, 32));
 
         overlayBackground = background(Color.argb(
@@ -898,9 +912,9 @@ public class FloatingFpsService extends Service {
         overlay.setClipChildren(false);
         overlay.setClipToPadding(false);
 
-        final boolean showCpuFreq = overlayPrefs.getBoolean("show_cpu_freq", true)
+        final boolean showCpuFreq = effectiveOverlay.getBoolean("show_cpu_freq", true)
                 && overlayMetricAvailable(HardwarePathProfile.CPU_FREQUENCY);
-        final boolean showGpuFreq = overlayPrefs.getBoolean("show_gpu_freq", true)
+        final boolean showGpuFreq = effectiveOverlay.getBoolean("show_gpu_freq", true)
                 && overlayMetricAvailable(HardwarePathProfile.GPU_FREQUENCY);
         final boolean hasCpu = showCpu || showCpuFreq;
         final boolean hasGpu = showGpu || showGpuFreq;
@@ -908,7 +922,7 @@ public class FloatingFpsService extends Service {
         final boolean compactFps = showRam && showTemperature;
 
         // ---------- views (always created; the updater touches all of them) ----------
-        overlayAccentColor = overlayPrefs.getInt(
+        overlayAccentColor = effectiveOverlay.getInt(
                 "overlay_accent_color", Color.rgb(69, 168, 245));
 
         fpsView = createMetricView("--");
@@ -1231,9 +1245,9 @@ public class FloatingFpsService extends Service {
         overlay.addView(overlayContent);
         overlay.setPadding(dpScaled(7), dpScaled(6), dpScaled(7), dpScaled(6));
 
-        int opacity = overlayPrefs.getInt("overlay_opacity", 85);
+        int opacity = effectiveOverlay.getInt("overlay_opacity", 85);
 
-        overlayBackgroundColor = overlayPrefs.getInt(
+        overlayBackgroundColor = effectiveOverlay.getInt(
                 "overlay_background_color", Color.rgb(20, 25, 32));
 
         overlayBackground = background(
@@ -1350,22 +1364,23 @@ public class FloatingFpsService extends Service {
             return;
         }
 
+        effectiveOverlay = OverlayProfileStore.resolve(this, OverlayProfileStore.currentPackage());
         overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
         overlay.setGravity(Gravity.TOP | Gravity.START);
         overlay.setClipChildren(false);
         overlay.setClipToPadding(false);
 
-        boolean showFps = overlayPrefs.getBoolean("show_fps", true);
+        boolean showFps = effectiveOverlay.getBoolean("show_fps", true);
         boolean showTemperature =
-                overlayPrefs.getBoolean("show_temperature", true);
+                effectiveOverlay.getBoolean("show_temperature", true);
         boolean showGraph =
-                overlayPrefs.getBoolean("show_frame_time_graph", true);
-        boolean showCpu = overlayPrefs.getBoolean("show_cpu", true)
+                effectiveOverlay.getBoolean("show_frame_time_graph", true);
+        boolean showCpu = effectiveOverlay.getBoolean("show_cpu", true)
                 && overlayMetricAvailable(HardwarePathProfile.CPU_USAGE);
-        boolean showGpu = overlayPrefs.getBoolean("show_gpu", true)
+        boolean showGpu = effectiveOverlay.getBoolean("show_gpu", true)
                 && overlayMetricAvailable(HardwarePathProfile.GPU_LOAD);
-        boolean showRam = overlayPrefs.getBoolean("show_ram", true);
+        boolean showRam = effectiveOverlay.getBoolean("show_ram", true);
 
         buildOverlayLayout(
                 showFps,
@@ -1442,8 +1457,9 @@ public class FloatingFpsService extends Service {
                     ViewGroup.LayoutParams.WRAP_CONTENT));
             overlay.setPivotX(0f);
             overlay.setPivotY(0f);
-            applyScale(overlayPrefs.getInt("overlay_scale", 100));
+            applyScale(effectiveOverlay.getInt("overlay_scale", 100));
 
+            overlayRoot.setVisibility(effectiveOverlay.hidden ? View.GONE : View.VISIBLE);
             windowManager.addView(overlayRoot, overlayParams);
             setAttached(true);
             overlay.post(() -> {
@@ -1965,6 +1981,7 @@ public class FloatingFpsService extends Service {
             }
         }
 
+        OverlayProfileStore.prefs(this).unregisterOnSharedPreferenceChangeListener(prefListener);
         if (overlayPrefs != null) {
             overlayPrefs.unregisterOnSharedPreferenceChangeListener(prefListener);
         }

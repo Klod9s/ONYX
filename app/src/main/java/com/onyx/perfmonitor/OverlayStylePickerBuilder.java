@@ -18,6 +18,12 @@ final class OverlayStylePickerBuilder {
     }
 
     void build(LinearLayout card) {
+        build(card, activity.getPrefs().getInt("overlay_style", 0),
+                value -> activity.getPrefs().edit().putInt("overlay_style", value).apply(), true);
+    }
+
+    void build(LinearLayout card, int saved, java.util.function.IntConsumer onChange,
+               boolean registerAccent) {
         TextView label = new TextView(activity);
         label.setText("Overlay style");
         label.setTextColor(Color.WHITE);
@@ -28,7 +34,6 @@ final class OverlayStylePickerBuilder {
         group.setOrientation(RadioGroup.HORIZONTAL);
 
         String[] names = {"Classic", "Strip"};
-        int saved = activity.getPrefs().getInt("overlay_style", 0);
         ColorStateList tint = ColorStateList.valueOf(activity.getAppAccentColor());
 
         for (int i = 0; i < names.length; i++) {
@@ -37,7 +42,7 @@ final class OverlayStylePickerBuilder {
             button.setText(names[i]);
             button.setTextColor(Color.WHITE);
             button.setButtonTintList(tint);
-            activity.appAccentRadioButtons.add(button);
+            if (registerAccent) activity.appAccentRadioButtons.add(button);
             group.addView(button, new RadioGroup.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (i == saved) button.setChecked(true);
@@ -46,7 +51,7 @@ final class OverlayStylePickerBuilder {
         group.setOnCheckedChangeListener((radioGroup, checkedId) -> {
             int index = radioGroup.indexOfChild(
                     radioGroup.findViewById(checkedId));
-            activity.getPrefs().edit().putInt("overlay_style", index).apply();
+            if (index >= 0) onChange.accept(index);
         });
 
         activity.add(card, group, 0, 2);

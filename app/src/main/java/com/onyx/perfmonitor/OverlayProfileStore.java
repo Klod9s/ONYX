@@ -1,0 +1,171 @@
+package com.onyx.perfmonitor;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.SystemClock;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Independent, atomic per-package overlay settings; never writes global settings. */
+final class OverlayProfileStore {
+    private static final String PREFS = "overlay_profiles";
+    private static final String COUNT = "__count";
+    private static final java.util.regex.Pattern PACKAGE_PATTERN =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
+    static final String[] BOOLEAN_KEYS = {
+            "show_fps", "show_temperature", "show_frame_time_graph", "show_cpu",
+            "show_cpu_freq", "show_gpu", "show_gpu_freq", "show_ram"};
+    static final String[] LABELS = {
+            "Show FPS counter", "Show temperature", "Show frame-time graph", "Show CPU load",
+            "Show CPU frequency", "Show GPU load", "Show GPU frequency", "Show RAM usage"};
+    static final String[] INT_KEYS = {"overlay_style", "overlay_opacity", "overlay_scale",
+            "overlay_accent_color", "overlay_text_color", "overlay_background_color"};
+    static final int[] INT_DEFAULTS = {0, 85, 100, 0xff45a8f5, 0xffffffff, 0xff141920};
+    private static final Map<String, Cached> CACHE = new ConcurrentHashMap<>();
+
+    private static final class Cached {
+        final String raw;
+        final Config config;
+        Cached(String raw, Config config) {
+            this.raw = raw;
+            this.config = config;
+        }
+    }
+
+    static final class Config {
+        final boolean hidden;
+        private final SharedPreferences defaults;
+        private final Map<String, Object> overrides;
+
+        Config(SharedPreferences defaults, Map<String, Object> overrides, boolean hidden) {
+            this.defaults = defaults;
+            this.overrides = overrides;
+            this.hidden = hidden;
+        }
+
+        boolean getBoolean(String key, boolean fallback) {
+            Object value = overrides == null ? null : overrides.get(key);
+            return value instanceof Boolean ? (Boolean) value : defaults.getBoolean(key, fallback);
+        }
+
+        int getInt(String key, int fallback) {
+            Object value = overrides == null ? null : overrides.get(key);
+            return value instanceof Number ? ((Number) value).intValue() : defaults.getInt(key, fallback);
+        }
+
+        Map<String, Object> copySettings() {
+            Map<String, Object> result = new HashMap<>();
+            for (String key : BOOLEAN_KEYS) result.put(key, getBoolean(key, true));
+            for (int i = 0; i < INT_KEYS.length; i++) {
+                result.put(INT_KEYS[i], getInt(INT_KEYS[i], INT_DEFAULTS[i]));
+            }
+            return result;
+        }
+    }
+
+    private static final class Foreground {
+        final String pkg;
+        final long timestamp;
+        Foreground(String pkg, long timestamp) {
+            this.pkg = pkg;
+            this.timestamp = timestamp;
+        }
+    }
+
+    private static volatile Foreground foreground = new Foreground("", 0);
+
+    private OverlayProfileStore() {}
+
+    static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static boolean hasProfiles(Context context) {
+        return prefs(context).getInt(COUNT, 0) > 0;
+    }
+
+    static int count(Context context) {
+        return prefs(context).getInt(COUNT, 0);
+    }
+
+    static boolean validPackage(String pkg) {
+        return pkg != null && PACKAGE_PATTERN.matcher(pkg).matches();
+    }
+
+    static void publishForeground(String pkg) {
+        foreground = new Foreground(validPackage(pkg) ? pkg : "", SystemClock.elapsedRealtime());
+    }
+
+    static String currentPackage() {
+        Foreground value = foreground;
+        return SystemClock.elapsedRealtime() - value.timestamp <= 5000 ? value.pkg : "";
+    }
+
+    static Config global(Context context) {
+        return new Config(context.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE),
+                null, false);
+    }
+
+    static Config resolve(Context context, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return global(context);
+        String raw = prefs(context).getString(pkg, null);
+        if (raw == null) return global(context);
+        Cached cached = CACHE.get(pkg);
+        if (cached != null && raw.equals(cached.raw)) return cached.config;
+        try {
+            JSONObject json = new JSONObject(raw);
+            Map<String, Object> values = new HashMap<>();
+            for (String key : BOOLEAN_KEYS) {
+                if (json.has(key)) values.put(key, json.getBoolean(key));
+            }
+            for (String key : INT_KEYS) {
+                if (json.has(key)) values.put(key, json.getInt(key));
+            }
+            Config result = new Config(global(context).defaults, values, json.optBoolean("hidden"));
+            CACHE.put(pkg, new Cached(raw, result));
+            return result;
+        } catch (Exception ignored) {
+            return global(context);
+        }
+    }
+
+    static List<String> packages(Context context) {
+        List<String> packages = new ArrayList<>();
+        for (String key : prefs(context).getAll().keySet()) {
+            if (validPackage(key)) packages.add(key);
+        }
+        Collections.sort(packages);
+        return packages;
+    }
+
+    static synchronized void save(Context context, String pkg, boolean hidden,
+                                  Map<String, Object> settings) {
+        if (!validPackage(pkg)) throw new IllegalArgumentException("Invalid package");
+        JSONObject json = new JSONObject();
+        try {
+            json.put("hidden", hidden);
+            for (String key : BOOLEAN_KEYS) json.put(key, settings.get(key));
+            for (String key : INT_KEYS) json.put(key, settings.get(key));
+        } catch (org.json.JSONException e) {
+            throw new IllegalArgumentException(e);
+        }
+        SharedPreferences p = prefs(context);
+        int count = p.getInt(COUNT, 0) + (p.contains(pkg) ? 0 : 1);
+        p.edit().putString(pkg, json.toString()).putInt(COUNT, count).apply();
+        CACHE.remove(pkg);
+    }
+
+    static synchronized void remove(Context context, String pkg) {
+        SharedPreferences p = prefs(context);
+        if (!validPackage(pkg) || !p.contains(pkg)) return;
+        p.edit().remove(pkg).putInt(COUNT, Math.max(0, p.getInt(COUNT, 0) - 1)).apply();
+        CACHE.remove(pkg);
+    }
+}

@@ -35,6 +35,8 @@ final class MonitoringEngine {
     private final CpuUsageTracker cpuUsageTracker = new CpuUsageTracker();
     private volatile String cachedForegroundPackage = "";
     private volatile long lastForegroundCheckMs = 0;
+    private long lastProfileLookupAttemptMs;
+    private String profileLookupMode = "";
     // Root-only: GPU sysfs discovery (devfreq scan) is throttled while nothing has
     // ever been found, instead of forking a shell per devfreq node every sample.
     private long lastGpuScanMs = 0;
@@ -408,7 +410,39 @@ final class MonitoringEngine {
      * (no sysfs access, Binder call, dumpsys or FPS polling) and comes back as -1.
      */
     Sample sample(boolean recording, MetricMask mask) {
+        return sample(recording, mask, false);
+    }
+
+    /** Resolve the active profile before reading metrics, using the same foreground cache. */
+    Sample sample(boolean recording, MetricMask mask, boolean overlayActive) {
         if (mask == null) mask = MetricMask.ALL;
+        String mode = detectMonitoringMode();
+        // CPU counters and FPS frame baselines are source-dependent. Do not
+        // calculate across a transition between ROOT, SHIZUKU, and ANDROID.
+        if (!mode.equals(lastSamplingMode)) {
+            resetBaselines();
+            // Publish the new mode before clearing so an in-flight old-mode
+            // probe cannot repopulate the cache after invalidation.
+            lastSamplingMode = mode;
+            if (overlayActive && OverlayProfileStore.hasProfiles(context)) {
+                cachedForegroundPackage = "";
+                lastForegroundCheckMs = 0;
+            }
+            latestFps = null;
+            latestFpsAtMs = 0;
+            lastCoolingReading = null;
+            lastCoolingReadMs = 0;
+            synchronized (pendingFrames) {
+                pendingFrames.clear();
+            }
+        }
+
+        if (overlayActive) {
+            String pkg = OverlayProfileStore.hasProfiles(context)
+                    ? foregroundForOverlayProfiles(mode) : "";
+            OverlayProfileStore.publishForeground(pkg);
+            mask = mask.or(MetricMask.fromOverlaySettings(OverlayProfileStore.resolve(context, pkg)));
+        }
         activeMask = mask;
         fpsDetector.setLivePacingEnabled(mask.has(MetricMask.FRAME_PACING));
         if (frameCaptureStopRequested) {
@@ -422,24 +456,6 @@ final class MonitoringEngine {
         if (!recording && frameCaptureActive) {
             fpsDetector.endFrameCapture();
             frameCaptureActive = false;
-        }
-
-        String mode = detectMonitoringMode();
-
-        // CPU counters and FPS frame baselines are source-dependent. Do not
-        // calculate across a transition between ROOT, SHIZUKU, and ANDROID.
-        if (!mode.equals(lastSamplingMode)) {
-            resetBaselines();
-            // Publish the new mode before clearing so an in-flight old-mode
-            // probe cannot repopulate the cache after invalidation.
-            lastSamplingMode = mode;
-            latestFps = null;
-            latestFpsAtMs = 0;
-            lastCoolingReading = null;
-            lastCoolingReadMs = 0;
-            synchronized (pendingFrames) {
-                pendingFrames.clear();
-            }
         }
 
         Sample sample;
@@ -471,6 +487,37 @@ final class MonitoringEngine {
         }
 
         return sample;
+    }
+
+    /**
+     * Profiles must keep detecting app changes even when FPS is disabled or the
+     * overlay is hidden. Reuse a fresh FPS-loop result; otherwise refresh on the
+     * sampling worker at most once per 1.5 seconds. No extra lookup without profiles.
+     */
+    private String foregroundForOverlayProfiles(String mode) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!mode.equals(profileLookupMode)) {
+            profileLookupMode = mode;
+            lastProfileLookupAttemptMs = 0;
+        }
+        if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return "";
+        if ("SHIZUKU".equals(mode) && !hasLiveShizukuService()) return "";
+        if ((cachedForegroundPackage.isEmpty() || now - lastForegroundCheckMs >= 1500)
+                && (lastProfileLookupAttemptMs == 0 || now - lastProfileLookupAttemptMs >= 1500)) {
+            lastProfileLookupAttemptMs = now;
+            if ("ROOT".equals(mode)) {
+                refreshForegroundRoot(mainRootShell);
+            } else {
+                String pkg = lookupForegroundShizuku(shizukuService);
+                if (OverlayProfileStore.validPackage(pkg)) {
+                    cachedForegroundPackage = pkg;
+                    lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
+                }
+            }
+        }
+        return android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs <= 5000
+                && OverlayProfileStore.validPackage(cachedForegroundPackage)
+                ? cachedForegroundPackage : "";
     }
 
     /** True when the foreground package is needed (FPS source or the CSV app column). */

@@ -73,6 +73,15 @@ final class OverlayColorRowBuilder {
 
     void add(LinearLayout card, String prefKey, int onyxColor,
              String dialogTitle, int bottomMargin) {
+        add(card, onyxColor, dialogTitle, bottomMargin,
+                () -> activity.getPrefs().getInt(prefKey, onyxColor),
+                value -> activity.getPrefs().edit().putInt(prefKey, value).apply(), true);
+    }
+
+    void add(LinearLayout card, int onyxColor, String dialogTitle, int bottomMargin,
+             java.util.function.IntSupplier getColor, java.util.function.IntConsumer setColor,
+             boolean registerAccent) {
+        final Runnable[] refreshRow = {() -> {}};
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -102,8 +111,8 @@ final class OverlayColorRowBuilder {
         onyx.addView(name, nameParams);
 
         onyx.setOnClickListener(v -> {
-            activity.getPrefs().edit().putInt(prefKey, onyxColor).apply();
-            activity.refreshOverlayColorRows();
+            setColor.accept(onyxColor);
+            refreshRow[0].run();
         });
 
         LinearLayout.LayoutParams onyxParams = new LinearLayout.LayoutParams(
@@ -124,7 +133,7 @@ final class OverlayColorRowBuilder {
         custom.setBackground(customBg);
 
         Drawable rainbow = createRainbowDrawable(
-                () -> activity.getPrefs().getInt(prefKey, onyxColor) != onyxColor);
+                () -> getColor.getAsInt() != onyxColor);
         android.widget.ImageView rainbowView = new android.widget.ImageView(activity);
         rainbowView.setImageDrawable(rainbow);
         custom.addView(rainbowView, new LinearLayout.LayoutParams(
@@ -139,10 +148,10 @@ final class OverlayColorRowBuilder {
 
         custom.setOnClickListener(v -> activity.showCustomColorPicker(
                 dialogTitle,
-                activity.getPrefs().getInt(prefKey, onyxColor),
+                getColor.getAsInt(),
                 color -> {
-                    activity.getPrefs().edit().putInt(prefKey, color).apply();
-                    activity.refreshOverlayColorRows();
+                    setColor.accept(color);
+                    refreshRow[0].run();
                 }));
 
         LinearLayout.LayoutParams customParams = new LinearLayout.LayoutParams(
@@ -152,7 +161,7 @@ final class OverlayColorRowBuilder {
 
         Runnable refresh = () -> {
             boolean customSelected =
-                    activity.getPrefs().getInt(prefKey, onyxColor) != onyxColor;
+                    getColor.getAsInt() != onyxColor;
             int accent = activity.getAppAccentColor();
             int idle = Color.rgb(55, 65, 80);
 
@@ -164,7 +173,8 @@ final class OverlayColorRowBuilder {
             custom.invalidate();
             rainbow.invalidateSelf();
         };
-        activity.overlayColorRefreshers.add(refresh);
+        refreshRow[0] = refresh;
+        if (registerAccent) activity.overlayColorRefreshers.add(refresh);
         refresh.run();
 
         activity.add(card, row, 0, bottomMargin);

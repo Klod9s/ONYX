@@ -528,6 +528,11 @@ final class SettingsContentBuilder {
                     activity.overlaySettingsCard);
         }
 
+        OverlayProfilesSettingsBuilder profiles = new OverlayProfilesSettingsBuilder(activity);
+        addGroup(content, "overlay_profiles", "PER-APP OVERLAY PROFILES", false,
+                () -> OverlayProfileStore.count(activity) + " configured apps",
+                profiles.build());
+
         addGroup(content, "data", "DATA AND ANALYSIS", false,
                 () -> {
                     int on = 0;
