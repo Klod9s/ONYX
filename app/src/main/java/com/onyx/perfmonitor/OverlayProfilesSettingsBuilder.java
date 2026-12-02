@@ -21,6 +21,7 @@ import android.text.TextUtils;
 import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.RadioButton;
@@ -123,23 +124,25 @@ final class OverlayProfilesSettingsBuilder {
     }
 
     /** App labels and icons are shared by picker, saved rows and editor header. */
-    private final class AppRow extends LinearLayout {
+    private final class AppRow extends FrameLayout {
         final ImageView icon;
         final TextView title;
         final TextView subtitle;
         final ImageView trailing;
+        final LinearLayout labels;
 
         AppRow(Context context) {
             super(context);
-            setOrientation(HORIZONTAL);
-            setGravity(Gravity.CENTER_VERTICAL);
             setMinimumHeight(activity.dp(60));
             setPadding(activity.dp(12), activity.dp(9), activity.dp(12), activity.dp(9));
+
             icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            addView(icon, new LinearLayout.LayoutParams(activity.dp(38), activity.dp(38)));
-            LinearLayout labels = new LinearLayout(context);
-            labels.setOrientation(VERTICAL);
+            addView(icon, new FrameLayout.LayoutParams(
+                    activity.dp(38), activity.dp(38), Gravity.START | Gravity.CENTER_VERTICAL));
+
+            labels = new LinearLayout(context);
+            labels.setOrientation(LinearLayout.VERTICAL);
             title = activity.text("", 13, true, Color.WHITE);
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
@@ -148,16 +151,29 @@ final class OverlayProfilesSettingsBuilder {
             subtitle.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(title);
             labels.addView(subtitle);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMarginStart(activity.dp(10));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.START | Gravity.CENTER_VERTICAL);
+            lp.setMarginStart(activity.dp(48)); // icon width + label gap
+            lp.setMarginEnd(activity.dp(26));   // chevron width + trailing gap
             addView(labels, lp);
+
+            // Position is relative to the row's end, never to the measured label width.
             trailing = new ImageView(context);
             trailing.setColorFilter(MUTED);
-            LinearLayout.LayoutParams tail = new LinearLayout.LayoutParams(
-                    activity.dp(18), activity.dp(18));
-            tail.setMarginStart(activity.dp(8));
-            addView(trailing, tail);
+            trailing.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            addView(trailing, new FrameLayout.LayoutParams(
+                    activity.dp(18), activity.dp(18), Gravity.END | Gravity.CENTER_VERTICAL));
+        }
+
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            // ListView may remeasure adapter rows with AT_MOST after its initial
+            // layout. Always occupy the available width, not the text width.
+            if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.AT_MOST) {
+                widthMeasureSpec = MeasureSpec.makeMeasureSpec(
+                        MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY);
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         }
 
         void bind(String pkg, String name, String detail, int trailingRes) {
@@ -166,6 +182,12 @@ final class OverlayProfilesSettingsBuilder {
             subtitle.setText(detail);
             trailing.setVisibility(trailingRes == 0 ? GONE : VISIBLE);
             if (trailingRes != 0) trailing.setImageResource(trailingRes);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) labels.getLayoutParams();
+            int margin = trailingRes == 0 ? 0 : activity.dp(26);
+            if (lp.getMarginEnd() != margin) {
+                lp.setMarginEnd(margin);
+                labels.setLayoutParams(lp);
+            }
         }
     }
 
