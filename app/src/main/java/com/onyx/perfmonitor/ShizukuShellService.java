@@ -630,10 +630,10 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     @Override
     public String getSurfaceFlingerLayers() throws RemoteException {
-        // Only SurfaceView layers matter to the detector; filtering here keeps the
-        // reply well inside Binder's transaction limit on devices with many layers.
+        // Filter to SurfaceView, VRI-, and window layers so the reply stays
+        // well inside Binder's transaction limit while preserving MagicOS/UI fallbacks.
         return run(new String[]{"/system/bin/sh", "-c",
-                        "dumpsys SurfaceFlinger --list 2>/dev/null | grep -i SurfaceView"},
+                        "dumpsys SurfaceFlinger --list 2>/dev/null | grep -iE 'SurfaceView|VRI-|/'"},
                 COMMAND_TIMEOUT_SECONDS, MAX_OUTPUT_CHARS);
     }
 
@@ -682,7 +682,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         if (value == null || value.isEmpty() || value.length() > 256
                 || !value.startsWith("/sys/")
                 || value.contains("..")
-                || !value.matches("/sys/[A-Za-z0-9_./-]+")) {
+                || !value.matches("/sys/[A-Za-z0-9_./,-]+")) {
             return "";
         }
         return value;

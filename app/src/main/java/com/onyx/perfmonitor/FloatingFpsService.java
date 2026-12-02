@@ -1986,7 +1986,6 @@ public class FloatingFpsService extends Service {
             setAttached(false);
             if (overlayPrefs != null) {
                 overlayPrefs.edit()
-                        .putBoolean("overlay_enabled", false)
                         .putBoolean("overlay_engine_active", false)
                         .apply();
             }

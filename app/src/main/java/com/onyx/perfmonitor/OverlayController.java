@@ -86,9 +86,7 @@ final class OverlayController {
             } catch (SecurityException ignored) {
             }
         }
-        return FloatingFpsService.isOverlayAttached
-                || (getPrefs().getBoolean("overlay_enabled", false)
-                && Settings.canDrawOverlays(activity));
+        return FloatingFpsService.isOverlayAttached;
     }
 
     void updateButton() {
@@ -122,7 +120,7 @@ final class OverlayController {
 
     void toggle() {
         boolean enabled = getPrefs().getBoolean("overlay_enabled", false)
-                && isServiceRunning();
+                || isServiceRunning();
 
         if (enabled) {
             activity.stopService(

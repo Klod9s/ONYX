@@ -70,9 +70,9 @@ final class StockSensorExtras {
                 + "rd \"$P/current_now\"; [ -n \"$R\" ] && CURRENT=$R; "
                 + "rd \"$P/voltage_now\"; [ -n \"$R\" ] && VOLTAGE=$R; "
                 + "rd \"$P/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; break; done; "
-                + "[ \"$CURRENT\" = \"-\" ] && { rd " + BMS + "/current_now\"; [ -n \"$R\" ] && CURRENT=$R; }; "
-                + "[ \"$VOLTAGE\" = \"-\" ] && { rd " + BMS + "/voltage_now\"; [ -n \"$R\" ] && VOLTAGE=$R; }; "
-                + "[ \"$CAPACITY\" = \"-\" ] && { rd " + BMS + "/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; }; "
+                + "[ \"$CURRENT\" = \"-\" ] && { rd " + BMS + "/current_now; [ -n \"$R\" ] && CURRENT=$R; }; "
+                + "[ \"$VOLTAGE\" = \"-\" ] && { rd " + BMS + "/voltage_now; [ -n \"$R\" ] && VOLTAGE=$R; }; "
+                + "[ \"$CAPACITY\" = \"-\" ] && { rd " + BMS + "/capacity; [ -n \"$R\" ] && CAPACITY=$R; }; "
                 + "[ \"$CURRENT\" = \"-\" ] && { rd " + BATT_UA + "; [ -n \"$R\" ] && CURRENT=$R; }; "
                 + "[ \"$CURRENT\" = \"-\" ] && { rd " + BATT_AVG + "; [ -n \"$R\" ] && CURRENT=$R; }; "
                 + "echo \"$CURRENT $VOLTAGE $CAPACITY\"; ";

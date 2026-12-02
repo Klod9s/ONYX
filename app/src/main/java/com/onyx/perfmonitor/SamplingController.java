@@ -41,7 +41,6 @@ final class SamplingController {
                         activity.runOnUiThread(() -> {
                             if (activity.shizukuService == null
                                     && !activity.shizukuBindRequested) {
-                                activity.shizukuBindRequested = true;
                                 activity.startShizukuService();
                             }
                         });

@@ -150,7 +150,8 @@ final class ShizukuController {
     void unbindService() {
         if (holdsShizukuClient && serviceArgs != null) {
             holdsShizukuClient = false;
-            boolean removeService = releaseUserServiceClient();
+            boolean removeService = releaseUserServiceClient()
+                    && !FloatingFpsService.isOverlayAttached;
             try {
                 Shizuku.unbindUserService(serviceArgs, serviceConnection, removeService);
             } catch (Exception ignored) {

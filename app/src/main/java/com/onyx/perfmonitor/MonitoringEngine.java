@@ -1100,7 +1100,6 @@ final class MonitoringEngine {
                 String gpuLoadBlock = between(output, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__").trim();
                 String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
                 sample.gpuLoadPercent = -1;
-                cachedGpuLoadPath = "";
 
                 if (!selectedGpuLoad.isEmpty()) {
                     String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
@@ -1203,7 +1202,6 @@ final class MonitoringEngine {
             String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
 
             sample.gpuLoadPercent = -1;
-            cachedGpuLoadPath = "";
 
             if (!selectedGpuLoad.isEmpty()) {
                 String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
@@ -1269,11 +1267,20 @@ final class MonitoringEngine {
                             ? emptyProfiledReply()
                             : service.readMetricsProfiled(shizukuSpec);
                 } else {
+                    boolean missingRequestedGpu =
+                            (mask.needsGpuFrequency() && cachedGpuFreqPath.isEmpty())
+                                    || (mask.needsGpuUsage() && cachedGpuLoadPath.isEmpty());
+                    boolean discoverGpu = !maliSearchCompleted
+                            || (missingRequestedGpu
+                            && (lastGpuScanMs == 0 || now - lastGpuScanMs >= 15_000));
+                    if (discoverGpu && missingRequestedGpu) {
+                        lastGpuScanMs = now;
+                    }
                     freqOutput = !mask.needsSysfsMetrics()
                             ? emptyProfiledReply()
                             : service.readMetrics(
                             cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
-                            !maliSearchCompleted, mask.bits);
+                            discoverGpu, mask.bits);
                 }
 
 
@@ -1915,7 +1922,7 @@ final class MonitoringEngine {
                 return out == null ? "" : out;
             }
             @Override public String surfaceFlingerLayers() {
-                String out = sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null | grep -i SurfaceView");
+                String out = sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null | grep -iE 'SurfaceView|VRI-|/'");
                 return out == null ? "" : out;
             }
             @Override public String surfaceFlingerLatency(String layerName) {
