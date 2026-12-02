@@ -20,7 +20,7 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 
 **Classic Mode**
 
-![ONYX Classic Overlay](screenshots/gameplay-overlay.png)
+![ONYX Classic Overlay](screenshots/gameplay-overlay.jpeg)
 
 **Strip Mode**
 
