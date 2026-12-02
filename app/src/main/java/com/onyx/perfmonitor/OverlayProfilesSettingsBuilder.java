@@ -2,14 +2,22 @@ package com.onyx.perfmonitor;
 
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.text.TextUtils;
 import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -44,7 +52,7 @@ final class OverlayProfilesSettingsBuilder {
                 "Customize or automatically hide the floating overlay for individual apps. "
                         + "Requires Root or Shizuku. Other apps use your default settings.",
                 12, false, MUTED), 0, 10);
-        TextView add = action("+  Add app");
+        LinearLayout add = action(R.drawable.ic_profile_add, "Add app");
         add.setOnClickListener(v -> pickApp());
         activity.add(card, add, 0, 10);
         rows = column();
@@ -59,20 +67,128 @@ final class OverlayProfilesSettingsBuilder {
         return layout;
     }
 
-    private TextView action(String label) {
-        TextView v = activity.text(label, 13, true, activity.getAppAccentColor());
-        v.setGravity(Gravity.CENTER);
-        v.setPadding(activity.dp(12), activity.dp(12), activity.dp(12), activity.dp(12));
-        v.setBackground(activity.cardBg(10));
-        v.setFocusable(true);
-        return v;
+    private GradientDrawable surface(int color, int stroke, int radius) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(activity.dp(radius));
+        bg.setStroke(activity.dp(1), stroke);
+        return bg;
+    }
+
+    private int tint(int alpha) {
+        int accent = activity.getAppAccentColor();
+        return Color.argb(alpha, Color.red(accent), Color.green(accent), Color.blue(accent));
+    }
+
+    private Drawable actionBackground(boolean highlighted) {
+        int accent = activity.getAppAccentColor();
+        return new RippleDrawable(ColorStateList.valueOf(tint(40)),
+                surface(highlighted ? tint(20) : Color.rgb(25, 33, 45),
+                        highlighted ? accent : Color.rgb(43, 52, 65), 12),
+                surface(Color.WHITE, Color.WHITE, 12));
+    }
+
+    private LinearLayout action(int iconRes, String label) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER);
+        row.setMinimumHeight(activity.dp(44));
+        row.setPadding(activity.dp(14), 0, activity.dp(14), 0);
+        row.setBackground(actionBackground(true));
+        row.setFocusable(true);
+        ImageView icon = new ImageView(activity);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(activity.getAppAccentColor());
+        row.addView(icon, new LinearLayout.LayoutParams(activity.dp(18), activity.dp(18)));
+        TextView text = activity.text(label, 13, true, activity.getAppAccentColor());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart(activity.dp(8));
+        row.addView(text, lp);
+        return row;
+    }
+
+    private Drawable appIcon(String pkg) {
+        PackageManager pm = activity.getPackageManager();
+        try {
+            return pm.getApplicationIcon(pkg);
+        } catch (PackageManager.NameNotFoundException | SecurityException ignored) {
+            return pm.getDefaultActivityIcon();
+        }
+    }
+
+    /** App labels and icons are shared by picker, saved rows and editor header. */
+    private final class AppRow extends LinearLayout {
+        final ImageView icon;
+        final TextView title;
+        final TextView subtitle;
+        final ImageView trailing;
+
+        AppRow(Context context) {
+            super(context);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(activity.dp(60));
+            setPadding(activity.dp(12), activity.dp(9), activity.dp(12), activity.dp(9));
+            icon = new ImageView(context);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            addView(icon, new LinearLayout.LayoutParams(activity.dp(38), activity.dp(38)));
+            LinearLayout labels = new LinearLayout(context);
+            labels.setOrientation(VERTICAL);
+            title = activity.text("", 13, true, Color.WHITE);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            subtitle = activity.text("", 11, false, MUTED);
+            subtitle.setMaxLines(2);
+            subtitle.setEllipsize(TextUtils.TruncateAt.END);
+            labels.addView(title);
+            labels.addView(subtitle);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMarginStart(activity.dp(10));
+            addView(labels, lp);
+            trailing = new ImageView(context);
+            trailing.setColorFilter(MUTED);
+            LinearLayout.LayoutParams tail = new LinearLayout.LayoutParams(
+                    activity.dp(18), activity.dp(18));
+            tail.setMarginStart(activity.dp(8));
+            addView(trailing, tail);
+        }
+
+        void bind(String pkg, String name, String detail, int trailingRes) {
+            icon.setImageDrawable(appIcon(pkg));
+            title.setText(name);
+            subtitle.setText(detail);
+            trailing.setVisibility(trailingRes == 0 ? GONE : VISIBLE);
+            if (trailingRes != 0) trailing.setImageResource(trailingRes);
+        }
+    }
+
+    private void showDialog(AlertDialog dialog) {
+        new DialogStyleManager(activity).show(dialog, false);
+        android.widget.Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (positive != null) {
+            positive.setBackground(actionBackground(true));
+            positive.setTextColor(activity.getAppAccentColor());
+        }
+    }
+
+    private void styleSearch(EditText input) {
+        input.setTextColor(Color.WHITE);
+        input.setHintTextColor(MUTED);
+        input.setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10));
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused},
+                surface(Color.rgb(20, 29, 41), activity.getAppAccentColor(), 10));
+        states.addState(new int[]{}, surface(Color.rgb(20, 29, 41),
+                Color.rgb(55, 70, 88), 10));
+        input.setBackground(states);
     }
 
     private String appLabel(String pkg) {
         PackageManager pm = activity.getPackageManager();
         try {
             return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
-        } catch (PackageManager.NameNotFoundException ignored) {
+        } catch (PackageManager.NameNotFoundException | SecurityException ignored) {
             return pkg;
         }
     }
@@ -86,13 +202,11 @@ final class OverlayProfilesSettingsBuilder {
         }
         packages.sort(Comparator.comparing(this::appLabel, String.CASE_INSENSITIVE_ORDER));
         for (String pkg : packages) {
-            LinearLayout row = column();
-            row.setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10));
-            row.setBackground(activity.cardBg(10));
-            activity.add(row, activity.text(appLabel(pkg), 13, true, Color.WHITE), 0, 3);
+            AppRow row = new AppRow(activity);
+            row.setBackground(actionBackground(false));
             boolean hidden = OverlayProfileStore.resolve(activity, pkg).hidden;
-            activity.add(row, activity.text((hidden ? "Hide overlay" : "Custom overlay")
-                    + "  ·  " + pkg, 11, false, MUTED), 0, 0);
+            row.bind(pkg, appLabel(pkg), (hidden ? "Hide overlay" : "Custom overlay")
+                    + "\n" + pkg, hidden ? R.drawable.ic_profile_hide : R.drawable.ic_profile_edit);
             row.setOnClickListener(v -> edit(pkg));
             row.setFocusable(true);
             activity.add(rows, row, 0, 6);
@@ -121,14 +235,27 @@ final class OverlayProfilesSettingsBuilder {
         body.setPadding(activity.dp(16), 0, activity.dp(16), 0);
         EditText search = new EditText(activity);
         search.setSingleLine(true);
-        search.setTextColor(Color.WHITE);
-        search.setHintTextColor(MUTED);
+        styleSearch(search);
         search.setHint("Search apps or package names");
-        body.addView(search);
+        activity.add(body, search, 0, 8);
         AlertDialog.Builder picker = activity.darkDialogBuilder();
         ListView list = new ListView(picker.getContext());
-        ArrayAdapter<AppEntry> adapter = new ArrayAdapter<>(picker.getContext(),
-                android.R.layout.simple_list_item_1, new ArrayList<>(all));
+        ArrayAdapter<AppEntry> adapter = new ArrayAdapter<AppEntry>(picker.getContext(),
+                android.R.layout.simple_list_item_1, new ArrayList<>(all)) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                AppRow row = convertView instanceof AppRow
+                        ? (AppRow) convertView : new AppRow(getContext());
+                AppEntry app = getItem(position);
+                if (app != null) {
+                    row.bind(app.pkg, app.label, app.pkg, R.drawable.ic_profile_edit);
+                }
+                return row;
+            }
+        };
+        list.setDivider(surface(Color.rgb(43, 52, 65), Color.rgb(43, 52, 65), 0));
+        list.setDividerHeight(activity.dp(1));
+        list.setSelector(new RippleDrawable(ColorStateList.valueOf(tint(45)),
+                null, surface(Color.WHITE, Color.WHITE, 10)));
         list.setAdapter(adapter);
         body.addView(list, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, activity.dp(300)));
@@ -155,19 +282,21 @@ final class OverlayProfilesSettingsBuilder {
             }
             @Override public void afterTextChanged(Editable s) {}
         });
-        dialog.show();
+        showDialog(dialog);
     }
 
     private void manualPackage() {
         EditText input = new EditText(activity);
         input.setSingleLine(true);
-        input.setTextColor(Color.WHITE);
-        input.setHintTextColor(MUTED);
+        styleSearch(input);
         input.setHint("com.example.app");
+        LinearLayout body = column();
+        body.setPadding(activity.dp(16), 0, activity.dp(16), activity.dp(8));
+        body.addView(input);
         AlertDialog d = activity.darkDialogBuilder().setTitle("App package name")
-                .setView(input).setPositiveButton("Continue", null)
+                .setView(body).setPositiveButton("Continue", null)
                 .setNegativeButton("Cancel", null).create();
-        d.show();
+        showDialog(d);
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String pkg = input.getText().toString().trim();
             if (!OverlayProfileStore.validPackage(pkg)) {
@@ -185,15 +314,19 @@ final class OverlayProfilesSettingsBuilder {
         Map<String, Object> draft = original.copySettings();
         LinearLayout body = column();
         body.setPadding(activity.dp(16), 0, activity.dp(16), activity.dp(12));
-        activity.add(body, activity.text(pkg, 11, false, MUTED), 0, 8);
+        AppRow appHeader = new AppRow(activity);
+        appHeader.bind(pkg, appLabel(pkg), pkg, 0);
+        appHeader.setBackground(actionBackground(false));
+        activity.add(body, appHeader, 0, 12);
+        activity.add(body, activity.text("OVERLAY BEHAVIOR", 11, true, MUTED), 0, 6);
         RadioGroup behavior = new RadioGroup(activity);
-        behavior.setOrientation(RadioGroup.VERTICAL);
-        RadioButton show = radio("Show custom overlay");
-        RadioButton hide = radio("Hide overlay");
-        behavior.addView(show);
-        behavior.addView(hide);
+        behavior.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton show = radio("Show overlay", R.drawable.ic_profile_show);
+        RadioButton hide = radio("Hide overlay", R.drawable.ic_profile_hide);
+        addChoice(behavior, show, true);
+        addChoice(behavior, hide, false);
         behavior.check(original.hidden ? hide.getId() : show.getId());
-        body.addView(behavior);
+        activity.add(body, behavior, 0, 12);
         LinearLayout controls = column();
         activity.add(controls, activity.text("OVERLAY METRICS", 11, true, MUTED), 0, 4);
         for (int i = 0; i < OverlayProfileStore.BOOLEAN_KEYS.length; i++) {
@@ -206,8 +339,17 @@ final class OverlayProfilesSettingsBuilder {
             box.setOnCheckedChangeListener((v, value) -> draft.put(key, value));
             activity.add(controls, box, 0, 2);
         }
-        new OverlayStylePickerBuilder(activity).build(controls,
-                (Integer) draft.get("overlay_style"), value -> draft.put("overlay_style", value), false);
+        activity.add(controls, activity.text("OVERLAY STYLE", 11, true, MUTED), 0, 6);
+        RadioGroup styles = new RadioGroup(activity);
+        styles.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton classic = radio("Classic", R.drawable.ic_profile_classic);
+        RadioButton strip = radio("Strip", R.drawable.ic_profile_strip);
+        addChoice(styles, classic, true);
+        addChoice(styles, strip, false);
+        styles.check((Integer) draft.get("overlay_style") == 1 ? strip.getId() : classic.getId());
+        styles.setOnCheckedChangeListener((g, id) ->
+                draft.put("overlay_style", id == strip.getId() ? 1 : 0));
+        activity.add(controls, styles, 0, 12);
         addSlider(controls, draft, "overlay_opacity", "Overlay opacity", 0, 100, 1);
         addSlider(controls, draft, "overlay_scale", "Overlay scale", 70, 130, 5);
         OverlayColorRowBuilder colors = new OverlayColorRowBuilder(activity);
@@ -226,7 +368,7 @@ final class OverlayProfilesSettingsBuilder {
                 controls.setVisibility(id == hide.getId() ? View.GONE : View.VISIBLE));
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(body);
-        AlertDialog.Builder builder = activity.darkDialogBuilder().setTitle(appLabel(pkg))
+        AlertDialog.Builder builder = activity.darkDialogBuilder().setTitle("Overlay profile")
                 .setView(scroll)
                 .setPositiveButton("Save", (d, w) -> {
                     OverlayProfileStore.save(activity, pkg, behavior.getCheckedRadioButtonId()
@@ -238,15 +380,44 @@ final class OverlayProfilesSettingsBuilder {
             OverlayProfileStore.remove(activity, pkg);
             refresh();
         });
-        builder.show();
+        showDialog(builder.create());
     }
 
-    private RadioButton radio(String label) {
+    private void addChoice(RadioGroup group, RadioButton button, boolean first) {
+        RadioGroup.LayoutParams lp = new RadioGroup.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (first) lp.setMarginEnd(activity.dp(4));
+        else lp.setMarginStart(activity.dp(4));
+        group.addView(button, lp);
+    }
+
+    private RadioButton radio(String label, int iconRes) {
         RadioButton b = new RadioButton(activity);
         b.setId(View.generateViewId());
         b.setText(label);
-        b.setTextColor(Color.WHITE);
-        b.setButtonTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        b.setTextSize(12);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(activity.dp(64));
+        b.setPadding(activity.dp(6), activity.dp(8), activity.dp(6), activity.dp(8));
+        b.setButtonDrawable((Drawable) null);
+        int accent = activity.getAppAccentColor();
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        ColorStateList colors = new ColorStateList(states, new int[]{accent, MUTED});
+        b.setTextColor(colors);
+        Drawable icon = activity.getDrawable(iconRes);
+        if (icon != null) {
+            icon = icon.mutate();
+            icon.setBounds(0, 0, activity.dp(20), activity.dp(20));
+            b.setCompoundDrawables(null, icon, null, null);
+            b.setCompoundDrawableTintList(colors);
+            b.setCompoundDrawablePadding(activity.dp(4));
+        }
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(states[0], surface(GlassStyle.mix(Color.rgb(25, 33, 45), accent, 0.14f),
+                accent, 12));
+        bg.addState(states[1], surface(Color.rgb(25, 33, 45), Color.rgb(55, 70, 88), 12));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(tint(40)),
+                bg, surface(Color.WHITE, Color.WHITE, 12)));
         return b;
     }
 

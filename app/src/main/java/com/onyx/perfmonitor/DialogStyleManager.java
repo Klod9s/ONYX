@@ -16,8 +16,10 @@ final class DialogStyleManager {
     }
 
     void show(AlertDialog.Builder builder, boolean destructive) {
-        final AlertDialog dialog = builder.create();
+        show(builder.create(), destructive);
+    }
 
+    void show(AlertDialog dialog, boolean destructive) {
         dialog.setOnShowListener(ignored -> {
             GradientDrawable background = new GradientDrawable();
             background.setColor(Color.rgb(25, 33, 45));
@@ -44,10 +46,14 @@ final class DialogStyleManager {
 
             Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             Button negative = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            Button neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
 
             if (positive != null) positive.setTextColor(positiveColor);
             if (negative != null) {
                 negative.setTextColor(Color.rgb(145, 158, 175));
+            }
+            if (neutral != null) {
+                neutral.setTextColor(Color.rgb(145, 158, 175));
             }
         });
 
