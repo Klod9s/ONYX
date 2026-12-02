@@ -18,7 +18,14 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 
 ### Floating Overlay in Gameplay
 
-![ONYX Floating Performance Overlay](https://raw.githubusercontent.com/Klod9s/ONYX/master/screenshots/gameplay-overlay.png)
+**Classic Mode**
+
+![ONYX Classic Overlay](screenshots/gameplay-overlay.png)
+
+**Strip Mode**
+
+![ONYX Strip Overlay](screenshots/gameplay-strip-overlay.jpg)
+
 
 
 ### Session Recording & Comparison
