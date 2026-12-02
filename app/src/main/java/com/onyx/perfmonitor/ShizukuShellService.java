@@ -59,6 +59,31 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                 + "__END__\n";
     }
 
+    private static final class ThermalZoneEntry {
+        final String kind;
+        final String tempPath;
+
+        ThermalZoneEntry(String kind, String tempPath) {
+            this.kind = kind;
+            this.tempPath = tempPath;
+        }
+    }
+
+    private static final class CoolingDeviceEntry {
+        final String type;
+        final String curStatePath;
+        final String maxState;
+
+        CoolingDeviceEntry(String type, String curStatePath, String maxState) {
+            this.type = type;
+            this.curStatePath = curStatePath;
+            this.maxState = maxState;
+        }
+    }
+
+    private static volatile java.util.List<ThermalZoneEntry> cachedThermalZones;
+    private static volatile java.util.List<CoolingDeviceEntry> cachedCoolingDevices;
+
     /** Reads exactly the nodes of a saved hardware path profile; never lists or searches. */
     @Override
     public String readMetricsProfiled(String spec) throws RemoteException {
@@ -266,39 +291,64 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
             sb.append(gpuLoad).append(' ').append(loadPath).append('\n');
         }
 
-        // Thermal zones: same classifier the probe uses.
+        // Thermal zones: discover once per process, then read only /temp.
         sb.append("__THERMAL_BLOCK__\n");
         if (mask.needsThermalSysfs()) {
-            File[] zones = new File("/sys/class/thermal")
-                    .listFiles((d, n) -> n.startsWith("thermal_zone"));
+            java.util.List<ThermalZoneEntry> zones = cachedThermalZones;
+            if (zones == null) {
+                File[] files = new File("/sys/class/thermal")
+                        .listFiles((d, n) -> n.startsWith("thermal_zone"));
+                if (files != null) {
+                    java.util.ArrayList<ThermalZoneEntry> discovered = new java.util.ArrayList<>();
+                    for (File z : files) {
+                        String type = readFirstLine(z.getPath() + "/type");
+                        String kind = SensorCandidateRegistry.classifyZone(type);
+                        if (!kind.isEmpty()) {
+                            discovered.add(new ThermalZoneEntry(kind, z.getPath() + "/temp"));
+                        }
+                    }
+                    cachedThermalZones = discovered;
+                    zones = discovered;
+                }
+            }
             if (zones != null) {
-                for (File z : zones) {
-                    String type = readFirstLine(z.getPath() + "/type");
-                    String kind = SensorCandidateRegistry.classifyZone(type);
-                    if (kind.isEmpty()) continue;
-                    if ("CPU".equals(kind) && !mask.needsCpuTemp()) continue;
-                    if ("GPU".equals(kind) && !mask.needsGpuTemp()) continue;
-                    String temp = readFirstLine(z.getPath() + "/temp");
+                for (ThermalZoneEntry z : zones) {
+                    if ("CPU".equals(z.kind) && !mask.needsCpuTemp()) continue;
+                    if ("GPU".equals(z.kind) && !mask.needsGpuTemp()) continue;
+                    String temp = readFirstLine(z.tempPath);
                     if (temp.isEmpty()) continue;
-                    sb.append(kind).append(' ').append(temp).append(' ')
-                            .append(z.getPath()).append("/temp").append('\n');
+                    sb.append(z.kind).append(' ').append(temp).append(' ')
+                            .append(z.tempPath).append('\n');
                 }
             }
         }
 
-        // Cooling devices
+        // Cooling devices: discover type and max_state once, then read only cur_state.
         sb.append("__COOLING_BLOCK__\n");
         if (mask.needsCoolingSysfs()) {
-            File[] cools = new File("/sys/class/thermal")
-                    .listFiles((d, n) -> n.startsWith("cooling_device"));
+            java.util.List<CoolingDeviceEntry> cools = cachedCoolingDevices;
+            if (cools == null) {
+                File[] files = new File("/sys/class/thermal")
+                        .listFiles((d, n) -> n.startsWith("cooling_device"));
+                if (files != null) {
+                    java.util.ArrayList<CoolingDeviceEntry> discovered = new java.util.ArrayList<>();
+                    for (File c : files) {
+                        String type = readFirstLine(c.getPath() + "/type");
+                        if (!(type.contains("cpu") || type.contains("gpu")
+                                || type.contains("devfreq"))) continue;
+                        String m = readFirstLine(c.getPath() + "/max_state");
+                        discovered.add(new CoolingDeviceEntry(
+                                type, c.getPath() + "/cur_state", m));
+                    }
+                    cachedCoolingDevices = discovered;
+                    cools = discovered;
+                }
+            }
             if (cools != null) {
-                for (File c : cools) {
-                    String type = readFirstLine(c.getPath() + "/type");
-                    if (!(type.contains("cpu") || type.contains("gpu")
-                            || type.contains("devfreq"))) continue;
-                    String s = readFirstLine(c.getPath() + "/cur_state");
-                    String m = readFirstLine(c.getPath() + "/max_state");
-                    sb.append(type).append(' ').append(s).append(' ').append(m).append('\n');
+                for (CoolingDeviceEntry c : cools) {
+                    String s = readFirstLine(c.curStatePath);
+                    sb.append(c.type).append(' ').append(s).append(' ')
+                            .append(c.maxState).append('\n');
                 }
             }
         }
