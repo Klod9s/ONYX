@@ -105,6 +105,8 @@ final class MonitoringEngine {
     private String cachedMonitoringMode = "";
     private long lastModeCheckMs = 0;
     private volatile String lastSamplingMode = "";
+    private int coolingPollCounter = 0;
+    private ThermalCoolingReader.Reading lastCoolingReading;
 
     MonitoringEngine(Context context) {
         this.context = context.getApplicationContext();
@@ -584,9 +586,10 @@ final class MonitoringEngine {
                     || lastGpuScanMs == 0 || scanNow - lastGpuScanMs >= 30_000;
             if (scanGpu) lastGpuScanMs = scanNow;
         }
+        boolean pollCooling = mask.needsCoolingSysfs() && (coolingPollCounter++ % 4 == 0);
         return rootCommand(buildRootLegacyScript(
                 mask, cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
-                !maliSearchCompleted, scanGpu));
+                !maliSearchCompleted, scanGpu, pollCooling));
     }
 
     static String buildRootLegacyScript(MetricMask mask,
@@ -595,6 +598,18 @@ final class MonitoringEngine {
                                         String cachedMaliPath,
                                         boolean searchMali,
                                         boolean scanGpu) {
+        return buildRootLegacyScript(
+                mask, cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
+                searchMali, scanGpu, true);
+    }
+
+    static String buildRootLegacyScript(MetricMask mask,
+                                        String cachedGpuFreqPath,
+                                        String cachedGpuLoadPath,
+                                        String cachedMaliPath,
+                                        boolean searchMali,
+                                        boolean scanGpu,
+                                        boolean pollCooling) {
         if (mask == null) mask = MetricMask.ALL;
         String scanGpuTest = scanGpu ? "[ 1 = 1 ]" : "[ 1 = 0 ]";
         StringBuilder script = new StringBuilder(4096);
@@ -769,11 +784,15 @@ final class MonitoringEngine {
 
         script.append("echo __COOLING_BLOCK__; ");
         if (mask.needsCoolingSysfs()) {
-            script.append("for C in /sys/class/thermal/cooling_device*; do ")
-                    .append(" [ -d \"$C\" ] || continue; T=; IFS= read -r T < \"$C/type\" 2>/dev/null; ")
-                    .append(" case \"$T\" in *cpu*|*gpu*|*cpufreq*|*devfreq*) ;; *) continue;; esac; ")
-                    .append(" S=; M=; IFS= read -r S < \"$C/cur_state\" 2>/dev/null; IFS= read -r M < \"$C/max_state\" 2>/dev/null; ")
-                    .append(" echo \"$T $S $M\"; done; ");
+            if (pollCooling) {
+                script.append("for C in /sys/class/thermal/cooling_device*; do ")
+                        .append(" [ -d \"$C\" ] || continue; T=; IFS= read -r T < \"$C/type\" 2>/dev/null; ")
+                        .append(" case \"$T\" in *cpu*|*gpu*|*cpufreq*|*devfreq*) ;; *) continue;; esac; ")
+                        .append(" S=; M=; IFS= read -r S < \"$C/cur_state\" 2>/dev/null; IFS= read -r M < \"$C/max_state\" 2>/dev/null; ")
+                        .append(" echo \"$T $S $M\"; done; ");
+            } else {
+                script.append("echo __SKIP__; ");
+            }
         }
 
         script.append("echo __MALI_BLOCK__; ");
@@ -1088,7 +1107,7 @@ final class MonitoringEngine {
                         between(output, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
             }
             if (mask.needsCoolingSysfs()) {
-                applyCoolingReading(
+                applyCoolingReadingCached(
                         between(output, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
             }
 
@@ -1190,7 +1209,7 @@ final class MonitoringEngine {
                     between(freqOutput, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
         }
         if (mask.needsCoolingSysfs()) {
-            applyCoolingReading(
+            applyCoolingReadingCached(
                     between(freqOutput, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
         }
 
@@ -1618,6 +1637,22 @@ final class MonitoringEngine {
     static void applyCoolingReading(String raw, Sample sample) {
         if (sample == null) return;
         ThermalCoolingReader.Reading reading = ThermalCoolingReader.read(raw);
+        sample.coolingDeviceActive = reading.overallState();
+        sample.cpuCoolingState = reading.cpuState;
+        sample.cpuCoolingMaxState = reading.cpuMaxState;
+        sample.gpuCoolingState = reading.gpuState;
+        sample.gpuCoolingMaxState = reading.gpuMaxState;
+    }
+
+    private void applyCoolingReadingCached(String raw, Sample sample) {
+        if (sample == null) return;
+        ThermalCoolingReader.Reading reading;
+        if (raw != null && "__SKIP__".equals(raw.trim()) && lastCoolingReading != null) {
+            reading = lastCoolingReading;
+        } else {
+            reading = ThermalCoolingReader.read(raw);
+            lastCoolingReading = reading;
+        }
         sample.coolingDeviceActive = reading.overallState();
         sample.cpuCoolingState = reading.cpuState;
         sample.cpuCoolingMaxState = reading.cpuMaxState;
