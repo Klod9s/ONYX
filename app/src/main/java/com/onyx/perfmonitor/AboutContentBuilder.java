@@ -1,7 +1,6 @@
 package com.onyx.perfmonitor;
 
 
-
 import android.graphics.Color;
 
 import android.view.Gravity;
@@ -14,8 +13,8 @@ import android.widget.TextView;
 
 import android.text.TextUtils;
 import android.util.TypedValue;
-import androidx.core.widget.TextViewCompat;
 
+import androidx.core.widget.TextViewCompat;
 
 
 final class AboutContentBuilder {
@@ -23,13 +22,11 @@ final class AboutContentBuilder {
     private final MainActivity activity;
 
 
-
     AboutContentBuilder(MainActivity activity) {
 
         this.activity = activity;
 
     }
-
 
 
     void build(android.widget.ScrollView aboutPage) {
@@ -41,11 +38,9 @@ final class AboutContentBuilder {
         activity.aboutRefreshers.clear();
 
 
-
 // Simple header matching the other tabs
 
         activity.add(content, activity.tabHeader(R.drawable.ic_nav_about, "ABOUT"), 0, 12);
-
 
 
 // ================= CARD 1: app info =================
@@ -108,11 +103,9 @@ final class AboutContentBuilder {
         activity.add(infoCard, desc, 0, 12);
 
 
-
         LinearLayout infoRow = new LinearLayout(activity);
 
         infoRow.setOrientation(LinearLayout.HORIZONTAL);
-
 
 
         LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(
@@ -122,7 +115,6 @@ final class AboutContentBuilder {
         left.rightMargin = activity.dp(4);
 
         infoRow.addView(aboutInfoBox("DEVELOPER", "Klod9s"), left);
-
 
 
         LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(
@@ -136,9 +128,7 @@ final class AboutContentBuilder {
         activity.add(infoCard, infoRow, 0, 0);
 
 
-
         activity.add(content, infoCard, 0, 14);
-
 
 
 // ================= CARD 2: support =================
@@ -146,7 +136,6 @@ final class AboutContentBuilder {
         LinearLayout supportCard = aboutCard();
 
         activity.add(supportCard, activity.section("SUPPORT DEVELOPMENT"), 0, 8);
-
 
 
         TextView supportText = activity.text(
@@ -158,7 +147,6 @@ final class AboutContentBuilder {
         supportText.setLineSpacing(activity.dp(2), 1f);
 
         activity.add(supportCard, supportText, 0, 12);
-
 
 
         LinearLayout coffee = aboutButton("BUY ME A COFFEE", true, R.drawable.ic_coffee);
@@ -174,11 +162,9 @@ final class AboutContentBuilder {
         supportCard.addView(coffee, coffeeParams);
 
 
-
         LinearLayout linkRow = new LinearLayout(activity);
 
         linkRow.setOrientation(LinearLayout.HORIZONTAL);
-
 
 
         LinearLayout github = aboutButton("GITHUB", false, R.drawable.ic_github);
@@ -190,7 +176,6 @@ final class AboutContentBuilder {
         gp.rightMargin = activity.dp(4);
 
         linkRow.addView(github, gp);
-
 
 
         LinearLayout xda = aboutButton("XDA THREAD", false, R.drawable.ic_xda);
@@ -206,9 +191,7 @@ final class AboutContentBuilder {
         activity.add(supportCard, linkRow, 0, 0);
 
 
-
         activity.add(content, supportCard, 0, 14);
-
 
 
 // ================= CARD 3: how metrics work =================
@@ -216,7 +199,6 @@ final class AboutContentBuilder {
         LinearLayout metricsCard = aboutCard();
 
         activity.add(metricsCard, activity.section("HOW METRICS WORK"), 0, 10);
-
 
 
         addAboutBullet(metricsCard, "Frame Pacing & Analysis",
@@ -238,7 +220,6 @@ final class AboutContentBuilder {
                 "Overlay metrics and UI only update when actively in use, minimizing background battery drain.", 10);
 
 
-
         View metricsDivider = new View(activity);
 
         metricsDivider.setBackgroundColor(Color.rgb(43, 52, 65));
@@ -246,7 +227,6 @@ final class AboutContentBuilder {
         metricsCard.addView(metricsDivider, new LinearLayout.LayoutParams(
 
                 LinearLayout.LayoutParams.MATCH_PARENT, activity.dp(1)));
-
 
 
         LinearLayout guideRow = new LinearLayout(activity);
@@ -258,13 +238,11 @@ final class AboutContentBuilder {
         guideRow.setPadding(0, activity.dp(12), 0, activity.dp(2));
 
 
-
         guideRow.addView(activity.text("Metric Calculation Guide", 14, false, Color.WHITE),
 
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         guideRow.addView(activity.text("\u203A", 20, false, Color.rgb(145, 158, 175)));
-
 
 
         guideRow.setOnClickListener(v -> activity.showDarkDialog(
@@ -286,9 +264,7 @@ final class AboutContentBuilder {
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
 
-
         activity.add(content, metricsCard, 0, 14);
-
 
 
 // ================= CARD 4: credits =================
@@ -296,7 +272,6 @@ final class AboutContentBuilder {
         LinearLayout creditsCard = aboutCard();
 
         activity.add(creditsCard, activity.section("CREDITS & ACKNOWLEDGMENTS"), 0, 8);
-
 
 
         TextView creditsText = activity.text(
@@ -310,7 +285,6 @@ final class AboutContentBuilder {
         activity.add(creditsCard, creditsText, 0, 10);
 
 
-
         View divider = new View(activity);
 
         divider.setBackgroundColor(Color.rgb(43, 52, 65));
@@ -318,7 +292,6 @@ final class AboutContentBuilder {
         creditsCard.addView(divider, new LinearLayout.LayoutParams(
 
                 LinearLayout.LayoutParams.MATCH_PARENT, activity.dp(1)));
-
 
 
         LinearLayout licensesRow = new LinearLayout(activity);
@@ -330,13 +303,11 @@ final class AboutContentBuilder {
         licensesRow.setPadding(0, activity.dp(12), 0, activity.dp(2));
 
 
-
         licensesRow.addView(activity.text("View Open Source Licenses", 14, false, Color.WHITE),
 
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         licensesRow.addView(activity.text("›", 20, false, Color.rgb(145, 158, 175)));
-
 
 
         licensesRow.setOnClickListener(v -> activity.showDarkDialog(
@@ -378,11 +349,9 @@ final class AboutContentBuilder {
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
 
-
         activity.add(content, creditsCard, 0, 10);
 
     }
-
 
 
     private LinearLayout aboutCard() {
@@ -400,7 +369,6 @@ final class AboutContentBuilder {
     }
 
 
-
     private LinearLayout aboutInfoBox(String label, String value) {
 
         LinearLayout box = new LinearLayout(activity);
@@ -408,7 +376,6 @@ final class AboutContentBuilder {
         box.setOrientation(LinearLayout.VERTICAL);
 
         box.setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10));
-
 
 
         android.graphics.drawable.GradientDrawable bg =
@@ -422,13 +389,11 @@ final class AboutContentBuilder {
         box.setBackground(bg);
 
 
-
         TextView l = activity.text(label, 11, true, activity.getAppAccentColor());
 
         activity.appAccentTextViews.add(l);
 
         box.addView(l);
-
 
 
         TextView v = activity.text(value, 14, true, Color.WHITE);
@@ -440,7 +405,6 @@ final class AboutContentBuilder {
     }
 
 
-
     private LinearLayout aboutButton(String label, boolean filled, int iconRes) {
 
         LinearLayout row = new LinearLayout(activity);
@@ -448,7 +412,6 @@ final class AboutContentBuilder {
         row.setOrientation(LinearLayout.HORIZONTAL);
 
         row.setGravity(Gravity.CENTER);
-
 
 
         android.widget.ImageView icon = new android.widget.ImageView(activity);
@@ -464,12 +427,10 @@ final class AboutContentBuilder {
         row.addView(icon, ip);
 
 
-
         TextView t = activity.text(label, 13, true, Color.WHITE);
         autoFit(t, 9, 13);
         t.setLetterSpacing(0.04f);
         row.addView(t);
-
 
 
         android.graphics.drawable.GradientDrawable bg =
@@ -477,7 +438,6 @@ final class AboutContentBuilder {
                 new android.graphics.drawable.GradientDrawable();
 
         bg.setCornerRadius(activity.dp(12));
-
 
 
         if (filled) {
@@ -509,7 +469,6 @@ final class AboutContentBuilder {
         }
 
 
-
         row.setBackground(bg);
 
         return row;
@@ -517,13 +476,11 @@ final class AboutContentBuilder {
     }
 
 
-
     private void addAboutBullet(LinearLayout card, String title, String body, int bottom) {
 
         LinearLayout row = new LinearLayout(activity);
 
         row.setOrientation(LinearLayout.HORIZONTAL);
-
 
 
         View dot = new View(activity);
@@ -541,7 +498,6 @@ final class AboutContentBuilder {
         activity.aboutRefreshers.add(() -> dotBg.setColor(activity.getAppAccentColor()));
 
 
-
         LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(activity.dp(7), activity.dp(7));
 
         dotParams.topMargin = activity.dp(7);
@@ -551,13 +507,11 @@ final class AboutContentBuilder {
         row.addView(dot, dotParams);
 
 
-
         LinearLayout column = new LinearLayout(activity);
 
         column.setOrientation(LinearLayout.VERTICAL);
 
         column.addView(activity.text(title, 14, true, Color.WHITE));
-
 
 
         TextView desc = activity.text(body, 12, false, Color.rgb(145, 158, 175));
@@ -567,17 +521,14 @@ final class AboutContentBuilder {
         column.addView(desc);
 
 
-
         row.addView(column, new LinearLayout.LayoutParams(
 
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
 
-
         activity.add(card, row, 0, bottom);
 
     }
-
 
 
     private LinearLayout thermalLegendRow() {
@@ -587,7 +538,6 @@ final class AboutContentBuilder {
         row.setOrientation(LinearLayout.HORIZONTAL);
 
         row.setPadding(activity.dp(17), 0, 0, 0);
-
 
 
         row.addView(thermalChip(R.drawable.ic_battery_temp, Color.WHITE, "Normal"),
@@ -607,7 +557,6 @@ final class AboutContentBuilder {
     }
 
 
-
     private LinearLayout.LayoutParams chipParams(boolean rightGap) {
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -623,7 +572,6 @@ final class AboutContentBuilder {
     }
 
 
-
     private LinearLayout thermalChip(int iconRes, int tint, String label) {
 
         LinearLayout chip = new LinearLayout(activity);
@@ -633,7 +581,6 @@ final class AboutContentBuilder {
         chip.setGravity(Gravity.CENTER_VERTICAL);
 
         chip.setPadding(activity.dp(8), activity.dp(4), activity.dp(8), activity.dp(4));
-
 
 
         android.graphics.drawable.GradientDrawable bg =
@@ -647,7 +594,6 @@ final class AboutContentBuilder {
         bg.setStroke(activity.dp(1), Color.rgb(55, 70, 88));
 
         chip.setBackground(bg);
-
 
 
         android.widget.ImageView icon = new android.widget.ImageView(activity);
@@ -665,7 +611,6 @@ final class AboutContentBuilder {
         chip.addView(icon, ip);
 
 
-
         TextView text = activity.text(label, 11, true, Color.rgb(215, 224, 235));
         autoFit(text, 8, 11);
         chip.addView(text);
@@ -673,7 +618,6 @@ final class AboutContentBuilder {
         return chip;
 
     }
-
 
 
     private CharSequence buildMetricGuideMessage() {
@@ -718,7 +662,9 @@ final class AboutContentBuilder {
 
     }
 
-    /** Shrinks text (maxSp -> minSp) until it fits its laid-out width. */
+    /**
+     * Shrinks text (maxSp -> minSp) until it fits its laid-out width.
+     */
     private void autoFit(TextView tv, int minSp, int maxSp) {
         tv.setSingleLine(true);
         tv.setMaxLines(1);
