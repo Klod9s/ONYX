@@ -32,6 +32,7 @@ public class SessionCompareActivity extends Activity {
 
     private boolean linked = true;
     private boolean syncing = false;
+    private boolean statsMode = false;
     private ScrollView activeLeader = null;
 
     @Override
@@ -228,7 +229,52 @@ public class SessionCompareActivity extends Activity {
         root.addView(line, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
 
-        // ---- the two panes, in their own container below the header ----
+        // ---- CHARTS | STATS mode toggle bar ----
+        LinearLayout modeBar = new LinearLayout(this);
+        modeBar.setOrientation(LinearLayout.HORIZONTAL);
+        modeBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        modeBar.setBackgroundColor(Color.rgb(16, 22, 31));
+
+        LinearLayout segmented = new LinearLayout(this);
+        segmented.setOrientation(LinearLayout.HORIZONTAL);
+        segmented.setPadding(dp(3), dp(3), dp(3), dp(3));
+        android.graphics.drawable.GradientDrawable segBg =
+                new android.graphics.drawable.GradientDrawable();
+        segBg.setColor(Color.rgb(24, 32, 44));
+        segBg.setCornerRadius(dp(50));
+        segBg.setStroke(dp(1), Color.rgb(43, 52, 65));
+        segmented.setBackground(segBg);
+
+        TextView chartsTab = new TextView(this);
+        chartsTab.setText("CHARTS");
+        chartsTab.setTextSize(11);
+        chartsTab.setTypeface(null, android.graphics.Typeface.BOLD);
+        chartsTab.setLetterSpacing(0.06f);
+        chartsTab.setGravity(Gravity.CENTER);
+        chartsTab.setPadding(0, dp(7), 0, dp(7));
+
+        TextView statsTab = new TextView(this);
+        statsTab.setText("STATS");
+        statsTab.setTextSize(11);
+        statsTab.setTypeface(null, android.graphics.Typeface.BOLD);
+        statsTab.setLetterSpacing(0.06f);
+        statsTab.setGravity(Gravity.CENTER);
+        statsTab.setPadding(0, dp(7), 0, dp(7));
+
+        segmented.addView(chartsTab, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        segmented.addView(statsTab, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        modeBar.addView(segmented, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        root.addView(modeBar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // ---- Mode container: CHARTS (dual panes) + STATS (all-averages table) ----
+        android.widget.FrameLayout contentContainer = new android.widget.FrameLayout(this);
+
         LinearLayout panes = new LinearLayout(this);
         panes.setOrientation(landscape
                 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -237,8 +283,55 @@ public class SessionCompareActivity extends Activity {
         addDivider(panes, landscape);
         panes.addView(buildPane("B", b, summaryB, colorB, scrollB), paneParams(landscape));
 
-        root.addView(panes, new LinearLayout.LayoutParams(
+        ScrollView statsScroll = new ScrollView(this);
+        statsScroll.setFillViewport(true);
+        statsScroll.setBackgroundColor(Color.rgb(13, 18, 26));
+        statsScroll.addView(new SessionCompareStatsBuilder(this, a, b, accent, colorB).build());
+
+        contentContainer.addView(panes, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        contentContainer.addView(statsScroll, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+
+        root.addView(contentContainer, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        android.graphics.drawable.GradientDrawable activeTabBg =
+                new android.graphics.drawable.GradientDrawable();
+        activeTabBg.setColor(accent);
+        activeTabBg.setCornerRadius(dp(50));
+
+        double accentLum = (0.299 * Color.red(accent)
+                + 0.587 * Color.green(accent)
+                + 0.114 * Color.blue(accent)) / 255.0;
+        int activeTabText = accentLum > 0.6 ? Color.rgb(13, 18, 26) : Color.WHITE;
+        int idleTabText = Color.rgb(145, 160, 180);
+
+        Runnable applyMode = () -> {
+            panes.setVisibility(statsMode ? View.GONE : View.VISIBLE);
+            statsScroll.setVisibility(statsMode ? View.VISIBLE : View.GONE);
+            zoomBtn.setVisibility(statsMode ? View.GONE : View.VISIBLE);
+            linkPill.setVisibility(statsMode ? View.GONE : View.VISIBLE);
+
+            chartsTab.setBackground(statsMode ? null : activeTabBg);
+            chartsTab.setTextColor(statsMode ? idleTabText : activeTabText);
+            statsTab.setBackground(statsMode ? activeTabBg : null);
+            statsTab.setTextColor(statsMode ? activeTabText : idleTabText);
+        };
+        applyMode.run();
+
+        chartsTab.setOnClickListener(v -> {
+            if (!statsMode) return;
+            statsMode = false;
+            applyMode.run();
+        });
+        statsTab.setOnClickListener(v -> {
+            if (statsMode) return;
+            statsMode = true;
+            applyMode.run();
+        });
 
         link(scrollA, scrollB);
         link(scrollB, scrollA);

@@ -252,8 +252,12 @@ public class FloatingFpsService extends Service {
     private boolean attached = false;
 
     private void setAttached(boolean value) {
+        boolean changed = (attached != value);
         attached = value;
         isOverlayAttached = value;
+        if (changed) {
+            OverlayTileService.requestSync(this);
+        }
     }
 
     private int x, y;
