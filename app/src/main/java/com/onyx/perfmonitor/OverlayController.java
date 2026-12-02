@@ -71,42 +71,63 @@ final class OverlayController {
     }
 
     boolean isServiceRunning() {
-        if (!FloatingFpsService.isOverlayAttached) {
-            return false;
-        }
         android.app.ActivityManager manager =
                 (android.app.ActivityManager) activity.getSystemService(
                         Context.ACTIVITY_SERVICE);
-        if (manager == null) return false;
-
-        for (android.app.ActivityManager.RunningServiceInfo service
-                : manager.getRunningServices(Integer.MAX_VALUE)) {
-            if (FloatingFpsService.class.getName()
-                    .equals(service.service.getClassName())) {
-                return true;
+        if (manager != null) {
+            try {
+                for (android.app.ActivityManager.RunningServiceInfo service
+                        : manager.getRunningServices(Integer.MAX_VALUE)) {
+                    if (FloatingFpsService.class.getName()
+                            .equals(service.service.getClassName())) {
+                        return true;
+                    }
+                }
+            } catch (SecurityException ignored) {
             }
         }
-
-        return false;
+        return FloatingFpsService.isOverlayAttached
+                || (getPrefs().getBoolean("overlay_enabled", false)
+                && Settings.canDrawOverlays(activity));
     }
 
     void updateButton() {
-        boolean enabled = isServiceRunning();
-        getPrefs().edit().putBoolean("overlay_enabled", enabled).apply();
+        boolean wanted = getPrefs().getBoolean("overlay_enabled", false);
+        boolean running = isServiceRunning();
+
+        if (wanted && !running) {
+            if (Settings.canDrawOverlays(activity)) {
+                Intent serviceIntent =
+                        new Intent(activity, FloatingFpsService.class);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    activity.startForegroundService(serviceIntent);
+                } else {
+                    activity.startService(serviceIntent);
+                }
+                running = true;
+            } else {
+                getPrefs().edit()
+                        .putBoolean("overlay_enabled", false)
+                        .putBoolean("overlay_engine_active", false)
+                        .apply();
+            }
+        }
 
         if (activity.overlayButton != null) {
-            activity.overlayButton.setText(enabled
+            activity.overlayButton.setText(running
                     ? "TURN OFF OVERLAY"
                     : "TURN ON OVERLAY");
         }
     }
 
     void toggle() {
-        boolean enabled = isServiceRunning();
+        boolean enabled = getPrefs().getBoolean("overlay_enabled", false)
+                && isServiceRunning();
 
         if (enabled) {
             activity.stopService(
                     new Intent(activity, FloatingFpsService.class));
+            FloatingFpsService.isOverlayAttached = false;
             getPrefs().edit()
                     .putBoolean("overlay_enabled", false)
                     .putBoolean("overlay_engine_active", false)
