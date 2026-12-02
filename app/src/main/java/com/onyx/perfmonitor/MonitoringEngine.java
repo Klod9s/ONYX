@@ -105,7 +105,8 @@ final class MonitoringEngine {
     private String cachedMonitoringMode = "";
     private long lastModeCheckMs = 0;
     private volatile String lastSamplingMode = "";
-    private int coolingPollCounter = 0;
+    private long lastCoolingReadMs = 0;
+    private static final long COOLING_CACHE_MS = 2000;
     private ThermalCoolingReader.Reading lastCoolingReading;
 
     MonitoringEngine(Context context) {
@@ -176,6 +177,8 @@ final class MonitoringEngine {
 
     void resetSessionClock() {
         startElapsedMs = android.os.SystemClock.elapsedRealtime();
+        lastCoolingReading = null;
+        lastCoolingReadMs = 0;
     }
 
     void beginFrameCapture() {
@@ -427,6 +430,8 @@ final class MonitoringEngine {
             lastSamplingMode = mode;
             latestFps = null;
             latestFpsAtMs = 0;
+            lastCoolingReading = null;
+            lastCoolingReadMs = 0;
             synchronized (pendingFrames) {
                 pendingFrames.clear();
             }
@@ -586,7 +591,9 @@ final class MonitoringEngine {
                     || lastGpuScanMs == 0 || scanNow - lastGpuScanMs >= 30_000;
             if (scanGpu) lastGpuScanMs = scanNow;
         }
-        boolean pollCooling = mask.needsCoolingSysfs() && (coolingPollCounter++ % 4 == 0);
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean pollCooling = mask.needsCoolingSysfs()
+                && (lastCoolingReading == null || now - lastCoolingReadMs >= COOLING_CACHE_MS);
         return rootCommand(buildRootLegacyScript(
                 mask, cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
                 !maliSearchCompleted, scanGpu, pollCooling));
@@ -1646,12 +1653,16 @@ final class MonitoringEngine {
 
     private void applyCoolingReadingCached(String raw, Sample sample) {
         if (sample == null) return;
+        long now = android.os.SystemClock.elapsedRealtime();
         ThermalCoolingReader.Reading reading;
-        if (raw != null && "__SKIP__".equals(raw.trim()) && lastCoolingReading != null) {
+        if (raw != null && "__SKIP__".equals(raw.trim())
+                && lastCoolingReading != null
+                && now - lastCoolingReadMs < COOLING_CACHE_MS * 2) {
             reading = lastCoolingReading;
         } else {
             reading = ThermalCoolingReader.read(raw);
             lastCoolingReading = reading;
+            lastCoolingReadMs = now;
         }
         sample.coolingDeviceActive = reading.overallState();
         sample.cpuCoolingState = reading.cpuState;

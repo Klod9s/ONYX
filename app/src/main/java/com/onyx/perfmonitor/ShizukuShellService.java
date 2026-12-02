@@ -83,6 +83,9 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private static volatile java.util.List<ThermalZoneEntry> cachedThermalZones;
     private static volatile java.util.List<CoolingDeviceEntry> cachedCoolingDevices;
+    private static volatile long lastThermalScanMs = 0;
+    private static volatile long lastCoolingScanMs = 0;
+    private static final long EMPTY_SCAN_RETRY_MS = 30_000;
 
     /** Reads exactly the nodes of a saved hardware path profile; never lists or searches. */
     @Override
@@ -295,7 +298,9 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         sb.append("__THERMAL_BLOCK__\n");
         if (mask.needsThermalSysfs()) {
             java.util.List<ThermalZoneEntry> zones = cachedThermalZones;
-            if (zones == null) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (zones == null && (lastThermalScanMs == 0 || now - lastThermalScanMs >= EMPTY_SCAN_RETRY_MS)) {
+                lastThermalScanMs = now;
                 File[] files = new File("/sys/class/thermal")
                         .listFiles((d, n) -> n.startsWith("thermal_zone"));
                 if (files != null) {
@@ -307,8 +312,10 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                             discovered.add(new ThermalZoneEntry(kind, z.getPath() + "/temp"));
                         }
                     }
-                    cachedThermalZones = discovered;
-                    zones = discovered;
+                    if (!discovered.isEmpty()) {
+                        cachedThermalZones = discovered;
+                        zones = discovered;
+                    }
                 }
             }
             if (zones != null) {
@@ -327,7 +334,9 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         sb.append("__COOLING_BLOCK__\n");
         if (mask.needsCoolingSysfs()) {
             java.util.List<CoolingDeviceEntry> cools = cachedCoolingDevices;
-            if (cools == null) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (cools == null && (lastCoolingScanMs == 0 || now - lastCoolingScanMs >= EMPTY_SCAN_RETRY_MS)) {
+                lastCoolingScanMs = now;
                 File[] files = new File("/sys/class/thermal")
                         .listFiles((d, n) -> n.startsWith("cooling_device"));
                 if (files != null) {
@@ -340,8 +349,10 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                         discovered.add(new CoolingDeviceEntry(
                                 type, c.getPath() + "/cur_state", m));
                     }
-                    cachedCoolingDevices = discovered;
-                    cools = discovered;
+                    if (!discovered.isEmpty()) {
+                        cachedCoolingDevices = discovered;
+                        cools = discovered;
+                    }
                 }
             }
             if (cools != null) {
