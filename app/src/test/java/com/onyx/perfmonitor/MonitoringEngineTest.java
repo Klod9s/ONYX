@@ -60,4 +60,37 @@ public class MonitoringEngineTest {
         assertEquals(1, buf.droppedGaps);
     }
 
+    @Test
+    public void legacyScript_pollCoolingTrue_scansCoolingDevices() {
+        String script = MonitoringEngine.buildRootLegacyScript(
+                MetricMask.ALL, "", "", "", false, false, true);
+        assertTrue(script.contains("cooling_device*"));
+        assertFalse(script.contains("__SKIP__"));
+    }
+
+    @Test
+    public void legacyScript_pollCoolingFalse_emitsSkipMarker() {
+        String script = MonitoringEngine.buildRootLegacyScript(
+                MetricMask.ALL, "", "", "", false, false, false);
+        assertFalse(script.contains("cooling_device*"));
+        assertTrue(script.contains("echo __SKIP__;"));
+    }
+
+    @Test
+    public void legacyScript_sixArgOverload_defaultsToPollingCooling() {
+        String script = MonitoringEngine.buildRootLegacyScript(
+                MetricMask.ALL, "", "", "", false, false);
+        assertTrue(script.contains("cooling_device*"));
+        assertFalse(script.contains("__SKIP__"));
+    }
+
+    @Test
+    public void legacyScript_withoutThermalMask_omitsCoolingAndSkip() {
+        MetricMask noThermal = new MetricMask(MetricMask.FPS);
+        String script = MonitoringEngine.buildRootLegacyScript(
+                noThermal, "", "", "", false, false, false);
+        assertFalse(script.contains("cooling_device*"));
+        assertFalse(script.contains("__SKIP__"));
+    }
+
 }

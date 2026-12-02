@@ -110,10 +110,17 @@ public class SessionCompareActivity extends Activity {
         root.setBackgroundColor(Color.rgb(13, 18, 26));
 
         // ---- header: back arrow, title, link pill ----
+        float hs = ChartZoomControl.headerScale(this);
+        int actionHeight = ChartZoomControl.headerDp(this, 30);
+
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(4), dp(6), dp(12), dp(6));
+        header.setPadding(
+                ChartZoomControl.headerDp(this, 4),
+                ChartZoomControl.headerDp(this, 6),
+                ChartZoomControl.headerDp(this, 10),
+                ChartZoomControl.headerDp(this, 6));
         header.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(21, 29, 41), Color.rgb(14, 20, 29)}));
@@ -121,36 +128,38 @@ public class SessionCompareActivity extends Activity {
 
         TextView back = new TextView(this);
         back.setText("✕");
-        back.setTextSize(20);
+        back.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 18f * hs);
         back.setTextColor(Color.WHITE);
         back.setGravity(Gravity.CENTER);
         back.setContentDescription("Back");
         back.setOnClickListener(v -> finish());
-        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(44)));
+        header.addView(back, new LinearLayout.LayoutParams(
+                ChartZoomControl.headerDp(this, 40),
+                ChartZoomControl.headerDp(this, 38)));
 
         TextView title = new TextView(this);
         title.setText("SESSION COMPARE");
-        title.setTextSize(15);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setLetterSpacing(0.12f);
-        title.setTextColor(Color.WHITE);
-        title.setSingleLine(true);
-        header.addView(title, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        ChartZoomControl.styleHeaderTitle(title, this);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.rightMargin = ChartZoomControl.headerDp(this, 8);
+        header.addView(title, titleParams);
 
         android.widget.ImageView zoomBtn = ChartZoomControl.createButton(
                 this, accent, (percent, settled) -> {
                     AnalysisContentBuilder.applyContentScale(scrollA, percent, settled);
                     AnalysisContentBuilder.applyContentScale(scrollB, percent, settled);
                 });
-        LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(dp(34), dp(34));
-        zoomParams.rightMargin = dp(8);
+        LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(
+                actionHeight, actionHeight);
+        zoomParams.rightMargin = ChartZoomControl.headerDp(this, 6);
         header.addView(zoomBtn, zoomParams);
 
         // link pill: dot + label, same style as the status pill on Monitor
         LinearLayout linkPill = new LinearLayout(this);
         linkPill.setGravity(Gravity.CENTER_VERTICAL);
-        linkPill.setPadding(dp(12), dp(7), dp(12), dp(7));
+        int pillPadX = ChartZoomControl.headerDp(this, 10);
+        linkPill.setPadding(pillPadX, 0, pillPadX, 0);
 
         android.graphics.drawable.GradientDrawable pillBg =
                 new android.graphics.drawable.GradientDrawable();
@@ -163,15 +172,16 @@ public class SessionCompareActivity extends Activity {
                 new android.graphics.drawable.GradientDrawable();
         dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         dot.setBackground(dotBg);
-        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(7), dp(7));
-        dotParams.rightMargin = dp(8);
+        int dotSize = ChartZoomControl.headerDp(this, 6);
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dotSize, dotSize);
+        dotParams.rightMargin = ChartZoomControl.headerDp(this, 6);
         linkPill.addView(dot, dotParams);
 
         TextView linkLabel = new TextView(this);
         linkLabel.setText("LINK SCROLL");
-        linkLabel.setTextSize(10);
+        linkLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 9.5f * hs);
         linkLabel.setTypeface(null, android.graphics.Typeface.BOLD);
-        linkLabel.setLetterSpacing(0.08f);
+        linkLabel.setLetterSpacing(0.05f);
         linkLabel.setSingleLine(true);
         linkPill.addView(linkLabel);
 
@@ -199,7 +209,8 @@ public class SessionCompareActivity extends Activity {
                 scrollB.blockFling = false;
             }
         });
-        header.addView(linkPill);
+        header.addView(linkPill, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, actionHeight));
 
         root.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,

@@ -110,10 +110,17 @@ public class SessionAnalysisActivity extends Activity {
         root.setBackgroundColor(Color.rgb(13, 18, 26));
 
         // ---- header: back arrow, title, export action ----
+        float hs = ChartZoomControl.headerScale(this);
+        int actionHeight = ChartZoomControl.headerDp(this, 30);
+
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(4), dp(6), dp(12), dp(6));
+        header.setPadding(
+                ChartZoomControl.headerDp(this, 4),
+                ChartZoomControl.headerDp(this, 6),
+                ChartZoomControl.headerDp(this, 10),
+                ChartZoomControl.headerDp(this, 6));
         header.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(21, 29, 41), Color.rgb(14, 20, 29)}));
@@ -121,47 +128,50 @@ public class SessionAnalysisActivity extends Activity {
 
         TextView back = new TextView(this);
         back.setText("✕");
-        back.setTextSize(22);
+        back.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 18f * hs);
         back.setTextColor(Color.WHITE);
         back.setGravity(Gravity.CENTER);
         back.setContentDescription("Back");
         back.setOnClickListener(v -> finish());
-        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(44)));
+        header.addView(back, new LinearLayout.LayoutParams(
+                ChartZoomControl.headerDp(this, 40),
+                ChartZoomControl.headerDp(this, 38)));
 
         TextView title = new TextView(this);
         title.setText("SESSION ANALYSIS");
-        title.setTextSize(15);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setLetterSpacing(0.12f);
-        title.setTextColor(Color.WHITE);
-        title.setSingleLine(true);
-        header.addView(title, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        ChartZoomControl.styleHeaderTitle(title, this);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.rightMargin = ChartZoomControl.headerDp(this, 8);
+        header.addView(title, titleParams);
 
         android.widget.ImageView zoomBtn = ChartZoomControl.createButton(
                 this, accent, (percent, settled) ->
                         AnalysisContentBuilder.applyContentScale(analysisScroll, percent, settled));
-        LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(dp(36), dp(36));
-        zoomParams.rightMargin = dp(8);
+        LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(
+                actionHeight, actionHeight);
+        zoomParams.rightMargin = ChartZoomControl.headerDp(this, 6);
         header.addView(zoomBtn, zoomParams);
 
         TextView export = new TextView(this);
         export.setText("EXPORT PNG");
-        export.setTextSize(10);
+        export.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 9.5f * hs);
         export.setTypeface(null, android.graphics.Typeface.BOLD);
-        export.setLetterSpacing(0.06f);
+        export.setLetterSpacing(0.05f);
         export.setTextColor(Color.WHITE);
         export.setGravity(Gravity.CENTER);
-        export.setPadding(dp(12), 0, dp(12), 0);
+        export.setSingleLine(true);
+        int exportPadX = ChartZoomControl.headerDp(this, 10);
+        export.setPadding(exportPadX, 0, exportPadX, 0);
         GradientDrawable exportBackground = new GradientDrawable();
         exportBackground.setColor(Color.rgb(31, 48, 65));
-        exportBackground.setCornerRadius(dp(9));
+        exportBackground.setCornerRadius(ChartZoomControl.headerDp(this, 8));
         exportBackground.setStroke(dp(1), accent);
         export.setBackground(exportBackground);
         export.setContentDescription("Export full session analysis as PNG");
         export.setOnClickListener(v -> requestImageExport());
         header.addView(export, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)));
+                LinearLayout.LayoutParams.WRAP_CONTENT, actionHeight));
 
         root.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,

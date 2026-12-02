@@ -24,18 +24,42 @@ final class ChartZoomControl {
     private ChartZoomControl() {
     }
 
+    static float headerScale(Context context) {
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float widthDp = dm.widthPixels / dm.density;
+        return Math.max(0.82f, Math.min(1.0f, widthDp / 411f));
+    }
+
+    static int headerDp(Context context, float value) {
+        return Math.max(1, Math.round(
+                value * headerScale(context) * context.getResources().getDisplayMetrics().density));
+    }
+
+    static void styleHeaderTitle(TextView title, Context context) {
+        float s = headerScale(context);
+        int minDp = Math.max(9, Math.round(10f * s));
+        int maxDp = Math.max(minDp + 1, Math.round(13f * s));
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setLetterSpacing(0.08f);
+        title.setTextColor(Color.WHITE);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                title, minDp, maxDp, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
+    }
+
     static ImageView createButton(Context context, int accent, Listener listener) {
         ImageView button = new ImageView(context);
         button.setImageResource(R.drawable.ic_nav_settings);
         button.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int pad = dp(context, 8);
+        int pad = headerDp(context, 7);
         button.setPadding(pad, pad, pad, pad);
         button.setContentDescription("Adjust zoom");
 
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.rgb(31, 48, 65));
-        bg.setCornerRadius(dp(context, 9));
+        bg.setCornerRadius(headerDp(context, 8));
         bg.setStroke(dp(context, 1), Color.rgb(65, 82, 101));
         button.setBackground(bg);
 
