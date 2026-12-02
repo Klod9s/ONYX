@@ -691,6 +691,26 @@ final class SettingsContentBuilder {
             setClickable(true);
             setFocusable(true);
 
+            icon = new android.widget.ImageView(activity);
+            icon.setImageResource(iconRes);
+            addView(icon, new LayoutParams(activity.dp(18), activity.dp(18)));
+
+            label = new TextView(activity);
+            label.setText(text);
+            label.setTextSize(13);
+            label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            label.setAllCaps(false);
+            label.setSingleLine(true);
+            LayoutParams lp = new LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            lp.setMarginStart(activity.dp(8));
+            addView(label, lp);
+
+            activity.appAccentRefreshers.add(this::refreshAccent);
+            refreshAccent();
+        }
+
+        private void refreshAccent() {
             int accent = activity.getAppAccentColor();
 
             android.graphics.drawable.GradientDrawable bg =
@@ -709,22 +729,8 @@ final class SettingsContentBuilder {
                             Color.argb(40, Color.red(accent), Color.green(accent), Color.blue(accent))),
                     bg, mask));
 
-            icon = new android.widget.ImageView(activity);
-            icon.setImageResource(iconRes);
             icon.setColorFilter(accent);
-            addView(icon, new LayoutParams(activity.dp(18), activity.dp(18)));
-
-            label = new TextView(activity);
-            label.setText(text);
-            label.setTextSize(13);
-            label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             label.setTextColor(accent);
-            label.setAllCaps(false);
-            label.setSingleLine(true);
-            LayoutParams lp = new LayoutParams(
-                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            lp.setMarginStart(activity.dp(8));
-            addView(label, lp);
         }
 
         void setText(CharSequence text) {
@@ -920,6 +926,12 @@ final class SettingsContentBuilder {
                 android.content.res.ColorStateList.valueOf(activity.getAppAccentColor());
         scanProgress.setIndeterminateTintList(accent);
         scanProgress.setProgressTintList(accent);
+        activity.appAccentRefreshers.add(() -> {
+            android.content.res.ColorStateList color =
+                    android.content.res.ColorStateList.valueOf(activity.getAppAccentColor());
+            scanProgress.setIndeterminateTintList(color);
+            scanProgress.setProgressTintList(color);
+        });
         scanProgress.setVisibility(View.GONE);
         activity.add(card, scanProgress, 0, 2);
 
