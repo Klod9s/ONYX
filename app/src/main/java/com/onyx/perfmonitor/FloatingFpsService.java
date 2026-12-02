@@ -95,6 +95,8 @@ public class FloatingFpsService extends Service {
     private boolean backgroundShizukuBound = false;
     private boolean shizukuDisconnectToastShown = false;
     private Shizuku.UserServiceArgs backgroundShizukuArgs;
+
+    static volatile boolean isOverlayAttached = false;
     private boolean serviceDestroyed = false;
     // Bumped on every start/stop so a sample still in flight from an older
     // handoff cannot schedule a second tick chain. Main thread only.
@@ -103,7 +105,7 @@ public class FloatingFpsService extends Service {
         @Override
         public void run() {
             if (serviceDestroyed || !backgroundSamplingEnabled
-                    || !overlayPrefs.getBoolean("overlay_enabled", false)) {
+                    || (!attached && !overlayPrefs.getBoolean("overlay_enabled", false))) {
                 return;
             }
             final int generation = tickGeneration;
@@ -168,8 +170,8 @@ public class FloatingFpsService extends Service {
                             if (generation != tickGeneration) return;
                             if (!serviceDestroyed
                                     && backgroundSamplingEnabled
-                                    && overlayPrefs.getBoolean(
-                                    "overlay_enabled", false)) {
+                                    && (attached || overlayPrefs.getBoolean(
+                                    "overlay_enabled", false))) {
                                 long delayMs = Math.max(0L,
                                         (sampleStartMs + 1000L)
                                                 - android.os.SystemClock.elapsedRealtime());
@@ -1810,12 +1812,12 @@ public class FloatingFpsService extends Service {
     }
 
     private void startBackgroundSampling() {
-        if (!overlayPrefs.getBoolean("overlay_enabled", false)) return;
+        if (!attached && !overlayPrefs.getBoolean("overlay_enabled", false)) return;
         backgroundSamplingEnabled = true;
         tickGeneration = OverlayMetricsStore.nextSampleGeneration();
         overlayPrefs.edit().putBoolean("overlay_engine_active", true).apply();
         handler.removeCallbacks(backgroundSampleTick);
-        handler.postDelayed(backgroundSampleTick, 500);
+        handler.post(backgroundSampleTick);
     }
 
     private void stopBackgroundSampling() {
@@ -1961,7 +1963,17 @@ public class FloatingFpsService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (overlayPrefs != null
+        if (overlayRoot == null || !overlayRoot.isAttachedToWindow()) {
+            attached = false;
+            isOverlayAttached = false;
+            if (overlayPrefs != null) {
+                overlayPrefs.edit()
+                        .putBoolean("overlay_enabled", false)
+                        .putBoolean("overlay_engine_active", false)
+                        .apply();
+            }
+            stopSelf();
+        } else if (overlayPrefs != null
                 && overlayPrefs.getBoolean("overlay_enabled", false)) {
             startBackgroundSampling();
         }

@@ -36,8 +36,12 @@ final class OverlayController {
     }
 
     void handoffSampling(boolean reattachWindow) {
-        if (!getPrefs().getBoolean("overlay_enabled", false)) return;
-        getPrefs().edit().putBoolean("overlay_engine_active", true).apply();
+        if (!getPrefs().getBoolean("overlay_enabled", false)
+                && !FloatingFpsService.isOverlayAttached) return;
+        getPrefs().edit()
+                .putBoolean("overlay_enabled", true)
+                .putBoolean("overlay_engine_active", true)
+                .apply();
 
         Intent intent = new Intent(activity, FloatingFpsService.class);
         intent.setAction(FloatingFpsService.ACTION_ENGINE_HANDOFF);
@@ -54,7 +58,8 @@ final class OverlayController {
     }
 
     void stopSampling() {
-        if (!getPrefs().getBoolean("overlay_enabled", false)) return;
+        if (!getPrefs().getBoolean("overlay_enabled", false)
+                && !FloatingFpsService.isOverlayAttached) return;
         getPrefs().edit().putBoolean("overlay_engine_active", false).apply();
 
         Intent intent = new Intent(activity, FloatingFpsService.class);
@@ -66,9 +71,13 @@ final class OverlayController {
     }
 
     boolean isServiceRunning() {
+        if (!FloatingFpsService.isOverlayAttached) {
+            return false;
+        }
         android.app.ActivityManager manager =
                 (android.app.ActivityManager) activity.getSystemService(
                         Context.ACTIVITY_SERVICE);
+        if (manager == null) return false;
 
         for (android.app.ActivityManager.RunningServiceInfo service
                 : manager.getRunningServices(Integer.MAX_VALUE)) {

@@ -1,12 +1,12 @@
 package com.onyx.perfmonitor;
 
-
 /**
  * Owns the start/stop lifecycle for a monitoring session.
  * MainActivity remains responsible for rendering the associated UI.
  */
 final class SessionController {
     private final MainActivity activity;
+    private Boolean lastRecording;
 
     SessionController(MainActivity activity) {
         this.activity = activity;
@@ -21,7 +21,7 @@ final class SessionController {
                 // The service may already have been stopped. Clear stale state
                 // locally instead of starting it again just to send STOP.
                 activity.getSharedPreferences("session_state",
-                        android.content.Context.MODE_PRIVATE).edit()
+                                android.content.Context.MODE_PRIVATE).edit()
                         .putBoolean("recording", false)
                         .putString("owner", FloatingFpsService.SESSION_OWNER_NONE)
                         .apply();
@@ -43,9 +43,13 @@ final class SessionController {
         activity.running = true;
         activity.overlaySessionUi = true;
         activity.sessionId++;
-        updateRecordingButton(true);
-        activity.summary.setText("Session in progress… (floating overlay)");
-        activity.refreshStatusPill();
+        runOnUi(() -> {
+            updateRecordingButton(true, true);
+            if (activity.summary != null) {
+                activity.summary.setText("Session in progress… (floating overlay)");
+            }
+            activity.refreshStatusPill();
+        });
     }
 
     void syncOverlaySessionState() {
@@ -56,25 +60,34 @@ final class SessionController {
             return;
         }
 
-        if (!activity.overlaySessionUi) return;
-
+        boolean wasActive = activity.overlaySessionUi || activity.running;
         activity.running = false;
         activity.overlaySessionUi = false;
-        activity.sessionId++;
-        activity.samples.clear();
-        activity.csv.setLength(0);
-        updateRecordingButton(false);
-        activity.summary.setText("Session saved from floating overlay.");
-        activity.refreshStatusPill();
-        activity.loadHistory(true);
+
+        runOnUi(() -> {
+            updateRecordingButton(false, true);
+            if (!wasActive) return;
+
+            activity.sessionId++;
+            activity.samples.clear();
+            activity.csv.setLength(0);
+            if (activity.summary != null) {
+                activity.summary.setText("Session saved from floating overlay.");
+            }
+            activity.refreshStatusPill();
+            activity.loadHistory(true);
+        });
     }
 
-    private Boolean lastRecording;
-
     private void updateRecordingButton(boolean recording) {
-        if (lastRecording != null && lastRecording == recording) return;
+        updateRecordingButton(recording, false);
+    }
+
+    private void updateRecordingButton(boolean recording, boolean force) {
+        if (!force && lastRecording != null && lastRecording == recording) return;
         lastRecording = recording;
 
+        if (activity.startButton == null) return;
         activity.startButton.setText(recording
                 ? "STOP SESSION" : "START SESSION");
 
@@ -83,58 +96,76 @@ final class SessionController {
                 : GlassStyle.primaryButton(activity.getAppAccentColor(),
                 activity.dp(14), activity.dp(1)));
     }
-    
-        void startSession() {
-            if (activity.running) return;
-    
-            activity.samples.clear();
-            activity.csv.setLength(0);
-    
-            SessionCsvFormatter.appendHeader(activity.csv);
-    
-            activity.monitoringEngine.resetCpuBaseline();
-            activity.monitoringEngine.resetSessionClock();
-            if (SessionDataPreferences.framePacingEnabled(activity)) {
-                activity.monitoringEngine.beginFrameCapture();
-            }
-            activity.sessionId++;
-            activity.running = true;
-            activity.overlaySessionUi = false;
 
-            activity.getSharedPreferences("session_state", android.content.Context.MODE_PRIVATE)
-                    .edit()
-                    .putBoolean("recording", true)
-                    .putString("owner", FloatingFpsService.SESSION_OWNER_APP)
-                    .apply();
+    void startSession() {
+        if (activity.running) return;
 
-            updateRecordingButton(true);
-    
-            activity.summary.setText("Session in progress…");
-            activity.refreshStatusPill();
-    
+        activity.samples.clear();
+        activity.csv.setLength(0);
+
+        SessionCsvFormatter.appendHeader(activity.csv);
+
+        activity.monitoringEngine.resetCpuBaseline();
+        activity.monitoringEngine.resetSessionClock();
+        if (SessionDataPreferences.framePacingEnabled(activity)) {
+            activity.monitoringEngine.beginFrameCapture();
         }
-    
-        void stopSession() {
-            if (!activity.running) return;
-    
-            activity.running = false;
-            activity.monitoringEngine.endFrameCapture();
-            activity.getSharedPreferences("session_state", android.content.Context.MODE_PRIVATE)
-                    .edit()
-                    .putBoolean("recording", false)
-                    .putString("owner", FloatingFpsService.SESSION_OWNER_NONE)
-                    .apply();
-            activity.sessionId++;
-    
-            updateRecordingButton(false);
-    
-            String result = activity.makeSummary();
-    
-            activity.summary.setText(result);
-            activity.refreshStatusPill();
-    
-            if (!activity.samples.isEmpty()) {
-                activity.saveSession(result);
+        activity.sessionId++;
+        activity.running = true;
+        activity.overlaySessionUi = false;
+
+        activity.getSharedPreferences("session_state", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("recording", true)
+                .putString("owner", FloatingFpsService.SESSION_OWNER_APP)
+                .apply();
+
+        runOnUi(() -> {
+            updateRecordingButton(true, true);
+            if (activity.summary != null) {
+                activity.summary.setText("Session in progress…");
             }
+            activity.refreshStatusPill();
+        });
+    }
+
+    void stopSession() {
+        if (!activity.running) return;
+
+        activity.running = false;
+        activity.monitoringEngine.endFrameCapture();
+        activity.getSharedPreferences("session_state", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("recording", false)
+                .putString("owner", FloatingFpsService.SESSION_OWNER_NONE)
+                .apply();
+        activity.sessionId++;
+
+        String result = activity.makeSummary();
+
+        runOnUi(() -> {
+            updateRecordingButton(false, true);
+            if (activity.summary != null) {
+                activity.summary.setText(result);
+            }
+            activity.refreshStatusPill();
+        });
+
+        if (!activity.samples.isEmpty()) {
+            activity.saveSession(result);
         }
+    }
+
+    private void runOnUi(Runnable action) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            action.run();
+        } else {
+            activity.runOnUiThread(() -> {
+                if (!activity.isFinishing() && !activity.isDestroyed()) {
+                    action.run();
+                }
+            });
+        }
+    }
 }

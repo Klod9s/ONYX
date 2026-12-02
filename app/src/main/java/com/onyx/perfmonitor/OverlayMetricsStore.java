@@ -33,12 +33,13 @@ public final class OverlayMetricsStore {
     private static final Object SAMPLE_LOCK = new Object();
     private static volatile boolean monitorVisible;
 
-    private final String[] lastPublished = new String[9];
-    private int lastThermalStatus = Integer.MIN_VALUE;
-    private int lastCpuCoolingState = Integer.MIN_VALUE;
-    private int lastCpuCoolingMaxState = Integer.MIN_VALUE;
-    private int lastGpuCoolingState = Integer.MIN_VALUE;
-    private int lastGpuCoolingMaxState = Integer.MIN_VALUE;
+    private static final Object SNAPSHOT_LOCK = new Object();
+    private static final String[] lastPublished = new String[9];
+    private static int lastThermalStatus = Integer.MIN_VALUE;
+    private static int lastCpuCoolingState = Integer.MIN_VALUE;
+    private static int lastCpuCoolingMaxState = Integer.MIN_VALUE;
+    private static int lastGpuCoolingState = Integer.MIN_VALUE;
+    private static int lastGpuCoolingMaxState = Integer.MIN_VALUE;
 
 
     public OverlayMetricsStore(Context context) {
@@ -189,35 +190,37 @@ public final class OverlayMetricsStore {
                 gpuFreqText
         };
 
-        if (Arrays.equals(values, lastPublished)
-                && thermalStatus == lastThermalStatus
-                && cpuCoolingState == lastCpuCoolingState
-                && cpuCoolingMaxState == lastCpuCoolingMaxState
-                && gpuCoolingState == lastGpuCoolingState
-                && gpuCoolingMaxState == lastGpuCoolingMaxState) return;
+        synchronized (SNAPSHOT_LOCK) {
+            if (Arrays.equals(values, lastPublished)
+                    && thermalStatus == lastThermalStatus
+                    && cpuCoolingState == lastCpuCoolingState
+                    && cpuCoolingMaxState == lastCpuCoolingMaxState
+                    && gpuCoolingState == lastGpuCoolingState
+                    && gpuCoolingMaxState == lastGpuCoolingMaxState) return;
 
-        System.arraycopy(values, 0, lastPublished, 0, values.length);
-        lastThermalStatus = thermalStatus;
-        lastCpuCoolingState = cpuCoolingState;
-        lastCpuCoolingMaxState = cpuCoolingMaxState;
-        lastGpuCoolingState = gpuCoolingState;
-        lastGpuCoolingMaxState = gpuCoolingMaxState;
+            System.arraycopy(values, 0, lastPublished, 0, values.length);
+            lastThermalStatus = thermalStatus;
+            lastCpuCoolingState = cpuCoolingState;
+            lastCpuCoolingMaxState = cpuCoolingMaxState;
+            lastGpuCoolingState = gpuCoolingState;
+            lastGpuCoolingMaxState = gpuCoolingMaxState;
 
-        latestSnapshot = new String[]{
-                values[0],
-                values[1],
-                values[2],
-                values[3],
-                values[4],
-                values[5],
-                String.valueOf(thermalStatus),
-                String.valueOf(cpuCoolingState),
-                String.valueOf(cpuCoolingMaxState),
-                String.valueOf(gpuCoolingState),
-                String.valueOf(gpuCoolingMaxState),
-                values[6],
-                values[7],
-                values[8]
-        };
+            latestSnapshot = new String[]{
+                    values[0],
+                    values[1],
+                    values[2],
+                    values[3],
+                    values[4],
+                    values[5],
+                    String.valueOf(thermalStatus),
+                    String.valueOf(cpuCoolingState),
+                    String.valueOf(cpuCoolingMaxState),
+                    String.valueOf(gpuCoolingState),
+                    String.valueOf(gpuCoolingMaxState),
+                    values[6],
+                    values[7],
+                    values[8]
+            };
+        }
     }
 }
