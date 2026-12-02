@@ -100,6 +100,7 @@ final class ShizukuController {
     }
 
     void startService() {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
         if (!Shizuku.pingBinder()) {
             activity.shizukuBindRequested = false;
             Toast.makeText(activity,
@@ -148,6 +149,8 @@ final class ShizukuController {
     }
 
     void unbindService() {
+        setService(null);
+        activity.shizukuBindRequested = false;
         if (holdsShizukuClient && serviceArgs != null) {
             holdsShizukuClient = false;
             boolean removeService = releaseUserServiceClient()
@@ -197,13 +200,17 @@ final class ShizukuController {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
             if (binder == null || !binder.pingBinder()) return;
+            if (activity.isFinishing() || activity.isDestroyed()) return;
 
             setService(IOnyxUserService.Stub.asInterface(binder));
             activity.shizukuBindRequested = false;
-            activity.runOnUiThread(() ->
+            activity.runOnUiThread(() -> {
+                if (!activity.isFinishing() && !activity.isDestroyed()) {
                     Toast.makeText(activity,
                             "Shizuku service connected!",
-                            Toast.LENGTH_SHORT).show());
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
         }
 
         @Override
