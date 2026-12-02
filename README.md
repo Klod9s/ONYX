@@ -1,8 +1,12 @@
 # ONYX Performance Monitor
 
-ONYX is a free, open-source Android performance monitor with **no ads and no user tracking/analytics**. It provides real-time FPS, frame pacing, hardware telemetry, battery power, and session analysis through a configurable floating overlay, supporting privileged data access via **Shizuku** or **root**.
+ONYX is a lightweight, free, and open-source performance monitoring, profiling, and benchmarking tool for Android, with **no ads, no paywalls, and no user tracking**.
 
+Monitor real-time FPS, frame pacing, hardware telemetry, thermal behavior, and battery power through a customizable floating overlay. Record, analyze, and compare performance sessions to better understand and optimize your device.
 
+Supports privileged monitoring through **Shizuku** or **ROOT**.
+
+**[Download ONYX — latest release](https://github.com/Klod9s/ONYX/releases/latest)**
 
 ## Screenshots
 
@@ -33,43 +37,67 @@ ONYX is a free, open-source Android performance monitor with **no ads and no use
 ## Features
 
 ### Live performance monitoring
-- **FPS monitoring** using multiple detection methods and fallbacks, including SurfaceFlinger BLAST frame latency, display FPS, SurfaceFlinger frame counters, and TimeStats.
-- **Foreground-app monitoring** with ROOT and Shizuku support for detecting the active application.
-- **Frame pacing metrics** when frame presentation timestamps are available: average frame time, frame-time variation, median-based hitches, refresh-rate-based jank and big jank, recording gaps, and 1% / 0.1% frame lows.
-- **CPU telemetry** including per-core utilization and frequency, plus CPU temperature when exposed by the device.
-- **GPU telemetry** including utilization, frequency, and temperature when exposed by the device.
+- **FPS monitoring** with multiple detection methods and fallbacks, including SurfaceFlinger BLAST frame latency, display FPS, SurfaceFlinger frame counters, and TimeStats.
+- **Foreground-app detection** with ROOT and Shizuku.
+- **Frame pacing** based on individual frame presentation timestamps when available, including frametime, frame-time variation, and hitch detection.
+- **CPU telemetry** with per-core utilization and frequency for up to 10 CPU cores, plus CPU temperature when exposed by the device.
+- **GPU telemetry** with utilization, frequency, and temperature when supported.
 - **Memory monitoring** with RAM usage.
 - **Battery and power telemetry** including battery level, current, voltage, power, and temperature.
-- **Thermal diagnostics** using Android thermal status and cooling-device activity when available.
+- **Thermal diagnostics** using Android thermal status and CPU/GPU cooling-device activity when available.
 
 ### Floating performance overlay
-- Display FPS, temperature, frame-time graph, CPU load, GPU load, and RAM usage independently.
-- Choose between available overlay styles, including Classic mode, and adjust size and opacity.
-- Drag the overlay to position it on screen.
-- Customize overlay accent, text, and background colors.
+- Choose between **Classic** and **Strip** modes.
+- Independently show or hide FPS, frametime graph, battery temperature, CPU load, CPU frequency, GPU load, GPU frequency, and RAM usage.
+- Adjust overlay size, opacity, position, accent, text, and background colors.
+- View thermal status through the temperature icon.
 - Start and stop session recording directly from the overlay.
-- Keep overlay monitoring active while using other apps, with sampling coordinated between the app and overlay service.
+- Monitor performance while using other apps or playing games.
 
-### Session recording and analysis
-- Record performance sessions from the app or floating overlay.
-- Save sessions as CSV files, with device and Android information where available.
-- Browse, import, export, compare, and delete saved sessions.
-- View a frame-pacing summary with average frame time, frame-time variation, hitches, jank, big jank, recording gaps, FPS stability, and 1% frame lows and worst 1% lows across 1,000-frame windows when the required frame data is available.
-- Read metric definitions and data-availability guidance from the Frame Pacing Summary information dialog.
-- Explore session charts for FPS, RAM, CPU core load and frequency, GPU load and frequency, CPU/GPU temperatures, and battery metrics.
-- Toggle thermal-throttling indicators directly on the FPS analysis chart.
-- Review battery drain intervals and recorded thermal-throttling periods.
+### Session recording and recovery
+- Record performance sessions from the Monitor dashboard or floating overlay.
+- Save sessions as CSV files with device information, hardware readings, and individual frame intervals when available.
+- Browse, import, export, and delete saved recordings.
+- Export individual CSV files or multiple sessions in a ZIP archive.
+- Recover available data from interrupted or unsuccessfully saved overlay recordings.
+- Identify recoverable recordings through an amber indicator on the Sessions tab.
+- Preserve compatibility with older ONYX session CSV formats.
+
+### Session analysis and comparison
+- **Frame-pacing summary** with average frame time, frame-time variation, hitches, jank, big jank, recording gaps, FPS stability, 1% frame lows, and worst 1% lows across 1,000-frame windows when sufficient data is available.
+- **Interactive chart inspection:** tap to select a point or drag horizontally across a chart to inspect its timestamp and corresponding metric values.
+- **Frequency residency:** explore expandable breakdowns of sampled CPU cluster and GPU clock speeds. CPU cluster distributions use a representative core; percentages reflect recorded samples rather than exact hardware time-in-state.
+- Explore charts for FPS, RAM, per-core CPU load and frequency, GPU load and frequency, CPU/GPU temperatures, and battery metrics.
+- Toggle thermal-throttling indicators on the FPS chart and review recorded thermal periods and battery drain intervals.
+- Identify frame capture gaps and display-sourced FPS limitations through analysis warnings.
+- Compare two recordings in stacked panes with optional linked scrolling.
+- Adjust analysis and comparison content scaling from 75% to 125%, with the preference saved.
 - Export a complete session analysis as a PNG image.
-- Compare two sessions in synchronized panes: stacked in portrait with linked scrolling.
+- Read metric definitions in the Frame Pacing Summary information dialog and the Metric Calculation Guide on the About page.
+
+### Hardware Path Scan
+- Discover and validate hardware sensor paths exposed by your device.
+- Create separate hardware profiles for ROOT and Shizuku.
+- Prune unsupported or unusable sensor paths to reduce unnecessary polling and CPU overhead.
+- View scan results and supported metrics; unavailable metric options are disabled according to the active profile.
+- Run, cancel, or reset the scan from **Settings → Advanced → Hardware Path Scan**.
+
+The scan is optional. ONYX can use its existing hardware discovery methods without a saved profile.
 
 ### Customization and data controls
 - Choose an app accent preset: **ONYX**, **Emerald**, **Violet**, or **Crimson**, or use a custom color.
-- Configure which metrics are collected and saved to session files.
+- Configure which overlay metrics are displayed and which metrics are collected in session files.
 - Control thermal data collection separately from thermal-throttling visibility in analysis and comparison.
 - Enable or disable app animations.
 
 ### Efficient sampling
-ONYX avoids unnecessary continuous sampling while idle. Monitoring runs when a session is being recorded or the floating overlay needs live readings. Sampling ownership is coordinated between the foreground app and overlay service to avoid competing sampling loops. ROOT metrics collection reuses a persistent helper where possible, and GPU hardware discovery is throttled when no supported GPU node is found.
+- Collect only the metrics required by active monitoring and recording settings.
+- Coordinate dashboard and overlay sampling to avoid competing sampling loops.
+- Reuse a persistent ROOT metrics helper where available.
+- Adapt FPS polling frequency to rendering activity.
+- Cache battery readings, thermal data, and static sensor metadata to reduce repeated I/O.
+- Minimize redundant UI updates and use buffered overlay recording writes.
+- Avoid unnecessary continuous monitoring while idle.
 
 ## Requirements
 
@@ -84,15 +112,12 @@ ONYX avoids unnecessary continuous sampling while idle. Monitoring runs when a s
 - **Hitch:** a frame interval greater than 1.5× the median valid frame interval for the session.
 - **Jank:** a frame interval greater than 1.5× the refresh period captured with its SurfaceFlinger batch.
 - **Big jank:** a frame interval greater than 3× that batch's refresh period.
-- **FPS stability:** percentage of sampled FPS readings within 5% of the median sampled FPS.
+- **FPS stability:** percentage of positive, valid FPS samples within 5% of the median FPS; zero and invalid readings are excluded.
 - **1% frame low:** arithmetic mean FPS of the slowest 1% of individual frames. At least 1,000 valid intervals are required, ensuring at least 10 frames contribute to the low.
-- **Worst 1% / 1,000 frames:** the lowest 1% frame low found in overlapping 1,000-frame windows. The window is frame-count-based, not a fixed duration; its elapsed time depends on the observed frame rate. Windows do not cross recording gaps.
+- **Worst 1% / 1,000 frames:** the lowest 1% frame low found in overlapping 1,000-frame windows, evaluated with a 500-frame step and a final window aligned to the end of each eligible segment. Windows do not cross recording or frame capture gaps.
 - **Recording gap:** an interval longer than 10 seconds. Gaps are preserved and counted separately, but excluded from frame-time averages, variation, hitches, jank, big jank, and frame-percentile lows.
 
-- **Hitch:** a frame interval greater than 1.5× the session median frame interval. This highlights irregular frame delivery rather than a consistently low frame rate.
-- **Jank:** a frame interval greater than 1.5× the refresh period reported with the SurfaceFlinger latency batch that captured it.
-- **Big jank:** a frame interval greater than 3× that batch's refresh period.
-- **Recording gap:** a discontinuity longer than 10 seconds. Gaps are preserved and counted separately, but excluded from frame-time averages, variation, hitches, jank, big jank, and frame-percentile lows.
+- **Frame capture gap:** a detected discontinuity where frame intervals were missed during capture, such as when a SurfaceFlinger history buffer overwrites unread timestamps. Reported separately from recording gaps.
 
 Refresh periods are stored per captured batch so analysis can account for display refresh-rate changes during a session. If a frame source does not provide a valid refresh period, FPS and hitch metrics can still be available, while jank and big-jank counts remain unavailable. A stable low frame rate can therefore register jank without registering hitches (for example, steady 20 FPS on a 60 Hz display).
 
