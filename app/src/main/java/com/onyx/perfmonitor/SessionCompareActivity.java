@@ -4,11 +4,13 @@ import android.app.Activity;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -66,6 +68,27 @@ public class SessionCompareActivity extends Activity {
         });
     }
 
+    private ImageView createModeIcon(int drawableRes, String description) {
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(drawableRes);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int padding = ChartZoomControl.headerDp(this, 5);
+        icon.setPadding(padding, padding, padding, padding);
+        icon.setContentDescription(description);
+        icon.setFocusable(true);
+        return icon;
+    }
+
+    private static GradientDrawable createModeSelection(int accent, float leftRadius,
+                                                        float rightRadius) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(accent);
+        bg.setCornerRadii(new float[]{
+                leftRadius, leftRadius, rightRadius, rightRadius,
+                rightRadius, rightRadius, leftRadius, leftRadius});
+        return bg;
+    }
+
     private boolean isValidSessionName(String filename) {
         return SessionFileManager.isSafeSessionFilename(filename);
     }
@@ -110,7 +133,7 @@ public class SessionCompareActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(13, 18, 26));
 
-        // ---- header: back arrow, title, link pill ----
+        // ---- header: back arrow, title, link, zoom, mode pill ----
         float hs = ChartZoomControl.headerScale(this);
         int actionHeight = ChartZoomControl.headerDp(this, 30);
 
@@ -154,7 +177,6 @@ public class SessionCompareActivity extends Activity {
         LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(
                 actionHeight, actionHeight);
         zoomParams.rightMargin = ChartZoomControl.headerDp(this, 6);
-        header.addView(zoomBtn, zoomParams);
 
         // link pill: dot + label, same style as the status pill on Monitor
         LinearLayout linkPill = new LinearLayout(this);
@@ -210,8 +232,31 @@ public class SessionCompareActivity extends Activity {
                 scrollB.blockFling = false;
             }
         });
-        header.addView(linkPill, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, actionHeight));
+        LinearLayout.LayoutParams linkParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, actionHeight);
+        linkParams.rightMargin = ChartZoomControl.headerDp(this, 6);
+        header.addView(linkPill, linkParams);
+        header.addView(zoomBtn, zoomParams);
+
+        // Keep the mode switch anchored at the right, even when chart actions are hidden.
+        LinearLayout segmented = new LinearLayout(this);
+        segmented.setOrientation(LinearLayout.HORIZONTAL);
+        int segmentInset = ChartZoomControl.headerDp(this, 2);
+        segmented.setPadding(segmentInset, segmentInset, segmentInset, segmentInset);
+        GradientDrawable segBg = new GradientDrawable();
+        segBg.setColor(Color.rgb(24, 32, 44));
+        segBg.setCornerRadius(actionHeight / 2f);
+        segBg.setStroke(dp(1), Color.rgb(43, 52, 65));
+        segmented.setBackground(segBg);
+
+        ImageView chartsTab = createModeIcon(R.drawable.ic_compare_charts, "Charts");
+        ImageView statsTab = createModeIcon(R.drawable.ic_compare_stats, "Stats");
+        segmented.addView(chartsTab, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        segmented.addView(statsTab, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        header.addView(segmented, new LinearLayout.LayoutParams(
+                ChartZoomControl.headerDp(this, 64), actionHeight));
 
         root.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -228,49 +273,6 @@ public class SessionCompareActivity extends Activity {
                         Color.argb(0, Color.red(colorB), Color.green(colorB), Color.blue(colorB))}));
         root.addView(line, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
-
-        // ---- CHARTS | STATS mode toggle bar ----
-        LinearLayout modeBar = new LinearLayout(this);
-        modeBar.setOrientation(LinearLayout.HORIZONTAL);
-        modeBar.setPadding(dp(12), dp(8), dp(12), dp(8));
-        modeBar.setBackgroundColor(Color.rgb(16, 22, 31));
-
-        LinearLayout segmented = new LinearLayout(this);
-        segmented.setOrientation(LinearLayout.HORIZONTAL);
-        segmented.setPadding(dp(3), dp(3), dp(3), dp(3));
-        android.graphics.drawable.GradientDrawable segBg =
-                new android.graphics.drawable.GradientDrawable();
-        segBg.setColor(Color.rgb(24, 32, 44));
-        segBg.setCornerRadius(dp(50));
-        segBg.setStroke(dp(1), Color.rgb(43, 52, 65));
-        segmented.setBackground(segBg);
-
-        TextView chartsTab = new TextView(this);
-        chartsTab.setText("CHARTS");
-        chartsTab.setTextSize(11);
-        chartsTab.setTypeface(null, android.graphics.Typeface.BOLD);
-        chartsTab.setLetterSpacing(0.06f);
-        chartsTab.setGravity(Gravity.CENTER);
-        chartsTab.setPadding(0, dp(7), 0, dp(7));
-
-        TextView statsTab = new TextView(this);
-        statsTab.setText("STATS");
-        statsTab.setTextSize(11);
-        statsTab.setTypeface(null, android.graphics.Typeface.BOLD);
-        statsTab.setLetterSpacing(0.06f);
-        statsTab.setGravity(Gravity.CENTER);
-        statsTab.setPadding(0, dp(7), 0, dp(7));
-
-        segmented.addView(chartsTab, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        segmented.addView(statsTab, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        modeBar.addView(segmented, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        root.addView(modeBar, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         // ---- Mode container: CHARTS (dual panes) + STATS (all-averages table) ----
         android.widget.FrameLayout contentContainer = new android.widget.FrameLayout(this);
@@ -298,10 +300,10 @@ public class SessionCompareActivity extends Activity {
         root.addView(contentContainer, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        android.graphics.drawable.GradientDrawable activeTabBg =
-                new android.graphics.drawable.GradientDrawable();
-        activeTabBg.setColor(accent);
-        activeTabBg.setCornerRadius(dp(50));
+        float outerRadius = (actionHeight - 2 * segmentInset) / 2f;
+        float innerRadius = ChartZoomControl.headerDp(this, 2);
+        GradientDrawable chartsActiveBg = createModeSelection(accent, outerRadius, innerRadius);
+        GradientDrawable statsActiveBg = createModeSelection(accent, innerRadius, outerRadius);
 
         double accentLum = (0.299 * Color.red(accent)
                 + 0.587 * Color.green(accent)
@@ -315,10 +317,14 @@ public class SessionCompareActivity extends Activity {
             zoomBtn.setVisibility(statsMode ? View.GONE : View.VISIBLE);
             linkPill.setVisibility(statsMode ? View.GONE : View.VISIBLE);
 
-            chartsTab.setBackground(statsMode ? null : activeTabBg);
-            chartsTab.setTextColor(statsMode ? idleTabText : activeTabText);
-            statsTab.setBackground(statsMode ? activeTabBg : null);
-            statsTab.setTextColor(statsMode ? activeTabText : idleTabText);
+            chartsTab.setSelected(!statsMode);
+            chartsTab.setBackground(statsMode ? null : chartsActiveBg);
+            chartsTab.setImageTintList(ColorStateList.valueOf(
+                    statsMode ? idleTabText : activeTabText));
+            statsTab.setSelected(statsMode);
+            statsTab.setBackground(statsMode ? statsActiveBg : null);
+            statsTab.setImageTintList(ColorStateList.valueOf(
+                    statsMode ? activeTabText : idleTabText));
         };
         applyMode.run();
 

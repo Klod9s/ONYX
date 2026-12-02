@@ -1,8 +1,12 @@
 package com.onyx.perfmonitor;
 
 import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+import static androidx.test.espresso.matcher.ViewMatchers.isSelected;
+import static androidx.test.espresso.matcher.ViewMatchers.withContentDescription;
+import static org.hamcrest.Matchers.not;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
 
 import android.app.Activity;
@@ -80,6 +84,23 @@ public class SessionCompareActivityInstrumentedTest {
                     .check(matches(isDisplayed()));
             onView(withText(Matchers.containsString("ONYX Compare B")))
                     .check(matches(isDisplayed()));
+
+            onView(withContentDescription("Charts")).check(matches(isSelected()));
+            onView(withContentDescription("Stats")).check(matches(not(isSelected())));
+            onView(withContentDescription("Adjust zoom")).check(matches(isDisplayed()));
+
+            onView(withContentDescription("Stats")).perform(click());
+            onView(withContentDescription("Stats")).check(matches(isSelected()));
+            onView(withContentDescription("Charts")).check(matches(not(isSelected())));
+            onView(withText("Avg FPS")).check(matches(isDisplayed()));
+            onView(withContentDescription("Adjust zoom")).check(matches(not(isDisplayed())));
+            onView(withText("LINK SCROLL")).check(matches(not(isDisplayed())));
+
+            onView(withContentDescription("Charts")).perform(click());
+            onView(withContentDescription("Charts")).check(matches(isSelected()));
+            onView(withContentDescription("Stats")).check(matches(not(isSelected())));
+            onView(withContentDescription("Adjust zoom")).check(matches(isDisplayed()));
+            onView(withText("LINK SCROLL")).check(matches(isDisplayed()));
         } finally {
             if (activity != null) {
                 Activity launched = activity;
