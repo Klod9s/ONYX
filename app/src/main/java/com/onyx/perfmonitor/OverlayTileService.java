@@ -63,6 +63,7 @@ public class OverlayTileService extends TileService {
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName()));
             permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
             launchSettingsAndCollapse(permIntent);
             updateTile(false);
             return;
@@ -109,6 +110,7 @@ public class OverlayTileService extends TileService {
     }
 
     @SuppressWarnings("deprecation")
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     private void launchSettingsAndCollapse(Intent intent) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             PendingIntent pi = PendingIntent.getActivity(
