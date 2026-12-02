@@ -117,6 +117,7 @@ public class MainActivity extends Activity {
 
     final ArrayList<android.widget.SeekBar> appAccentSeekBars =
             new ArrayList<>();
+    final ArrayList<Runnable> appAccentRefreshers = new ArrayList<>();
     private final NavigationItemBuilder navigationItemBuilder =
             new NavigationItemBuilder(this);
     private final AppAccentManager appAccentManager =

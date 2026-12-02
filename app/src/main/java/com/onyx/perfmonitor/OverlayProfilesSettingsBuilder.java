@@ -93,17 +93,23 @@ final class OverlayProfilesSettingsBuilder {
         row.setGravity(Gravity.CENTER);
         row.setMinimumHeight(activity.dp(44));
         row.setPadding(activity.dp(14), 0, activity.dp(14), 0);
-        row.setBackground(actionBackground(true));
         row.setFocusable(true);
         ImageView icon = new ImageView(activity);
         icon.setImageResource(iconRes);
-        icon.setColorFilter(activity.getAppAccentColor());
         row.addView(icon, new LinearLayout.LayoutParams(activity.dp(18), activity.dp(18)));
         TextView text = activity.text(label, 13, true, activity.getAppAccentColor());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMarginStart(activity.dp(8));
         row.addView(text, lp);
+        Runnable refreshAccent = () -> {
+            int accent = activity.getAppAccentColor();
+            row.setBackground(actionBackground(true));
+            icon.setColorFilter(accent);
+            text.setTextColor(accent);
+        };
+        activity.appAccentRefreshers.add(refreshAccent);
+        refreshAccent.run();
         return row;
     }
 
@@ -245,6 +251,11 @@ final class OverlayProfilesSettingsBuilder {
             @Override public View getView(int position, View convertView, ViewGroup parent) {
                 AppRow row = convertView instanceof AppRow
                         ? (AppRow) convertView : new AppRow(getContext());
+                // ListView otherwise defaults to WRAP_CONTENT rows, which can
+                // place the chevron immediately after short labels.
+                row.setLayoutParams(new android.widget.AbsListView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
                 AppEntry app = getItem(position);
                 if (app != null) {
                     row.bind(app.pkg, app.label, app.pkg, R.drawable.ic_profile_edit);

@@ -60,6 +60,11 @@ final class AppAccentManager {
             slider.setThumbTintList(android.content.res.ColorStateList.valueOf(color));
         }
 
+        // Composite accent buttons (border, fill, ripple, icon and label).
+        for (Runnable refresher : activity.appAccentRefreshers) {
+            refresher.run();
+        }
+
         // Overlay color rows (ONYX / CUSTOM highlights)
         activity.refreshOverlayColorRows();
 
