@@ -12,7 +12,7 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 
 ### Monitor Dashboard
 <p align="center">
-  <img src="screenshots/monitor.png" width="300"/>
+  <img src="screenshots/monitor.jpg" width="300"/>
 </p>
 
 
