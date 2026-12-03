@@ -265,6 +265,23 @@ final class SettingsContentBuilder {
                         .edit().putBoolean(ExperimentalLatencyTransport.PREF, enabled).apply());
         activity.add(checkCard, binderFps, 0, 0);
 
+        android.widget.CheckBox binderForeground = new android.widget.CheckBox(activity);
+        binderForeground.setText("Use direct Binder foreground lookup (experimental)");
+        binderForeground.setTextColor(Color.WHITE);
+        binderForeground.setTextSize(12);
+        binderForeground.setGravity(Gravity.CENTER_VERTICAL);
+        binderForeground.setPadding(0, activity.dp(3), 0, activity.dp(3));
+        binderForeground.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+        activity.appAccentCheckBoxes.add(binderForeground);
+        binderForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                .getBoolean(ExperimentalForegroundTransport.PREF, false));
+        binderForeground.setOnCheckedChangeListener((button, enabled) ->
+                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean(ExperimentalForegroundTransport.PREF, enabled).apply());
+        activity.add(checkCard, binderForeground, 0, 0);
+        activity.add(checkCard, activity.text("Avoid subprocesses for foreground app checks. "
+                + "Verifies against the existing lookup on app changes and periodically.", 11, false, 0xff919eaf), 0, 0);
+
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
         appAppearanceCard.setPadding(

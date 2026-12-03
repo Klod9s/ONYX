@@ -2414,7 +2414,7 @@ public class FloatingFpsService extends Service {
                         .daemon(false)
                         .processNameSuffix("onyx")
                         .debuggable(false)
-                        .version(4);
+                        .version(5);
             }
             if (!holdsShizukuClient) {
                 holdsShizukuClient = true;

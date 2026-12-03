@@ -40,6 +40,10 @@ final class MonitoringEngine {
     private long lastForegroundAttemptMs;
     private String lastForegroundAttemptMode = "";
     private long fullWindowFallbackUntilMs;
+    private final ExperimentalForegroundTransport rootForegroundTransport =
+            new ExperimentalForegroundTransport(message -> logBinderForeground("ROOT", message));
+    private final ExperimentalForegroundTransport shizukuForegroundTransport =
+            new ExperimentalForegroundTransport(message -> logBinderForeground("SHIZUKU", message));
     private long lastProfileLookupAttemptMs;
     private String profileLookupMode = "";
     private String profileForeground = "";
@@ -1605,8 +1609,19 @@ final class MonitoringEngine {
                     && now - lastForegroundAttemptMs < 400) return;
             lastForegroundAttemptMode = mode;
             lastForegroundAttemptMs = now;
-            String pkg = "ROOT".equals(mode) ? lookupForegroundRoot(sh, now)
-                    : service == null ? "" : lookupForegroundShizuku(service);
+            boolean directEnabled = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                    .getBoolean(ExperimentalForegroundTransport.PREF, false);
+            String pkg;
+            if ("ROOT".equals(mode)) {
+                RootShell helper = rootHelperReady ? rootHelperShell : null;
+                pkg = rootForegroundTransport.read(directEnabled, helper, now,
+                        () -> helper.exec("F"), () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime()));
+            } else {
+                pkg = service == null ? "" : shizukuForegroundTransport.read(
+                        directEnabled, service, now,
+                        () -> service.getForegroundPackageDirect(false),
+                        () -> lookupForegroundShizuku(service));
+            }
             synchronized (this) {
                 if (!mode.equals(lastSamplingMode) || !OverlayProfileStore.validPackage(pkg)
                         || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)))
@@ -1617,6 +1632,13 @@ final class MonitoringEngine {
             }
         } finally {
             foregroundLookupLock.unlock();
+        }
+    }
+
+    private void logBinderForeground(String mode, String message) {
+        if (mode.equals(lastSamplingMode)) {
+            android.util.Log.i("OnyxBinderFG", mode + " [engine="
+                    + Integer.toHexString(System.identityHashCode(this)) + "]: " + message);
         }
     }
 

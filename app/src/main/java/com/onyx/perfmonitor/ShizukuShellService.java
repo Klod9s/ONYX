@@ -601,6 +601,14 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return script.toString();
     }
 
+    private final ForegroundBinderDump windowForeground = new ForegroundBinderDump(true);
+    private final ForegroundBinderDump activityForeground = new ForegroundBinderDump(false);
+
+    @Override
+    public String getForegroundPackageDirect(boolean rootFocus) throws RemoteException {
+        return (rootFocus ? windowForeground : activityForeground).readPackage();
+    }
+
     @Override
     public String getResumedActivityDump() throws RemoteException {
         String script = "dumpsys activity activities 2>/dev/null | " +

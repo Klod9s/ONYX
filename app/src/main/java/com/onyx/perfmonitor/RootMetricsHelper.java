@@ -51,6 +51,7 @@ public final class RootMetricsHelper {
     private static String handle(ShizukuShellService service, String line) {
         try {
             if (line.equals("PING")) return "OK";
+            if (line.equals("F")) return service.getForegroundPackageDirect(true);
             if (line.startsWith("L\t")) {
                 return service.getSurfaceFlingerLatencyDirect(line.substring(2));
             }

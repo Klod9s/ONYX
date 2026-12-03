@@ -19,4 +19,5 @@ interface IOnyxUserService {
     String getSurfaceFlingerTimeStatsSnapshot();
     // Append-only so existing transaction IDs do not change.
     String getSurfaceFlingerLatencyDirect(String layerName);
+    String getForegroundPackageDirect(boolean rootFocus);
 }
