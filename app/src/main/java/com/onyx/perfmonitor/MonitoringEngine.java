@@ -300,6 +300,9 @@ final class MonitoringEngine {
         final long generation = ++fpsGeneration;
         fpsThread = new Thread(() -> {
             int consecutiveErrors = 0;
+            FpsDetector.Shell rootShellAdapter = rootFpsShell(fpsRootShell);
+            FpsDetector.Shell shizukuShellAdapter = null;
+            IOnyxUserService adapterService = null;
             while (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) {
                 try {
                     // Self-stop if sample() hasn't called ensureFpsLoop() for 3 s
@@ -330,9 +333,13 @@ final class MonitoringEngine {
                     if (!pkg.isEmpty()) {
                         if ("SHIZUKU".equals(loopMode)) {
                             IOnyxUserService svc = shizukuService;
-                            if (svc != null) loopShell = shizukuFpsShell(svc);
+                            if (svc != adapterService) {
+                                adapterService = svc;
+                                shizukuShellAdapter = svc == null ? null : shizukuFpsShell(svc);
+                            }
+                            loopShell = shizukuShellAdapter;
                         } else if ("ROOT".equals(loopMode)) {
-                            loopShell = rootFpsShell(fpsRootShell);
+                            loopShell = rootShellAdapter;
                         }
                     }
                     if (loopShell != null) {
@@ -2120,7 +2127,6 @@ final class MonitoringEngine {
     // silently hides the game's layer.
     private static final int ROOT_LAYER_LIST_LIMIT = 8_000_000;
     private static final long ROOT_COMMAND_TIMEOUT_MS = 8_000;
-    private static final String ROOT_SHELL_EOF = "__ONYX_ROOT_SHELL_EOF__";
 
     // Two independent su shells so slow FPS dumpsys calls never block the
     // metrics read (and vice versa).
@@ -2146,7 +2152,8 @@ final class MonitoringEngine {
         private final Object lock = new Object();
         private Process process;
         private java.io.BufferedWriter writer;
-        private java.util.concurrent.BlockingQueue<String> lines;
+        private java.util.concurrent.BlockingQueue<ShellReplyCollector.Reply> replies;
+        private ShellReplyCollector collector;
         private Thread reader;
         private long commandId;
 
@@ -2171,59 +2178,26 @@ final class MonitoringEngine {
                     ensureLocked();
 
                     long id = ++commandId;
-                    String marker;
-                    if (launchCommand != null) {
-                        // Helper protocol: one request line, reply ends with its own marker.
-                        marker = RootMetricsHelper.END_MARKER;
-                        writer.write(command);
-                        writer.newLine();
-                    } else {
-                        marker = "__ONYX_ROOT_DONE_" + id + "__";
-                        writer.write(command);
-                        writer.newLine();
+                    String marker = launchCommand != null ? RootMetricsHelper.END_MARKER
+                            : "__ONYX_ROOT_DONE_" + id + "__";
+                    collector.expect(marker);
+                    writer.write(command);
+                    writer.newLine();
+                    if (launchCommand == null) {
                         writer.write("printf '\\n%s\\n' '" + marker + "'");
                         writer.newLine();
                     }
                     writer.flush();
 
-                    StringBuilder output = new StringBuilder();
-                    long deadline = android.os.SystemClock.elapsedRealtime()
-                            + timeoutMs;
-                    boolean outputLimitReached = false;
-
-                    while (true) {
-                        long remaining = deadline
-                                - android.os.SystemClock.elapsedRealtime();
-                        if (remaining <= 0) {
-                            throw new java.util.concurrent.TimeoutException(
-                                    "Root command timed out");
-                        }
-
-                        String line = lines.poll(
-                                remaining, java.util.concurrent.TimeUnit.MILLISECONDS);
-                        if (line == null) {
-                            throw new java.util.concurrent.TimeoutException(
-                                    "Root shell stopped responding");
-                        }
-                        if (ROOT_SHELL_EOF.equals(line)) {
-                            throw new java.io.IOException("Root shell exited");
-                        }
-                        if (marker.equals(line)) {
-                            if (outputLimitReached) {
-                                return null;
-                            }
-                            return output.toString();
-                        }
-
-                        if (!outputLimitReached) {
-                            int needed = line.length() + 1;
-                            if (output.length() + needed > ROOT_OUTPUT_LIMIT) {
-                                outputLimitReached = true;
-                            } else {
-                                output.append(line).append('\n');
-                            }
-                        }
+                    ShellReplyCollector.Reply reply = replies.poll(
+                            timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (reply == null) {
+                        throw new java.util.concurrent.TimeoutException("Root command timed out");
                     }
+                    if (reply.eof) {
+                        throw new java.io.IOException("Root shell exited");
+                    }
+                    return reply.output;
                 } catch (Exception ignored) {
                     destroyLocked();
                     return null;
@@ -2239,7 +2213,7 @@ final class MonitoringEngine {
 
         private void ensureLocked() throws Exception {
             if (process != null && writer != null
-                    && lines != null && reader != null
+                    && replies != null && collector != null && reader != null
                     && reader.isAlive()) {
                 return;
             }
@@ -2249,8 +2223,9 @@ final class MonitoringEngine {
                     launchCommand != null ? launchCommand : new String[]{"su"})
                     .redirectErrorStream(true)
                     .start();
-            final java.util.concurrent.BlockingQueue<String> q =
-                    new java.util.concurrent.ArrayBlockingQueue<>(8192);
+            final java.util.concurrent.BlockingQueue<ShellReplyCollector.Reply> q =
+                    new java.util.concurrent.ArrayBlockingQueue<>(2);
+            final ShellReplyCollector activeCollector = new ShellReplyCollector(ROOT_OUTPUT_LIMIT);
             final java.io.BufferedReader r = new java.io.BufferedReader(
                     new InputStreamReader(p.getInputStream(),
                             StandardCharsets.UTF_8));
@@ -2259,13 +2234,14 @@ final class MonitoringEngine {
                 try {
                     String line;
                     while ((line = r.readLine()) != null) {
-                        q.put(line);
+                        ShellReplyCollector.Reply reply = activeCollector.acceptLine(line);
+                        if (reply != null) q.put(reply);
                     }
                 } catch (InterruptedException ignored) {
                     Thread.currentThread().interrupt();
                 } catch (Exception ignored) {
                 } finally {
-                    q.offer(ROOT_SHELL_EOF);
+                    q.offer(ShellReplyCollector.EOF);
                 }
             }, readerName);
             readerThread.setDaemon(true);
@@ -2275,7 +2251,8 @@ final class MonitoringEngine {
             writer = new java.io.BufferedWriter(
                     new java.io.OutputStreamWriter(
                             p.getOutputStream(), StandardCharsets.UTF_8));
-            lines = q;
+            replies = q;
+            collector = activeCollector;
             reader = readerThread;
         }
 
@@ -2308,7 +2285,8 @@ final class MonitoringEngine {
             }
             process = null;
             writer = null;
-            lines = null;
+            replies = null;
+            collector = null;
             reader = null;
         }
     }

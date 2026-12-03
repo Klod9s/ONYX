@@ -5,7 +5,6 @@ import java.io.FileInputStream;
 
 import android.os.RemoteException;
 
-import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -714,67 +713,57 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return runInner(command, timeoutSeconds, maxOutputChars);
     }
 
+    // Reuse pipe-draining workers during frequent FPS/foreground probes. Idle
+    // workers retire; concurrent commands retain independent streams and deadlines.
+    private static final java.util.concurrent.ThreadPoolExecutor OUTPUT_READERS =
+            new java.util.concurrent.ThreadPoolExecutor(0, 4, 30, TimeUnit.SECONDS,
+                    new java.util.concurrent.SynchronousQueue<>(), task -> {
+                Thread thread = new Thread(task, "OnyxShizukuOutput");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private static final ThreadLocal<char[]> OUTPUT_SCRATCH =
+            ThreadLocal.withInitial(() -> new char[4096]);
+
     private static String runInner(String[] command, long timeoutSeconds, int maxOutputChars) {
         Process process = null;
-        Thread readerThread = null;
-        StringBuilder output = new StringBuilder();
-        java.util.concurrent.atomic.AtomicBoolean truncated =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
-
+        java.util.concurrent.FutureTask<String> drain = null;
 
         try {
             process = new ProcessBuilder(command).redirectErrorStream(true).start();
             final Process activeProcess = process;
-            readerThread = new Thread(() -> {
+            drain = new java.util.concurrent.FutureTask<>(() -> {
                 try (InputStream input = activeProcess.getInputStream();
-                     InputStreamReader streamReader =
-                             new InputStreamReader(input, StandardCharsets.UTF_8);
-                     BufferedReader reader = new BufferedReader(streamReader)) {
-                    char[] buffer = new char[4096];
-                    int count;
-                    while ((count = reader.read(buffer)) != -1) {
-                        synchronized (output) {
-                            int remaining = maxOutputChars - output.length();
-                            if (count <= remaining) {
-                                output.append(buffer, 0, count);
-                            } else {
-                                output.append(buffer, 0, Math.max(0, remaining));
-                                truncated.set(true);
-                            }
-                        }
-                    }
-                } catch (Exception ignored) {
+                     InputStreamReader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
+                    return BoundedCommandOutput.read(reader, OUTPUT_SCRATCH.get(), maxOutputChars);
                 }
-            }, "OnyxShizukuOutput");
-            readerThread.setDaemon(true);
-            readerThread.start();
+            });
+            try {
+                OUTPUT_READERS.execute(drain);
+            } catch (java.util.concurrent.RejectedExecutionException busy) {
+                // Preserve the old independent-thread path during unusual bursts.
+                Thread fallback = new Thread(drain, "OnyxShizukuOutputBurst");
+                fallback.setDaemon(true);
+                fallback.start();
+            }
 
-            boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-            if (!finished) {
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
                 process.waitFor(500, TimeUnit.MILLISECONDS);
-                readerThread.join(500);
                 return "";
             }
-
-            readerThread.join(1000);
-            if (readerThread.isAlive()) {
-                process.destroyForcibly();
-                return "";
-            }
-
-            synchronized (output) {
-                if (truncated.get()) {
-                    // A partial dumpsys can still parse as valid data, which would
-                    // report a wrong reading. Signal failure instead.
-                    return null;
-                }
-                return output.toString();
-            }
+            // Never publish a partially drained reply. Future.get establishes
+            // visibility without synchronization on each buffer read.
+            return drain.get(1000, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            if (process != null) process.destroyForcibly();
+            return "";
         } catch (Exception ignored) {
             if (process != null) process.destroyForcibly();
             return "";
         } finally {
+            if (drain != null && !drain.isDone()) drain.cancel(true);
             if (process != null) {
                 try {
                     process.getInputStream().close();
