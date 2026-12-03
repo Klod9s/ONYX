@@ -117,7 +117,7 @@ final class MonitorPageBuilder {
                 activity.add(overlaySettings, activity.section("FLOATING OVERLAY SETTINGS"), 0, 8);
 
                 activity.overlayLockBox = new CheckBox(activity);
-                activity.overlayLockBox.setText("Lock overlay (touch-through)");
+                activity.overlayLockBox.setText("Lock default overlay (touch-through)");
                 activity.styleCheckBox(activity.overlayLockBox);
                 activity.overlayLockBox.setChecked(activity.getPrefs().getBoolean(
                         FloatingFpsService.PREF_OVERLAY_LOCKED, false));
@@ -127,8 +127,15 @@ final class MonitorPageBuilder {
                 });
                 activity.add(overlaySettings, activity.overlayLockBox, 0, 4);
                 activity.add(overlaySettings, activity.text(
-                        "When locked, use the ONYX notification to unlock or record. Unlock here if notifications are disabled.",
+                        "Default for apps without a profile. Use the notification or an individual app profile to change its lock state.",
                         11, false, 0xff919eaf), 0, 8);
+                TextView resetPosition = activity.text("Reset default overlay position", 13, true, appAccentColor);
+                resetPosition.setPadding(activity.dp(8), activity.dp(10), activity.dp(8), activity.dp(10));
+                resetPosition.setOnClickListener(v -> {
+                    OverlayProfileStore.resetGlobalPosition(activity);
+                    android.widget.Toast.makeText(activity, "Default overlay positions reset", android.widget.Toast.LENGTH_SHORT).show();
+                });
+                activity.add(overlaySettings, resetPosition, 0, 8);
         
                 activity.showFps = new CheckBox(activity);
                 activity.showFps.setText("Show FPS counter");

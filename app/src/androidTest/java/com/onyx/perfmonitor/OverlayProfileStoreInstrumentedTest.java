@@ -60,4 +60,33 @@ public class OverlayProfileStoreInstrumentedTest {
             OverlayProfileStore.clearForeground();
         }
     }
+    @Test public void interactionUpdatesAreIndependentAndSurviveProfileEdits() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String a = "com.onyx.test.interaction.a", b = "com.onyx.test.interaction.b";
+        try {
+            Map<String, Object> draft = OverlayProfileStore.global(c).copySettings();
+            draft.put(OverlayProfileStore.LOCKED, false);
+            OverlayProfileStore.save(c, a, false, draft);
+            OverlayProfileStore.save(c, b, false, draft);
+            Map<String, Object> oldDraft = OverlayProfileStore.resolve(c, a).copySettings();
+            OverlayProfileStore.saveInteraction(c, a, OverlayProfileStore.LOCKED, true);
+            OverlayProfileStore.saveInteraction(c, a, OverlayProfileStore.PORTRAIT_POSITION, 1234);
+            OverlayProfileStore.saveInteraction(c, a, OverlayProfileStore.LANDSCAPE_POSITION, 5678);
+            OverlayProfileStore.save(c, a, false, oldDraft);
+            assertTrue(OverlayProfileStore.resolve(c, a).getBoolean(OverlayProfileStore.LOCKED, false));
+            assertFalse(OverlayProfileStore.resolve(c, b).getBoolean(OverlayProfileStore.LOCKED, true));
+            assertEquals(1234, OverlayProfileStore.resolve(c, a).getInt(OverlayProfileStore.PORTRAIT_POSITION, -1));
+            assertEquals(5678, OverlayProfileStore.resolve(c, a).getInt(OverlayProfileStore.LANDSCAPE_POSITION, -1));
+            oldDraft.put(OverlayProfileStore.RESET_POSITION, true);
+            OverlayProfileStore.save(c, a, false, oldDraft);
+            assertEquals(OverlayProfileStore.global(c).getInt(OverlayProfileStore.PORTRAIT_POSITION, -1),
+                    OverlayProfileStore.resolve(c, a).getInt(OverlayProfileStore.PORTRAIT_POSITION, -1));
+            OverlayProfileStore.remove(c, a);
+            OverlayProfileStore.saveInteraction(c, a, OverlayProfileStore.LOCKED, true);
+            assertFalse(OverlayProfileStore.prefs(c).contains(a));
+        } finally {
+            OverlayProfileStore.remove(c, a);
+            OverlayProfileStore.remove(c, b);
+        }
+    }
 }

@@ -65,7 +65,7 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 - **Overlay lock (touch-through):** prevent accidental dragging and recording taps while allowing gameplay inputs to pass through the overlay. Unlock to restore normal drag-and-tap behavior. The lock state is retained across overlay restarts and works with Classic, Strip, and custom layouts.
 - **Notification controls:** lock/unlock the overlay and start/stop session recording independently, without opening ONYX or unlocking the overlay. The ongoing notification reflects the current lock and recording state and uses the selected app accent where supported by Android.
 - Monitor performance while using other apps or playing games.
-- **Per-app overlay profiles:** automatically switch overlay style, scale, and other applicable settings for individual apps and games.
+- **Per-app overlay profiles:** automatically switch overlay style, scale, lock state, and other applicable settings for individual apps and games. Dragging remembers the position for the active profile, separately for portrait and landscape. Apps without a profile use the remembered default position and lock state. Reset saved positions from profile or global overlay settings.
 - **Auto-hide:** hide the overlay on selected apps and avoid collecting metrics needed only by the hidden overlay. Active session recording continues according to its collection settings.
 
 Per-app profiles and auto-hide require ROOT or Shizuku for foreground-app detection.
@@ -198,7 +198,7 @@ After granting privileged access, enable the floating overlay and allow Android'
 3. Tap **Start recording** in the same notification, then return to your game. The overlay remains visible, but touches pass through to the game.
 4. Tap **Stop recording** in the notification to save the session. Tap **Unlock** whenever you want to reposition the overlay or restore tap-to-record controls.
 
-Locking and recording are independent; changing the lock state does not stop an active recording. If notifications are disabled or unavailable, use **Settings → Floating Overlay → Lock overlay (touch-through)** to change the lock state, and use the Monitor dashboard for recording controls.
+Locking and recording are independent; changing the lock state does not stop an active recording. If notifications are disabled or unavailable, use **Settings → Floating Overlay → Lock default overlay (touch-through)** (or edit the individual app profile) to change the lock state, and use the Monitor dashboard for recording controls.
 
 > **Android compatibility:** Android 12 and later limit the opacity of non-touchable application overlay windows. ONYX applies the system's maximum permitted opacity while locked (normally 80%) and restores full window opacity when unlocked, without changing your saved background opacity. Notification appearance and action visibility depend on Android and the device's notification shade; expand the notification if necessary.
 
