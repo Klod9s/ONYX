@@ -245,17 +245,7 @@ final class AboutContentBuilder {
         guideRow.addView(activity.text("\u203A", 20, false, Color.rgb(145, 158, 175)));
 
 
-        guideRow.setOnClickListener(v -> activity.showDarkDialog(
-
-                activity.darkDialogBuilder()
-
-                        .setTitle("Metric Calculation Guide")
-
-                        .setMessage(buildMetricGuideMessage())
-
-                        .setPositiveButton("CLOSE", null),
-
-                false));
+        guideRow.setOnClickListener(v -> showMetricGuide());
 
         metricsCard.addView(guideRow, new LinearLayout.LayoutParams(
 
@@ -620,46 +610,25 @@ final class AboutContentBuilder {
     }
 
 
-    private CharSequence buildMetricGuideMessage() {
-
-        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
-
-        sb.append("\u2022 1% Frame Low\n"
-
-                + "Converts each valid frame interval to FPS first (requires at least 1,000 valid frames), then averages the slowest 1% of those FPS values.\n\n"
-
-                + "\u2022 Worst 1% / 1,000 Frames\n"
-
-                + "Slides a 1,000-frame window with a 500-frame step across the session (skipping capture gaps) and reports the lowest 1% low found in any window.\n\n"
-
-                + "\u2022 Hitches\n"
-
-                + "Counts frames whose interval spikes significantly above the session's median frame time. Older or imported CSVs without raw frame intervals fall back to sampled Legacy Stutters.\n\n"
-
-                + "\u2022 Jank & Big Jank\n"
-
-                + "Counts frames that exceed the display's refresh-period budget (requires refresh-rate data alongside frame intervals).\n\n"
-
-                + "\u2022 FPS Stability\n"
-
-                + "Percentage of positive, valid FPS samples staying within \u00B15% of the session's median FPS (zero or invalid readings are excluded).\n\n"
-
-                + "\u2022 Recording & Capture Gaps\n"
-
-                + "Excluded from frame-pacing math when timestamps were delayed or dropped so pauses do not artificially lower frame-low scores.\n\n"
-
-                + "\u2022 Frequency Residency\n"
-
-                + "Sampled share of logged readings at each rounded MHz step (grouped by CPU cluster using a representative core, plus GPU) from recorded session data.\n\n"
-
-                + "\u2022 Measurement Notes\n"
-
-                + "Display-sourced FPS reflects panel/composition rate and may differ from foreground app FPS. CPU load is system-wide, and battery power reflects device-level power.\n\n"
-
-        );
-
-        return sb;
-
+    private void showMetricGuide() {
+        java.util.List<BuilderDetailDialog.Item> items = new java.util.ArrayList<>();
+        items.add(new BuilderDetailDialog.Item(0, "", "", "1% Frame Low",
+                "Converts each valid frame interval to FPS first (requires at least 1,000 valid frames), then averages the slowest 1% of those FPS values.", "", R.drawable.ic_compare_charts, 0xff6caeff, false));
+        items.add(new BuilderDetailDialog.Item(1, "", "", "Worst 1% / 1,000 Frames",
+                "Slides a 1,000-frame window with a 500-frame step across the session (skipping capture gaps) and reports the lowest 1% low found in any window.", "", R.drawable.ic_builder_clock, 0xfff4a15c, false));
+        items.add(new BuilderDetailDialog.Item(2, "", "", "Hitches",
+                "Counts frames whose interval spikes significantly above the session's median frame time. Older or imported CSVs without raw frame intervals fall back to sampled Legacy Stutters.", "", R.drawable.ic_metric_bolt, 0xfff6c35b, false));
+        items.add(new BuilderDetailDialog.Item(3, "", "", "Jank & Big Jank",
+                "Counts frames that exceed the display's refresh-period budget (requires refresh-rate data alongside frame intervals).", "", R.drawable.ic_builder_warning, 0xfff08091, false));
+        items.add(new BuilderDetailDialog.Item(4, "", "", "FPS Stability",
+                "Percentage of positive, valid FPS samples staying within \u00B15% of the session's median FPS (zero or invalid readings are excluded).", "", R.drawable.ic_builder_target, 0xff65d6a5, false));
+        items.add(new BuilderDetailDialog.Item(5, "", "", "Recording & Capture Gaps",
+                "Excluded from frame-pacing math when timestamps were delayed or dropped so pauses do not artificially lower frame-low scores.", "", R.drawable.ic_builder_pause, 0xfff08091, false));
+        items.add(new BuilderDetailDialog.Item(6, "", "", "Frequency Residency",
+                "Sampled share of logged readings at each rounded MHz step (grouped by CPU cluster using a representative core, plus GPU) from recorded session data.", "", R.drawable.ic_builder_frequency, 0xff6caeff, false));
+        items.add(new BuilderDetailDialog.Item(7, "", "", "Measurement Notes",
+                "Display-sourced FPS reflects panel/composition rate and may differ from foreground app FPS. CPU load is system-wide, and battery power reflects device-level power.", "", R.drawable.ic_builder_info, 0xfff6c35b, true));
+        BuilderDetailDialog.guide(activity, items);
     }
 
     /**

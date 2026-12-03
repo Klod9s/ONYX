@@ -706,7 +706,8 @@ final class CustomOverlayEditor {
         for (int i = 0; i < draft.elements.length; i++) {
             if (adding && (CustomOverlayLayout.isImportedIcon(i) || CustomOverlayLayout.isLabel(i)
                     || CustomOverlayLayout.isDecoration(i) || CustomOverlayLayout.isRedundantIcon(i)
-                    || CustomOverlayLayout.isIcon(i) != iconsOnly || draft.elements[i].enabled)) continue;
+                    || (i != CustomOverlayLayout.THERMAL_ICON && CustomOverlayLayout.isIcon(i) != iconsOnly)
+                    || draft.elements[i].enabled)) continue;
             if (!adding && !draft.elements[i].enabled) continue;
             ids.add(i); names.add(draft.elementName(i));
         }
@@ -726,10 +727,11 @@ final class CustomOverlayEditor {
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
-                .setTitle(adding ? (iconsOnly ? "Add icon" : "Add element") : "Select element")
-                .setItems(names.toArray(new String[0]), (d, which) -> {
-                    int id = ids.get(which);
+        java.util.List<BuilderDetailDialog.Item> choices = new java.util.ArrayList<>();
+        for (int i = 0; i < ids.size(); i++) choices.add(elementChoice(ids.get(i), names.get(i)));
+        choices.sort(java.util.Comparator.comparingInt(item -> groupOrder(item.group)));
+        BuilderDetailDialog.choose(activity, adding ? (iconsOnly ? "Add icon" : "Add element") : "Select element",
+                choices, true, id -> {
                     history.end();
                     if (id == -1) { importImage(); return; }
                     showTab(true);
@@ -762,7 +764,63 @@ final class CustomOverlayEditor {
                     selected = id;
                     if (adding) draft.addElement(selected);
                     syncControls();
-                }).setNegativeButton("Cancel", null), false);
+                });
+    }
+
+    private static int groupOrder(String group) {
+        switch (group) {
+            case "Metrics": return 0;
+            case "Graphics & system": return 1;
+            case "Text & background": return 2;
+            case "Shapes & dividers": return 3;
+            case "Metric icons": return 4;
+            default: return 5;
+        }
+    }
+
+    private BuilderDetailDialog.Item elementChoice(int id, String title) {
+        final int blue = 0xff6caeff, amber = 0xfff6c35b, green = 0xff65d6a5,
+                red = 0xfff08091, purple = 0xffb69aef;
+        int[] icons = {R.drawable.ic_metric_bolt, R.drawable.ic_metric_temp, R.drawable.ic_builder_clock,
+                R.drawable.ic_metric_cpu, R.drawable.ic_metric_gpu, R.drawable.ic_metric_ram,
+                R.drawable.ic_builder_clock, R.drawable.ic_builder_frequency};
+        int[] colors = {amber, red, amber, green, green, blue, purple, purple};
+        String[] descriptions = {"Frames per second", "Battery temperature", "Time per frame",
+                "Processor utilization", "Graphics utilization", "Memory utilization",
+                "Processor clock speed", "Graphics clock speed"};
+        if (id >= 0 && id < CustomOverlayLayout.GRAPH)
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title, descriptions[id],
+                    CustomOverlayLayout.PREVIEW[id], icons[id], colors[id], false);
+        if (id == CustomOverlayLayout.GRAPH)
+            return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title,
+                    "Live frame-time history", "▁▃▂▆▂▅", R.drawable.ic_compare_charts, red, false);
+        if (id == CustomOverlayLayout.THERMAL_ICON)
+            return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title,
+                    "Automatic thermal warning", "", R.drawable.ic_metric_temp, blue, false);
+        if (id == CustomOverlayLayout.BACKGROUND)
+            return new BuilderDetailDialog.Item(id, "Text & background", "System", title,
+                    "Solid color or custom image", "", R.drawable.ic_builder_image, blue, false);
+        if (id == -2 || CustomOverlayLayout.isLabel(id))
+            return new BuilderDetailDialog.Item(id, "Text & background", "System", title,
+                    "Editable text", "Aa", R.drawable.ic_builder_text, purple, false);
+        if (id <= -3 || CustomOverlayLayout.isDecoration(id)) {
+            int kind = id <= -3 ? -id - 2 : draft.elements[id].decoration;
+            int icon = kind == CustomOverlayLayout.DOT ? R.drawable.ic_builder_dot
+                    : kind == CustomOverlayLayout.VERTICAL_LINE ? R.drawable.ic_builder_vertical
+                    : R.drawable.ic_builder_horizontal;
+            return new BuilderDetailDialog.Item(id, "Shapes & dividers", "Lines", title,
+                    "Decorative separator", "", icon, blue, false);
+        }
+        if (id == -1 || CustomOverlayLayout.isImportedIcon(id))
+            return new BuilderDetailDialog.Item(id, "Custom icons", "Custom", title,
+                    id == -1 ? "Choose an image from your device" : "Imported image",
+                    "", R.drawable.ic_builder_image, purple, false);
+        int index = id - CustomOverlayLayout.ICON_START;
+        if (index >= 0 && index < icons.length)
+            return new BuilderDetailDialog.Item(id, "Metric icons", "Icons", title,
+                    descriptions[index], "", icons[index], colors[index], false);
+        return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title, "", "",
+                R.drawable.ic_builder_image, blue, false);
     }
 
     private void importImage() {
@@ -802,11 +860,20 @@ final class CustomOverlayEditor {
         CustomOverlayLayout.Element target = current();
         boolean imported = CustomOverlayLayout.isImportedIcon(selected);
         boolean background = selected == CustomOverlayLayout.BACKGROUND;
-        String[] options = background ? new String[]{"Custom color", "Default background color"}
-                : imported ? new String[]{"Custom color", "Original image colors"}
-                : new String[]{"Custom color", "Layout text color", "Layout accent color"};
-        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
-                .setTitle("Element color").setItems(options, (d, which) -> {
+        java.util.List<BuilderDetailDialog.Item> choices = new java.util.ArrayList<>();
+        choices.add(new BuilderDetailDialog.Item(0, "Color source", "All", "Custom color",
+                "Choose a color or enter a hex value", "", R.drawable.ic_builder_palette,
+                activity.getAppAccentColor(), false));
+        if (background) {
+            choices.add(colorChoice(1, "Default background color", "Restore the default dark background", 0xff141920));
+        } else if (imported) {
+            choices.add(new BuilderDetailDialog.Item(1, "Color source", "All", "Original image colors",
+                    "Remove the color tint", "", R.drawable.ic_builder_image, 0xffb69aef, false));
+        } else {
+            choices.add(colorChoice(1, "Layout text color", "Use the layout's text color", draft.textColor));
+            choices.add(colorChoice(2, "Layout accent color", "Use the layout's accent color", draft.accentColor));
+        }
+        BuilderDetailDialog.choose(activity, "Element color", choices, false, which -> {
                     if (which == 0) {
                         activity.showCustomColorPicker("Element color", background ? elementColor() | 0xff000000 : elementColor(), color -> {
                             history.end();
@@ -819,7 +886,12 @@ final class CustomOverlayEditor {
                         target.accent = !imported && !background && which == 2;
                         syncControls();
                     }
-                }).setNegativeButton("Cancel", null), false);
+                });
+    }
+
+    private BuilderDetailDialog.Item colorChoice(int id, String title, String detail, int color) {
+        return new BuilderDetailDialog.Item(id, "Color source", "All", title, detail,
+                String.format(java.util.Locale.US, "#%06X", color & 0xffffff), 0, color, true);
     }
 
     private void updateLabelBounds() {
