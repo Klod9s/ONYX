@@ -2,14 +2,14 @@
 
 ONYX is a lightweight, free, and open-source performance monitoring, profiling, and benchmarking tool for Android, with **no ads, no paywalls, and no user tracking**.
 
-Monitor real-time FPS, frame pacing, hardware telemetry, thermal behavior, and battery power. Design your own floating performance overlay with custom elements, icons, and image backgrounds, automatically switch overlay profiles between apps, and record, analyze, and compare performance sessions to better understand and optimize your device.
+Monitor real-time FPS, frame pacing, hardware telemetry, thermal behavior, and battery power. Design and share your own floating performance overlays with custom elements, fonts, icons, and image backgrounds, automatically switch overlay profiles between apps, and record, analyze, and compare performance sessions. Back up your settings and recordings, and generate hardware diagnostic reports to help troubleshoot unsupported or incorrect sensor readings.
 
 Supports privileged monitoring through **Shizuku** or **ROOT**.
 
 **[Download ONYX — latest stable release](https://github.com/Klod9s/ONYX/releases/latest)**
 
 > [!TIP]
-> Want to try the latest features early? Check out the **[beta pre-releases](https://github.com/Klod9s/ONYX/releases)** (tagged as *Pre-release* on the Releases page). The feature list below describes the current development version; some features may not be available in the latest stable release.
+> Want to try the latest features early? Check out the **[beta pre-releases](https://github.com/Klod9s/ONYX/releases)** (tagged as *Pre-release* on the Releases page). The feature list below describes the current source; availability may vary with your installed version.
 
 ## Screenshots
 
@@ -60,12 +60,13 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 - Choose between **Classic**, **Strip**, and your own custom layouts.
 - Independently show or hide FPS, frame-time graph, battery temperature, CPU load, CPU frequency, GPU load, GPU frequency, and RAM usage in the built-in styles.
 - Adjust overlay size and screen position. Classic and Strip also have adjustable opacity, accent, text, and background colors.
+- Choose a built-in or imported custom overlay font for Classic, Strip, and custom layouts.
 - View thermal status through the automatic battery/flame indicator.
 - Toggle the floating overlay directly from Android Quick Settings using the **ONYX Overlay** tile.
 - **Overlay lock (touch-through):** prevent accidental dragging and recording taps while allowing gameplay inputs to pass through the overlay. Unlock to restore normal drag-and-tap behavior. The lock state is retained across overlay restarts and works with Classic, Strip, and custom layouts.
 - **Notification controls:** lock/unlock the overlay and start/stop session recording independently, without opening ONYX or unlocking the overlay. The ongoing notification reflects the current lock and recording state and uses the selected app accent where supported by Android.
 - Monitor performance while using other apps or playing games.
-- **Per-app overlay profiles:** automatically switch overlay style, scale, applicable metric and appearance settings, and visibility for individual apps and games.
+- **Per-app overlay profiles:** automatically switch overlay style, font, scale, applicable metric and appearance settings, and visibility for individual apps and games. Configure profiles in a compact editor with independent visibility, lock, metric, and appearance controls.
 - **Remember overlay status & position:** each profile remembers its last locked/unlocked state and separate portrait and landscape positions. New profiles start unlocked, including custom layouts. Position and lock controls remain available regardless of overlay style.
 - **Adaptive positioning:** restore saved positions relative to the available screen space, accounting for overlay size changes. Apps without a profile use the remembered global position and lock state.
 - **Consistent profile switching:** retain the last confirmed app profile during notification shade transitions or temporarily unavailable foreground detection, keeping appearance, visibility, interaction settings, and metric collection consistent.
@@ -78,12 +79,12 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 
 - Create, name, edit, duplicate, and delete up to **five custom layouts**. Only created layouts appear in the style selector.
 - Browse layouts in a visual preview gallery.
-- Independently place and proportionally scale FPS, battery temperature, frame time, frame-time graph, CPU/GPU usage and frequency, and RAM usage.
+- Independently place and proportionally scale FPS, battery level and temperature, frame time, frame-time graph, CPU/GPU usage and frequency, and RAM usage.
 - Add custom text labels, editable metric prefixes, built-in icons, imported icons, and an automatic thermal-status icon.
 - Find elements and icons through searchable, categorized Add Element, Add Icon, and Select Element dialogs with illustrated rows, descriptions, and example readings, including a line-graph preview for frame time.
 - Add decorative dots and horizontal or vertical separator lines, with adjustable line length and thickness.
 - Customize individual element colors, bold/italic text styling, and icon tint; imported icons can retain their original colors. Choose color sources using visual swatches and hex values, or use the custom color picker.
-- Choose a solid-color or custom image background, adjust opacity and corner radius, or remove the background for a transparent overlay.
+- Choose a solid-color or custom image background, including the bundled high-resolution ONYX background, adjust opacity and corner radius, or remove the background for a transparent overlay.
 - Import a background image and choose **Crop to fill**, **Fit inside**, **Stretch**, or **Free resize**. The interactive crop editor opens after importing an image and supports direct dragging, proportional corner resizing in preset modes, and independent width and height adjustment with eight handles in Free resize mode. The visible overlay area and dimmed cropped-out portions are shown while editing.
 - Replace an image or reset its crop; image settings are retained when saving and duplicating layouts.
 - Adjust canvas dimensions, drag elements, use directional nudges, and enable grid guides or 5 dp snapping.
@@ -92,6 +93,22 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 - Save layouts with independent appearance settings and use them in global or per-app overlay profiles.
 
 Open **Settings → Floating Overlay → Open Overlay Builder** to create or edit a layout. To use an image background, select the Background element, choose Image as the background type, and use **Crop & resize** to adjust the picture. Custom layouts control their own elements and appearance; Classic/Strip metric, color, and opacity controls are disabled while a custom layout is selected. Overlay scale remains adjustable.
+
+### Custom overlay fonts
+- Choose from built-in Default (Sans serif), Serif, Monospace, and Condensed fonts, with live typeface previews in the font selector.
+- Import custom **TTF or OTF** fonts from local files into a persistent font library.
+- Reuse imported fonts in global settings and individual per-app profiles without importing the same file again.
+- Manage and delete unused imported fonts; fonts referenced by active settings or saved profiles are protected from deletion.
+
+Use **Overlay Font** alongside Overlay Style in Floating Overlay settings or in the per-app profile editor.
+
+### Portable overlay layouts
+- Export and share custom layouts as **`.onyx`** files, preserving the canvas, element configuration, colors, icons, and background images.
+- Optionally embed a custom font in the exported layout.
+- Preview imported layouts before saving them to a free custom layout slot; existing layouts are not overwritten.
+- Included custom fonts are imported into the font library. Select the desired font separately in Overlay Font.
+
+Use **Import layout** in the Overlay Builder gallery, or open a saved layout's preview and choose **Export layout**.
 
 ### Session recording and recovery
 - Record performance sessions from the Monitor dashboard, floating overlay, or ongoing overlay notification, including while the overlay is locked.
@@ -115,6 +132,16 @@ Open **Settings → Floating Overlay → Open Overlay Builder** to create or edi
 - Export a complete session analysis as a PNG image.
 - Read metric definitions in the Frame Pacing Summary information dialog and the illustrated **Metric Calculation Guide** on the About page, with individual explanation cards for frame lows, hitches, jank, FPS stability, capture gaps, frequency residency, and measurement limitations.
 
+### Backup & restore
+- Export selected preferences and data to a portable **`.onyxbackup`** file.
+- Include appearance preferences, custom overlay layouts, imported fonts, per-app profiles, data collection and analysis preferences, and optionally recorded sessions.
+- Automatically include layout and font dependencies when exporting appearance or profiles.
+- Preview backup contents and validate the archive before restoring.
+- Merge imported fonts and recordings, preserving existing session files. Content-based SHA-256 matching skips byte-identical recordings even when filenames differ; different recordings with colliding names are saved separately.
+- Restore selected preference, layout, and profile categories without transferring device-specific hardware path profiles or access permissions.
+
+Open **Settings → Backup & Restore** and choose **Export Backup** or **Import Backup**. Stop recording and turn off the overlay first. Included preference, layout, and profile categories replace their current contents, while fonts and sessions are merged. Existing profiles that reference replaced layout slots may change. Keep a backup of your current configuration before restoring another one.
+
 ### App updates
 - Check for new GitHub APK releases in the **About** tab, which displays the installed version and any available update.
 - Preview release notes and open the corresponding GitHub release using **View release**. Choose **Later** to collapse the changelog without hiding the available version; use **What's new** to expand it again. Dismissal is remembered per release.
@@ -131,6 +158,16 @@ Open **Settings → Floating Overlay → Open Overlay Builder** to create or edi
 
 The scan is optional. ONYX can use its existing hardware discovery methods without a saved profile.
 
+### Hardware Diagnostics
+- Generate an on-demand, read-only hardware report for the current access method.
+- Inspect CPU topology and frequency policies, GPU and devfreq paths, and thermal zones, including unfamiliar candidate sensor nodes.
+- View raw sensor values, read status, validation results, and applicable parser output and frequency conversions.
+- Include device model, hardware/SoC information when available, Android and kernel versions, ONYX version, and access mode.
+- View the report in a terminal-style panel, copy it to the clipboard, or save it as a **TXT file**.
+- Cancel the scan and retain a partial report when available.
+
+Open **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Report**. If a metric is missing or looks incorrect, generate a report (preferably while the relevant hardware is active), review it, and attach it to a GitHub issue. ROOT and Shizuku may expose different paths. Discovery is bounded and does not exhaust every possible kernel interface; an absent reading does not necessarily mean the hardware cannot expose it. Diagnostics do not modify hardware profiles or automatically upload reports.
+
 ### Customization and data controls
 - Choose an app accent preset: **ONYX**, **Emerald**, **Violet**, or **Crimson**, or use a custom color.
 - Configure which overlay metrics are displayed and which metrics are collected in session files.
@@ -139,7 +176,7 @@ The scan is optional. ONYX can use its existing hardware discovery methods witho
 
 ### Update checks and privacy
 
-The optional update checker uses Android's Internet permission to retrieve public release metadata from the ONYX GitHub repository over HTTPS. It does not transmit monitoring data, installed version information, or account credentials, and does not download APKs automatically. Disable automatic checks in the About tab for manual-only operation. There is no background update service or scheduled polling.
+The optional update checker uses Android's Internet permission to retrieve public release metadata from the ONYX GitHub repository over HTTPS. It does not transmit monitoring data, installed version information, or account credentials, and does not download APKs automatically. Disable automatic checks in the About tab for manual-only operation. There is no background update service or scheduled polling. Diagnostic reports, backup archives, and exported layouts are created locally and shared only when you choose to share them.
 
 ### Efficient sampling
 - Collect only the metrics required by active monitoring and recording settings.
@@ -152,7 +189,8 @@ The optional update checker uses Android's Internet permission to retrieve publi
 - Update overlay lock flags and notification controls only when relevant state changes, without introducing additional sensor polling or continuous sampling loops.
 - Reuse foreground-app detection and Android layout-change events for per-app position and lock restoration. Save dragged positions on release rather than continuously during movement.
 - Sample only the metrics required by the active custom layout, recording, or dashboard; decorative elements and image backgrounds do not trigger extra hardware polling.
-- Downsample imported background images to a maximum of 768 pixels on the longest side, compress them for storage, and cache decoded bitmaps and crop geometry. Image editing and selection dialogs do not introduce additional continuous sampling work.
+- Downsample user-imported background images to a maximum of 768 pixels on the longest side, compress them for storage, and cache decoded bitmaps and crop geometry. The bundled ONYX background uses its original asset rather than the user-import downsampling pipeline.
+- Cache resolved overlay typefaces and perform font import, layout sharing, backup restoration, and hardware diagnostics only on demand; these features do not introduce additional continuous sensor polling.
 
 ## Requirements
 
@@ -210,7 +248,7 @@ After granting privileged access, enable the floating overlay and allow Android'
 ### Per-app overlay profiles
 
 1. Open **Settings → Per-app Overlay Profiles** and add the desired app or game.
-2. Select its overlay style and applicable settings, then save the profile. New profiles start unlocked.
+2. Choose Show or Hide overlay, select its overlay style, font, and applicable settings, then save the profile. New profiles start unlocked. Custom layouts manage their own visible metrics, colors, and background opacity in Overlay Builder.
 3. Open the app, drag the overlay to the desired position, and use the notification to lock or unlock it. ONYX automatically remembers these changes for that profile.
 4. Repeat in portrait and landscape if you want different positions in each orientation.
 
@@ -225,7 +263,7 @@ The **Remember Overlay Status & Position** section lets you view or change the s
 
 Locking and recording are independent; changing the lock state does not stop an active recording. If notifications are disabled or unavailable, use **Settings → Floating Overlay → Lock default overlay (touch-through)** (or edit the individual app profile) to change the lock state, and use the Monitor dashboard for recording controls.
 
-> **Android compatibility:** Android 12 and later limit the opacity of non-touchable application overlay windows. ONYX applies the system's maximum permitted opacity while locked (normally 80%) and restores full window opacity when unlocked, without changing your saved background opacity. Notification appearance and action visibility depend on Android and the device's notification shade; expand the notification if necessary.
+> **Android compatibility:** Android 12 and later limit the opacity of non-touchable application overlay windows. ONYX applies the system's maximum permitted window opacity while locked (normally 80%), compensates background opacity where possible, and restores full window opacity when unlocked, without changing your saved background opacity. Fully opaque content may still appear dimmer because of Android's touch-through restrictions. Notification appearance and action visibility depend on Android and the device's notification shade; expand the notification if necessary.
 
 On devices with aggressive background process management, consider setting ONYX's battery usage to **Unrestricted** for more reliable background monitoring.
 
