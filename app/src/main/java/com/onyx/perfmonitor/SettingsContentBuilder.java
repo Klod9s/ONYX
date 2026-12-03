@@ -560,6 +560,10 @@ final class SettingsContentBuilder {
                 },
                 dataCollectionCard, analysisDisplayCard);
 
+        addGroup(content, "backup", "BACKUP & RESTORE", false,
+                () -> "Export or restore your ONYX configuration",
+                AppBackupSettings.build(activity));
+
         addGroup(content, "advanced", "ADVANCED", false,
                 () -> "Device check · Hardware Path Scan · Background activity",
                 checkCard, backgroundCard);

@@ -88,6 +88,20 @@ final class CustomOverlayArchive {
         if (!FORMAT.equals(manifest.getString("format")) || manifest.getInt("version") != VERSION)
             throw new IOException("Unsupported layout version");
         JSONObject data = manifest.getJSONObject("layout");
+        CustomOverlayLayout layout = validateLayout(data);
+        String fontId = manifest.getString("font");
+        if ("embedded".equals(fontId)) {
+            if (font == null) throw new IOException("Missing font");
+            String name = CustomOverlayLayout.clean(manifest.optString("fontName", "Imported font"), 100).trim();
+            if (name.isEmpty()) name = "Imported font";
+            Typeface preview = withFontFile(context, font, file -> Typeface.createFromFile(file));
+            return new Imported(layout, name, font, preview);
+        }
+        if (!builtin(fontId) || font != null) throw new IOException("Invalid font");
+        return new Imported(layout, OverlayFonts.label(fontId), null, OverlayFonts.resolve(context, fontId));
+    }
+
+    static CustomOverlayLayout validateLayout(JSONObject data) throws Exception {
         int width = data.getInt("width"), height = data.getInt("height");
         if (width < CustomOverlayLayout.MIN_SIDE || width > CustomOverlayLayout.MAX_SIDE
                 || height < CustomOverlayLayout.MIN_SIDE || height > CustomOverlayLayout.MAX_SIDE)
@@ -118,16 +132,7 @@ final class CustomOverlayArchive {
         CustomOverlayLayout layout = new CustomOverlayLayout(0);
         CustomOverlayStore.decodeInto(data, layout, 0);
         if (!layout.hasVisibleElement()) throw new IOException("Empty layout");
-        String fontId = manifest.getString("font");
-        if ("embedded".equals(fontId)) {
-            if (font == null) throw new IOException("Missing font");
-            String name = CustomOverlayLayout.clean(manifest.optString("fontName", "Imported font"), 100).trim();
-            if (name.isEmpty()) name = "Imported font";
-            Typeface preview = withFontFile(context, font, file -> Typeface.createFromFile(file));
-            return new Imported(layout, name, font, preview);
-        }
-        if (!builtin(fontId) || font != null) throw new IOException("Invalid font");
-        return new Imported(layout, OverlayFonts.label(fontId), null, OverlayFonts.resolve(context, fontId));
+        return layout;
     }
 
     static void installFont(Context context, Imported imported) throws Exception {

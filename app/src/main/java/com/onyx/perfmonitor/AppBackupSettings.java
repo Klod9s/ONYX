@@ -1,0 +1,161 @@
+package com.onyx.perfmonitor;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+
+/** Settings-only backup actions. File processing is kept off the UI thread. */
+final class AppBackupSettings {
+    private final MainActivity a;
+    private AppBackupSettings(MainActivity a) { this.a = a; }
+
+    static LinearLayout build(MainActivity a) {
+        AppBackupSettings ui = new AppBackupSettings(a);
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12));
+        card.setBackground(a.cardBg(16));
+        TextView export = ui.action("Export backup", "Save preferences, layouts, profiles and optional sessions");
+        export.setOnClickListener(v -> ui.chooseExport()); card.addView(export);
+        TextView restore = ui.action("Import backup", "Preview and restore an ONYX backup");
+        restore.setOnClickListener(v -> ui.chooseImport()); card.addView(restore);
+        return card;
+    }
+
+    private TextView action(String title, String description) {
+        TextView v = a.text(title + "\n" + description, 14, false, Color.WHITE);
+        v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setMinHeight(a.dp(60));
+        v.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8));
+        v.setBackground(a.flatBg(10)); v.setFocusable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = a.dp(6); v.setLayoutParams(lp);
+        return v;
+    }
+
+    private boolean idle() {
+        if (a.running || a.isOverlaySession() || OverlaySessionRecorder.isRecordingInProcess()
+                || a.getSharedPreferences("session_state", Context.MODE_PRIVATE).getBoolean("recording", false)
+                || a.isOverlayEnabled()) {
+            toast("Stop recording and turn off the overlay before using backups.");
+            return false;
+        }
+        return true;
+    }
+
+    private void chooseExport() {
+        if (!idle()) return;
+        boolean[] checked = {true, true, true, true, true, false};
+        AlertDialog dialog = a.darkDialogBuilder().setTitle("Export backup")
+                .setMultiChoiceItems(AppBackup.LABELS, checked, (d, which, on) -> checked[which] = on)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Export", null).create();
+        new DialogStyleManager(a).show(dialog, false);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            boolean[] selected = AppBackup.dependencies(checked);
+            boolean any = false; for (boolean b : selected) any |= b;
+            if (!any) { toast("Select at least one category."); return; }
+            dialog.dismiss();
+            Runnable next = () -> export(selected);
+            if ((!checked[1] || !checked[2]) && (checked[0] || checked[3])) {
+                a.showDarkDialog(a.darkDialogBuilder().setTitle("Include dependencies")
+                        .setMessage("Appearance and profiles reference layouts and fonts. Both will be included so they can be restored correctly.")
+                        .setNegativeButton("Cancel", null).setPositiveButton("Continue", (d,w) -> next.run()), false);
+            } else next.run();
+        });
+    }
+
+    private void export(boolean[] selected) {
+        if (!idle()) return;
+        String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+        a.pickOverlayLayout(true, "ONYX_Backup_" + stamp + ".onyxbackup", uri -> {
+            if (!idle()) return;
+            CustomOverlayStore.preserveReferencedLayouts(a, a.getPrefs());
+            // Use visible session history so pending deletions are not included.
+            java.util.List<String> sessions = new ArrayList<>(a.visibleSessionNames());
+            AlertDialog progress = progress("Exporting backup…");
+            a.executeFileTask(() -> {
+                String message;
+                try (OutputStream out = a.getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new java.io.IOException("Cannot open output");
+                    AppBackup.export(a, out, selected, sessions);
+                    message = "Backup exported";
+                } catch (Exception e) { message = "Export failed. Check available storage and backup size."; }
+                String result = message;
+                a.runOnUiThread(() -> finish(progress, result));
+            });
+        });
+    }
+
+    private void chooseImport() {
+        if (!idle()) return;
+        a.pickOverlayLayout(false, null, uri -> {
+            if (!idle()) return;
+            AlertDialog progress = progress("Checking backup…");
+            a.executeFileTask(() -> {
+                AppBackup.Staged staged = null;
+                try (InputStream input = a.getContentResolver().openInputStream(uri)) {
+                    if (input != null) staged = AppBackup.read(a, input);
+                } catch (Exception ignored) {}
+                AppBackup.Staged result = staged;
+                a.runOnUiThread(() -> {
+                    if (!alive()) { if (result != null) result.close(); return; }
+                    progress.dismiss();
+                    if (result == null) toast("Invalid, unsupported or oversized ONYX backup.");
+                    else confirm(result);
+                });
+            });
+        });
+    }
+
+    private void confirm(AppBackup.Staged staged) {
+        String summary;
+        try { summary = staged.summary(); }
+        catch (Exception e) { staged.close(); toast("Invalid backup"); return; }
+        AlertDialog dialog = a.darkDialogBuilder().setTitle("Restore backup?")
+                .setMessage(summary + "\n\nIncluded preferences, layouts and profiles replace their current categories. Existing profiles using replaced layout slots may change. Fonts and sessions are merged; existing session files are not overwritten. ONYX will refresh after restoring.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Restore", null).create();
+        final boolean[] restoring = {false};
+        dialog.setOnDismissListener(d -> { if (!restoring[0]) staged.close(); });
+        new DialogStyleManager(a).show(dialog, true);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!idle()) { dialog.dismiss(); return; }
+            restoring[0] = true; dialog.dismiss();
+            AlertDialog progress = progress("Restoring backup…");
+            a.executeFileTask(() -> {
+                String message; boolean success;
+                try { int sessions = AppBackup.restore(a, staged); message = "Backup restored · " + sessions + " sessions added"; success = true; }
+                catch (Exception e) { message = "Restore interrupted. Some items may have been restored."; success = false; }
+                finally { staged.close(); }
+                String result = message; boolean ok = success;
+                a.runOnUiThread(() -> {
+                    if (!alive()) return;
+                    finish(progress, result);
+                    // Recreate even after an interrupted restore so controls reflect persisted settings.
+                    a.recreate();
+                });
+            });
+        });
+    }
+
+    private AlertDialog progress(String title) {
+        AlertDialog dialog = a.darkDialogBuilder().setTitle(title)
+                .setMessage("Keep ONYX open.").setCancelable(false).create();
+        new DialogStyleManager(a).show(dialog, false);
+        return dialog;
+    }
+
+    private boolean alive() { return !a.isFinishing() && !a.isDestroyed(); }
+    private void finish(AlertDialog dialog, String message) {
+        if (alive()) { dialog.dismiss(); toast(message); }
+    }
+    private void toast(String s) { Toast.makeText(a, s, Toast.LENGTH_LONG).show(); }
+}
