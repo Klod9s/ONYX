@@ -80,11 +80,12 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 - Browse layouts in a visual preview gallery.
 - Independently place and proportionally scale FPS, battery temperature, frame time, frame-time graph, CPU/GPU usage and frequency, and RAM usage.
 - Add custom text labels, editable metric prefixes, built-in icons, imported icons, and an automatic thermal-status icon.
-- Find elements and icons through searchable, categorized pickers with illustrated rows, descriptions, and example readings.
+- Find elements and icons through searchable, categorized Add Element, Add Icon, and Select Element dialogs with illustrated rows, descriptions, and example readings, including a line-graph preview for frame time.
 - Add decorative dots and horizontal or vertical separator lines, with adjustable line length and thickness.
 - Customize individual element colors, bold/italic text styling, and icon tint; imported icons can retain their original colors. Choose color sources using visual swatches and hex values, or use the custom color picker.
 - Choose a solid-color or custom image background, adjust opacity and corner radius, or remove the background for a transparent overlay.
-- Import a background image and choose **Crop to fill**, **Fit inside**, **Stretch**, or **Free resize**. Use the interactive crop editor to drag the image into position and resize it with corner handles. Free resize unlocks independent width and height adjustment using corner and side handles; the visible overlay area and dimmed cropped-out portions are shown while editing.
+- Import a background image and choose **Crop to fill**, **Fit inside**, **Stretch**, or **Free resize**. The interactive crop editor opens after importing an image and supports direct dragging, proportional corner resizing in preset modes, and independent width and height adjustment with eight handles in Free resize mode. The visible overlay area and dimmed cropped-out portions are shown while editing.
+- Replace an image or reset its crop; image settings are retained when saving and duplicating layouts.
 - Adjust canvas dimensions, drag elements, use directional nudges, and enable grid guides or 5 dp snapping.
 - Zoom the preview up to **400%**, pan around the canvas, or reset the preview to fit without changing the actual overlay size.
 - Undo and redo up to 50 editing steps, including element changes, canvas resizing, and image crop adjustments.
@@ -112,8 +113,14 @@ Open **Settings → Floating Overlay → Open Overlay Builder** to create or edi
 - **Stats Mode:** compare Session B against Session A using summary statistics and color-coded percentage differences for frame pacing, CPU/GPU, thermal, and battery metrics, including hitches per minute and battery drain per hour.
 - Adjust analysis and comparison content scaling from 75% to 125%, with the preference saved.
 - Export a complete session analysis as a PNG image.
-- Check for new GitHub APK releases from the **About** tab. View installed and available versions, preview the changelog, and open the exact release page. Dismiss the changelog with **Later** without hiding the update. Automatic checks are optional and run only when About is opened or resumed, with a six-hour cache after successful checks; manual checks remain available. Stable builds check stable releases, while pre-release builds also check beta releases.
 - Read metric definitions in the Frame Pacing Summary information dialog and the illustrated **Metric Calculation Guide** on the About page, with individual explanation cards for frame lows, hitches, jank, FPS stability, capture gaps, frequency residency, and measurement limitations.
+
+### App updates
+- Check for new GitHub APK releases in the **About** tab, which displays the installed version and any available update.
+- Preview release notes and open the corresponding GitHub release using **View release**. Choose **Later** to collapse the changelog without hiding the available version; use **What's new** to expand it again. Dismissal is remembered per release.
+- Automatic checks can be disabled. When enabled, checks run when About is opened or resumed, with a six-hour cache after a successful check. Manual checks are always available for recognized installed versions.
+- Stable builds check for newer stable releases; pre-release builds also check for newer pre-releases. Draft releases and releases without uploaded APKs are ignored.
+- Cached update information remains available if a check fails. Updates are downloaded and installed manually through GitHub, not automatically by ONYX.
 
 ### Hardware Path Scan
 - Discover and validate hardware sensor paths exposed by your device.
@@ -130,6 +137,10 @@ The scan is optional. ONYX can use its existing hardware discovery methods witho
 - Control thermal data collection separately from thermal-throttling visibility in analysis and comparison.
 - Enable or disable app animations.
 
+### Update checks and privacy
+
+The optional update checker uses Android's Internet permission to retrieve public release metadata from the ONYX GitHub repository over HTTPS. It does not transmit monitoring data, installed version information, or account credentials, and does not download APKs automatically. Disable automatic checks in the About tab for manual-only operation. There is no background update service or scheduled polling.
+
 ### Efficient sampling
 - Collect only the metrics required by active monitoring and recording settings.
 - Coordinate dashboard and overlay sampling to avoid competing sampling loops.
@@ -139,7 +150,6 @@ The scan is optional. ONYX can use its existing hardware discovery methods witho
 - Minimize redundant UI updates and use buffered overlay recording writes.
 - Avoid unnecessary continuous monitoring while idle.
 - Update overlay lock flags and notification controls only when relevant state changes, without introducing additional sensor polling or continuous sampling loops.
-- Update checks retrieve public release metadata from GitHub over HTTPS, without transmitting telemetry or installed version information. No background update service, additional monitoring polling, analytics or automatic APK downloads.
 - Reuse foreground-app detection and Android layout-change events for per-app position and lock restoration. Save dragged positions on release rather than continuously during movement.
 - Sample only the metrics required by the active custom layout, recording, or dashboard; decorative elements and image backgrounds do not trigger extra hardware polling.
 - Downsample imported background images to a maximum of 768 pixels on the longest side, compress them for storage, and cache decoded bitmaps and crop geometry. Image editing and selection dialogs do not introduce additional continuous sampling work.
