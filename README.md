@@ -2,14 +2,14 @@
 
 ONYX is a lightweight, free, and open-source performance monitoring, profiling, and benchmarking tool for Android, with **no ads, no paywalls, and no user tracking**.
 
-Monitor real-time FPS, frame pacing, hardware telemetry, thermal behavior, and battery power through a customizable floating overlay. Record, analyze, and compare performance sessions to better understand and optimize your device.
+Monitor real-time FPS, frame pacing, hardware telemetry, thermal behavior, and battery power. Design your own floating performance overlay, automatically switch overlay profiles between apps, and record, analyze, and compare performance sessions to better understand and optimize your device.
 
 Supports privileged monitoring through **Shizuku** or **ROOT**.
 
 **[Download ONYX — latest stable release](https://github.com/Klod9s/ONYX/releases/latest)**
 
 > [!TIP]
-> Want to try the latest features early? Check out the **[beta pre-releases](https://github.com/Klod9s/ONYX/releases)** (tagged as *Pre-release* on the Releases page).
+> Want to try the latest features early? Check out the **[beta pre-releases](https://github.com/Klod9s/ONYX/releases)** (tagged as *Pre-release* on the Releases page). The feature list below describes the current development version; some features may not be available in the latest stable release.
 
 ## Screenshots
 
@@ -57,12 +57,34 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 - **Thermal diagnostics** using Android thermal status and CPU/GPU cooling-device activity when available.
 
 ### Floating performance overlay
-- Choose between **Classic** and **Strip** modes.
-- Independently show or hide FPS, frametime graph, battery temperature, CPU load, CPU frequency, GPU load, GPU frequency, and RAM usage.
-- Adjust overlay size, opacity, position, accent, text, and background colors.
-- View thermal status through the temperature icon.
+- Choose between **Classic**, **Strip**, and your own custom layouts.
+- Independently show or hide FPS, frame-time graph, battery temperature, CPU load, CPU frequency, GPU load, GPU frequency, and RAM usage in the built-in styles.
+- Adjust overlay size and screen position. Classic and Strip also have adjustable opacity, accent, text, and background colors.
+- View thermal status through the automatic battery/flame indicator.
+- Toggle the floating overlay directly from Android Quick Settings using the **ONYX Overlay** tile.
 - Start and stop session recording directly from the overlay.
 - Monitor performance while using other apps or playing games.
+- **Per-app overlay profiles:** automatically switch overlay style, scale, and other applicable settings for individual apps and games.
+- **Auto-hide:** hide the overlay on selected apps and avoid collecting metrics needed only by the hidden overlay. Active session recording continues according to its collection settings.
+
+Per-app profiles and auto-hide require ROOT or Shizuku for foreground-app detection.
+
+### Overlay Builder
+Design a floating overlay from scratch or duplicate Classic, Strip, or a saved custom layout as an editable starting point.
+
+- Create, name, edit, duplicate, and delete up to **five custom layouts**. Only created layouts appear in the style selector.
+- Browse layouts in a visual preview gallery.
+- Independently place and proportionally scale FPS, battery temperature, frame time, frame-time graph, CPU/GPU usage and frequency, and RAM usage.
+- Add custom text labels, editable metric prefixes, built-in icons, imported images, and an automatic thermal-status icon.
+- Add decorative dots and horizontal or vertical separator lines, with adjustable line length and thickness.
+- Customize individual element colors, bold/italic text styling, and icon tint; imported images can retain their original colors.
+- Customize the background color, opacity, and corner radius, or remove the background for a transparent overlay.
+- Adjust canvas dimensions, drag elements, use directional nudges, and enable grid guides or 5 dp snapping.
+- Zoom the preview up to **400%**, pan around the canvas, or reset the preview to fit without changing the actual overlay size.
+- Undo and redo up to 50 editing steps, including element changes and canvas resizing.
+- Save layouts with independent appearance settings and use them in global or per-app overlay profiles.
+
+Open **Settings → Floating Overlay → Open Overlay Builder** to create or edit a layout. Custom layouts control their own elements and appearance; Classic/Strip metric, color, and opacity controls are disabled while a custom layout is selected. Overlay scale remains adjustable.
 
 ### Session recording and recovery
 - Record performance sessions from the Monitor dashboard or floating overlay.
@@ -80,7 +102,8 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 - Explore charts for FPS, RAM, per-core CPU load and frequency, GPU load and frequency, CPU/GPU temperatures, and battery metrics.
 - Toggle thermal-throttling indicators on the FPS chart and review recorded thermal periods and battery drain intervals.
 - Identify frame capture gaps and display-sourced FPS limitations through analysis warnings.
-- Compare two recordings in stacked panes with optional linked scrolling.
+- **Charts Mode:** compare two recordings in stacked chart panes with optional linked scrolling.
+- **Stats Mode:** compare Session B against Session A using summary statistics and color-coded percentage differences for frame pacing, CPU/GPU, thermal, and battery metrics, including hitches per minute and battery drain per hour.
 - Adjust analysis and comparison content scaling from 75% to 125%, with the preference saved.
 - Export a complete session analysis as a PNG image.
 - Read metric definitions in the Frame Pacing Summary information dialog and the Metric Calculation Guide on the About page.
@@ -108,6 +131,7 @@ The scan is optional. ONYX can use its existing hardware discovery methods witho
 - Cache battery readings, thermal data, and static sensor metadata to reduce repeated I/O.
 - Minimize redundant UI updates and use buffered overlay recording writes.
 - Avoid unnecessary continuous monitoring while idle.
+- Sample only the metrics required by the active custom layout, recording, or dashboard; decorative elements do not trigger extra hardware polling.
 
 ## Requirements
 
@@ -157,6 +181,12 @@ ONYX supports two methods for privileged access.
 3. Install and open ONYX.
 4. Tap **Connect Shizuku**.
 5. Grant ONYX permission when prompted.
+
+### Using the floating overlay
+
+After granting privileged access, enable the floating overlay and allow Android's display-over-other-apps permission when prompted. To use the Quick Settings tile, edit your Quick Settings tiles and add **ONYX Overlay**.
+
+On devices with aggressive background process management, consider setting ONYX's battery usage to **Unrestricted** for more reliable background monitoring.
 
 ### Method 2: Root
 
