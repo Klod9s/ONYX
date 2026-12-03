@@ -43,7 +43,7 @@ final class SettingsContentBuilder {
                 false);
 
         ActionButton batterySettingsButton =
-                new ActionButton(R.drawable.ic_battery_settings, "Open Battery Settings");
+                new ActionButton(activity, R.drawable.ic_battery_settings, "Open Battery Settings");
 
         batterySettingsButton.setOnClickListener(v -> {
             Intent intent = new Intent(
@@ -962,7 +962,7 @@ final class SettingsContentBuilder {
         scanProgressText.setVisibility(View.GONE);
         activity.add(card, scanProgressText, 0, 10);
 
-        ActionButton resetButton = new ActionButton(R.drawable.ic_delete_outline_x, "Reset Default Paths");
+        ActionButton resetButton = new ActionButton(activity, R.drawable.ic_delete_outline_x, "Reset Default Paths");
         activity.add(card, resetButton, 0, 4);
         activity.add(card, scanNote(
                 "Go back to the built-in sensor paths. Session files and settings are not changed.",
