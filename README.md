@@ -2,7 +2,7 @@
 
 ONYX is a lightweight, free, and open-source performance monitoring, profiling, and benchmarking tool for Android, with **no ads, no paywalls, and no user tracking**.
 
-Monitor real-time FPS, frame pacing, hardware telemetry, thermal behavior, and battery power. Design your own floating performance overlay, automatically switch overlay profiles between apps, and record, analyze, and compare performance sessions to better understand and optimize your device.
+Monitor real-time FPS, frame pacing, hardware telemetry, thermal behavior, and battery power. Design your own floating performance overlay with custom elements, icons, and image backgrounds, automatically switch overlay profiles between apps, and record, analyze, and compare performance sessions to better understand and optimize your device.
 
 Supports privileged monitoring through **Shizuku** or **ROOT**.
 
@@ -75,16 +75,18 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 - Create, name, edit, duplicate, and delete up to **five custom layouts**. Only created layouts appear in the style selector.
 - Browse layouts in a visual preview gallery.
 - Independently place and proportionally scale FPS, battery temperature, frame time, frame-time graph, CPU/GPU usage and frequency, and RAM usage.
-- Add custom text labels, editable metric prefixes, built-in icons, imported images, and an automatic thermal-status icon.
+- Add custom text labels, editable metric prefixes, built-in icons, imported icons, and an automatic thermal-status icon.
+- Find elements and icons through searchable, categorized pickers with illustrated rows, descriptions, and example readings.
 - Add decorative dots and horizontal or vertical separator lines, with adjustable line length and thickness.
-- Customize individual element colors, bold/italic text styling, and icon tint; imported images can retain their original colors.
-- Customize the background color, opacity, and corner radius, or remove the background for a transparent overlay.
+- Customize individual element colors, bold/italic text styling, and icon tint; imported icons can retain their original colors. Choose color sources using visual swatches and hex values, or use the custom color picker.
+- Choose a solid-color or custom image background, adjust opacity and corner radius, or remove the background for a transparent overlay.
+- Import a background image and choose **Crop to fill**, **Fit inside**, or **Stretch**. Use the interactive crop editor to drag the image into position and resize it proportionally with corner handles; the visible overlay area and dimmed cropped-out portions are shown while editing.
 - Adjust canvas dimensions, drag elements, use directional nudges, and enable grid guides or 5 dp snapping.
 - Zoom the preview up to **400%**, pan around the canvas, or reset the preview to fit without changing the actual overlay size.
-- Undo and redo up to 50 editing steps, including element changes and canvas resizing.
+- Undo and redo up to 50 editing steps, including element changes, canvas resizing, and image crop adjustments.
 - Save layouts with independent appearance settings and use them in global or per-app overlay profiles.
 
-Open **Settings → Floating Overlay → Open Overlay Builder** to create or edit a layout. Custom layouts control their own elements and appearance; Classic/Strip metric, color, and opacity controls are disabled while a custom layout is selected. Overlay scale remains adjustable.
+Open **Monitor → Floating Overlay Settings → Open Overlay Builder** to create or edit a layout. To use an image background, select the Background element, choose Image as the background type, and use **Crop & resize** to adjust the picture. Custom layouts control their own elements and appearance; Classic/Strip metric, color, and opacity controls are disabled while a custom layout is selected. Overlay scale remains adjustable.
 
 ### Session recording and recovery
 - Record performance sessions from the Monitor dashboard or floating overlay.
@@ -106,7 +108,7 @@ Open **Settings → Floating Overlay → Open Overlay Builder** to create or edi
 - **Stats Mode:** compare Session B against Session A using summary statistics and color-coded percentage differences for frame pacing, CPU/GPU, thermal, and battery metrics, including hitches per minute and battery drain per hour.
 - Adjust analysis and comparison content scaling from 75% to 125%, with the preference saved.
 - Export a complete session analysis as a PNG image.
-- Read metric definitions in the Frame Pacing Summary information dialog and the Metric Calculation Guide on the About page.
+- Read metric definitions in the Frame Pacing Summary information dialog and the illustrated **Metric Calculation Guide** on the About page, with individual explanation cards for frame lows, hitches, jank, FPS stability, capture gaps, frequency residency, and measurement limitations.
 
 ### Hardware Path Scan
 - Discover and validate hardware sensor paths exposed by your device.
@@ -131,7 +133,8 @@ The scan is optional. ONYX can use its existing hardware discovery methods witho
 - Cache battery readings, thermal data, and static sensor metadata to reduce repeated I/O.
 - Minimize redundant UI updates and use buffered overlay recording writes.
 - Avoid unnecessary continuous monitoring while idle.
-- Sample only the metrics required by the active custom layout, recording, or dashboard; decorative elements do not trigger extra hardware polling.
+- Sample only the metrics required by the active custom layout, recording, or dashboard; decorative elements and image backgrounds do not trigger extra hardware polling.
+- Downsample imported background images to a maximum of 768 pixels on the longest side, compress them for storage, and cache decoded bitmaps and crop geometry. Image editing and selection dialogs do not introduce additional continuous sampling work.
 
 ## Requirements
 
