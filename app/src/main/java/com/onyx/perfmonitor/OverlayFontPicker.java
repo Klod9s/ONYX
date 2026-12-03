@@ -45,7 +45,9 @@ final class OverlayFontPicker {
             for (int i = 0; i < OverlayFonts.IDS.length; i++)
                 items.add(new BuilderDetailDialog.Item(i, "", "All", OverlayFonts.LABELS[i],
                         selected[0].equals(OverlayFonts.IDS[i]) ? "Selected" : "", "123 FPS",
-                        R.drawable.ic_builder_frequency, activity.getAppAccentColor(), false));
+                        R.drawable.ic_builder_frequency, activity.getAppAccentColor(), false,
+                        android.graphics.Typeface.create(OverlayFonts.resolve(activity, OverlayFonts.IDS[i]),
+                                android.graphics.Typeface.BOLD)));
             items.add(new BuilderDetailDialog.Item(OverlayFonts.IDS.length, "", "All", "Import custom font",
                     "Choose a TTF or OTF file (up to 4 MB)", "", R.drawable.ic_builder_frequency,
                     activity.getAppAccentColor(), false));

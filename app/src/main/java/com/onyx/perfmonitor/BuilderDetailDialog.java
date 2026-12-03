@@ -33,8 +33,14 @@ final class BuilderDetailDialog {
         final int id, icon, color;
         final String group, filter, title, description, sample;
         final boolean swatch;
+        final Typeface sampleTypeface;
         Item(int id, String group, String filter, String title, String description,
              String sample, int icon, int color, boolean swatch) {
+            this(id, group, filter, title, description, sample, icon, color, swatch, null);
+        }
+        Item(int id, String group, String filter, String title, String description,
+             String sample, int icon, int color, boolean swatch, Typeface sampleTypeface) {
+            this.sampleTypeface = sampleTypeface;
             this.id = id; this.group = group; this.filter = filter; this.title = title;
             this.description = description; this.sample = sample;
             this.icon = icon; this.color = color; this.swatch = swatch;
@@ -233,6 +239,10 @@ final class BuilderDetailDialog {
                     line.addView(sample, new LinearLayout.LayoutParams(dp(44), dp(20)));
                 } else if (!item.sample.isEmpty()) {
                     TextView sample = text(item.sample, 11, MUTED, false);
+                    if (item.sampleTypeface != null) {
+                        sample.setTypeface(item.sampleTypeface);
+                        sample.setTextSize(14);
+                    }
                     sample.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
                     sample.setMaxWidth(dp(82));
                     line.addView(sample, new LinearLayout.LayoutParams(-2, -2));
