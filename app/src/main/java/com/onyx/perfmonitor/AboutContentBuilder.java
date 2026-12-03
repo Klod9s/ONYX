@@ -71,9 +71,7 @@ final class AboutContentBuilder {
         } catch (Exception ignored) {
         }
 
-        ReleaseVersion version = ReleaseVersion.parse(versionName);
-        String channel = version == null ? "" : version.isPrerelease() ? " • BETA" : " • STABLE";
-        TextView versionPill = activity.text(AboutUpdateCard.display(versionName) + channel, 9, true,
+        TextView versionPill = activity.text(AboutUpdateCard.display(versionName), 10, true,
                 activity.getAppAccentColor());
         versionPill.setSingleLine(true);
         versionPill.setMinWidth(0);

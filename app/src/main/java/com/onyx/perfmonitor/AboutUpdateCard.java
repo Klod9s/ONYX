@@ -51,7 +51,10 @@ final class AboutUpdateCard {
         heading = activity.text("App updates", 15, true, Color.WHITE);
         status = activity.text("", 12, false, MUTED);
         copy.addView(heading);
-        activity.add(copy, status, 3, 0);
+        // MainActivity.add's third argument is a width in pixels, not top spacing.
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
+        statusParams.topMargin = activity.dp(3);
+        copy.addView(status, statusParams);
         header.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
         activity.add(card, header, 0, 14);
 
@@ -71,7 +74,10 @@ final class AboutUpdateCard {
         View divider = new View(activity);
         divider.setBackgroundColor(0xff374658);
         notesBox.addView(divider, new LinearLayout.LayoutParams(-1, activity.dp(1)));
-        activity.add(notesBox, activity.text("What's new", 14, true, Color.WHITE), 12, 8);
+        LinearLayout.LayoutParams notesTitleParams = new LinearLayout.LayoutParams(-1, -2);
+        notesTitleParams.topMargin = activity.dp(12);
+        notesTitleParams.bottomMargin = activity.dp(8);
+        notesBox.addView(activity.text("What's new", 14, true, Color.WHITE), notesTitleParams);
         notes = activity.text("", 12, false, 0xffd2dce8);
         notes.setLineSpacing(activity.dp(3), 1f);
         activity.add(notesBox, notes, 0, 10);
