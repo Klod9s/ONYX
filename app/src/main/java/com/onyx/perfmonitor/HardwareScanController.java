@@ -63,7 +63,7 @@ final class HardwareScanController {
 
     /** Returns false (and does nothing) when a scan is already running. */
     static boolean start(final MainActivity activity, final Listener listener) {
-        if (!SCANNING.compareAndSet(false, true)) return false;
+        if (HardwareDiagnosticsSettings.isRunning() || !SCANNING.compareAndSet(false, true)) return false;
         final AtomicBoolean cancel = new AtomicBoolean(false);
         activeCancel = cancel;
 

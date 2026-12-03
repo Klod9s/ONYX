@@ -8,7 +8,7 @@ final class HardwareDiagnostics {
     private static final String CPU = "/sys/devices/system/cpu";
     private static final String[] GPU_ROOTS = {"/sys/class/devfreq", "/sys/class/kgsl",
             "/sys/class/misc", "/sys/class/gpu", "/sys/class/mali", "/sys/kernel/gpu",
-            "/sys/kernel/ged/hal", "/sys/devices/platform", "/sys/devices/soc"};
+            "/sys/kernel/ged/hal", "/sys/devices/platform", "/sys/devices/platform/soc", "/sys/devices/soc"};
     private static final String[] GPU_ATTRIBUTES = {"name", "cur_freq", "current_freq", "current_freqency",
             "gpuclk", "clock", "clock_mhz", "gpu_clock", "gpu_freq", "gpu_frequency",
             "available_frequencies", "gpu_available_frequencies", "freq_table", "opp_table",
@@ -166,9 +166,11 @@ final class HardwareDiagnostics {
         // Deep vendor trees are also exposed by the existing root reader's bounded-time find.
         if (!stop()) {
             List<String> deep = reader.findDeepGpuDirs();
-            if (deep != null) for (String path : deep) {
-                if (stop()) break;
-                if (path.startsWith("/sys/devices/") && ProbePaths.isSafe(path)) inspect(path, true, 1);
+            if (deep != null) {
+                for (String path : deep) {
+                    if (stop()) break;
+                    if (path.startsWith("/sys/devices/") && ProbePaths.isSafe(path)) inspect(path, true, 1);
+                }
             }
         }
     }

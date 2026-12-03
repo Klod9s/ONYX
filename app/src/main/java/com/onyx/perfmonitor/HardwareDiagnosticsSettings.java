@@ -21,6 +21,8 @@ final class HardwareDiagnosticsSettings {
     private final MainActivity a;
     private final AtomicBoolean cancel = new AtomicBoolean();
     private String report = "";
+    private boolean scanning;
+    static boolean isRunning() { return RUNNING.get(); }
     HardwareDiagnosticsSettings(MainActivity a) { this.a = a; }
 
     LinearLayout build() {
@@ -83,13 +85,14 @@ final class HardwareDiagnosticsSettings {
             }));
         });
         run.setOnClickListener(v -> {
-            if (RUNNING.get() && cancel.compareAndSet(false, true) && report.equals("RUNNING")) {
+            if (scanning) {
+                cancel.set(true);
                 run.setText("Cancelling…"); run.setEnabled(false); return;
             }
             if (HardwareScanController.isScanning() || !RUNNING.compareAndSet(false, true)) {
                 toast("A hardware scan is already running"); return;
             }
-            cancel.set(false); report = "RUNNING";
+            cancel.set(false); report = ""; scanning = true;
             enabled(copy, false); enabled(download, false);
             terminal.setVisibility(View.VISIBLE);
             output.setText("Scanning CPU, GPU and thermal nodes…\nThis may take up to a minute.");
@@ -133,6 +136,7 @@ final class HardwareDiagnosticsSettings {
                 String finalReport = result;
                 a.runOnUiThread(() -> {
                     if (!alive()) return;
+                    scanning = false;
                     report = finalReport; output.setText(report);
                     scroll.scrollTo(0, 0); run.setText("Generate Diagnostic Report"); run.setEnabled(true);
                     enabled(copy, true); enabled(download, true);
@@ -147,7 +151,9 @@ final class HardwareDiagnosticsSettings {
         button.setImageResource(res);
         button.setImageTintList(ColorStateList.valueOf(a.getAppAccentColor()));
         button.setContentDescription(description);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), null, null));
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xffffffff); mask.setCornerRadius(a.dp(8));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), null, mask));
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         button.setPadding(a.dp(11), a.dp(11), a.dp(11), a.dp(11));
         return button;
