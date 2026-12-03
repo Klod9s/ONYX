@@ -4,8 +4,8 @@ import java.util.regex.Pattern;
 
 /**
  * Safety rules for every path the hardware scan and the profiled readers touch.
- * The scan is strictly read-only: only plain /sys paths and /proc/stat are
- * accepted, and nothing here can be turned into a write or a command.
+ * The scan is strictly read-only: only plain /sys paths, /proc/stat, and
+ * explicitly allowlisted GPU proc nodes are accepted.
  */
 final class ProbePaths {
     // Characters that appear in real sysfs paths. No quotes, spaces, shell

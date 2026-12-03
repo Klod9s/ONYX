@@ -19,7 +19,7 @@ final class StockSensorExtras {
 
     private StockSensorExtras() {}
 
-    /** Divisor to turn a node's raw value into MHz; 0 = use the magnitude heuristic. */
+    /** Divisor to turn a node's raw value into MHz; 0 = format-specific resolution or unknown. */
     static double gpuFreqDivisor(String path) {
         if (path == null) return 0;
         if (path.endsWith("/clock_mhz") || path.equals(EXYNOS_CLOCK)) return 1.0;

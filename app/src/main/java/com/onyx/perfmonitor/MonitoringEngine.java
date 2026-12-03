@@ -779,7 +779,7 @@ final class MonitoringEngine {
                     .append("if [ -r /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq ]; then rd /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq'; ")
                     .append("elif [ -r /sys/class/kgsl/kgsl-3d0/gpuclk ]; then rd /sys/class/kgsl/kgsl-3d0/gpuclk; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/gpuclk'; ")
                     .append("elif [ -r /sys/class/kgsl/kgsl-3d0/clock_mhz ]; then rd /sys/class/kgsl/kgsl-3d0/clock_mhz; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/clock_mhz'; ")
-                    .append("elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then gf_read \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; ")
+                    .append("elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then gf_read \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; [ -n \"$R\" ] || FOUND_FREQ=none; ")
                     .append("elif [ -n \"$MALI_PATH\" ]; then ")
                     .append(" for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do ")
                     .append("  if [ -r \"$F\" ]; then rd \"$F\"; GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; fi; done; ")
@@ -803,7 +803,7 @@ final class MonitoringEngine {
                     .append("  rd \"$F\"; GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; done; fi; ")
                     .append("if [ \"$FOUND_FREQ\" = 'none' ]; then for F in ").append(GpuFrequency.fallbackPaths()).append("; do ")
                     .append(" if [ -r \"$F\" ]; then gf_read \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; fi; ")
-                    .append("echo __GPU_FREQ_BLOCK__; echo $GPU_FREQ; echo $FOUND_FREQ; ");
+                    .append("echo __GPU_FREQ_BLOCK__; echo \"$GPU_FREQ\"; echo \"$FOUND_FREQ\"; ");
         } else {
             script.append("echo __GPU_FREQ_BLOCK__; ");
         }

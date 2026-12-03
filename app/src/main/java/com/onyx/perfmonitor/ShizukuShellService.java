@@ -468,7 +468,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append("elif [ -r /sys/class/kgsl/kgsl-3d0/clock_mhz ]; then ")
                     .append(" GPU_FREQ=$(cat /sys/class/kgsl/kgsl-3d0/clock_mhz); FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/clock_mhz'; ")
                     .append("elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then ")
-                    .append(" gf_read \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; ")
+                    .append(" gf_read \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; [ -n \"$R\" ] || FOUND_FREQ=none; ")
                     .append("elif [ -n \"$MALI_PATH\" ]; then ")
                     .append(" for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do ")
                     .append("  if [ -r \"$F\" ]; then GPU_FREQ=$(cat \"$F\"); FOUND_FREQ=\"$F\"; break; fi; done; ")
@@ -504,7 +504,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append(" for F in ").append(GpuFrequency.fallbackPaths()).append("; do ")
                     .append("  if [ -r \"$F\" ]; then gf_read \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; ")
                     .append("fi; ")
-                    .append("echo __GPU_FREQ_BLOCK__; echo $GPU_FREQ; echo $FOUND_FREQ; ");
+                    .append("echo __GPU_FREQ_BLOCK__; echo \"$GPU_FREQ\"; echo \"$FOUND_FREQ\"; ");
         } else {
             script.append("echo __GPU_FREQ_BLOCK__; ");
         }

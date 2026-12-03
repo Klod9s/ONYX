@@ -23,6 +23,7 @@ final class GpuFrequency {
     private static final Pattern REAL = Pattern.compile("(?m)^\\s*\\[GPU\\s+REALOPP\\].*?\\bOutFreq:\\s*(\\d+)");
     private static final Pattern OPP = Pattern.compile("(?m)^\\s*\\[GPU\\s+OPP\\].*?\\bFreq:\\s*(\\d+)");
     private static final Pattern LEGACY = Pattern.compile("\\bg_cur_opp_freq\\s*=\\s*(\\d+)");
+    private static final double[] GED_DIVISORS = {1, 1000, 1000000};
     private static final Pattern NUMBER = Pattern.compile("[0-9]+(?:\\.[0-9]+)?");
 
     static boolean allowedProc(String path) {
@@ -72,7 +73,7 @@ final class GpuFrequency {
         // GED scalar formats differ across drivers. Resolve only a uniquely plausible scale.
         if (!ged(path)) return -1;
         double result = -1;
-        for (double d : new double[]{1, 1000, 1000000}) {
+        for (double d : GED_DIVISORS) {
             if (plausible(v / d)) {
                 if (result >= 0) return -1;
                 result = v / d;
@@ -94,7 +95,7 @@ final class GpuFrequency {
     /** Shell fallback: awk is used only for structured vendor formats; scalar reads use rd. */
     static String shellReader() {
         return "gf_read() { R=; [ -r \"$1\" ] || return 0; case \"$1\" in "
-                + MTK_STATUS + ") R=$(awk '/^ *\\\\[GPU +REALOPP\\\\]/ {for(i=1;i<NF;i++) if($i==\"OutFreq:\" && $(i+1)>0) a=$(i+1)} /^ *\\\\[GPU +OPP\\\\]/ {for(i=1;i<NF;i++) if($i==\"Freq:\") b=$(i+1)} END {if(a>0) print a; else if(b>0) print b}' \"$1\" 2>/dev/null);; "
+                + MTK_STATUS + ") R=$(awk '/^[[:space:]]*[[]GPU[[:space:]]+REALOPP[]]/ && /OutFreq:[[:space:]]*[0-9]/ {v=$0; sub(/^.*OutFreq:[[:space:]]*/, \"\", v); if(match(v,/^[0-9]+/) && substr(v,1,RLENGTH)+0>0) a=substr(v,1,RLENGTH)} /^[[:space:]]*[[]GPU[[:space:]]+OPP[]]/ && /Freq:[[:space:]]*[0-9]/ {v=$0; sub(/^.*Freq:[[:space:]]*/, \"\", v); if(match(v,/^[0-9]+/)) b=substr(v,1,RLENGTH)} END {if(a>0) print a; else if(b>0) print b}' \"$1\" 2>/dev/null);; "
                 + MTK_LEGACY + ") R=$(awk '/g_cur_opp_freq[[:space:]]*=/ {sub(/^.*g_cur_opp_freq[[:space:]]*=[[:space:]]*/, \"\"); if(match($0,/^[0-9]+/)) print substr($0,1,RLENGTH); exit}' \"$1\" 2>/dev/null);; "
                 + MTK_THERMAL + ") rd \"$1\"; R=${R%%,*};; "
                 + StockSensorExtras.MTK_FREQ + "|" + GED_PROC + "|" + GED_PROC_ALT

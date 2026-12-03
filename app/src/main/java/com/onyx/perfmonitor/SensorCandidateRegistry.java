@@ -195,13 +195,13 @@ final class SensorCandidateRegistry {
     // ---- GPU ----
 
     private void addGpu() {
-        // Fixed vendor paths early enough to survive bounded candidate discovery.
-        for (String path : GpuFrequency.EXTRA_PATHS) addGpuFreq(path);
         // Qualcomm Adreno (kgsl)
         String kgsl = "/sys/class/kgsl/kgsl-3d0";
         addGpuFreq(kgsl + "/devfreq/cur_freq");
         addGpuFreq(kgsl + "/gpuclk");
         addGpuFreq(kgsl + "/clock_mhz");
+        // Fixed vendor paths early enough to survive bounded candidate discovery.
+        for (String path : GpuFrequency.EXTRA_PATHS) addGpuFreq(path);
         addGpuLoad(kgsl + "/gpu_busy_percentage");
         addGpuLoad(kgsl + "/gpubusy");
         for (String name : sorted(reader.list("/sys/devices/platform/soc"))) {
