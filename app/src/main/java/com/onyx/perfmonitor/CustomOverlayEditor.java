@@ -138,10 +138,10 @@ final class CustomOverlayEditor {
         elementSegment.setOnClickListener(view -> showTab(true));
         canvasSegment.setOnClickListener(view -> showTab(false));
 
-        LinearLayout dimensions = panel(canvasTab, "Canvas Size (dp)");
+        LinearLayout dimensions = canvasPanel("Canvas Size (dp)");
         canvasW = dimension(dimensions, "Width", true);
         canvasH = dimension(dimensions, "Height", false);
-        LinearLayout guides = panel(canvasTab, "Guides");
+        LinearLayout guides = canvasPanel("Guides");
         guide(guides, "Show grid", grid, value -> { grid = value; redraw(); });
         guide(guides, "Snap to 5 dp", snap, value -> { snap = value; redraw(); });
 
@@ -211,7 +211,7 @@ final class CustomOverlayEditor {
         colorRow.addView(colorChip, new LinearLayout.LayoutParams(-2, dp(36)));
         colorSwatch = new View(activity);
         colorChip.addView(colorSwatch, new LinearLayout.LayoutParams(dp(16), dp(16)));
-        colorValue = text("", 12, MUTED);
+        colorValue = text("", 12, Color.WHITE);
         colorValue.setPadding(dp(8), 0, 0, 0);
         colorChip.addView(colorValue, new LinearLayout.LayoutParams(-2, -2));
         colorRow.setMinimumHeight(dp(36));
@@ -340,6 +340,22 @@ final class CustomOverlayEditor {
         return card;
     }
 
+    private LinearLayout canvasPanel(String title) {
+        LinearLayout card = column();
+        card.setPadding(dp(12), dp(9), dp(12), dp(6));
+        card.setBackground(surface(0xff141e27, 0xff303c46, 12));
+        TextView heading = activity.text(title, 12, true, MUTED);
+        heading.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
+        titleParams.bottomMargin = dp(6);
+        card.addView(heading, titleParams);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(5);
+        params.bottomMargin = dp(5);
+        canvasTab.addView(card, params);
+        return card;
+    }
+
     private TextView segment(String title) {
         TextView tab = activity.text(title, 13, true, Color.WHITE);
         tab.setGravity(Gravity.CENTER);
@@ -376,21 +392,52 @@ final class CustomOverlayEditor {
     private void styleFormat(CheckBox box) {
         box.setBackground(ripple(box.isChecked() ? activity.getAppAccentColor() : 0xff17212c,
                 box.isChecked() ? 0 : 0xff465464, 9));
-        box.setTextColor(box.isChecked() ? 0xff10151e : MUTED);
+        box.setTextColor(Color.WHITE);
     }
 
     private void guide(LinearLayout card, String title, boolean checked, java.util.function.Consumer<Boolean> change) {
+        // Native checked-state and accessibility, with a compact ONYX track/thumb
+        // rather than the platform-dependent Material switch appearance.
         android.widget.Switch toggle = new android.widget.Switch(activity);
         toggle.setText(title);
-        toggle.setTextSize(13);
+        toggle.setTextSize(12);
         toggle.setTextColor(Color.WHITE);
-        toggle.setMinHeight(dp(46));
-        toggle.setThumbTintList(new ColorStateList(
-                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
-                new int[]{activity.getAppAccentColor(), MUTED}));
+        toggle.setIncludeFontPadding(false);
+        toggle.setPadding(0, 0, 0, 0);
+        toggle.setMinHeight(0);
+        toggle.setMinimumHeight(0);
+        toggle.setGravity(Gravity.CENTER_VERTICAL);
+        toggle.setShowText(false);
+        toggle.setSplitTrack(false);
+        toggle.setSwitchMinWidth(dp(42));
+        toggle.setSwitchPadding(dp(8));
+        int accent = activity.getAppAccentColor();
+
+        GradientDrawable onTrack = surface(accent, 0, 12);
+        onTrack.setSize(dp(42), dp(24));
+        GradientDrawable offTrack = surface(0xff27323d, 0xff586676, 12);
+        offTrack.setSize(dp(42), dp(24));
+        android.graphics.drawable.StateListDrawable tracks = new android.graphics.drawable.StateListDrawable();
+        tracks.addState(new int[]{android.R.attr.state_checked}, onTrack);
+        tracks.addState(new int[]{}, offTrack);
+
+        GradientDrawable onThumb = surface(0xff17212c, 0, 12);
+        onThumb.setShape(GradientDrawable.OVAL);
+        onThumb.setSize(dp(16), dp(16));
+        GradientDrawable offThumb = surface(0xff778493, 0, 12);
+        offThumb.setShape(GradientDrawable.OVAL);
+        offThumb.setSize(dp(16), dp(16));
+        android.graphics.drawable.StateListDrawable thumbs = new android.graphics.drawable.StateListDrawable();
+        thumbs.addState(new int[]{android.R.attr.state_checked},
+                new android.graphics.drawable.InsetDrawable(onThumb, dp(3)));
+        thumbs.addState(new int[]{}, new android.graphics.drawable.InsetDrawable(offThumb, dp(3)));
+        toggle.setThumbTintList(null);
+        toggle.setTrackTintList(null);
+        toggle.setThumbDrawable(thumbs);
+        toggle.setTrackDrawable(tracks);
         toggle.setChecked(checked);
         toggle.setOnCheckedChangeListener((button, value) -> change.accept(value));
-        add(card, toggle);
+        card.addView(toggle, new LinearLayout.LayoutParams(-1, dp(34)));
     }
 
     private CustomOverlayLayout.Element current() { return draft.elements[selected]; }
@@ -644,31 +691,44 @@ final class CustomOverlayEditor {
 
     private TextView dimension(LinearLayout parent, String title, boolean horizontal) {
         LinearLayout controls = row();
-        controls.addView(text(title, 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView dimensionLabel = text(title, 12, Color.WHITE);
+        dimensionLabel.setIncludeFontPadding(false);
+        controls.addView(dimensionLabel, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout step = row();
-        step.setBackground(surface(0xff17212c, 0xff465464, 9));
+        step.setBackground(surface(0xff141e27, 0xff37434f, 8));
         Button minus = subtleAction("−"), plus = subtleAction("+");
         for (Button button : new Button[]{minus, plus}) {
-            button.setBackground(ripple(0xff17212c, 0, 6));
-            button.setTextSize(16);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),
+                    null, surface(Color.WHITE, 0, 6)));
+            button.setTextColor(0xffa7b2be);
+            button.setTextSize(15);
+            button.setTypeface(android.graphics.Typeface.DEFAULT);
+            button.setMinHeight(0);
+            button.setMinimumHeight(0);
+            button.setPadding(0, 0, 0, 0);
+            button.setIncludeFontPadding(false);
+            button.setGravity(Gravity.CENTER);
+            button.setStateListAnimator(null);
         }
         minus.setContentDescription("Decrease " + title);
         plus.setContentDescription("Increase " + title);
-        TextView value = text("", 13, Color.WHITE);
+        TextView value = text("", 12, Color.WHITE);
         value.setGravity(Gravity.CENTER);
-        step.addView(minus, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        step.addView(value, new LinearLayout.LayoutParams(dp(42), -2));
-        step.addView(plus, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        controls.addView(step, new LinearLayout.LayoutParams(-2, -2));
-        add(parent, controls);
+        value.setIncludeFontPadding(false);
+        step.addView(minus, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        step.addView(value, new LinearLayout.LayoutParams(dp(38), -2));
+        step.addView(plus, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        controls.addView(step, new LinearLayout.LayoutParams(-2, dp(28)));
+        parent.addView(controls, new LinearLayout.LayoutParams(-1, dp(28)));
         android.widget.SeekBar slider = new android.widget.SeekBar(activity);
         slider.setMin(CustomOverlayLayout.MIN_SIDE);
         slider.setMax(CustomOverlayLayout.MAX_SIDE);
-        slider.setProgressTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
-        slider.setThumbTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        styleCanvasSlider(slider);
         slider.setContentDescription("Canvas " + title);
         if (horizontal) widthSlider = slider; else heightSlider = slider;
-        parent.addView(slider, new LinearLayout.LayoutParams(-1, dp(38)));
+        LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(-1, dp(30));
+        sliderParams.bottomMargin = dp(horizontal ? 6 : 0);
+        parent.addView(slider, sliderParams);
         IntConsumer resize = amount -> {
             if (horizontal) draft.resize(amount, draft.height);
             else draft.resize(draft.width, amount);
@@ -689,6 +749,33 @@ final class CustomOverlayEditor {
             @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { original = null; }
         });
         return value;
+    }
+
+    private void styleCanvasSlider(android.widget.SeekBar slider) {
+        int accent = activity.getAppAccentColor();
+        GradientDrawable inactive = surface(0xff35414c, 0, 2);
+        GradientDrawable active = surface(accent, 0, 2);
+        android.graphics.drawable.ClipDrawable fill = new android.graphics.drawable.ClipDrawable(
+                active, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable track = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{inactive, fill});
+        track.setId(0, android.R.id.background);
+        track.setId(1, android.R.id.progress);
+        for (int i = 0; i < 2; i++) {
+            track.setLayerHeight(i, dp(4));
+            track.setLayerGravity(i, Gravity.FILL_HORIZONTAL | Gravity.CENTER_VERTICAL);
+        }
+        GradientDrawable thumb = surface(accent, 0, 8);
+        thumb.setShape(GradientDrawable.OVAL);
+        thumb.setSize(dp(14), dp(14));
+        slider.setProgressTintList(null);
+        slider.setProgressBackgroundTintList(null);
+        slider.setThumbTintList(null);
+        slider.setProgressDrawable(track);
+        slider.setThumb(thumb);
+        slider.setThumbOffset(dp(7));
+        slider.setPadding(dp(5), 0, dp(5), 0);
+        slider.setSplitTrack(false);
     }
 
     /** A normal click is one step; a hold repeats until the touch ends or the view detaches. */
