@@ -13,6 +13,43 @@ import java.io.InputStream;
 final class OverlayIconImporter {
     private static final int MAX_SIDE = 96;
     static final int BACKGROUND_SIDE = 768;
+    static final String BUILTIN_BACKGROUND = "onyx:background";
+    private static java.lang.ref.WeakReference<Bitmap> builtInBitmap = new java.lang.ref.WeakReference<>(null);
+    private static String legacyBackgroundData;
+
+    /** Bundled art is trusted and is not subject to user-import downsampling. */
+    static synchronized Bitmap decodeBackground(android.content.Context context, String data) {
+        if (BUILTIN_BACKGROUND.equals(data) || isLegacyBackground(context, data)) {
+            Bitmap cached = builtInBitmap.get();
+            if (cached != null && !cached.isRecycled()) return cached;
+            // The HD asset can be replaced independently, without touching saved layouts.
+            Bitmap bitmap = readAsset(context, "onyx_overlay_background_hd.webp");
+            if (bitmap == null) bitmap = readAsset(context, "onyx_overlay_background.webp");
+            if (bitmap != null) builtInBitmap = new java.lang.ref.WeakReference<>(bitmap);
+            return bitmap;
+        }
+        return decodeBackground(data);
+    }
+
+    private static boolean isLegacyBackground(android.content.Context context, String data) {
+        if (data == null || data.length() != 4776) return false;
+        if (legacyBackgroundData == null) {
+            try (InputStream input = context.getAssets().open("onyx_overlay_background.webp");
+                 ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[4096];
+                int count;
+                while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
+                legacyBackgroundData = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+            } catch (IOException ignored) { legacyBackgroundData = ""; }
+        }
+        return data.equals(legacyBackgroundData);
+    }
+
+    private static Bitmap readAsset(android.content.Context context, String name) {
+        try (InputStream input = context.getAssets().open(name)) {
+            return BitmapFactory.decodeStream(input);
+        } catch (IOException ignored) { return null; }
+    }
     private OverlayIconImporter() {}
 
     static String read(ContentResolver resolver, Uri uri) throws IOException {

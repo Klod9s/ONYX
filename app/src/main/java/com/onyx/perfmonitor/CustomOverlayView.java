@@ -202,7 +202,7 @@ final class CustomOverlayView extends View {
                 ? model.elements[CustomOverlayLayout.BACKGROUND].imageData : "";
         if (!java.util.Objects.equals(backgroundData, image)) {
             backgroundData = image;
-            backgroundBitmap = OverlayIconImporter.decodeBackground(image);
+            backgroundBitmap = OverlayIconImporter.decodeBackground(getContext(), image);
         }
         updateBackgroundGeometry();
         for (int i = 0; i < imported.length; i++) {

@@ -77,6 +77,9 @@ final class OverlayStylePickerBuilder {
         }));
         activity.add(card, row, 0, 8);
         if (global) {
+            OverlayFontPicker.add(activity, card,
+                    activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT),
+                    value -> activity.getPrefs().edit().putString(OverlayProfileStore.FONT, value).apply());
             activity.appAccentRefreshers.add(refresh);
             TextView editor = activity.text("Open Overlay Builder", 13, true, activity.getAppAccentColor());
             editor.setGravity(Gravity.CENTER);

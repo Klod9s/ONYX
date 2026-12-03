@@ -500,22 +500,13 @@ final class CustomOverlayEditor {
     }
 
     private void useOnyxBackground() {
-        try (java.io.InputStream in = activity.getAssets().open("onyx_overlay_background.webp");
-             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            int count;
-            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-            history.end();
-            if (!draft.importBackground(android.util.Base64.encodeToString(
-                    out.toByteArray(), android.util.Base64.NO_WRAP))) return;
-            draft.elements[CustomOverlayLayout.BACKGROUND].imageFit = CustomOverlayLayout.IMAGE_FIT;
-            selected = CustomOverlayLayout.BACKGROUND;
-            moveBackground = false;
-            showTab(true);
-            syncControls();
-        } catch (java.io.IOException error) {
-            Toast.makeText(activity, "Could not load ONYX background", Toast.LENGTH_SHORT).show();
-        }
+        history.end();
+        if (!draft.importBackground(OverlayIconImporter.BUILTIN_BACKGROUND)) return;
+        draft.elements[CustomOverlayLayout.BACKGROUND].imageFit = CustomOverlayLayout.IMAGE_FIT;
+        selected = CustomOverlayLayout.BACKGROUND;
+        moveBackground = false;
+        showTab(true);
+        syncControls();
     }
 
     private void importBackground() {
