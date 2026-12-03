@@ -24,9 +24,14 @@ final class CustomOverlayStore {
         String raw = prefs.getString(PREFIX + slot, "");
         if (CACHE[slot] != null && raw.equals(RAW[slot])) return CACHE[slot];
         CustomOverlayLayout l = new CustomOverlayLayout(slot);
+        applyInitialAppearance(prefs, l);
+        boolean migrate = false;
         if (!raw.isEmpty()) {
             try {
                 JSONObject j = new JSONObject(raw);
+                migrate = !j.has("accentColor");
+                l.accentColor = j.optInt("accentColor", l.accentColor);
+                l.textColor = j.optInt("textColor", l.textColor);
                 l.name = CustomOverlayLayout.clean(j.optString("name", l.name), 40).trim();
                 if (l.name.isEmpty()) l.name = "Layout " + (slot + 1);
                 l.resize(j.optInt("width", l.width), j.optInt("height", l.height));
@@ -63,9 +68,16 @@ final class CustomOverlayStore {
                     }
                     l.constrain(e);
                 }
+                l.resize(l.width, l.height);
             } catch (Exception ignored) {
                 l = new CustomOverlayLayout(slot);
+                applyInitialAppearance(prefs, l);
+                migrate = false;
             }
+        }
+        if (migrate) {
+            save(prefs, style, l);
+            raw = prefs.getString(PREFIX + slot, "");
         }
         RAW[slot] = raw;
         CACHE[slot] = l;
@@ -82,6 +94,7 @@ final class CustomOverlayStore {
         try {
             JSONObject j = new JSONObject();
             j.put("name", l.name); j.put("width", l.width); j.put("height", l.height);
+            j.put("accentColor", l.accentColor); j.put("textColor", l.textColor);
             JSONArray array = new JSONArray();
             for (CustomOverlayLayout.Element e : l.elements) {
                 JSONObject o = new JSONObject();
@@ -103,6 +116,21 @@ final class CustomOverlayStore {
         } catch (org.json.JSONException ex) {
             throw new IllegalArgumentException(ex);
         }
+    }
+
+    static void applyInitialAppearance(SharedPreferences prefs, CustomOverlayLayout layout) {
+        layout.initAppearance(prefs.getInt("overlay_accent_color", 0xff45a8f5),
+                prefs.getInt("overlay_text_color", 0xffffffff),
+                prefs.getInt("overlay_background_color", 0xff141920),
+                prefs.getInt("overlay_opacity", 85));
+    }
+
+    static synchronized void delete(android.content.Context context, SharedPreferences prefs, int style) {
+        if (!isSaved(prefs, style)) return;
+        OverlayProfileStore.replaceLayoutReferences(context, style);
+        SharedPreferences.Editor edit = prefs.edit();
+        if (prefs.getInt("overlay_style", 0) == style) edit.putInt("overlay_style", 0);
+        edit.remove(PREFIX + (style - CustomOverlayLayout.FIRST_STYLE)).apply();
     }
 
     static boolean isSaved(SharedPreferences prefs, int style) {

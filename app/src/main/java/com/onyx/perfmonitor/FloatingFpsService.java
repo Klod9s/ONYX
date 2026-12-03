@@ -278,6 +278,17 @@ public class FloatingFpsService extends Service {
     private boolean prefRefreshPending = false;
 
     private int graphTick = 0;
+    private boolean graphEnabled;
+
+    private boolean updateGraphEnabled(boolean enabled, boolean addPoint) {
+        if (graphEnabled == enabled) return addPoint && enabled;
+        graphEnabled = enabled;
+        frameHistory.clear();
+        graphTick = 0;
+        if (frameTimeGraph != null) frameTimeGraph.invalidate();
+        if (customOverlayView != null) customOverlayView.invalidate();
+        return false;
+    }
 
     // Instant refresh when a setting changes (no graph point added)
     private final Runnable prefRefresh = () -> {
@@ -305,6 +316,7 @@ public class FloatingFpsService extends Service {
             addToGraph = false;
         }
         if (overlayRoot != null && effectiveOverlay.hidden) {
+            updateGraphEnabled(false, false);
             if (overlayRoot.getVisibility() != View.GONE) {
                 overlayRoot.setVisibility(View.GONE);
             }
@@ -312,7 +324,8 @@ public class FloatingFpsService extends Service {
         }
         CustomOverlayLayout custom = effectiveOverlay.customLayout();
         if (custom != null) {
-            refreshCustomOverlay(custom, readings, addToGraph);
+            refreshCustomOverlay(custom, readings,
+                    updateGraphEnabled(custom.elements[CustomOverlayLayout.GRAPH].enabled, addToGraph));
             return;
         }
         String fps = readings[0];
@@ -336,6 +349,7 @@ public class FloatingFpsService extends Service {
                 effectiveOverlay.getBoolean("show_temperature", true);
         boolean showGraph =
                 effectiveOverlay.getBoolean("show_frame_time_graph", true);
+        addToGraph = updateGraphEnabled(showGraph, addToGraph);
         boolean showCpu = effectiveOverlay.getBoolean("show_cpu", true)
                 && overlayMetricAvailable(HardwarePathProfile.CPU_USAGE);
         boolean showCpuFreq = effectiveOverlay.getBoolean("show_cpu_freq", true)
@@ -657,17 +671,15 @@ public class FloatingFpsService extends Service {
         overlay.setMinimumWidth(0);
         overlay.setMinimumHeight(0);
         frameTimeGraph = null;
-        overlayAccentColor = effectiveOverlay.getInt("overlay_accent_color", 0xff45a8f5);
-        overlayTextColor = effectiveOverlay.getInt("overlay_text_color", Color.WHITE);
-        overlayBackgroundColor = effectiveOverlay.getInt("overlay_background_color", 0xff141920);
-        currentOpacity = effectiveOverlay.getInt("overlay_opacity", 85);
+        overlayAccentColor = layout.accentColor;
+        overlayTextColor = layout.textColor;
+        overlayBackgroundColor = layout.backgroundColor();
+        currentOpacity = -1;
         customOverlayView = new CustomOverlayView(this);
         customOverlayView.configure(layout, overlayAccentColor, overlayTextColor, overlayBackgroundColor);
-        overlay.addView(customOverlayView, new LinearLayout.LayoutParams(
-                dp(layout.width), dp(layout.height)));
-        overlayBackground = background(Color.argb(
-                (int) (255 * currentOpacity / 100f), Color.red(overlayBackgroundColor),
-                Color.green(overlayBackgroundColor), Color.blue(overlayBackgroundColor)));
+        overlay.addView(customOverlayView, new LinearLayout.LayoutParams(dp(layout.width), dp(layout.height)));
+        overlayBackground = background(overlayBackgroundColor);
+        overlayBackground.setCornerRadius(dp(layout.backgroundRadius()));
         overlay.setBackground(overlayBackground);
         // GradientDrawable must not impose internal padding.
         overlay.setPadding(0, 0, 0, 0);
@@ -675,37 +687,22 @@ public class FloatingFpsService extends Service {
 
     private void refreshCustomOverlay(CustomOverlayLayout layout, String[] readings, boolean addToGraph) {
         int style = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
-        int accent = effectiveOverlay.getInt("overlay_accent_color", 0xff45a8f5);
-        int text = effectiveOverlay.getInt("overlay_text_color", Color.WHITE);
-        int bg = effectiveOverlay.getInt("overlay_background_color", 0xff141920);
-        int opacity = effectiveOverlay.getInt("overlay_opacity", 85);
         int scale = effectiveOverlay.getInt("overlay_scale", 100);
         boolean rebuild = customOverlayView == null || layout != currentCustomLayout || style != currentStyle;
         if (rebuild) {
             buildCustomLayout(layout);
             applyScale(scale);
-        } else {
-            if (scale != currentScale
-                    || scaleScreenWidth != getResources().getDisplayMetrics().widthPixels
-                    || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels) applyScale(scale);
-            if (accent != overlayAccentColor || text != overlayTextColor || bg != overlayBackgroundColor) {
-                overlayAccentColor = accent;
-                overlayTextColor = text;
-                overlayBackgroundColor = bg;
-                customOverlayView.configure(layout, accent, text, bg);
-                currentOpacity = -1;
-            }
-        }
-        if (opacity != currentOpacity) {
-            overlayBackground.setColor(Color.argb((int) (255 * opacity / 100f),
-                    Color.red(bg), Color.green(bg), Color.blue(bg)));
-            currentOpacity = opacity;
+        } else if (scale != currentScale
+                || scaleScreenWidth != getResources().getDisplayMetrics().widthPixels
+                || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels) {
+            applyScale(scale);
         }
         boolean activeRecording = sessionPrefs.getBoolean("recording", false);
         if (activeRecording != recording || rebuild) {
             recording = activeRecording;
             overlayBackground.setStroke(dp(1), recording ? Color.rgb(128, 0, 32)
-                    : Color.argb(100, 255, 255, 255));
+                    : layout.elements[CustomOverlayLayout.BACKGROUND].enabled
+                    ? Color.argb(100, 255, 255, 255) : Color.TRANSPARENT);
         }
         if (addToGraph && layout.elements[CustomOverlayLayout.GRAPH].enabled) {
             float ms = parseReading(readings[2]);
@@ -1606,7 +1603,7 @@ public class FloatingFpsService extends Service {
         }
 
         void addFrameTime(float frameTime, float fps, boolean recording) {
-            if (frameTime >= 0) {
+            if (Float.isFinite(frameTime) && frameTime > 0) {
                 frameHistory.add(frameTime);
                 if (frameHistory.size() > 60) {
                     frameHistory.remove(0);

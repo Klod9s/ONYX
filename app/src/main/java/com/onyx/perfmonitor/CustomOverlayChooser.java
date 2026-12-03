@@ -42,7 +42,11 @@ final class CustomOverlayChooser {
         addLayout.setAlpha(available ? 1f : .45f);
         addLayout.setOnClickListener(view -> {
             int slot = CustomOverlayStore.firstFreeStyle(activity.getPrefs());
-            if (slot >= 0) open(slot, new CustomOverlayLayout(slot - CustomOverlayLayout.FIRST_STYLE));
+            if (slot >= 0) {
+                CustomOverlayLayout model = new CustomOverlayLayout(slot - CustomOverlayLayout.FIRST_STYLE);
+                CustomOverlayStore.applyInitialAppearance(activity.getPrefs(), model);
+                open(slot, model);
+            }
         });
         list.addView(header);
         if (layouts.isEmpty()) {
@@ -84,10 +88,12 @@ final class CustomOverlayChooser {
         }
         android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        return CustomOverlayPresets.create(style, mask, (value, size) -> {
+        CustomOverlayLayout model = CustomOverlayPresets.create(style, mask, (value, size) -> {
             paint.setTextSize(size);
             return (int) Math.ceil(paint.measureText(value));
         });
+        CustomOverlayStore.applyInitialAppearance(activity.getPrefs(), model);
+        return model;
     }
 
     private void addCard(LinearLayout list, int style) {
@@ -113,13 +119,17 @@ final class CustomOverlayChooser {
             lp.leftMargin = dp(5);
             line.addView(edit, lp);
             edit.setOnClickListener(view -> open(style, null));
+            TextView delete = action("×", 0xffed8888);
+            delete.setContentDescription("Delete " + model.name);
+            LinearLayout.LayoutParams deleteLp = new LinearLayout.LayoutParams(dp(32), dp(36));
+            deleteLp.leftMargin = dp(5);
+            line.addView(delete, deleteLp);
+            delete.setOnClickListener(view -> confirmDelete(style, model.name));
         }
         card.addView(line);
         CustomOverlayView preview = new CustomOverlayView(activity);
         preview.setBackground(surface(0xff0d121a, 0, 8));
-        preview.configure(model, activity.getPrefs().getInt("overlay_accent_color", 0xff45a8f5),
-                activity.getPrefs().getInt("overlay_text_color", Color.WHITE),
-                activity.getPrefs().getInt("overlay_background_color", 0xff141920));
+        preview.configure(model, model.accentColor, model.textColor, model.backgroundColor());
         preview.edit(false, false, -1, null);
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(-1, dp(65));
         previewLp.topMargin = dp(6);
@@ -128,6 +138,19 @@ final class CustomOverlayChooser {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(6); lp.bottomMargin = dp(6);
         list.addView(card, lp);
+    }
+
+    private void confirmDelete(int style, String name) {
+        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+                .setTitle("Delete " + name + "?")
+                .setMessage("Any global or per-app assignment using this layout will switch to Classic. Other settings are preserved.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (d, w) -> {
+                    CustomOverlayStore.delete(activity, activity.getPrefs(), style);
+                    if (saved != null) saved.run();
+                    dialog.dismiss();
+                    show();
+                }), true);
     }
 
     private void duplicate(int sourceStyle, CustomOverlayLayout source) {

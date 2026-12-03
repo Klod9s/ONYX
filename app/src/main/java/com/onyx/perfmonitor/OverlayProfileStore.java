@@ -189,6 +189,22 @@ final class OverlayProfileStore {
         CACHE.remove(pkg);
     }
 
+    /** Preserve all other per-app fields when a custom layout is deleted. */
+    static synchronized void replaceLayoutReferences(Context context, int style) {
+        SharedPreferences p = prefs(context);
+        SharedPreferences.Editor edit = p.edit();
+        for (String pkg : packages(context)) {
+            try {
+                JSONObject json = new JSONObject(p.getString(pkg, "{}"));
+                if (json.optInt("overlay_style", -1) != style) continue;
+                json.put("overlay_style", 0);
+                edit.putString(pkg, json.toString());
+                CACHE.remove(pkg);
+            } catch (org.json.JSONException ignored) {}
+        }
+        edit.apply();
+    }
+
     static synchronized void remove(Context context, String pkg) {
         SharedPreferences p = prefs(context);
         if (!validPackage(pkg) || !p.contains(pkg)) return;

@@ -174,7 +174,10 @@ final class CustomOverlayView extends View {
         c.scale(drawScale, drawScale);
         c.clipRect(0, 0, layout.width, layout.height);
         if (editor) {
-            c.drawColor(bg);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(layout.backgroundColor());
+            float radius = layout.backgroundRadius();
+            c.drawRoundRect(0, 0, layout.width, layout.height, radius, radius, paint);
             if (grid) {
                 paint.setColor(0x22ffffff); paint.setStrokeWidth(0.5f);
                 for (int x = 0; x < layout.width; x += 5) c.drawLine(x, 0, x, layout.height, paint);
@@ -185,7 +188,7 @@ final class CustomOverlayView extends View {
             int i = order == 0 ? CustomOverlayLayout.GRAPH
                     : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
             CustomOverlayLayout.Element e = layout.elements[i];
-            if (!e.enabled) continue;
+            if (!e.enabled || i == CustomOverlayLayout.BACKGROUND) continue;
             c.save();
             // Transform the whole element, including glyphs, icons, graph stroke and bounds.
             c.translate(e.x, e.y);
@@ -249,7 +252,16 @@ final class CustomOverlayView extends View {
                             : e.align == 2 ? Paint.Align.RIGHT : Paint.Align.LEFT);
                     float x = e.x + (e.align == 1 ? e.width / 2f : e.align == 2 ? e.width : 0);
                     float y = e.y + (e.height - paint.descent() - paint.ascent()) / 2f;
-                    c.drawText(e.prefix.isEmpty() ? value : e.prefix + value, x, y, paint);
+                    String display = e.prefix.isEmpty() ? value : e.prefix + value;
+                    float measured = paint.measureText(display);
+                    float fontHeight = paint.descent() - paint.ascent();
+                    float fit = Math.min(1f, Math.min(e.width / Math.max(1f, measured + 1f),
+                            e.height / Math.max(1f, fontHeight)));
+                    if (fit < 1f) {
+                        paint.setTextSize(e.size * fit);
+                        y = e.y + (e.height - paint.descent() - paint.ascent()) / 2f;
+                    }
+                    c.drawText(display, x, y, paint);
                 }
             }
             c.restore();
@@ -275,7 +287,7 @@ final class CustomOverlayView extends View {
 
     private void drawThermalIcon(Canvas c, CustomOverlayLayout.Element e) {
         // Same battery/flame resources and warning thresholds as Classic/Strip.
-        int level = editor && listener != null ? 1 : thermalLevel;
+        int level = thermalLevel;
         boolean warning = level > 0;
         android.graphics.drawable.Drawable drawable = warning ? thermalFlame : thermalBattery;
         if (drawable == null) return;
@@ -351,13 +363,19 @@ final class CustomOverlayView extends View {
                 dragging = false;
                 if (!panning) {
                     int hit = -1;
-                    if (selection >= 0 && contains(layout.elements[selection], x, y)) hit = selection;
+                    if (selection >= 0 && selection != CustomOverlayLayout.BACKGROUND
+                            && contains(layout.elements[selection], x, y)) hit = selection;
                     else for (int order = layout.elements.length - 1; order >= 0; order--) {
                         int i = order == 0 ? CustomOverlayLayout.GRAPH
                                 : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
-                        if (contains(layout.elements[i], x, y)) { hit = i; break; }
+                        if (i != CustomOverlayLayout.BACKGROUND
+                                && contains(layout.elements[i], x, y)) { hit = i; break; }
                     }
                     if (hit < 0) {
+                        if (previewZoom <= 1f && contains(layout.elements[CustomOverlayLayout.BACKGROUND], x, y)) {
+                            listener.changed(CustomOverlayLayout.BACKGROUND);
+                            return true;
+                        }
                         if (previewZoom <= 1f) return false;
                         panning = true; // Empty preview space can always be used to pan.
                     } else {

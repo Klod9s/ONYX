@@ -25,7 +25,11 @@ final class CustomOverlayEditor {
     private final MainActivity activity;
     private final int style;
     private final Runnable saved;
-    private CustomOverlayLayout draft;
+    private CustomOverlayLayout draft, initialDraft;
+    private boolean creating;
+    private LinearLayout backgroundControls, positionControls;
+    private android.widget.SeekBar backgroundOpacity, backgroundRadius;
+    private TextView backgroundOpacityValue, backgroundRadiusValue;
     private CustomOverlayHistory history;
     private Button undoButton, redoButton, zoomOut, zoomIn, fitButton, panButton;
     private float previewZoom = 1f;
@@ -61,6 +65,8 @@ final class CustomOverlayEditor {
     static void open(MainActivity activity, int style, CustomOverlayLayout source, Runnable saved) {
         CustomOverlayEditor editor = new CustomOverlayEditor(activity, style, saved);
         if (source != null) editor.draft = source.copy();
+        editor.creating = !CustomOverlayStore.isSaved(activity.getPrefs(), style) || source != null;
+        editor.initialDraft = editor.draft.copy();
         editor.show();
     }
 
@@ -81,7 +87,13 @@ final class CustomOverlayEditor {
         Button close = subtleAction("×");
         close.setContentDescription("Close editor");
         header.addView(close, new LinearLayout.LayoutParams(dp(40), dp(44)));
-        close.setOnClickListener(view -> dialog.dismiss());
+        close.setOnClickListener(view -> requestClose(dialog));
+        dialog.setCancelable(false);
+        dialog.setOnKeyListener((d, key, event) -> {
+            if (key != android.view.KeyEvent.KEYCODE_BACK) return false;
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP) requestClose(dialog);
+            return true;
+        });
         LinearLayout heading = column();
         heading.setPadding(dp(8), 0, dp(4), 0);
         heading.addView(activity.text("Overlay Builder", 19, true, Color.WHITE));
@@ -202,6 +214,7 @@ final class CustomOverlayEditor {
         });
         elementControls = column();
         LinearLayout positionCard = panel(elementControls, "Position");
+        positionControls = positionCard;
         LinearLayout nudge = row();
         arrow(nudge, "↑", 0, -1); arrow(nudge, "↓", 0, 1);
         arrow(nudge, "←", -1, 0); arrow(nudge, "→", 1, 0);
@@ -258,6 +271,12 @@ final class CustomOverlayEditor {
         add(appearanceCard, colorRow);
         thermalNote = text("Warning colors are automatic: orange for light and red for moderate or higher.", 11, MUTED);
         add(appearanceCard, thermalNote);
+        backgroundControls = column();
+        backgroundOpacityValue = text("", 12, Color.WHITE);
+        backgroundRadiusValue = text("", 12, Color.WHITE);
+        backgroundOpacity = backgroundSlider(backgroundControls, "Opacity", 100, true, backgroundOpacityValue);
+        backgroundRadius = backgroundSlider(backgroundControls, "Corner radius", 32, false, backgroundRadiusValue);
+        add(appearanceCard, backgroundControls);
 
         textControls = column();
         font = row();
@@ -330,6 +349,7 @@ final class CustomOverlayEditor {
                     history.end();
                     String oldName = draft.name;
                     draft = new CustomOverlayLayout(style - CustomOverlayLayout.FIRST_STYLE);
+                    draft.initAppearance(initialDraft.accentColor, initialDraft.textColor, 0xff141920, 85);
                     draft.name = oldName;
                     selectFirstEnabled();
                     syncControls();
@@ -343,6 +363,44 @@ final class CustomOverlayEditor {
             if (saved != null) saved.run();
             dialog.dismiss();
         });
+    }
+
+    private void requestClose(AlertDialog dialog) {
+        if (!creating && initialDraft.sameContent(draft)) {
+            dialog.dismiss();
+            return;
+        }
+        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+                .setTitle("Discard layout changes?")
+                .setMessage("Changes to this layout have not been saved.")
+                .setNegativeButton("Keep editing", null)
+                .setPositiveButton("Discard", (d, w) -> dialog.dismiss()), true);
+    }
+
+    private android.widget.SeekBar backgroundSlider(LinearLayout parent, String title, int max,
+                                                     boolean opacity, TextView value) {
+        LinearLayout header = row();
+        header.addView(text(title, 12, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(value);
+        add(parent, header);
+        android.widget.SeekBar bar = new android.widget.SeekBar(activity);
+        bar.setMax(max);
+        styleCanvasSlider(bar);
+        bar.setContentDescription(title);
+        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(32)));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int progress, boolean fromUser) {
+                if (updating || !fromUser || selected != CustomOverlayLayout.BACKGROUND) return;
+                if (opacity) current().opacity = Math.round(progress * 255f / 100f);
+                else current().size = progress;
+                value.setText(opacity ? progress + "%" : progress + " dp");
+                refreshColor();
+                redraw();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { history.begin(seek); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { history.end(seek); }
+        });
+        return bar;
     }
 
     private void rename() {
@@ -606,8 +664,7 @@ final class CustomOverlayEditor {
     }
 
     private int elementColor() {
-        return current().color(activity.getPrefs().getInt("overlay_accent_color", 0xff45a8f5),
-                activity.getPrefs().getInt("overlay_text_color", Color.WHITE));
+        return current().color(draft.accentColor, draft.textColor);
     }
 
     private void refreshColor() {
@@ -625,20 +682,22 @@ final class CustomOverlayEditor {
         if (!current().enabled) return;
         CustomOverlayLayout.Element target = current();
         boolean imported = CustomOverlayLayout.isImportedIcon(selected);
-        String[] options = imported ? new String[]{"Custom color", "Original image colors"}
-                : new String[]{"Custom color", "Overlay text color", "Overlay accent color"};
+        boolean background = selected == CustomOverlayLayout.BACKGROUND;
+        String[] options = background ? new String[]{"Custom color", "Default background color"}
+                : imported ? new String[]{"Custom color", "Original image colors"}
+                : new String[]{"Custom color", "Layout text color", "Layout accent color"};
         new DialogStyleManager(activity).show(activity.darkDialogBuilder()
                 .setTitle("Element color").setItems(options, (d, which) -> {
                     if (which == 0) {
                         activity.showCustomColorPicker("Element color", elementColor(), color -> {
                             history.end();
-                            target.customColor = color;
+                            target.customColor = background ? color | 0xff000000 : color;
                             syncControls();
                         });
                     } else {
                         history.end();
-                        target.customColor = null;
-                        target.accent = !imported && which == 2;
+                        target.customColor = background ? Integer.valueOf(0xff141920) : null;
+                        target.accent = !imported && !background && which == 2;
                         syncControls();
                     }
                 }).setNegativeButton("Cancel", null), false);
@@ -680,6 +739,16 @@ final class CustomOverlayEditor {
         heightSlider.setProgress(draft.height);
         CustomOverlayLayout.Element e = current();
         boolean visible = e.enabled;
+        boolean background = selected == CustomOverlayLayout.BACKGROUND;
+        positionControls.setVisibility(background ? View.GONE : View.VISIBLE);
+        backgroundControls.setVisibility(background ? View.VISIBLE : View.GONE);
+        if (background) {
+            int percent = Math.round(e.opacity * 100f / 255f);
+            backgroundOpacity.setProgress(percent);
+            backgroundOpacityValue.setText(percent + "%");
+            backgroundRadius.setProgress(e.size);
+            backgroundRadiusValue.setText(e.size + " dp");
+        }
         elementPicker.setText(visible ? draft.elementName(selected) : "No elements");
         elementPicker.setEnabled(visible);
         remove.setEnabled(visible);
@@ -705,7 +774,7 @@ final class CustomOverlayEditor {
         label.setVisibility(isLabel && !isIcon ? View.VISIBLE : View.GONE);
         font.setVisibility(isIcon ? View.GONE : View.VISIBLE);
         thermalNote.setVisibility(selected == CustomOverlayLayout.THERMAL_ICON ? View.VISIBLE : View.GONE);
-        textControls.setVisibility(selected == CustomOverlayLayout.GRAPH
+        textControls.setVisibility(background || selected == CustomOverlayLayout.GRAPH
                 || CustomOverlayLayout.isDecoration(selected)
                 || CustomOverlayLayout.isImportedIcon(selected)
                 || selected == CustomOverlayLayout.THERMAL_ICON ? View.GONE : View.VISIBLE);
@@ -719,9 +788,7 @@ final class CustomOverlayEditor {
             history.record(draft, selected);
             refreshTools();
         }
-        preview.configure(draft, activity.getPrefs().getInt("overlay_accent_color", 0xff45a8f5),
-                activity.getPrefs().getInt("overlay_text_color", Color.WHITE),
-                activity.getPrefs().getInt("overlay_background_color", 0xff141920));
+        preview.configure(draft, draft.accentColor, draft.textColor, draft.backgroundColor());
         preview.edit(grid, snap, current().enabled ? selected : -1, new CustomOverlayView.EditorListener() {
             @Override public void beginDrag() { history.begin(dragGroup); }
             @Override public void endDrag() { history.end(dragGroup); }

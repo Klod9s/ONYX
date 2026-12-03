@@ -34,7 +34,10 @@ final class CustomOverlayHistory {
     }
 
     void record(CustomOverlayLayout next, int selected) {
-        if (current.layout.sameContent(next)) return;
+        if (current.layout.sameContent(next)) {
+            if (current.selected != selected) current = new State(next, selected);
+            return;
+        }
         if (group == null || group != lastGroup) push(undo, current);
         current = new State(next, selected);
         redo.clear();

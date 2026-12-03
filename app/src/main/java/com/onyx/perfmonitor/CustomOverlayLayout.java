@@ -5,7 +5,7 @@ final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
-            THERMAL_ICON = 30, DECOR_START = 31, COUNT = 43;
+            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, COUNT = 44;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MIN_SIDE = 24, MAX_SIDE = 600;
@@ -19,7 +19,7 @@ final class CustomOverlayLayout {
             "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5",
             "Thermal status (automatic)",
             "Separator", "Separator", "Separator", "Separator", "Separator", "Separator",
-            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator"};
+            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
@@ -30,6 +30,30 @@ final class CustomOverlayLayout {
 
     String name;
     int width = 180, height = 64;
+    int accentColor = 0xff45a8f5, textColor = 0xffffffff;
+
+    void initAppearance(int accent, int text, int background, int opacity) {
+        accentColor = accent; textColor = text;
+        Element e = elements[BACKGROUND];
+        e.enabled = true;
+        e.customColor = background | 0xff000000;
+        e.opacity = Math.round(clamp(opacity, 0, 100) * 255f / 100f);
+        e.size = 6;
+        fitBackground();
+    }
+
+    int backgroundColor() {
+        Element e = elements[BACKGROUND];
+        return e.enabled ? e.color(accentColor, textColor) : 0;
+    }
+
+    int backgroundRadius() { return elements[BACKGROUND].size; }
+
+    private void fitBackground() {
+        Element e = elements[BACKGROUND];
+        e.x = e.y = 0;
+        e.width = width; e.height = height; e.scalePercent = 100;
+    }
     final Element[] elements = new Element[COUNT];
 
     static final class Element {
@@ -62,13 +86,13 @@ final class CustomOverlayLayout {
 
     static boolean isLabel(int id) { return id >= LABEL_START && id < ICON_START; }
     static boolean isIcon(int id) { return id >= ICON_START && id < DECOR_START; }
-    static boolean isDecoration(int id) { return id >= DECOR_START && id < COUNT; }
+    static boolean isDecoration(int id) { return id >= DECOR_START && id < BACKGROUND; }
     static boolean isRedundantIcon(int id) {
         return id == ICON_START + CPU_FREQ || id == ICON_START + GPU_FREQ;
     }
 
     int freeDecorationSlot() {
-        for (int i = DECOR_START; i < COUNT; i++) if (!elements[i].enabled) return i;
+        for (int i = DECOR_START; i < BACKGROUND; i++) if (!elements[i].enabled) return i;
         return -1;
     }
 
@@ -173,6 +197,7 @@ final class CustomOverlayLayout {
     void addElement(int id) {
         Element e = elements[id];
         if (e.enabled) return;
+        if (id == BACKGROUND) { e.enabled = true; fitBackground(); return; }
         constrain(e);
         if (overlapsEnabled(e, id)) {
             int oldX = e.x, oldY = e.y;
@@ -191,7 +216,7 @@ final class CustomOverlayLayout {
     private boolean overlapsEnabled(Element e, int id) {
         for (int i = 0; i < COUNT; i++) {
             Element other = elements[i];
-            if (i != id && other.enabled && e.x < other.x + other.scaledWidth()
+            if (i != BACKGROUND && i != id && other.enabled && e.x < other.x + other.scaledWidth()
                     && other.x < e.x + e.scaledWidth() && e.y < other.y + other.scaledHeight()
                     && other.y < e.y + e.scaledHeight()) return true;
         }
@@ -220,6 +245,7 @@ final class CustomOverlayLayout {
         place(LABEL_START + CPU, 54, 19, 24, 18, 9, true, false);
         place(LABEL_START + GPU, 116, 19, 24, 18, 9, true, false);
         for (int i = 0; i < COUNT; i++) constrain(elements[i]);
+        initAppearance(accentColor, textColor, 0xff141920, 85);
     }
 
     void place(int id, int x, int y, int w, int h, int size,
@@ -232,12 +258,14 @@ final class CustomOverlayLayout {
     CustomOverlayLayout copy() {
         CustomOverlayLayout copy = new CustomOverlayLayout(0);
         copy.name = name; copy.width = width; copy.height = height;
+        copy.accentColor = accentColor; copy.textColor = textColor;
         for (int i = 0; i < COUNT; i++) copy.elements[i] = elements[i].copy();
         return copy;
     }
 
     boolean sameContent(CustomOverlayLayout other) {
         if (other == null || width != other.width || height != other.height
+                || accentColor != other.accentColor || textColor != other.textColor
                 || !java.util.Objects.equals(name, other.name)) return false;
         for (int i = 0; i < COUNT; i++) {
             Element a = elements[i], b = other.elements[i];
@@ -258,6 +286,7 @@ final class CustomOverlayLayout {
         width = clamp(w, MIN_SIDE, MAX_SIDE);
         height = clamp(h, MIN_SIDE, MAX_SIDE);
         for (Element e : elements) constrain(e);
+        fitBackground();
     }
 
     void constrain(Element e) {
@@ -267,7 +296,7 @@ final class CustomOverlayLayout {
         e.scalePercent = clamp(e.scalePercent, MIN_SCALE, maxScale(e));
         e.x = clamp(e.x, 0, Math.max(0, width - (int) Math.ceil(e.scaledWidth() - 0.0001f)));
         e.y = clamp(e.y, 0, Math.max(0, height - (int) Math.ceil(e.scaledHeight() - 0.0001f)));
-        e.size = clamp(e.size, 5, 72);
+        e.size = clamp(e.size, e == elements[BACKGROUND] ? 0 : 5, 72);
         e.align = clamp(e.align, 0, 2);
         e.label = clean(e.label, 40);
         e.prefix = clean(e.prefix, 12);
@@ -289,7 +318,7 @@ final class CustomOverlayLayout {
     }
 
     boolean hasVisibleElement() {
-        for (Element e : elements) if (e.enabled) return true;
+        for (int i = 0; i < BACKGROUND; i++) if (elements[i].enabled) return true;
         return false;
     }
 

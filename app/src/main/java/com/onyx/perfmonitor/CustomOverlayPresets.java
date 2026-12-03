@@ -131,6 +131,7 @@ final class CustomOverlayPresets {
             l.resize(Math.max(24, rightX + rightW + 7), Math.max(24, contentH + 12));
         }
         if (!l.hasVisibleElement()) l.addElement(CustomOverlayLayout.FPS);
+        l.elements[CustomOverlayLayout.BACKGROUND].enabled = true;
         return l;
     }
 
