@@ -838,6 +838,10 @@ final class CustomOverlayEditor {
         if (id >= 0 && id < CustomOverlayLayout.GRAPH)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title, descriptions[id],
                     CustomOverlayLayout.PREVIEW[id], icons[id], colors[id], false);
+        if (id == CustomOverlayLayout.BATTERY_LEVEL)
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
+                    "Remaining battery percentage", CustomOverlayLayout.previewValue(id),
+                    R.drawable.ic_metric_bolt, green, false);
         if (id == CustomOverlayLayout.GRAPH)
             return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title,
                     "Live frame-time history", "", R.drawable.ic_compare_charts, red, false);

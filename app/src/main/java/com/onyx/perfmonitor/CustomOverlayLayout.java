@@ -5,7 +5,7 @@ final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
-            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, COUNT = 44;
+            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, COUNT = 45;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -22,11 +22,15 @@ final class CustomOverlayLayout {
             "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5",
             "Thermal status (automatic)",
             "Separator", "Separator", "Separator", "Separator", "Separator", "Separator",
-            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background"};
+            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background", "Battery level"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
     static final int[] READING_INDEX = {0, 1, 2, 3, 4, 5, 12, 13};
+    static int readingIndex(int id) {
+        return id == BATTERY_LEVEL ? OverlayMetricsStore.BATTERY_LEVEL_INDEX : READING_INDEX[id];
+    }
+    static String previewValue(int id) { return id == BATTERY_LEVEL ? "85%" : PREVIEW[id]; }
     static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
             MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
             MetricMask.CPU_FREQUENCY, MetricMask.GPU_FREQUENCY, MetricMask.FRAME_PACING};
@@ -357,11 +361,12 @@ final class CustomOverlayLayout {
         int bits = 0;
         for (int i = 0; i <= GRAPH; i++) if (elements[i].enabled) bits |= MASKS[i];
         if (elements[THERMAL_ICON].enabled) bits |= MetricMask.THERMAL;
+        if (elements[BATTERY_LEVEL].enabled) bits |= MetricMask.BATTERY_LEVEL;
         return bits;
     }
 
     boolean hasVisibleElement() {
-        for (int i = 0; i < BACKGROUND; i++) if (elements[i].enabled) return true;
+        for (int i = 0; i < COUNT; i++) if (i != BACKGROUND && elements[i].enabled) return true;
         return false;
     }
 

@@ -13,6 +13,7 @@ import java.util.Locale;
  */
 public final class OverlayMetricsStore {
 
+    static final int BATTERY_LEVEL_INDEX = 14;
     private static volatile String[] latestSnapshot = emptySnapshot();
     static final class SampleSnapshot {
         final Sample sample;
@@ -35,7 +36,7 @@ public final class OverlayMetricsStore {
     private static volatile boolean appSamplingNeeded;
 
     private static final Object SNAPSHOT_LOCK = new Object();
-    private static final String[] lastPublished = new String[9];
+    private static final String[] lastPublished = new String[10];
     private static int lastThermalStatus = Integer.MIN_VALUE;
     private static int lastCpuCoolingState = Integer.MIN_VALUE;
     private static int lastCpuCoolingMaxState = Integer.MIN_VALUE;
@@ -62,7 +63,8 @@ public final class OverlayMetricsStore {
                 String.valueOf(ThermalCoolingReader.UNAVAILABLE),
                 "",
                 "-- GHz",
-                "-- MHz"
+                "-- MHz",
+                "--%"
         };
     }
 
@@ -125,7 +127,7 @@ public final class OverlayMetricsStore {
                     sample.averageFrameTimeMs, sample.cpu, sample.cpuFreqMHz,
                     sample.gpuLoadPercent, sample.gpuFreqMHz, sample.ramUsagePercent,
                     sample.thermalStatus, sample.cpuCoolingState, sample.cpuCoolingMaxState,
-                    sample.gpuCoolingState, sample.gpuCoolingMaxState);
+                    sample.gpuCoolingState, sample.gpuCoolingMaxState, sample.battery);
             publishSample(sample, mode, generation);
             return true;
         }
@@ -196,6 +198,17 @@ public final class OverlayMetricsStore {
             int gpuCoolingState,
             int gpuCoolingMaxState
     ) {
+        publish(fps, fpsSource, temperatureC, averageFrameTimeMs, cpu, cpuFreqMHz,
+                gpuLoadPercent, gpuFreqMHz, ramUsagePercent, thermalStatus, cpuCoolingState,
+                cpuCoolingMaxState, gpuCoolingState, gpuCoolingMaxState, -1);
+    }
+
+    void publish(
+            double fps, String fpsSource, double temperatureC, double averageFrameTimeMs,
+            double[] cpu, double[] cpuFreqMHz, double gpuLoadPercent, double gpuFreqMHz,
+            double ramUsagePercent, int thermalStatus, int cpuCoolingState, int cpuCoolingMaxState,
+            int gpuCoolingState, int gpuCoolingMaxState, int batteryLevel
+    ) {
         double cpuTotal = 0;
         int cpuCount = 0;
 
@@ -241,7 +254,8 @@ public final class OverlayMetricsStore {
                         : String.format(Locale.US, "%.0f%%", ramUsagePercent),
                 fpsSource == null ? "" : fpsSource,
                 cpuFreqText,
-                gpuFreqText
+                gpuFreqText,
+                batteryLevel >= 0 && batteryLevel <= 100 ? batteryLevel + "%" : "--%"
         };
 
         synchronized (SNAPSHOT_LOCK) {
@@ -273,7 +287,8 @@ public final class OverlayMetricsStore {
                     String.valueOf(gpuCoolingMaxState),
                     values[6],
                     values[7],
-                    values[8]
+                    values[8],
+                    values[9]
             };
         }
     }

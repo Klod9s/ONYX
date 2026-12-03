@@ -8,6 +8,12 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Arrays;
+import java.util.Comparator;
+import android.content.SharedPreferences;
+import android.provider.OpenableColumns;
 
 /** Imported fonts are private, immutable files. Resolve only when the overlay font changes. */
 final class OverlayFonts {
@@ -19,6 +25,71 @@ final class OverlayFonts {
     static String label(String id) {
         for (int i = 0; i < IDS.length; i++) if (IDS[i].equals(id)) return LABELS[i];
         return isCustom(id) ? "Custom font" : "Default";
+    }
+
+    private static SharedPreferences names(Context context) {
+        return context.getSharedPreferences("overlay_font_library", Context.MODE_PRIVATE);
+    }
+
+    private static File directory(Context context) {
+        return new File(context.getFilesDir(), "overlay_fonts");
+    }
+
+    static String label(Context context, String id) {
+        if (!isCustom(id)) return label(id);
+        String name = names(context).getString(id, null);
+        return name != null ? name : "Custom font " + id.substring(7, 15);
+    }
+
+    static synchronized List<String> imported(Context context) {
+        List<String> result = new ArrayList<>();
+        File[] files = directory(context).listFiles();
+        if (files != null) for (File file : files) {
+            if (file.isFile() && isCustom(file.getName())) result.add(file.getName());
+        }
+        result.sort(Comparator.comparing((String id) -> label(context, id),
+                String.CASE_INSENSITIVE_ORDER).thenComparing(id -> id));
+        return result;
+    }
+
+    static boolean inUse(Context context, String id) {
+        if (id.equals(OverlayProfileStore.global(context).getString(OverlayProfileStore.FONT, DEFAULT)))
+            return true;
+        for (String pkg : OverlayProfileStore.packages(context)) {
+            if (id.equals(OverlayProfileStore.resolve(context, pkg).getString(OverlayProfileStore.FONT, DEFAULT)))
+                return true;
+        }
+        return false;
+    }
+
+    static synchronized boolean delete(Context context, String id) {
+        if (!isCustom(id) || inUse(context, id)) return false;
+        if (!new File(directory(context), id).delete()) return false;
+        names(context).edit().remove(id).apply();
+        return true;
+    }
+
+    private static String displayName(Context context, Uri uri) {
+        String name = null;
+        try (android.database.Cursor cursor = context.getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
+        } catch (RuntimeException ignored) {}
+        if (name == null) return "Imported font";
+        name = name.replaceFirst("(?i)\\.(ttf|otf)$", "").replaceAll("[\\p{Cntrl}]", "").trim();
+        return name.isEmpty() ? "Imported font" : name.substring(0, Math.min(100, name.length()));
+    }
+
+    private static byte[] digest(File file) throws IOException {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            try (InputStream input = new java.io.FileInputStream(file)) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+            }
+            return digest.digest();
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
     }
 
     private static boolean isCustom(String id) {
@@ -35,8 +106,8 @@ final class OverlayFonts {
         return Typeface.DEFAULT;
     }
 
-    static String importFont(Context context, Uri uri) throws IOException {
-        File dir = new File(context.getFilesDir(), "overlay_fonts");
+    static synchronized String importFont(Context context, Uri uri) throws IOException {
+        File dir = directory(context);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create font directory");
         String id = "custom-" + UUID.randomUUID();
         File file = new File(dir, id);
@@ -61,6 +132,19 @@ final class OverlayFonts {
                     throw new IOException("Expected TTF or OTF");
             }
             Typeface.createFromFile(file);
+            byte[] fingerprint = digest(file);
+            String name = displayName(context, uri);
+            for (String existing : imported(context)) {
+                if (id.equals(existing)) continue;
+                File other = new File(dir, existing);
+                if (other.length() != file.length()) continue;
+                try {
+                    if (!Arrays.equals(fingerprint, digest(other))) continue;
+                } catch (IOException ignored) { continue; }
+                if (!names(context).contains(existing)) names(context).edit().putString(existing, name).apply();
+                return existing;
+            }
+            names(context).edit().putString(id, name).apply();
             success = true;
             return id;
         } finally {

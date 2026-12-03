@@ -239,6 +239,10 @@ final class CustomOverlayView extends View {
         invalidate();
     }
 
+    private static String readingAt(String[] values, int index) {
+        return values != null && index < values.length ? values[index] : "--";
+    }
+
     void setReadings(String[] values, List<Float> frames, boolean graphChanged) {
         boolean dirty = false;
         if (layout != null) {
@@ -249,6 +253,10 @@ final class CustomOverlayView extends View {
                     dirty = true;
                     break;
                 }
+            }
+            if (layout.elements[CustomOverlayLayout.BATTERY_LEVEL].enabled) {
+                int index = OverlayMetricsStore.BATTERY_LEVEL_INDEX;
+                dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
             }
             int count = frames == null ? 0 : frames.size();
             dirty |= layout.elements[CustomOverlayLayout.GRAPH].enabled
@@ -379,9 +387,8 @@ final class CustomOverlayView extends View {
                 }
             } else {
                 String value = CustomOverlayLayout.isLabel(i) ? e.label
-                        : editor ? CustomOverlayLayout.PREVIEW[i]
-                        : readings != null && CustomOverlayLayout.READING_INDEX[i] < readings.length
-                        ? readings[CustomOverlayLayout.READING_INDEX[i]] : "--";
+                        : editor ? CustomOverlayLayout.previewValue(i)
+                        : readingAt(readings, CustomOverlayLayout.readingIndex(i));
                 if (value != null) {
                     paint.setTypeface(fonts[(e.bold ? 1 : 0) + (e.italic ? 2 : 0)]);
                     paint.setTextSize(e.size);
