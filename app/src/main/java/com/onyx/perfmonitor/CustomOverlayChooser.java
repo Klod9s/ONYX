@@ -96,12 +96,14 @@ final class CustomOverlayChooser {
     private void duplicate(int sourceStyle, CustomOverlayLayout source) {
         java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
-        for (int i = 0; i < CustomOverlayLayout.SLOT_COUNT; i++) {
-            int style = CustomOverlayLayout.FIRST_STYLE + i;
-            if (style == sourceStyle) continue;
-            ids.add(style);
-            names.add((i + 1) + ". " + CustomOverlayStore.styleName(activity.getPrefs(), style)
-                    + (CustomOverlayStore.isSaved(activity.getPrefs(), style) ? " · Saved" : " · Unused"));
+        for (boolean occupied : new boolean[]{false, true}) {
+            for (int i = 0; i < CustomOverlayLayout.SLOT_COUNT; i++) {
+                int style = CustomOverlayLayout.FIRST_STYLE + i;
+                if (style == sourceStyle || CustomOverlayStore.isSaved(activity.getPrefs(), style) != occupied) continue;
+                ids.add(style);
+                names.add((i + 1) + ". " + CustomOverlayStore.styleName(activity.getPrefs(), style)
+                        + (occupied ? " · Saved" : " · Default"));
+            }
         }
         new DialogStyleManager(activity).show(activity.darkDialogBuilder()
                 .setTitle("Duplicate into slot")
@@ -112,7 +114,8 @@ final class CustomOverlayChooser {
                         draft.name = CustomOverlayLayout.clean(source.name, 35) + " copy";
                         open(target, draft);
                     };
-                    if (CustomOverlayStore.isSaved(activity.getPrefs(), target)) {
+                    if (CustomOverlayStore.isSaved(activity.getPrefs(), target)
+                            || activity.getPrefs().getInt("overlay_style", 0) == target) {
                         new DialogStyleManager(activity).show(activity.darkDialogBuilder()
                                 .setTitle("Replace saved layout?")
                                 .setMessage("The destination layout (including apps using that slot) changes only when you press Save. The source stays unchanged.")

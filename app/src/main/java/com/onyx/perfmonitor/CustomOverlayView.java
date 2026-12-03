@@ -225,7 +225,7 @@ final class CustomOverlayView extends View {
 
     private void drawThermalIcon(Canvas c, CustomOverlayLayout.Element e) {
         // Same battery/flame resources and warning thresholds as Classic/Strip.
-        int level = editor ? 1 : thermalLevel;
+        int level = editor && listener != null ? 1 : thermalLevel;
         boolean warning = level > 0;
         android.graphics.drawable.Drawable drawable = warning ? thermalFlame : thermalBattery;
         if (drawable == null) return;
@@ -287,7 +287,8 @@ final class CustomOverlayView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (!editor || layout == null || listener == null) return false;
+        if (!editor || layout == null) return false;
+        if (listener == null) return super.onTouchEvent(event);
         float x = (event.getX() - originX) / drawScale;
         float y = (event.getY() - originY) / drawScale;
         switch (event.getActionMasked()) {

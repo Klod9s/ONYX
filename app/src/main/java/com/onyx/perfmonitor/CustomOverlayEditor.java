@@ -34,6 +34,7 @@ final class CustomOverlayEditor {
     private EditText label;
     private LinearLayout elementTab, canvasTab;
     private TextView elementSegment, canvasSegment;
+    private ScrollView controlsScroll;
     private android.widget.SeekBar widthSlider, heightSlider;
     private TextView canvasW, canvasH, scaleValue;
     private android.widget.SeekBar scaleSlider;
@@ -255,6 +256,7 @@ final class CustomOverlayEditor {
         showTab(true);
 
         ScrollView scroll = new ScrollView(activity);
+        controlsScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(body);
@@ -332,6 +334,7 @@ final class CustomOverlayEditor {
     }
 
     private void showTab(boolean element) {
+        boolean changed = element != (elementTab.getVisibility() == View.VISIBLE);
         elementTab.setVisibility(element ? View.VISIBLE : View.GONE);
         canvasTab.setVisibility(element ? View.GONE : View.VISIBLE);
         elementSegment.setSelected(element);
@@ -340,6 +343,7 @@ final class CustomOverlayEditor {
         canvasSegment.setBackground(ripple(element ? 0xff17212c : 0xff414e60, 0, 20));
         elementSegment.setTextColor(element ? Color.WHITE : MUTED);
         canvasSegment.setTextColor(element ? MUTED : Color.WHITE);
+        if (changed && controlsScroll != null) controlsScroll.scrollTo(0, 0);
     }
 
     private CheckBox formatToggle(String caption, String description) {
@@ -490,9 +494,10 @@ final class CustomOverlayEditor {
     private void updateLabelBounds() {
         if (!CustomOverlayLayout.isLabel(selected) || current().icon) return;
         CustomOverlayLayout.Element item = current();
-        labelMeasure.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,
-                (item.bold ? android.graphics.Typeface.BOLD : 0)
-                        | (item.italic ? android.graphics.Typeface.ITALIC : 0)));
+        int fontStyle = item.bold
+                ? (item.italic ? android.graphics.Typeface.BOLD_ITALIC : android.graphics.Typeface.BOLD)
+                : (item.italic ? android.graphics.Typeface.ITALIC : android.graphics.Typeface.NORMAL);
+        labelMeasure.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, fontStyle));
         labelMeasure.setTextSize(item.size);
         item.width = Math.max(1, (int) Math.ceil(labelMeasure.measureText(item.label)) + 1);
         item.height = Math.max(1, (int) Math.ceil(labelMeasure.descent() - labelMeasure.ascent()));
