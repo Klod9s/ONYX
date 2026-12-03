@@ -208,6 +208,10 @@ public class FpsDetector {
     public void setMaxDisplayFps(double hz) { maxDisplayFps = hz; }
     // 0 = FPS only, 1 = average frame time, 2 = full live pacing.
     private volatile int livePacingMode = 2;
+    // detect() is synchronized; these buffers never escape the detector.
+    private final LatencyTimestampBuffer latencyBuffer = new LatencyTimestampBuffer();
+    private final FramePacingSummaryCalculator.LiveWindow liveWindow =
+            new FramePacingSummaryCalculator.LiveWindow();
     public void setLivePacingEnabled(boolean enabled) { setLivePacingMode(enabled ? 2 : 0); }
     void setLivePacingMode(int mode) { livePacingMode = mode; }
 
@@ -598,58 +602,16 @@ public class FpsDetector {
             return NONE;
         }
 
-        String[] lines = out.split("\n");
-        double refreshPeriodMs = -1;
-        if (lines.length > 0) {
-            try {
-                String first = lines[0].trim().split("\\s+")[0];
-                double refreshNs = Double.parseDouble(first);
-                if (Double.isFinite(refreshNs)
-                        && refreshNs >= 1_000_000.0
-                        && refreshNs <= 100_000_000.0) {
-                    refreshPeriodMs = refreshNs / 1_000_000.0;
-                }
-            } catch (Exception ignored) {
-                // Older or malformed dumps may not expose a refresh period.
-            }
-        }
-        List<Long> presents = new ArrayList<>();
-
-        // First line is the refresh period.
-        // Second column is the actual presentation timestamp.
-        for (int i = 1; i < lines.length; i++) {
-
-            String[] cols = lines[i].trim().split("\\s+");
-
-            if (cols.length < 3) continue;
-
-            try {
-                long timestamp = Long.parseLong(cols[1]);
-
-                if (timestamp > 0
-                        && timestamp < Long.MAX_VALUE / 2
-                        && (presents.isEmpty()
-                        || timestamp != presents.get(presents.size() - 1))) {
-
-                    presents.add(timestamp);
-                }
-
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
-        if (presents.size() < 2) {
+        latencyBuffer.parse(out);
+        double refreshPeriodMs = latencyBuffer.refreshPeriodMs;
+        long[] presents = latencyBuffer.values;
+        int presentCount = latencyBuffer.size;
+        if (presentCount < 2) {
             return refreshedLayer ? NONE : dropLayer(blastOnly);
         }
-        Collections.sort(presents);
+        long latest = presents[presentCount - 1];
 
-        long latest = 0;
-
-        for (long timestamp : presents) {
-            latest = Math.max(latest, timestamp);
-        }
-
-// Ignore stale timestamps.
+        // Ignore stale timestamps.
         if (nanoTime.getAsLong() - latest > 1_000_000_000L) {
             // Idle, or the layer was swapped. Re-check the layer at most once per second.
             long due = now - LAYER_CACHE_MS + 1000;
@@ -662,20 +624,20 @@ public class FpsDetector {
         long windowStart = latest - 500_000_000L;
 
         int windowIndex = 0;
-        int endIndex = presents.size() - 1;
-        while (windowIndex < endIndex && presents.get(windowIndex) < windowStart) windowIndex++;
+        int endIndex = presentCount - 1;
+        while (windowIndex < endIndex && presents[windowIndex] < windowStart) windowIndex++;
         // Low frame rate: fall back to the last two frames.
         windowIndex = Math.min(windowIndex, endIndex - 1);
 
-        long first = presents.get(windowIndex);
-        long last = presents.get(endIndex);
+        long first = presents[windowIndex];
+        long last = presents[endIndex];
 
         if (last <= first) {
             return NONE;
         }
 
         int frameIntervals = endIndex - windowIndex;
-        CapturedIntervals captured = collectNewFrameIntervals(presents);
+        CapturedIntervals captured = collectNewFrameIntervals(presents, presentCount);
 
         double fps = frameIntervals * 1.0e9 / (last - first);
 
@@ -691,7 +653,7 @@ public class FpsDetector {
         long fastFirst = 0;
 
         for (int i = windowIndex; i <= endIndex; i++) {
-            long timestamp = presents.get(i);
+            long timestamp = presents[i];
             if (timestamp >= fastStart) {
                 if (fastCount == 0) fastFirst = timestamp;
                 fastCount++;
@@ -714,7 +676,7 @@ public class FpsDetector {
             double total = 0;
             int count = 0;
             for (int i = windowIndex + 1; i <= endIndex; i++) {
-                double ms = (presents.get(i) - presents.get(i - 1)) / 1_000_000.0;
+                double ms = (presents[i] - presents[i - 1]) / 1_000_000.0;
                 if (ms > 0 && ms <= FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
                     total += ms;
                     count++;
@@ -722,16 +684,8 @@ public class FpsDetector {
             }
             if (count > 0) averageFrameTime = total / count;
         } else if (pacingMode == 2) {
-            List<Double> frameTimes = new ArrayList<>(frameIntervals);
-            List<Double> refreshPeriods = new ArrayList<>(frameIntervals);
-            for (int i = windowIndex + 1; i <= endIndex; i++) {
-                double intervalMs = (presents.get(i) - presents.get(i - 1))
-                        / 1_000_000.0;
-                frameTimes.add(intervalMs);
-                refreshPeriods.add(refreshPeriodMs);
-            }
             FramePacingSummaryCalculator.Result livePacing =
-                    FramePacingSummaryCalculator.calculate(frameTimes, refreshPeriods);
+                    liveWindow.calculate(presents, windowIndex, endIndex, refreshPeriodMs);
             averageFrameTime = livePacing.averageFrameTimeMs;
             standardDeviation = livePacing.standardDeviationMs;
             stutterCount = livePacing.hitchCount;
@@ -773,40 +727,40 @@ public class FpsDetector {
         }
     }
 
-    private CapturedIntervals collectNewFrameIntervals(List<Long> presents) {
-        if (!frameCaptureActive || presents.isEmpty()) {
+    private CapturedIntervals collectNewFrameIntervals(long[] presents, int presentCount) {
+        if (!frameCaptureActive || presentCount == 0) {
             return new CapturedIntervals(Collections.emptyList(), 0);
         }
 
-        long latest = presents.get(presents.size() - 1);
+        long latest = presents[presentCount - 1];
         int previousIndex;
         int droppedGaps = 0;
 
         if (frameCaptureBaselinePending || lastCapturedPresentationNs == 0) {
             if (frameCaptureStartNs == Long.MAX_VALUE) {
-                previousIndex = presents.size() - 1;
+                previousIndex = presentCount - 1;
             } else {
                 previousIndex = 0;
-                while (previousIndex < presents.size()
-                        && presents.get(previousIndex) < frameCaptureStartNs) {
+                while (previousIndex < presentCount
+                        && presents[previousIndex] < frameCaptureStartNs) {
                     previousIndex++;
                 }
-                if (previousIndex >= presents.size()) {
+                if (previousIndex >= presentCount) {
                     lastCapturedPresentationNs = latest;
                     frameCaptureBaselinePending = false;
                     return new CapturedIntervals(Collections.emptyList(), 0);
                 }
             }
-            lastCapturedPresentationNs = presents.get(previousIndex);
+            lastCapturedPresentationNs = presents[previousIndex];
             frameCaptureBaselinePending = false;
         } else {
-            previousIndex = Collections.binarySearch(
-                    presents, lastCapturedPresentationNs);
+            previousIndex = java.util.Arrays.binarySearch(
+                    presents, 0, presentCount, lastCapturedPresentationNs);
             if (previousIndex < 0) {
                 // Rolling buffer overwrote our cursor or reset: record a capture gap.
                 droppedGaps = 1;
                 int insertionPoint = -previousIndex - 1;
-                if (insertionPoint >= presents.size()) {
+                if (insertionPoint >= presentCount) {
                     lastCapturedPresentationNs = latest;
                     return new CapturedIntervals(Collections.emptyList(), droppedGaps);
                 }
@@ -814,9 +768,9 @@ public class FpsDetector {
             }
         }
 
-        List<Double> intervals = new ArrayList<>();
-        for (int i = previousIndex + 1; i < presents.size(); i++) {
-            long deltaNs = presents.get(i) - presents.get(i - 1);
+        List<Double> intervals = new ArrayList<>(Math.max(0, presentCount - previousIndex - 1));
+        for (int i = previousIndex + 1; i < presentCount; i++) {
+            long deltaNs = presents[i] - presents[i - 1];
             double intervalMs = deltaNs / 1_000_000.0;
             if (deltaNs > 0 && Double.isFinite(intervalMs)
                     && intervalMs > 0) {

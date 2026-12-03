@@ -123,6 +123,51 @@ final class FramePacingSummaryCalculator {
                 gaps, gapDuration, usable.size(), refreshCount);
     }
 
+    /** Reuses primitive scratch space for the live window; session analysis is unchanged. */
+    static final class LiveWindow {
+        private double[] sorted = new double[128];
+
+        Result calculate(long[] timestamps, int first, int last, double refreshMs) {
+            int capacity = last - first;
+            if (capacity <= 0) return unavailable();
+            if (sorted.length < capacity) sorted = new double[capacity];
+            int count = 0, gaps = 0, janks = 0, bigJanks = 0;
+            double total = 0, gapDuration = 0;
+            boolean hasRefresh = Double.isFinite(refreshMs) && refreshMs > 0;
+            for (int i = first + 1; i <= last; i++) {
+                double ms = (timestamps[i] - timestamps[i - 1]) / 1_000_000.0;
+                if (ms <= 0) continue;
+                if (ms > RECORDING_GAP_THRESHOLD_MS) {
+                    gaps++;
+                    gapDuration += ms;
+                    continue;
+                }
+                sorted[count++] = ms;
+                total += ms;
+                if (hasRefresh) {
+                    if (ms > refreshMs * JANK_MULTIPLIER) janks++;
+                    if (ms > refreshMs * BIG_JANK_MULTIPLIER) bigJanks++;
+                }
+            }
+            if (count == 0) return new Result(-1, -1, -1, -1, -1, gaps, gapDuration, 0, 0);
+            double average = total / count, squared = 0;
+            for (int i = 0; i < count; i++) {
+                double diff = sorted[i] - average;
+                squared += diff * diff;
+            }
+            java.util.Arrays.sort(sorted, 0, count);
+            int middle = count / 2;
+            double median = count % 2 == 0
+                    ? (sorted[middle - 1] + sorted[middle]) / 2.0 : sorted[middle];
+            int hitches = 0;
+            for (int i = 0; i < count; i++)
+                if (sorted[i] > median * HITCH_MULTIPLIER) hitches++;
+            return new Result(average, Math.sqrt(squared / count), hitches,
+                    hasRefresh ? janks : -1, hasRefresh ? bigJanks : -1,
+                    gaps, gapDuration, count, hasRefresh ? count : 0);
+        }
+    }
+
     /** Compatibility overload for callers/tests without refresh-rate metadata. */
     static Result calculate(List<Double> intervals) {
         return calculate(intervals, Collections.<Double>emptyList());
