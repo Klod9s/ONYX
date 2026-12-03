@@ -31,7 +31,7 @@ final class CustomOverlayEditor {
     private boolean updating;
     private boolean grid = true, snap;
     private TextView name;
-    private EditText label;
+    private EditText label, prefix;
     private LinearLayout elementTab, canvasTab;
     private TextView elementSegment, canvasSegment;
     private ScrollView controlsScroll;
@@ -251,6 +251,15 @@ final class CustomOverlayEditor {
                 current().label = CustomOverlayLayout.clean(value, 40);
                 updateLabelBounds();
                 elementPicker.setText(draft.elementName(selected));
+                redraw();
+            }
+        });
+        prefix = input(false, 12);
+        prefix.setHint("Optional metric prefix");
+        add(textControls, prefix);
+        watch(prefix, value -> {
+            if (!updating && supportsPrefix(selected)) {
+                current().prefix = CustomOverlayLayout.clean(value, 12);
                 redraw();
             }
         });
@@ -533,6 +542,12 @@ final class CustomOverlayEditor {
         updating = wasUpdating;
     }
 
+    private static boolean supportsPrefix(int id) {
+        return id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
+                || id == CustomOverlayLayout.RAM || id == CustomOverlayLayout.CPU_FREQ
+                || id == CustomOverlayLayout.GPU_FREQ;
+    }
+
     private void syncControls() {
         updating = true;
         canvasW.setText(String.valueOf(draft.width)); canvasH.setText(String.valueOf(draft.height));
@@ -556,6 +571,8 @@ final class CustomOverlayEditor {
         styleFormat(bold); styleFormat(italic);
         refreshColor();
         if (!e.label.contentEquals(label.getText())) label.setText(e.label);
+        if (!e.prefix.contentEquals(prefix.getText())) prefix.setText(e.prefix);
+        prefix.setVisibility(supportsPrefix(selected) ? View.VISIBLE : View.GONE);
         iconLabel.setChecked(e.icon);
         boolean isLabel = CustomOverlayLayout.isLabel(selected);
         boolean isIcon = draft.usesIcon(selected);

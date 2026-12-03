@@ -104,4 +104,26 @@ public class CustomOverlayStoreInstrumentedTest {
         }
     }
 
+    @Test public void duplicatedStripPreservesGraphRangeAndSeparators() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences p = c.getSharedPreferences("custom_overlay_separator_test", Context.MODE_PRIVATE);
+        p.edit().clear().commit();
+        try {
+            int style = CustomOverlayLayout.FIRST_STYLE;
+            CustomOverlayLayout l = CustomOverlayPresets.create(1, MetricMask.FPS
+                    | MetricMask.FRAME_PACING | MetricMask.CPU_USAGE | MetricMask.GPU_USAGE);
+            int dot = l.addDecoration(CustomOverlayLayout.DOT);
+            l.elements[dot].customColor = 0xff123456;
+            CustomOverlayStore.save(p, style, l);
+            CustomOverlayLayout stored = CustomOverlayStore.load(p, style);
+            assertEquals(20, stored.elements[CustomOverlayLayout.GRAPH].graphRange);
+            assertEquals("CPU ", stored.elements[CustomOverlayLayout.CPU].prefix);
+            assertEquals(CustomOverlayLayout.DOT, stored.elements[dot].decoration);
+            assertEquals(Integer.valueOf(0xff123456), stored.elements[dot].customColor);
+            assertEquals(l.maskBits(), stored.maskBits());
+        } finally {
+            p.edit().clear().commit();
+        }
+    }
+
 }
