@@ -17,4 +17,6 @@ interface IOnyxUserService {
     String getSurfaceFlingerLayerLatencySnapshot(String packageName, boolean blastOnly);
     String getSurfaceFlingerTimeStatsDump();
     String getSurfaceFlingerTimeStatsSnapshot();
+    // Append-only so existing transaction IDs do not change.
+    String getSurfaceFlingerLatencyDirect(String layerName);
 }

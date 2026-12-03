@@ -242,6 +242,29 @@ final class SettingsContentBuilder {
                         + "with the developer. This does not change the active hardware profile.", false);
         checkCard.addView(new HardwareDiagnosticsSettings(activity).build());
 
+        LinearLayout.LayoutParams experimentDivider = rowDividerParams();
+        experimentDivider.topMargin = activity.dp(14);
+        experimentDivider.bottomMargin = activity.dp(12);
+        checkCard.addView(rowDivider(), experimentDivider);
+        addInfoSectionHeader(checkCard, "EXPERIMENTAL FPS TRANSPORT",
+                "Try direct read-only SurfaceFlinger Binder dumps instead of launching dumpsys "
+                        + "for each latency poll. ONYX validates timestamps and automatically falls back "
+                        + "if unavailable. Disable if FPS becomes unreliable.", false);
+        android.widget.CheckBox binderFps = new android.widget.CheckBox(activity);
+        binderFps.setText("Use direct Binder latency (experimental)");
+        binderFps.setTextColor(Color.WHITE);
+        binderFps.setTextSize(12);
+        binderFps.setGravity(Gravity.CENTER_VERTICAL);
+        binderFps.setPadding(0, activity.dp(3), 0, activity.dp(3));
+        binderFps.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+        activity.appAccentCheckBoxes.add(binderFps);
+        binderFps.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                .getBoolean(ExperimentalLatencyTransport.PREF, false));
+        binderFps.setOnCheckedChangeListener((button, enabled) ->
+                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean(ExperimentalLatencyTransport.PREF, enabled).apply());
+        activity.add(checkCard, binderFps, 0, 0);
+
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
         appAppearanceCard.setPadding(

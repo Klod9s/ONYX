@@ -2046,7 +2046,14 @@ final class MonitoringEngine {
         return y < 0 ? "" : value.substring(x, y);
     }
 
+    private boolean experimentalBinderFpsEnabled() {
+        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .getBoolean(ExperimentalLatencyTransport.PREF, false);
+    }
+
     private FpsDetector.Shell rootFpsShell(final RootShell sh) {
+        ExperimentalLatencyTransport transport = new ExperimentalLatencyTransport(
+                message -> android.util.Log.i("OnyxBinderFPS", "ROOT: " + message));
         return new FpsDetector.Shell() {
             @Override public String surfaceFlingerDump() {
                 String out = sh.exec("dumpsys SurfaceFlinger 2>/dev/null");
@@ -2056,9 +2063,15 @@ final class MonitoringEngine {
                 String out = sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null | grep -iE 'SurfaceView|VRI-|/'");
                 return out == null ? "" : out;
             }
-            @Override public String surfaceFlingerLatency(String layerName) {
-                String out = sh.exec("dumpsys SurfaceFlinger --latency " + shellQuote(layerName));
-                return out == null ? "" : out;
+            @Override public String surfaceFlingerLatency(String layerName) throws Exception {
+                RootShell helper = rootHelperShell;
+                return transport.read(experimentalBinderFpsEnabled() && rootHelperReady && helper != null,
+                        layerName, () -> SurfaceFlingerBinderDump.safeLayer(layerName)
+                                ? helper.exec("L\t" + layerName) : null,
+                        () -> {
+                            String out = sh.exec("dumpsys SurfaceFlinger --latency " + shellQuote(layerName));
+                            return out == null ? "" : out;
+                        });
             }
             @Override public String surfaceFlingerLayerLatencySnapshot(
                     String packageName, boolean blastOnly) {
@@ -2084,6 +2097,8 @@ final class MonitoringEngine {
     }
 
     private FpsDetector.Shell shizukuFpsShell(IOnyxUserService service) {
+        ExperimentalLatencyTransport transport = new ExperimentalLatencyTransport(
+                message -> android.util.Log.i("OnyxBinderFPS", "SHIZUKU: " + message));
         return new FpsDetector.Shell() {
             @Override public String surfaceFlingerDump() throws Exception {
                 return service.getSurfaceFlingerDump();
@@ -2092,7 +2107,9 @@ final class MonitoringEngine {
                 return service.getSurfaceFlingerLayers();
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
-                return service.getSurfaceFlingerLatency(layerName);
+                return transport.read(experimentalBinderFpsEnabled(), layerName,
+                        () -> service.getSurfaceFlingerLatencyDirect(layerName),
+                        () -> service.getSurfaceFlingerLatency(layerName));
             }
             @Override public String surfaceFlingerLayerLatencySnapshot(
                     String packageName, boolean blastOnly) throws Exception {
