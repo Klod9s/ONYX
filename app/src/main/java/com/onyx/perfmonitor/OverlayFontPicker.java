@@ -21,7 +21,7 @@ final class OverlayFontPicker {
     }
 
     static void add(MainActivity activity, LinearLayout parent, String initial, Consumer<String> onChange, boolean compact) {
-        String[] selected = {initial == null ? OverlayFonts.DEFAULT : initial};
+        String[] selected = {OverlayFonts.pickerId(initial)};
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -71,19 +71,19 @@ final class OverlayFontPicker {
     }
 
     private static void showLibrary(MainActivity activity, String[] selected, Consumer<String> choose) {
-        List<String> ids = new ArrayList<>(java.util.Arrays.asList(OverlayFonts.IDS));
+        List<String> ids = new ArrayList<>(java.util.Arrays.asList(OverlayFonts.SELECTABLE_IDS));
         ids.addAll(OverlayFonts.imported(activity));
         ArrayList<BuilderDetailDialog.Item> items = new ArrayList<>();
         for (int i = 0; i < ids.size(); i++) {
             String id = ids.get(i);
-            items.add(fontItem(activity, i, i < OverlayFonts.IDS.length ? "Built-in fonts" : "Imported fonts",
+            items.add(fontItem(activity, i, i < OverlayFonts.SELECTABLE_IDS.length ? "Built-in fonts" : "Imported fonts",
                     id, id.equals(selected[0]) ? "Selected" : ""));
         }
         int importId = ids.size(), manageId = importId + 1;
         items.add(new BuilderDetailDialog.Item(importId, "Font library", "All", "Import custom font",
                 "Choose a TTF or OTF file (up to 4 MB)", "", R.drawable.ic_builder_text,
                 activity.getAppAccentColor(), false));
-        if (ids.size() > OverlayFonts.IDS.length)
+        if (ids.size() > OverlayFonts.SELECTABLE_IDS.length)
             items.add(new BuilderDetailDialog.Item(manageId, "Font library", "All", "Manage imported fonts",
                     "Delete unused fonts", "", R.drawable.ic_builder_text, activity.getAppAccentColor(), false));
         BuilderDetailDialog.choose(activity, "Overlay Font", items, false, which -> {

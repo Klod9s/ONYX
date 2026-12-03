@@ -18,13 +18,19 @@ import android.provider.OpenableColumns;
 /** Imported fonts are private, immutable files. Resolve only when the overlay font changes. */
 final class OverlayFonts {
     static final String DEFAULT = "default";
+    // Keep legacy IDs valid for saved profiles, layouts and full-app backups.
     static final String[] IDS = {DEFAULT, "sans-serif", "serif", "monospace", "sans-serif-condensed"};
-    static final String[] LABELS = {"Default", "Sans serif", "Serif", "Monospace", "Condensed"};
+    static final String[] LABELS = {"Default (Sans serif)", "Default (Sans serif)", "Serif", "Monospace", "Condensed"};
+    static final String[] SELECTABLE_IDS = {DEFAULT, "serif", "monospace", "sans-serif-condensed"};
+
+    static String pickerId(String id) {
+        return id == null || "sans-serif".equals(id) ? DEFAULT : id;
+    }
     private OverlayFonts() {}
 
     static String label(String id) {
         for (int i = 0; i < IDS.length; i++) if (IDS[i].equals(id)) return LABELS[i];
-        return isCustom(id) ? "Custom font" : "Default";
+        return isCustom(id) ? "Custom font" : LABELS[0];
     }
 
     private static SharedPreferences names(Context context) {
