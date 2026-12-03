@@ -1402,6 +1402,23 @@ public class MainActivity extends Activity {
                 true);
     }
 
+    private static final int REQUEST_OVERLAY_FONT = 47;
+    private java.util.function.Consumer<String> overlayFontResult;
+
+    void pickOverlayFont(java.util.function.Consumer<String> callback) {
+        if (overlayFontResult != null) return;
+        overlayFontResult = callback;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_OVERLAY_FONT);
+        } catch (android.content.ActivityNotFoundException ex) {
+            overlayFontResult = null;
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private static final int REQUEST_OVERLAY_ICON = 46;
     private java.util.function.Consumer<String> overlayIconResult;
     private boolean overlayBackgroundImport;
@@ -1432,6 +1449,24 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQUEST_OVERLAY_FONT) {
+            java.util.function.Consumer<String> callback = overlayFontResult;
+            overlayFontResult = null;
+            if (callback != null && result == RESULT_OK && data != null && data.getData() != null) {
+                Uri uri = data.getData();
+                fileWorker.execute(() -> {
+                    String id = null;
+                    try { id = OverlayFonts.importFont(this, uri); } catch (Exception ignored) {}
+                    final String imported = id;
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (imported != null) callback.accept(imported);
+                        else Toast.makeText(this, "Could not import TTF or OTF font (max 4 MB)", Toast.LENGTH_SHORT).show();
+                    });
+                });
+            }
+            return;
+        }
         if (request == REQUEST_OVERLAY_ICON) {
             java.util.function.Consumer<String> callback = overlayIconResult;
             boolean background = overlayBackgroundImport;

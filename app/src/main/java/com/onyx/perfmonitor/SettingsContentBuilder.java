@@ -396,6 +396,9 @@ final class SettingsContentBuilder {
         customColorHint = activity.text("Custom layout colors and background opacity are edited in Overlay Builder.",
                 11, false, 0xff919eaf);
         activity.add(overlayAppearanceCard, customColorHint, 0, 0);
+        OverlayFontPicker.add(activity, overlayAppearanceCard,
+                activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT),
+                value -> activity.getPrefs().edit().putString(OverlayProfileStore.FONT, value).apply());
 
         activity.add(overlayColors, plainSection("OVERLAY ACCENT COLOR"), 0, 8);
         activity.addOverlayColorRow(overlayColors, "overlay_accent_color",

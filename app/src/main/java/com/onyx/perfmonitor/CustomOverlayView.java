@@ -52,7 +52,7 @@ final class CustomOverlayView extends View {
     private android.graphics.drawable.Drawable thermalBattery, thermalFlame;
     private int thermalBatteryColor, thermalFlameColor;
     private int thermalLevel;
-    private static final Typeface[] FONTS = {
+    private Typeface[] fonts = {
             Typeface.DEFAULT, Typeface.DEFAULT_BOLD,
             Typeface.create(Typeface.DEFAULT, Typeface.ITALIC),
             Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)};
@@ -169,7 +169,7 @@ final class CustomOverlayView extends View {
         float radius = Math.max(0f, layout.backgroundRadius() - 1f);
         backgroundImageClip.addRoundRect(1f, 1f, layout.width - 1f, layout.height - 1f,
                 radius, radius, Path.Direction.CW);
-        backgroundImagePaint.setAlpha(e.opacity);
+        backgroundImagePaint.setAlpha(OverlayInteractionPolicy.compensateAlpha(e.opacity, windowOpacity));
         if (moveBackground) {
             outsideCrop.reset();
             outsideCrop.setFillType(Path.FillType.EVEN_ODD);
@@ -179,6 +179,21 @@ final class CustomOverlayView extends View {
                     Math.max(layout.height, backgroundImageRect.bottom), Path.Direction.CW);
             outsideCrop.addRect(0f, 0f, layout.width, layout.height, Path.Direction.CW);
         }
+    }
+
+    private float windowOpacity = 1f;
+
+    void setWindowOpacity(float value) {
+        if (windowOpacity == value) return;
+        windowOpacity = value;
+        if (layout != null) updateBackgroundGeometry();
+        invalidate();
+    }
+
+    void setOverlayFont(Typeface font) {
+        fonts = new Typeface[]{Typeface.create(font, Typeface.NORMAL), Typeface.create(font, Typeface.BOLD),
+                Typeface.create(font, Typeface.ITALIC), Typeface.create(font, Typeface.BOLD_ITALIC)};
+        invalidate();
     }
 
     void configure(CustomOverlayLayout model, int accentColor, int textColor, int backgroundColor) {
@@ -349,7 +364,7 @@ final class CustomOverlayView extends View {
                         : readings != null && CustomOverlayLayout.READING_INDEX[i] < readings.length
                         ? readings[CustomOverlayLayout.READING_INDEX[i]] : "--";
                 if (value != null) {
-                    paint.setTypeface(FONTS[(e.bold ? 1 : 0) + (e.italic ? 2 : 0)]);
+                    paint.setTypeface(fonts[(e.bold ? 1 : 0) + (e.italic ? 2 : 0)]);
                     paint.setTextSize(e.size);
                     paint.setStyle(Paint.Style.FILL);
                     paint.setTextAlign(e.align == 1 ? Paint.Align.CENTER

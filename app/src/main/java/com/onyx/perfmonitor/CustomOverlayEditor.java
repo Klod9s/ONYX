@@ -39,6 +39,7 @@ final class CustomOverlayEditor {
     private boolean panMode;
     private final Object dragGroup = new Object();
     private CustomOverlayView preview;
+    private android.graphics.Typeface previewFont = android.graphics.Typeface.DEFAULT;
     private int selected;
     private boolean updating;
     private boolean grid = true, snap;
@@ -120,6 +121,9 @@ final class CustomOverlayEditor {
         add(shell, header);
 
         preview = new CustomOverlayView(activity);
+        previewFont = OverlayFonts.resolve(activity,
+                activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT));
+        preview.setOverlayFont(previewFont);
         preview.setBackground(surface(0xff0a1018, 0xff374658, 12));
         preview.setClipToOutline(true);
         shell.addView(preview, new LinearLayout.LayoutParams(-1, dp(150)));
@@ -301,7 +305,7 @@ final class CustomOverlayEditor {
         cropParams.setMarginStart(dp(8));
         imageActions.addView(backgroundMove, cropParams);
         add(backgroundImageControls, imageActions);
-        backgroundReplace.setOnClickListener(view -> importBackground());
+        backgroundReplace.setOnClickListener(view -> chooseBackgroundImage());
         backgroundMove.setOnClickListener(view -> {
             moveBackground = !moveBackground;
             if (moveBackground) {
@@ -460,11 +464,21 @@ final class CustomOverlayEditor {
         return bar;
     }
 
+    private BuilderDetailDialog.Item backgroundChoice(int id, String title, String description, int icon) {
+        return new BuilderDetailDialog.Item(id, "", "All", title, description, "",
+                icon, activity.getAppAccentColor(), false);
+    }
+
     private void chooseBackgroundType() {
-        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
-                .setTitle("Background type").setItems(new String[]{"Solid color", "Image"}, (d, which) -> {
+        BuilderDetailDialog.choose(activity, "Background type", java.util.Arrays.asList(
+                backgroundChoice(0, "Solid color", "Use a single background color", R.drawable.ic_builder_image),
+                backgroundChoice(1, "ONYX logo", "Use the built-in ONYX background", R.drawable.ic_builder_image),
+                backgroundChoice(2, "Custom image", "Import an image from your device", R.drawable.ic_builder_image)),
+                false, which -> {
                     if (which == 1) {
-                        if (!draft.hasBackgroundImage()) importBackground();
+                        useOnyxBackground();
+                    } else if (which == 2) {
+                        importBackground();
                     } else {
                         history.end();
                         current().imageData = "";
@@ -472,7 +486,36 @@ final class CustomOverlayEditor {
                         moveBackground = false;
                         syncControls();
                     }
-                }).setNegativeButton("Cancel", null), false);
+                });
+    }
+
+    private void chooseBackgroundImage() {
+        BuilderDetailDialog.choose(activity, "Replace image", java.util.Arrays.asList(
+                backgroundChoice(1, "ONYX logo", "Use the built-in ONYX background", R.drawable.ic_builder_image),
+                backgroundChoice(2, "Custom image", "Import an image from your device", R.drawable.ic_builder_image)),
+                false, which -> {
+                    if (which == 1) useOnyxBackground();
+                    else importBackground();
+                });
+    }
+
+    private void useOnyxBackground() {
+        try (java.io.InputStream in = activity.getAssets().open("onyx_overlay_background.webp");
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+            history.end();
+            if (!draft.importBackground(android.util.Base64.encodeToString(
+                    out.toByteArray(), android.util.Base64.NO_WRAP))) return;
+            draft.elements[CustomOverlayLayout.BACKGROUND].imageFit = CustomOverlayLayout.IMAGE_FIT;
+            selected = CustomOverlayLayout.BACKGROUND;
+            moveBackground = false;
+            showTab(true);
+            syncControls();
+        } catch (java.io.IOException error) {
+            Toast.makeText(activity, "Could not load ONYX background", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void importBackground() {
@@ -493,8 +536,12 @@ final class CustomOverlayEditor {
     private static final String[] IMAGE_FITS = {"Crop to fill", "Fit inside", "Stretch", "Free resize"};
 
     private void chooseImageFit() {
-        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
-                .setTitle("Image fit").setItems(IMAGE_FITS, (d, which) -> {
+        BuilderDetailDialog.choose(activity, "Image fit", java.util.Arrays.asList(
+                backgroundChoice(0, IMAGE_FITS[0], "Fill the overlay and crop excess", R.drawable.ic_builder_crop),
+                backgroundChoice(1, IMAGE_FITS[1], "Keep the entire image visible", R.drawable.ic_builder_image),
+                backgroundChoice(2, IMAGE_FITS[2], "Stretch to overlay dimensions", R.drawable.ic_builder_image),
+                backgroundChoice(3, IMAGE_FITS[3], "Adjust width and height independently", R.drawable.ic_builder_crop)),
+                false, which -> {
                     history.end();
                     if (which == CustomOverlayLayout.IMAGE_FREE) {
                         if (current().imageFit != which) preview.initializeFreeImageSize(current());
@@ -504,7 +551,7 @@ final class CustomOverlayEditor {
                     }
                     current().imageFit = which;
                     syncControls();
-                }).setNegativeButton("Cancel", null), false);
+                });
     }
 
     private void refreshBackgroundMove() {
@@ -909,7 +956,7 @@ final class CustomOverlayEditor {
         int fontStyle = item.bold
                 ? (item.italic ? android.graphics.Typeface.BOLD_ITALIC : android.graphics.Typeface.BOLD)
                 : (item.italic ? android.graphics.Typeface.ITALIC : android.graphics.Typeface.NORMAL);
-        labelMeasure.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, fontStyle));
+        labelMeasure.setTypeface(android.graphics.Typeface.create(previewFont, fontStyle));
         labelMeasure.setTextSize(item.size);
         item.width = Math.max(1, (int) Math.ceil(labelMeasure.measureText(item.label)) + 1);
         item.height = Math.max(1, (int) Math.ceil(labelMeasure.descent() - labelMeasure.ascent()));

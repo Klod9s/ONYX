@@ -410,6 +410,8 @@ final class OverlayProfilesSettingsBuilder {
         addSlider(legacyOpacity, draft, "overlay_opacity", "Overlay opacity", 0, 100, 1);
         controls.addView(legacyOpacity);
         addSlider(controls, draft, "overlay_scale", "Overlay scale", 70, 130, 5);
+        OverlayFontPicker.add(activity, controls, (String) draft.get(OverlayProfileStore.FONT),
+                value -> draft.put(OverlayProfileStore.FONT, value));
         OverlayColorRowBuilder colors = new OverlayColorRowBuilder(activity);
         String[] labels = {"Overlay accent color", "Overlay text color", "Overlay background color"};
         for (int i = 0; i < labels.length; i++) {

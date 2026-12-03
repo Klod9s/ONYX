@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 final class OverlayProfileStore {
     private static final String PREFS = "overlay_profiles";
     private static final String COUNT = "__count";
+    static final String FONT = "overlay_font";
     static final String LOCKED = "overlay_locked";
     static final String PORTRAIT_POSITION = "overlay_position_portrait";
     static final String LANDSCAPE_POSITION = "overlay_position_landscape";
@@ -71,6 +72,11 @@ final class OverlayProfileStore {
             return value instanceof Number ? ((Number) value).intValue() : defaults.getInt(key, fallback);
         }
 
+        String getString(String key, String fallback) {
+            Object value = overrides == null ? null : overrides.get(key);
+            return value instanceof String ? (String) value : defaults.getString(key, fallback);
+        }
+
         CustomOverlayLayout customLayout() {
             return CustomOverlayStore.load(defaults, getInt("overlay_style", 0));
         }
@@ -81,6 +87,7 @@ final class OverlayProfileStore {
             for (int i = 0; i < INT_KEYS.length; i++) {
                 result.put(INT_KEYS[i], getInt(INT_KEYS[i], INT_DEFAULTS[i]));
             }
+            result.put(FONT, getString(FONT, OverlayFonts.DEFAULT));
             return result;
         }
     }
@@ -170,6 +177,7 @@ final class OverlayProfileStore {
             for (String key : INT_KEYS) {
                 if (json.has(key)) values.put(key, json.getInt(key));
             }
+            if (json.has(FONT)) values.put(FONT, json.getString(FONT));
             if (json.has(LOCKED)) values.put(LOCKED, json.getBoolean(LOCKED));
             for (String key : new String[]{PORTRAIT_POSITION, LANDSCAPE_POSITION}) {
                 if (json.has(key)) values.put(key, json.getInt(key));
@@ -205,6 +213,7 @@ final class OverlayProfileStore {
             json.put("hidden", hidden);
             for (String key : BOOLEAN_KEYS) json.put(key, settings.get(key));
             for (String key : INT_KEYS) json.put(key, settings.get(key));
+            if (settings.get(FONT) instanceof String) json.put(FONT, settings.get(FONT));
             if (settings.get(LOCKED) instanceof Boolean) json.put(LOCKED, settings.get(LOCKED));
             else if (!json.has(LOCKED)) json.put(LOCKED, false);
             if (Boolean.TRUE.equals(settings.get(RESET_POSITION))) {

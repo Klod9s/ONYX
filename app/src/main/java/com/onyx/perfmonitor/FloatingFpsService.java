@@ -76,6 +76,20 @@ public class FloatingFpsService extends Service {
     private static final int STYLE_CLASSIC = 0;
     private static final int STYLE_STRIP = 1;
     private int currentStyle = -1;
+    private String currentFontId;
+    private Typeface overlayFont = Typeface.DEFAULT;
+
+    private String selectedOverlayFont() {
+        return effectiveOverlay.getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT);
+    }
+
+    private void updateOverlayFont() {
+        String id = selectedOverlayFont();
+        if (!id.equals(currentFontId)) {
+            currentFontId = id;
+            overlayFont = OverlayFonts.resolve(this, id);
+        }
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -424,7 +438,8 @@ public class FloatingFpsService extends Service {
             applyScale(scalePercent);
         }
 
-        if (style != currentStyle
+        if (!selectedOverlayFont().equals(currentFontId)
+                || style != currentStyle
                 || layoutMode != currentLayoutMode
                 || layoutConfig != currentLayoutConfig
                 || effectiveOverlay.getInt("overlay_accent_color",
@@ -457,12 +472,7 @@ public class FloatingFpsService extends Service {
         }
 
         if (opacity != currentOpacity && overlayBackground != null) {
-            overlayBackground.setColor(Color.argb(
-                    (int) (255 * opacity / 100f),
-                    Color.red(overlayBackgroundColor),
-                    Color.green(overlayBackgroundColor),
-                    Color.blue(overlayBackgroundColor)));
-            currentOpacity = opacity;
+            updateLegacyBackgroundOpacity(opacity);
         }
 
         recording = sessionPrefs.getBoolean("recording", false);
@@ -682,6 +692,15 @@ public class FloatingFpsService extends Service {
         try {
             if (attached && overlayRoot != null) windowManager.updateViewLayout(overlayRoot, overlayParams);
             overlayLocked = wanted;
+            currentOpacity = -1;
+            if (customOverlayView != null) {
+                customOverlayView.setWindowOpacity(overlayParams.alpha);
+                if (currentCustomLayout != null && !currentCustomLayout.hasBackgroundImage() && overlayBackground != null)
+                    overlayBackground.setColor(compensatedColor(overlayBackgroundColor));
+            }
+            if (customOverlayView == null && overlayBackground != null) {
+                updateLegacyBackgroundOpacity(effectiveOverlay.getInt("overlay_opacity", 85));
+            }
             if (dragActive) positionDirty = true;
             dragActive = false;
             moved = true; // Cancel any old in-progress drag/tap.
@@ -838,7 +857,7 @@ public class FloatingFpsService extends Service {
 
         view.setText(text);
         setOverlayTextSize(view, 10);
-        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setTypeface(overlayFont, Typeface.BOLD);
         overlayTextColor = effectiveOverlay.getInt(
                 "overlay_text_color",
                 Color.WHITE
@@ -855,6 +874,7 @@ public class FloatingFpsService extends Service {
             boolean showFps, boolean showTemperature, boolean showGraph,
             boolean showCpu, boolean showGpu, boolean showRam) {
 
+        updateOverlayFont();
         currentStyle = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         CustomOverlayLayout custom = effectiveOverlay.customLayout();
         if (custom != null) {
@@ -872,6 +892,7 @@ public class FloatingFpsService extends Service {
     }
 
     private void buildCustomLayout(CustomOverlayLayout layout) {
+        updateOverlayFont();
         currentCustomLayout = layout;
         currentStyle = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         currentLayoutConfig = -1;
@@ -886,11 +907,13 @@ public class FloatingFpsService extends Service {
         overlayBackgroundColor = layout.backgroundColor();
         currentOpacity = -1;
         customOverlayView = new CustomOverlayView(this);
+        customOverlayView.setOverlayFont(overlayFont);
+        customOverlayView.setWindowOpacity(overlayParams == null ? 1f : overlayParams.alpha);
         customOverlayView.configure(layout, overlayAccentColor, overlayTextColor, overlayBackgroundColor);
         overlay.addView(customOverlayView, new LinearLayout.LayoutParams(dp(layout.width), dp(layout.height)));
         // Image opacity is applied once by the shared canvas renderer. Do not
         // draw the saved solid color behind an image or its transparent margins.
-        overlayBackground = background(layout.hasBackgroundImage() ? Color.TRANSPARENT : overlayBackgroundColor);
+        overlayBackground = background(layout.hasBackgroundImage() ? Color.TRANSPARENT : compensatedColor(overlayBackgroundColor));
         overlayBackground.setCornerRadius(dp(layout.backgroundRadius()));
         overlay.setBackground(overlayBackground);
         // GradientDrawable must not impose internal padding.
@@ -900,7 +923,8 @@ public class FloatingFpsService extends Service {
     private void refreshCustomOverlay(CustomOverlayLayout layout, String[] readings, boolean addToGraph) {
         int style = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         int scale = effectiveOverlay.getInt("overlay_scale", 100);
-        boolean rebuild = customOverlayView == null || layout != currentCustomLayout || style != currentStyle;
+        boolean rebuild = customOverlayView == null || layout != currentCustomLayout || style != currentStyle
+                || !selectedOverlayFont().equals(currentFontId);
         if (rebuild) {
             buildCustomLayout(layout);
             applyScale(scale);
@@ -1138,7 +1162,7 @@ public class FloatingFpsService extends Service {
                 "overlay_background_color", Color.rgb(20, 25, 32));
 
         overlayBackground = background(Color.argb(
-                (int) (255 * opacity / 100f),
+                compensatedBackgroundAlpha(opacity),
                 Color.red(overlayBackgroundColor),
                 Color.green(overlayBackgroundColor),
                 Color.blue(overlayBackgroundColor)));
@@ -1543,12 +1567,29 @@ public class FloatingFpsService extends Service {
 
         overlayBackground = background(
                 Color.argb(
-                        (int) (255 * opacity / 100f),
+                        compensatedBackgroundAlpha(opacity),
                         Color.red(overlayBackgroundColor),
                         Color.green(overlayBackgroundColor),
                         Color.blue(overlayBackgroundColor)));
 
         overlay.setBackground(overlayBackground);
+    }
+
+    private int compensatedColor(int color) {
+        return (color & 0x00ffffff) | (OverlayInteractionPolicy.compensateAlpha(color >>> 24,
+                overlayParams == null ? 1f : overlayParams.alpha) << 24);
+    }
+
+    private int compensatedBackgroundAlpha(int opacity) {
+        return OverlayInteractionPolicy.compensateAlpha((int) (255 * opacity / 100f),
+                overlayParams == null ? 1f : overlayParams.alpha);
+    }
+
+    private void updateLegacyBackgroundOpacity(int opacity) {
+        overlayBackground.setColor(Color.argb(compensatedBackgroundAlpha(opacity),
+                Color.red(overlayBackgroundColor), Color.green(overlayBackgroundColor),
+                Color.blue(overlayBackgroundColor)));
+        currentOpacity = opacity;
     }
 
     private GradientDrawable background(int color) {
@@ -1702,6 +1743,13 @@ public class FloatingFpsService extends Service {
         interactionPositionKey = positionKey();
         overlayLocked = effectiveOverlay.getBoolean(PREF_OVERLAY_LOCKED, false);
         configureOverlayLock(overlayLocked);
+        if (customOverlayView != null) {
+            customOverlayView.setWindowOpacity(overlayParams.alpha);
+            if (currentCustomLayout != null && !currentCustomLayout.hasBackgroundImage())
+                overlayBackground.setColor(compensatedColor(overlayBackgroundColor));
+        } else if (overlayBackground != null) {
+            updateLegacyBackgroundOpacity(effectiveOverlay.getInt("overlay_opacity", 85));
+        }
         positionDirty = true;
         overlayParams.gravity = Gravity.TOP | Gravity.START;
         overlayParams.x = dp(12);
