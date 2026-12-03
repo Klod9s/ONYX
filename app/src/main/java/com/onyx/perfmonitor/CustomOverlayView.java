@@ -15,6 +15,9 @@ final class CustomOverlayView extends View {
     interface EditorListener { void changed(int selected); }
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path graph = new Path();
+    private final android.graphics.drawable.Drawable[] icons = new android.graphics.drawable.Drawable[8];
+    private final int[] iconColors = new int[8];
+    private int historySize = -1;
     private static final Typeface[] FONTS = {
             Typeface.DEFAULT, Typeface.DEFAULT_BOLD,
             Typeface.create(Typeface.DEFAULT, Typeface.ITALIC),
@@ -32,6 +35,13 @@ final class CustomOverlayView extends View {
 
     CustomOverlayView(Context context) {
         super(context);
+        int[] resources = {R.drawable.ic_metric_fps, R.drawable.ic_metric_temp,
+                R.drawable.ic_compare_charts, R.drawable.ic_metric_cpu, R.drawable.ic_metric_gpu,
+                R.drawable.ic_metric_ram, R.drawable.ic_metric_cpu, R.drawable.ic_metric_gpu};
+        for (int i = 0; i < resources.length; i++) {
+            android.graphics.drawable.Drawable drawable = context.getDrawable(resources[i]);
+            if (drawable != null) icons[i] = drawable.mutate();
+        }
     }
 
     void configure(CustomOverlayLayout model, int accentColor, int textColor, int backgroundColor) {
@@ -39,8 +49,24 @@ final class CustomOverlayView extends View {
         invalidate();
     }
 
-    void setReadings(String[] values, List<Float> frames) {
-        readings = values; history = frames; invalidate();
+    void setReadings(String[] values, List<Float> frames, boolean graphChanged) {
+        boolean dirty = false;
+        if (layout != null) {
+            for (int i = 0; i < CustomOverlayLayout.GRAPH; i++) {
+                if (!layout.elements[i].enabled) continue;
+                int index = CustomOverlayLayout.READING_INDEX[i];
+                if (readings == null || !java.util.Objects.equals(readings[index], values[index])) {
+                    dirty = true;
+                    break;
+                }
+            }
+            int count = frames == null ? 0 : frames.size();
+            dirty |= layout.elements[CustomOverlayLayout.GRAPH].enabled
+                    && (graphChanged || historySize != count);
+            historySize = count;
+        }
+        readings = values; history = frames;
+        if (dirty) invalidate();
     }
 
     void edit(boolean showGrid, boolean snapToGrid, int selected, EditorListener callback) {
@@ -75,6 +101,23 @@ final class CustomOverlayView extends View {
             paint.setColor(e.accent ? accent : text);
             if (i == CustomOverlayLayout.GRAPH) {
                 drawGraph(c, e);
+            } else if (i >= CustomOverlayLayout.LABEL_START && e.icon) {
+                int index = i - CustomOverlayLayout.LABEL_START;
+                android.graphics.drawable.Drawable icon = icons[index];
+                if (icon != null) {
+                    int color = e.accent ? accent : text;
+                    if (iconColors[index] != color) {
+                        icon.setTint(color);
+                        iconColors[index] = color;
+                    }
+                    int side = Math.min(e.size, Math.min(e.width, e.height));
+                    float left = e.x + (e.align == 1 ? (e.width - side) / 2f
+                            : e.align == 2 ? e.width - side : 0);
+                    float top = e.y + (e.height - side) / 2f;
+                    c.translate(left, top);
+                    icon.setBounds(0, 0, side, side);
+                    icon.draw(c);
+                }
             } else {
                 String value = i >= CustomOverlayLayout.LABEL_START ? e.label
                         : editor ? CustomOverlayLayout.PREVIEW[i]

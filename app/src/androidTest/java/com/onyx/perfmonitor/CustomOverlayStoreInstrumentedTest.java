@@ -1,0 +1,44 @@
+package com.onyx.perfmonitor;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import static org.junit.Assert.*;
+
+@RunWith(AndroidJUnit4.class)
+public class CustomOverlayStoreInstrumentedTest {
+    @Test public void slotsPersistIndependentlyAndDriveMetricMask() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences p = c.getSharedPreferences("custom_overlay_test", Context.MODE_PRIVATE);
+        p.edit().clear().commit();
+        try {
+            for (int i = 0; i < CustomOverlayLayout.SLOT_COUNT; i++) {
+                int style = CustomOverlayLayout.FIRST_STYLE + i;
+                CustomOverlayLayout l = CustomOverlayStore.load(p, style).copy();
+                l.name = "Game " + i;
+                l.resize(100 + i, 48);
+                for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;
+                l.elements[CustomOverlayLayout.GPU].enabled = true;
+                l.elements[CustomOverlayLayout.LABEL_START + CustomOverlayLayout.GPU].icon = true;
+                CustomOverlayStore.save(p, style, l);
+            }
+            for (int i = 0; i < CustomOverlayLayout.SLOT_COUNT; i++) {
+                int style = CustomOverlayLayout.FIRST_STYLE + i;
+                CustomOverlayLayout l = CustomOverlayStore.load(p, style);
+                assertEquals("Game " + i, l.name);
+                assertEquals(100 + i, l.width);
+                assertTrue(l.elements[CustomOverlayLayout.LABEL_START + CustomOverlayLayout.GPU].icon);
+                p.edit().putInt("overlay_style", style).apply();
+                assertEquals(MetricMask.GPU_USAGE, MetricMask.fromOverlaySettings(
+                        new OverlayProfileStore.Config(p, null, false)).bits);
+            }
+            assertNull(CustomOverlayStore.load(p, 1));
+            assertNull(CustomOverlayStore.load(p, 7));
+        } finally {
+            p.edit().clear().commit();
+        }
+    }
+}

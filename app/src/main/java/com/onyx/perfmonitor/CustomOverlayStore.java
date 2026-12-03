@@ -39,6 +39,7 @@ final class CustomOverlayStore {
                     e.bold = o.optBoolean("bold", e.bold);
                     e.italic = o.optBoolean("italic", e.italic);
                     e.accent = o.optBoolean("accent", e.accent);
+                    e.icon = o.optBoolean("icon", e.icon);
                     e.x = o.optInt("x", e.x); e.y = o.optInt("y", e.y);
                     e.width = o.optInt("width", e.width); e.height = o.optInt("height", e.height);
                     e.size = o.optInt("size", e.size); e.align = o.optInt("align", e.align);
@@ -68,7 +69,7 @@ final class CustomOverlayStore {
             for (CustomOverlayLayout.Element e : l.elements) {
                 JSONObject o = new JSONObject();
                 o.put("enabled", e.enabled); o.put("bold", e.bold); o.put("italic", e.italic);
-                o.put("accent", e.accent); o.put("x", e.x); o.put("y", e.y);
+                o.put("accent", e.accent); o.put("icon", e.icon); o.put("x", e.x); o.put("y", e.y);
                 o.put("width", e.width); o.put("height", e.height);
                 o.put("size", e.size); o.put("align", e.align); o.put("label", e.label);
                 array.put(o);

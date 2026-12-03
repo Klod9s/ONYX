@@ -42,7 +42,13 @@ final class OverlayStylePickerBuilder {
             chosen.setText("Choose layout · " + CustomOverlayStore.styleName(activity.getPrefs(),
                     CustomOverlayLayout.isCustom(selected[0]) ? selected[0] : CustomOverlayLayout.FIRST_STYLE));
             chosen.setTextColor(activity.getAppAccentColor());
-            chosen.setVisibility(CustomOverlayLayout.isCustom(selected[0]) ? View.VISIBLE : View.GONE);
+            boolean custom = CustomOverlayLayout.isCustom(selected[0]);
+            chosen.setVisibility(custom ? View.VISIBLE : View.GONE);
+            // Classic/Strip switches are not consulted in custom mode.
+            for (int i = 0; i < card.getChildCount(); i++) {
+                View child = card.getChildAt(i);
+                if (child instanceof android.widget.CheckBox) child.setEnabled(!custom);
+            }
         };
         if (registerAccent) activity.appAccentRefreshers.add(refresh);
         ColorStateList tint = ColorStateList.valueOf(activity.getAppAccentColor());

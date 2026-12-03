@@ -23,12 +23,12 @@ final class CustomOverlayLayout {
     final Element[] elements = new Element[COUNT];
 
     static final class Element {
-        boolean enabled, bold, italic, accent;
+        boolean enabled, bold, italic, accent, icon;
         int x, y, width = 50, height = 16, size = 10, align;
         String label = "";
         Element copy() {
             Element e = new Element();
-            e.enabled = enabled; e.bold = bold; e.italic = italic; e.accent = accent;
+            e.enabled = enabled; e.bold = bold; e.italic = italic; e.accent = accent; e.icon = icon;
             e.x = x; e.y = y; e.width = width; e.height = height; e.size = size;
             e.align = align; e.label = label;
             return e;
@@ -49,12 +49,12 @@ final class CustomOverlayLayout {
         place(FPS, 0, 0, 50, 29, 24, true, true);
         place(LABEL_START, 0, 29, 50, 12, 9, true, false);
         place(TEMP, 54, 0, 62, 18, 12, true, false);
-        place(CPU, 54, 19, 62, 18, 12, true, false);
-        place(GPU, 116, 19, 64, 18, 12, true, false);
+        place(CPU, 78, 19, 38, 18, 12, true, false);
+        place(GPU, 140, 19, 40, 18, 12, true, false);
         place(FRAME, 116, 0, 64, 18, 12, true, false);
         place(GRAPH, 0, 42, 180, 22, 10, true, true);
-        place(LABEL_START + CPU, 54, 35, 62, 10, 8, false, false);
-        place(LABEL_START + GPU, 116, 35, 64, 10, 8, false, false);
+        place(LABEL_START + CPU, 54, 19, 24, 18, 9, true, false);
+        place(LABEL_START + GPU, 116, 19, 24, 18, 9, true, false);
         for (int i = 0; i < COUNT; i++) constrain(elements[i]);
     }
 

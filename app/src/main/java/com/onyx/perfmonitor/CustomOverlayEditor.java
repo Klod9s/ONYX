@@ -36,7 +36,9 @@ final class CustomOverlayEditor {
     private boolean grid = true, snap;
     private EditText name, canvasW, canvasH, x, y, width, height, size, label;
     private Spinner elementPicker, align;
-    private CheckBox enabled, bold, italic, accent;
+    private CheckBox enabled, bold, italic, accent, iconLabel;
+    private EditText pendingNumber;
+    private IntConsumer pendingChange;
     private LinearLayout textControls;
     private static final int MUTED = 0xff919eaf;
 
@@ -63,15 +65,18 @@ final class CustomOverlayEditor {
     private void show() {
         LinearLayout body = column();
         body.setPadding(dp(14), 0, dp(14), dp(12));
+        body.setFocusableInTouchMode(true);
         add(body, text("Edit layout name", 12, MUTED));
         name = input(false, 40);
         name.setText(draft.name);
         add(body, name);
 
-        add(body, text("CANVAS PREVIEW · simulated readings", 11, MUTED));
+        LinearLayout shell = column();
+        shell.setPadding(dp(14), 0, dp(14), 0);
+        add(shell, text("CANVAS PREVIEW · simulated readings", 11, MUTED));
         preview = new CustomOverlayView(activity);
         preview.setBackgroundColor(0xff0a1018);
-        body.addView(preview, new LinearLayout.LayoutParams(-1, dp(170)));
+        shell.addView(preview, new LinearLayout.LayoutParams(-1, dp(150)));
 
         LinearLayout gridRow = row();
         CheckBox gridBox = check("Grid", true);
@@ -134,6 +139,11 @@ final class CustomOverlayEditor {
         align.setOnItemSelectedListener(selection(i -> {
             if (!updating && current().align != i) { current().align = i; redraw(); }
         }));
+        iconLabel = check("Show metric icon instead of text", false);
+        add(textControls, iconLabel);
+        iconLabel.setOnCheckedChangeListener((button, value) -> {
+            if (!updating) { current().icon = value; redraw(); }
+        });
         label = input(false, 40);
         label.setHint("Custom label");
         add(textControls, label);
@@ -147,31 +157,38 @@ final class CustomOverlayEditor {
         add(body, text("Frame-time text and graph use the same live metric. Enable either or both. Labels have their own positions.", 11, MUTED));
 
         elementPicker.setOnItemSelectedListener(selection(i -> {
-            if (i != selected) { selected = i; syncControls(); }
+            if (i != selected) { commitNumber(); selected = i; syncControls(); }
         }));
         syncControls();
 
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(true);
         scroll.addView(body);
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        // Keep the preview visible while editing fields.
         AlertDialog dialog = activity.darkDialogBuilder().setTitle("Overlay Builder")
-                .setView(scroll).setNegativeButton("Cancel", null)
+                .setView(shell).setNegativeButton("Cancel", null)
                 .setNeutralButton("Reset", null).setPositiveButton("Save", null).create();
         new DialogStyleManager(activity).show(dialog, false);
-        if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(
-                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-                        | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(-1, -1);
+            dialog.getWindow().setSoftInputMode(
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                            | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
                 new DialogStyleManager(activity).show(activity.darkDialogBuilder()
                         .setTitle("Reset this layout?")
                         .setMessage("Restore the default arrangement. Changes are not saved until you press Save.")
                         .setNegativeButton("Cancel", null).setPositiveButton("Reset", (d, w) -> {
+                            commitNumber();
                             String oldName = name.getText().toString();
                             draft = new CustomOverlayLayout(style - CustomOverlayLayout.FIRST_STYLE);
                             draft.name = oldName;
                             syncControls();
                         }), true));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            commitNumber();
             body.requestFocus();
             draft.name = name.getText().toString();
             if (!draft.hasVisibleElement()) {
@@ -210,7 +227,10 @@ final class CustomOverlayEditor {
         size.setText(String.valueOf(e.size)); enabled.setChecked(e.enabled);
         bold.setChecked(e.bold); italic.setChecked(e.italic); accent.setChecked(e.accent);
         align.setSelection(e.align); label.setText(e.label);
-        label.setVisibility(selected >= CustomOverlayLayout.LABEL_START ? View.VISIBLE : View.GONE);
+        iconLabel.setChecked(e.icon);
+        boolean isLabel = selected >= CustomOverlayLayout.LABEL_START;
+        iconLabel.setVisibility(isLabel ? View.VISIBLE : View.GONE);
+        label.setVisibility(isLabel ? View.VISIBLE : View.GONE);
         textControls.setVisibility(selected == CustomOverlayLayout.GRAPH ? View.GONE : View.VISIBLE);
         updating = false;
         redraw();
@@ -223,6 +243,7 @@ final class CustomOverlayEditor {
                 activity.getPrefs().getInt("overlay_background_color", 0xff141920));
         preview.edit(grid, snap, selected, i -> {
             if (i != selected) {
+                commitNumber();
                 selected = i;
                 elementPicker.setSelection(i);
                 syncControls();
@@ -239,10 +260,12 @@ final class CustomOverlayEditor {
         b.setContentDescription(dx < 0 ? "Move left" : dx > 0 ? "Move right" : dy < 0 ? "Move up" : "Move down");
         weighted(row, b);
         b.setOnClickListener(v -> {
+            commitNumber();
             current().x += dx; current().y += dy;
             draft.constrain(current()); syncControls();
         });
         b.setOnLongClickListener(v -> {
+            commitNumber();
             current().x += dx * 5; current().y += dy * 5;
             draft.constrain(current()); syncControls();
             return true;
@@ -256,13 +279,39 @@ final class CustomOverlayEditor {
         add(col, e);
         if (parent.getOrientation() == LinearLayout.HORIZONTAL) weighted(parent, col);
         else add(parent, col);
-        watch(e, value -> {
-            if (updating || value.isEmpty()) return;
-            try { change.accept(Integer.parseInt(value)); }
-            catch (NumberFormatException ignored) {}
+        // Commit completed numbers only. Resizing on the first typed digit can
+        // destructively clamp the entire layout before the final number is entered.
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        e.setOnFocusChangeListener((v, focused) -> {
+            if (updating) return;
+            if (focused) {
+                pendingNumber = e;
+                pendingChange = change;
+            } else if (pendingNumber == e) {
+                commitNumber();
+                syncControls();
+            }
         });
-        e.setOnFocusChangeListener((v, focused) -> { if (!focused && !updating) syncControls(); });
+        e.setOnEditorActionListener((v, action, event) -> {
+            if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                commitNumber();
+                e.clearFocus();
+                syncControls();
+                return true;
+            }
+            return false;
+        });
         return e;
+    }
+
+    private void commitNumber() {
+        EditText field = pendingNumber;
+        IntConsumer change = pendingChange;
+        pendingNumber = null;
+        pendingChange = null;
+        if (field == null || change == null) return;
+        try { change.accept(Integer.parseInt(field.getText().toString())); }
+        catch (NumberFormatException ignored) {}
     }
 
     private void watch(EditText e, java.util.function.Consumer<String> callback) {

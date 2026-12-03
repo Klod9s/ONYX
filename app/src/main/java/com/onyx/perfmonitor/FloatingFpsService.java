@@ -258,6 +258,7 @@ public class FloatingFpsService extends Service {
     private int currentLayoutConfig = -1;
     private int currentOpacity = -1;
     private int currentScale = -1;
+    private int scaleScreenWidth = -1, scaleScreenHeight = -1;
     private float overlayContentScale = 1f;
     private int baseOverlayWidth = 0;
     private int baseOverlayHeight = 0;
@@ -684,7 +685,9 @@ public class FloatingFpsService extends Service {
             buildCustomLayout(layout);
             applyScale(scale);
         } else {
-            if (scale != currentScale) applyScale(scale);
+            if (scale != currentScale
+                    || scaleScreenWidth != getResources().getDisplayMetrics().widthPixels
+                    || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels) applyScale(scale);
             if (accent != overlayAccentColor || text != overlayTextColor || bg != overlayBackgroundColor) {
                 overlayAccentColor = accent;
                 overlayTextColor = text;
@@ -711,7 +714,7 @@ public class FloatingFpsService extends Service {
                 if (frameHistory.size() > 60) frameHistory.remove(0);
             }
         }
-        customOverlayView.setReadings(readings, frameHistory);
+        customOverlayView.setReadings(readings, frameHistory, addToGraph);
         if (overlayRoot != null && overlayRoot.getVisibility() != View.VISIBLE) {
             overlayRoot.setVisibility(View.VISIBLE);
         }
@@ -1728,6 +1731,8 @@ public class FloatingFpsService extends Service {
 
     private void applyScale(int percent) {
         currentScale = percent;
+        scaleScreenWidth = getResources().getDisplayMetrics().widthPixels;
+        scaleScreenHeight = getResources().getDisplayMetrics().heightPixels;
         float s = percent / 100f;
 
         // Shrink further if the overlay is wider than the screen
