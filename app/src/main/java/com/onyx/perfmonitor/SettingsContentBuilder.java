@@ -82,7 +82,7 @@ final class SettingsContentBuilder {
         checkResults.setVisibility(View.GONE);
 
         ActionButton checkButton =
-                new ActionButton(R.drawable.ic_shield_check, "Check This Device");
+                new ActionButton(activity, R.drawable.ic_shield_check, "Check This Device");
 
         checkButton.setOnClickListener(v -> {
             checkButton.setText("Checking…");
@@ -699,12 +699,14 @@ final class SettingsContentBuilder {
     }
 
     // Outlined action button: faint accent fill, accent border, icon + label.
-    private final class ActionButton extends LinearLayout {
+    static final class ActionButton extends LinearLayout {
+        private final MainActivity activity;
         private final android.widget.ImageView icon;
         private final TextView label;
 
-        ActionButton(int iconRes, String text) {
+        ActionButton(MainActivity activity, int iconRes, String text) {
             super(activity);
+            this.activity = activity;
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER);
             setMinimumHeight(activity.dp(44));
@@ -934,7 +936,7 @@ final class SettingsContentBuilder {
         scanStatus = scanNote("", Color.rgb(210, 220, 232));
         activity.add(card, scanStatus, 0, 10);
 
-        scanButton = new ActionButton(R.drawable.ic_shield_check, "Test & Prune Sensor Paths");
+        scanButton = new ActionButton(activity, R.drawable.ic_shield_check, "Test & Prune Sensor Paths");
         activity.add(card, scanButton, 0, 4);
         activity.add(card, scanNote(
                 "Scan hardware nodes and drop dead paths to reduce polling I/O and CPU overhead.",

@@ -3,7 +3,6 @@ package com.onyx.perfmonitor;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
-import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -21,22 +20,25 @@ final class AppBackupSettings {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12));
         card.setBackground(a.cardBg(16));
-        TextView export = ui.action("Export backup", "Save preferences, layouts, profiles and optional sessions");
-        export.setOnClickListener(v -> ui.chooseExport()); card.addView(export);
-        TextView restore = ui.action("Import backup", "Preview and restore an ONYX backup");
-        restore.setOnClickListener(v -> ui.chooseImport()); card.addView(restore);
+        ui.addAction(card, "Save preferences, layouts, profiles and optional sessions",
+                R.drawable.ic_backup_export, "Export Backup", ui::chooseExport);
+        android.view.View divider = new android.view.View(a);
+        divider.setBackgroundColor(Color.rgb(43, 52, 65));
+        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(-1, Math.max(1, a.dp(1)));
+        dividerLp.topMargin = a.dp(10);
+        dividerLp.bottomMargin = a.dp(12);
+        card.addView(divider, dividerLp);
+        ui.addAction(card, "Preview and restore an ONYX backup",
+                R.drawable.ic_backup_import, "Import Backup", ui::chooseImport);
         return card;
     }
 
-    private TextView action(String title, String description) {
-        TextView v = a.text(title + "\n" + description, 14, false, Color.WHITE);
-        v.setGravity(Gravity.CENTER_VERTICAL);
-        v.setMinHeight(a.dp(60));
-        v.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8));
-        v.setBackground(a.flatBg(10)); v.setFocusable(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = a.dp(6); v.setLayoutParams(lp);
-        return v;
+    private void addAction(LinearLayout card, String description, int icon, String title, Runnable action) {
+        TextView note = a.text(description, 12, false, Color.rgb(166, 178, 193));
+        a.add(card, note, 0, 6);
+        SettingsContentBuilder.ActionButton button = new SettingsContentBuilder.ActionButton(a, icon, title);
+        button.setOnClickListener(v -> action.run());
+        a.add(card, button, 0, 0);
     }
 
     private boolean idle() {
