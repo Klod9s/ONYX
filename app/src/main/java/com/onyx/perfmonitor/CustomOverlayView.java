@@ -101,8 +101,9 @@ final class CustomOverlayView extends View {
             paint.setColor(e.accent ? accent : text);
             if (i == CustomOverlayLayout.GRAPH) {
                 drawGraph(c, e);
-            } else if (i >= CustomOverlayLayout.LABEL_START && e.icon) {
-                int index = i - CustomOverlayLayout.LABEL_START;
+            } else if (layout.usesIcon(i)) {
+                int index = i - (CustomOverlayLayout.isIcon(i)
+                        ? CustomOverlayLayout.ICON_START : CustomOverlayLayout.LABEL_START);
                 android.graphics.drawable.Drawable icon = icons[index];
                 if (icon != null) {
                     int color = e.accent ? accent : text;
@@ -119,7 +120,7 @@ final class CustomOverlayView extends View {
                     icon.draw(c);
                 }
             } else {
-                String value = i >= CustomOverlayLayout.LABEL_START ? e.label
+                String value = CustomOverlayLayout.isLabel(i) ? e.label
                         : editor ? CustomOverlayLayout.PREVIEW[i]
                         : readings != null && CustomOverlayLayout.READING_INDEX[i] < readings.length
                         ? readings[CustomOverlayLayout.READING_INDEX[i]] : "--";
@@ -136,7 +137,8 @@ final class CustomOverlayView extends View {
             }
             c.restore();
         }
-        if (editor && selection >= 0 && selection < layout.elements.length) {
+        if (editor && selection >= 0 && selection < layout.elements.length
+                && layout.elements[selection].enabled) {
             CustomOverlayLayout.Element e = layout.elements[selection];
             paint.setColor(accent); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(0.8f);
             c.drawRect(e.x + 0.4f, e.y + 0.4f, e.x + e.width - 0.4f,

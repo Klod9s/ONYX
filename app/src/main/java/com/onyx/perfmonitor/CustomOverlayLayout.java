@@ -4,12 +4,14 @@ package com.onyx.perfmonitor;
 final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
-            CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, COUNT = 17;
+            CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, COUNT = 25;
     static final int MIN_SIDE = 24, MAX_SIDE = 600;
     static final String[] NAMES = {"FPS value", "Temperature value", "Frame time (ms)", "CPU load",
             "GPU load", "RAM usage", "CPU frequency", "GPU frequency", "Frame-time graph",
             "FPS label", "Temperature label", "Frame-time label", "CPU label", "GPU label",
-            "RAM label", "CPU frequency label", "GPU frequency label"};
+            "RAM label", "CPU frequency label", "GPU frequency label",
+            "FPS icon", "Temperature icon", "Frame-time icon", "CPU icon", "GPU icon",
+            "RAM icon", "CPU frequency icon", "GPU frequency icon"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
@@ -35,6 +37,52 @@ final class CustomOverlayLayout {
         }
     }
 
+    static boolean isLabel(int id) { return id >= LABEL_START && id < ICON_START; }
+    static boolean isIcon(int id) { return id >= ICON_START && id < COUNT; }
+
+    boolean usesIcon(int id) {
+        return isIcon(id) || (isLabel(id) && elements[id].icon);
+    }
+
+    void resizeIcon(int id, int delta) {
+        Element e = elements[id];
+        int max = Math.min(72, Math.min(width, height));
+        int visible = Math.min(e.size, Math.min(e.width, e.height));
+        e.size = clamp(visible + delta, Math.min(5, max), max);
+        e.width = Math.max(e.width, e.size);
+        e.height = Math.max(e.height, e.size);
+        constrain(e);
+    }
+
+    /** Enable one of the fixed element slots, preferring a vacant position. */
+    void addElement(int id) {
+        Element e = elements[id];
+        if (e.enabled) return;
+        constrain(e);
+        if (overlapsEnabled(e, id)) {
+            int oldX = e.x, oldY = e.y;
+            boolean found = false;
+            for (int y = 0; y <= height - e.height && !found; y += 2) {
+                for (int x = 0; x <= width - e.width; x += 2) {
+                    e.x = x; e.y = y;
+                    if (!overlapsEnabled(e, id)) { found = true; break; }
+                }
+            }
+            if (!found) { e.x = oldX; e.y = oldY; }
+        }
+        e.enabled = true;
+    }
+
+    private boolean overlapsEnabled(Element e, int id) {
+        for (int i = 0; i < COUNT; i++) {
+            Element other = elements[i];
+            if (i != id && other.enabled && e.x < other.x + other.width
+                    && other.x < e.x + e.width && e.y < other.y + other.height
+                    && other.y < e.y + e.height) return true;
+        }
+        return false;
+    }
+
     static boolean isCustom(int style) {
         return style >= FIRST_STYLE && style < FIRST_STYLE + SLOT_COUNT;
     }
@@ -44,7 +92,8 @@ final class CustomOverlayLayout {
         for (int i = 0; i < COUNT; i++) {
             Element e = elements[i] = new Element();
             e.x = 0; e.y = 0;
-            if (i >= LABEL_START) e.label = DEFAULT_LABELS[i - LABEL_START];
+            if (isLabel(i)) e.label = DEFAULT_LABELS[i - LABEL_START];
+            if (isIcon(i)) { e.width = 12; e.height = 12; e.size = 12; }
         }
         place(FPS, 0, 0, 50, 29, 24, true, true);
         place(LABEL_START, 0, 29, 50, 12, 9, true, false);

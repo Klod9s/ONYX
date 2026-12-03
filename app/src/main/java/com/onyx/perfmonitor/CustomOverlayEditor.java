@@ -34,12 +34,12 @@ final class CustomOverlayEditor {
     private int selected;
     private boolean updating;
     private boolean grid = true, snap;
-    private EditText name, canvasW, canvasH, x, y, width, height, size, label;
-    private Spinner elementPicker, align;
-    private CheckBox enabled, bold, italic, accent, iconLabel;
-    private EditText pendingNumber;
-    private IntConsumer pendingChange;
-    private LinearLayout textControls;
+    private EditText name, label;
+    private TextView canvasW, canvasH, width, height, size, iconSize;
+    private Button elementPicker, remove;
+    private Spinner align;
+    private CheckBox bold, italic, accent, iconLabel;
+    private LinearLayout elementControls, textControls, font, textSizeRow, iconSizeRow;
     private static final int MUTED = 0xff919eaf;
 
     static void choose(MainActivity activity, Runnable saved) {
@@ -88,42 +88,60 @@ final class CustomOverlayEditor {
 
         add(body, text("CANVAS SIZE (dp)", 11, MUTED));
         LinearLayout dimensions = row();
-        canvasW = field(dimensions, "Width", v -> { draft.resize(v, draft.height); redraw(); });
-        canvasH = field(dimensions, "Height", v -> { draft.resize(draft.width, v); redraw(); });
+        canvasW = stepper(dimensions, "Width", d -> draft.resize(draft.width + d, draft.height));
+        canvasH = stepper(dimensions, "Height", d -> draft.resize(draft.width, draft.height + d));
         add(body, dimensions);
 
-        add(body, text("ELEMENT", 11, MUTED));
-        elementPicker = spinner(CustomOverlayLayout.NAMES);
-        add(body, elementPicker);
-        enabled = check("Show element", true);
-        add(body, enabled);
-        enabled.setOnCheckedChangeListener((v, value) -> {
-            if (!updating) { current().enabled = value; redraw(); }
-        });
-        add(body, text("Tap or drag an element in the preview, or select it above.", 11, MUTED));
+        add(body, text("ELEMENTS", 11, MUTED));
+        LinearLayout addRow = row();
+        Button addElement = action("+ Add Element");
+        Button addIcon = action("+ Add Icon");
+        weighted(addRow, addElement); weighted(addRow, addIcon);
+        add(shell, addRow);
+        addElement.setOnClickListener(v -> chooseElement(false, true));
+        addIcon.setOnClickListener(v -> chooseElement(true, true));
 
-        LinearLayout pos = row();
-        x = field(pos, "X (dp)", v -> { current().x = v; updateElement(); });
-        y = field(pos, "Y (dp)", v -> { current().y = v; updateElement(); });
-        add(body, pos);
+        LinearLayout selectRow = row();
+        elementPicker = action("Select element");
+        remove = action("Remove");
+        selectRow.addView(elementPicker, new LinearLayout.LayoutParams(0, -2, 2f));
+        weighted(selectRow, remove);
+        add(body, selectRow);
+        elementPicker.setOnClickListener(v -> chooseElement(false, false));
+        remove.setOnClickListener(v -> {
+            if (!current().enabled) return;
+            current().enabled = false;
+            selectFirstEnabled();
+            syncControls();
+        });
+        add(body, text("Tap or drag a visible element in the preview. Use arrows for fine positioning.", 11, MUTED));
+
+        elementControls = column();
+        add(elementControls, text("POSITION", 11, MUTED));
         LinearLayout nudge = row();
         arrow(nudge, "←", -1, 0); arrow(nudge, "↑", 0, -1);
         arrow(nudge, "↓", 0, 1); arrow(nudge, "→", 1, 0);
-        add(body, nudge);
+        add(elementControls, nudge);
+        add(elementControls, text("ELEMENT SIZE (dp)", 11, MUTED));
         LinearLayout bounds = row();
-        width = field(bounds, "Width (dp)", v -> { current().width = v; updateElement(); });
-        height = field(bounds, "Height (dp)", v -> { current().height = v; updateElement(); });
-        add(body, bounds);
+        width = stepper(bounds, "Width", d -> current().width += d);
+        height = stepper(bounds, "Height", d -> current().height += d);
+        add(elementControls, bounds);
 
         accent = check("Use overlay accent color", false);
-        add(body, accent);
+        add(elementControls, accent);
         accent.setOnCheckedChangeListener((v, value) -> {
             if (!updating) { current().accent = value; redraw(); }
         });
 
         textControls = column();
-        size = field(textControls, "Text size (dp)", v -> { current().size = v; updateElement(); });
-        LinearLayout font = row();
+        textSizeRow = column();
+        size = stepper(textSizeRow, "Text size (dp)", d -> current().size += d);
+        add(textControls, textSizeRow);
+        iconSizeRow = column();
+        iconSize = stepper(iconSizeRow, "Icon size (dp)", d -> draft.resizeIcon(selected, d));
+        add(textControls, iconSizeRow);
+        font = row();
         bold = check("Bold", false); italic = check("Italic", false);
         weighted(font, bold); weighted(font, italic);
         add(textControls, font);
@@ -142,23 +160,22 @@ final class CustomOverlayEditor {
         iconLabel = check("Show metric icon instead of text", false);
         add(textControls, iconLabel);
         iconLabel.setOnCheckedChangeListener((button, value) -> {
-            if (!updating) { current().icon = value; redraw(); }
+            if (!updating) { current().icon = value; syncControls(); }
         });
         label = input(false, 40);
         label.setHint("Custom label");
         add(textControls, label);
         watch(label, value -> {
-            if (!updating && selected >= CustomOverlayLayout.LABEL_START) {
+            if (!updating && CustomOverlayLayout.isLabel(selected)) {
                 current().label = CustomOverlayLayout.clean(value, 40);
                 redraw();
             }
         });
-        add(body, textControls);
+        add(elementControls, textControls);
+        add(body, elementControls);
         add(body, text("Frame-time text and graph use the same live metric. Enable either or both. Labels have their own positions.", 11, MUTED));
 
-        elementPicker.setOnItemSelectedListener(selection(i -> {
-            if (i != selected) { commitNumber(); selected = i; syncControls(); }
-        }));
+        selectFirstEnabled();
         syncControls();
 
         ScrollView scroll = new ScrollView(activity);
@@ -181,14 +198,13 @@ final class CustomOverlayEditor {
                         .setTitle("Reset this layout?")
                         .setMessage("Restore the default arrangement. Changes are not saved until you press Save.")
                         .setNegativeButton("Cancel", null).setPositiveButton("Reset", (d, w) -> {
-                            commitNumber();
                             String oldName = name.getText().toString();
                             draft = new CustomOverlayLayout(style - CustomOverlayLayout.FIRST_STYLE);
                             draft.name = oldName;
+                            selectFirstEnabled();
                             syncControls();
                         }), true));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            commitNumber();
             body.requestFocus();
             draft.name = name.getText().toString();
             if (!draft.hasVisibleElement()) {
@@ -212,25 +228,58 @@ final class CustomOverlayEditor {
 
     private CustomOverlayLayout.Element current() { return draft.elements[selected]; }
 
-    private void updateElement() {
-        draft.constrain(current());
-        redraw();
+    private void selectFirstEnabled() {
+        if (current().enabled) return;
+        for (int i = 0; i < draft.elements.length; i++) {
+            if (draft.elements[i].enabled) { selected = i; return; }
+        }
+    }
+
+    private void chooseElement(boolean iconsOnly, boolean adding) {
+        java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
+        java.util.ArrayList<String> names = new java.util.ArrayList<>();
+        for (int i = 0; i < draft.elements.length; i++) {
+            if (adding && (CustomOverlayLayout.isIcon(i) != iconsOnly || draft.elements[i].enabled)) continue;
+            if (!adding && !draft.elements[i].enabled) continue;
+            ids.add(i); names.add(CustomOverlayLayout.NAMES[i]);
+        }
+        if (ids.isEmpty()) {
+            Toast.makeText(activity, adding ? "All available elements are already added" : "Add an element first",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+                .setTitle(adding ? (iconsOnly ? "Add icon" : "Add element") : "Select element")
+                .setItems(names.toArray(new String[0]), (d, which) -> {
+                    selected = ids.get(which);
+                    if (adding) draft.addElement(selected);
+                    syncControls();
+                }).setNegativeButton("Cancel", null), false);
     }
 
     private void syncControls() {
         updating = true;
-        if (name.getText().length() == 0) name.setText(draft.name);
         canvasW.setText(String.valueOf(draft.width)); canvasH.setText(String.valueOf(draft.height));
         CustomOverlayLayout.Element e = current();
-        x.setText(String.valueOf(e.x)); y.setText(String.valueOf(e.y));
+        boolean visible = e.enabled;
+        elementPicker.setText(visible ? CustomOverlayLayout.NAMES[selected] : "No elements");
+        elementPicker.setEnabled(visible);
+        remove.setEnabled(visible);
+        elementControls.setVisibility(visible ? View.VISIBLE : View.GONE);
         width.setText(String.valueOf(e.width)); height.setText(String.valueOf(e.height));
-        size.setText(String.valueOf(e.size)); enabled.setChecked(e.enabled);
+        size.setText(String.valueOf(e.size));
+        iconSize.setText(String.valueOf(Math.min(e.size, Math.min(e.width, e.height))));
         bold.setChecked(e.bold); italic.setChecked(e.italic); accent.setChecked(e.accent);
-        align.setSelection(e.align); label.setText(e.label);
+        if (align.getSelectedItemPosition() != e.align) align.setSelection(e.align);
+        if (!e.label.contentEquals(label.getText())) label.setText(e.label);
         iconLabel.setChecked(e.icon);
-        boolean isLabel = selected >= CustomOverlayLayout.LABEL_START;
+        boolean isLabel = CustomOverlayLayout.isLabel(selected);
+        boolean isIcon = draft.usesIcon(selected);
         iconLabel.setVisibility(isLabel ? View.VISIBLE : View.GONE);
-        label.setVisibility(isLabel ? View.VISIBLE : View.GONE);
+        label.setVisibility(isLabel && !isIcon ? View.VISIBLE : View.GONE);
+        textSizeRow.setVisibility(isIcon ? View.GONE : View.VISIBLE);
+        font.setVisibility(isIcon ? View.GONE : View.VISIBLE);
+        iconSizeRow.setVisibility(isIcon ? View.VISIBLE : View.GONE);
         textControls.setVisibility(selected == CustomOverlayLayout.GRAPH ? View.GONE : View.VISIBLE);
         updating = false;
         redraw();
@@ -241,16 +290,10 @@ final class CustomOverlayEditor {
         preview.configure(draft, activity.getPrefs().getInt("overlay_accent_color", 0xff45a8f5),
                 activity.getPrefs().getInt("overlay_text_color", Color.WHITE),
                 activity.getPrefs().getInt("overlay_background_color", 0xff141920));
-        preview.edit(grid, snap, selected, i -> {
+        preview.edit(grid, snap, current().enabled ? selected : -1, i -> {
             if (i != selected) {
-                commitNumber();
                 selected = i;
-                elementPicker.setSelection(i);
                 syncControls();
-            } else {
-                updating = true;
-                x.setText(String.valueOf(current().x)); y.setText(String.valueOf(current().y));
-                updating = false;
             }
         });
     }
@@ -259,59 +302,39 @@ final class CustomOverlayEditor {
         Button b = action(caption);
         b.setContentDescription(dx < 0 ? "Move left" : dx > 0 ? "Move right" : dy < 0 ? "Move up" : "Move down");
         weighted(row, b);
-        b.setOnClickListener(v -> {
-            commitNumber();
-            current().x += dx; current().y += dy;
+        IntConsumer move = step -> {
+            current().x += dx * step; current().y += dy * step;
             draft.constrain(current()); syncControls();
-        });
-        b.setOnLongClickListener(v -> {
-            commitNumber();
-            current().x += dx * 5; current().y += dy * 5;
-            draft.constrain(current()); syncControls();
-            return true;
-        });
+        };
+        b.setOnClickListener(v -> move.accept(1));
+        b.setOnLongClickListener(v -> { move.accept(5); return true; });
     }
 
-    private EditText field(LinearLayout parent, String title, IntConsumer change) {
+    private TextView stepper(LinearLayout parent, String title, IntConsumer change) {
         LinearLayout col = column();
         add(col, text(title, 11, MUTED));
-        EditText e = input(true, 4);
-        add(col, e);
+        LinearLayout controls = row();
+        Button down = action("↓"), up = action("↑");
+        down.setContentDescription("Decrease " + title);
+        up.setContentDescription("Increase " + title);
+        TextView value = text("", 13, Color.WHITE);
+        value.setGravity(Gravity.CENTER);
+        controls.addView(down, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        controls.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
+        controls.addView(up, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        add(col, controls);
         if (parent.getOrientation() == LinearLayout.HORIZONTAL) weighted(parent, col);
         else add(parent, col);
-        // Commit completed numbers only. Resizing on the first typed digit can
-        // destructively clamp the entire layout before the final number is entered.
-        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        e.setOnFocusChangeListener((v, focused) -> {
-            if (updating) return;
-            if (focused) {
-                pendingNumber = e;
-                pendingChange = change;
-            } else if (pendingNumber == e) {
-                commitNumber();
-                syncControls();
-            }
-        });
-        e.setOnEditorActionListener((v, action, event) -> {
-            if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                commitNumber();
-                e.clearFocus();
-                syncControls();
-                return true;
-            }
-            return false;
-        });
-        return e;
-    }
-
-    private void commitNumber() {
-        EditText field = pendingNumber;
-        IntConsumer change = pendingChange;
-        pendingNumber = null;
-        pendingChange = null;
-        if (field == null || change == null) return;
-        try { change.accept(Integer.parseInt(field.getText().toString())); }
-        catch (NumberFormatException ignored) {}
+        IntConsumer apply = delta -> {
+            change.accept(delta);
+            draft.constrain(current());
+            syncControls();
+        };
+        down.setOnClickListener(v -> apply.accept(-1));
+        up.setOnClickListener(v -> apply.accept(1));
+        down.setOnLongClickListener(v -> { apply.accept(-5); return true; });
+        up.setOnLongClickListener(v -> { apply.accept(5); return true; });
+        return value;
     }
 
     private void watch(EditText e, java.util.function.Consumer<String> callback) {
