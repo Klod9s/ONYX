@@ -345,13 +345,17 @@ final class OverlayProfilesSettingsBuilder {
         boolean existing = OverlayProfileStore.prefs(activity).contains(pkg);
         OverlayProfileStore.Config original = OverlayProfileStore.resolve(activity, pkg);
         Map<String, Object> draft = original.copySettings();
+        int accent = activity.getAppAccentColor();
+        LinearLayout shell = column();
+        shell.setPadding(activity.dp(14), activity.dp(14), activity.dp(14), activity.dp(10));
+        activity.add(shell, activity.text("Overlay profile", 20, false, Color.WHITE), 0, 8);
+
         LinearLayout body = column();
-        body.setPadding(activity.dp(16), 0, activity.dp(16), activity.dp(12));
         AppRow appHeader = new AppRow(activity);
         appHeader.bind(pkg, appLabel(pkg), pkg, 0);
         appHeader.setBackground(actionBackground(false));
-        activity.add(body, appHeader, 0, 12);
-        activity.add(body, activity.text("OVERLAY BEHAVIOR", 11, true, MUTED), 0, 6);
+        activity.add(body, appHeader, 0, 10);
+        section(body, "OVERLAY BEHAVIOR");
         RadioGroup behavior = new RadioGroup(activity);
         behavior.setOrientation(RadioGroup.HORIZONTAL);
         RadioButton show = radio("Show overlay", R.drawable.ic_profile_show);
@@ -359,91 +363,184 @@ final class OverlayProfilesSettingsBuilder {
         addChoice(behavior, show, true);
         addChoice(behavior, hide, false);
         behavior.check(original.hidden ? hide.getId() : show.getId());
-        activity.add(body, behavior, 0, 12);
+        activity.add(body, behavior, 0, 10);
+
         LinearLayout controls = column();
-        // Keep interaction controls separate from the legacy metric switches.
-        LinearLayout interaction = column();
-        activity.add(interaction, activity.text("REMEMBER OVERLAY STATUS & POSITION", 11, true, MUTED), 0, 4);
-        CheckBox lock = new CheckBox(activity);
-        lock.setText("Locked (touch-through)");
-        lock.setTextColor(Color.WHITE);
-        lock.setButtonTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        section(controls, "STATUS & POSITION");
+        CheckBox lock = profileCheck("Locked (touch-through)");
         lock.setChecked(existing && original.getBoolean(OverlayProfileStore.LOCKED, false));
         lock.setOnCheckedChangeListener((v, value) -> draft.put(OverlayProfileStore.LOCKED, value));
-        activity.add(interaction, lock, 0, 2);
-        activity.add(interaction, activity.text("New profiles start unlocked. ONYX remembers the last lock state and position automatically. Drag to set separate portrait and landscape positions; use the notification to lock or unlock.", 11, false, MUTED), 0, 6);
-        TextView resetPosition = activity.text("Reset position", 13, true, activity.getAppAccentColor());
-        resetPosition.setPadding(activity.dp(10), activity.dp(10), activity.dp(10), activity.dp(10));
-        resetPosition.setBackground(actionBackground(false));
+        activity.add(controls, lock, 0, 0);
+        activity.add(controls, activity.text("Lets taps pass through the overlay. Position and lock state are remembered per app.", 11, false, MUTED), 0, 6);
+        TextView resetPosition = activity.text("Reset position", 13, true, accent);
+        resetPosition.setGravity(Gravity.CENTER);
+        resetPosition.setMinHeight(activity.dp(40));
+        resetPosition.setBackground(actionBackground(true));
+        resetPosition.setFocusable(true);
         resetPosition.setOnClickListener(v -> {
             draft.put(OverlayProfileStore.RESET_POSITION, true);
             resetPosition.setText("Position will reset on save");
         });
-        activity.add(interaction, resetPosition, 0, 12);
-        controls.addView(interaction);
-        activity.add(controls, activity.text("OVERLAY METRICS", 11, true, MUTED), 0, 4);
-        for (int i = 0; i < OverlayProfileStore.BOOLEAN_KEYS.length; i++) {
-            String key = OverlayProfileStore.BOOLEAN_KEYS[i];
-            CheckBox box = new CheckBox(activity);
-            box.setText(OverlayProfileStore.LABELS[i]);
-            box.setTextColor(Color.WHITE);
-            box.setButtonTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
-            box.setChecked(Boolean.TRUE.equals(draft.get(key)));
-            box.setOnCheckedChangeListener((v, value) -> draft.put(key, value));
-            activity.add(controls, box, 0, 2);
+        activity.add(controls, resetPosition, 0, 10);
+
+        section(controls, "OVERLAY METRICS");
+        LinearLayout metrics = column();
+        // The stored key order is preserved; only the visual ordering changes.
+        int[][] order = {{0, 1}, {3, 4}, {5, 6}, {7, 2}};
+        for (int[] pair : order) {
+            LinearLayout line = new LinearLayout(activity);
+            line.setGravity(Gravity.TOP);
+            for (int index : pair) {
+                String key = OverlayProfileStore.BOOLEAN_KEYS[index];
+                CheckBox box = profileCheck(OverlayProfileStore.LABELS[index]);
+                box.setChecked(Boolean.TRUE.equals(draft.get(key)));
+                box.setOnCheckedChangeListener((v, value) -> draft.put(key, value));
+                line.addView(box, new LinearLayout.LayoutParams(0, -2, 1f));
+            }
+            metrics.addView(line, new LinearLayout.LayoutParams(-1, -2));
         }
+        activity.add(controls, metrics, 0, 4);
+        TextView metricHint = activity.text("Custom layouts manage visible metrics in Overlay Builder.",
+                11, false, MUTED);
+        activity.add(controls, metricHint, 0, 8);
+
         LinearLayout legacyOpacity = column();
         LinearLayout legacyColors = column();
-        TextView customHint = activity.text("Edit custom layout colors and opacity in Overlay Builder.",
+        TextView customHint = activity.text("Colors and opacity are managed in Overlay Builder for custom layouts.",
                 11, false, MUTED);
         Runnable refreshAppearance = () -> {
+            boolean enabled = behavior.getCheckedRadioButtonId() != hide.getId();
             boolean custom = CustomOverlayLayout.isCustom((Integer) draft.get("overlay_style"));
-            SettingsContentBuilder.setControlsEnabled(legacyOpacity, !custom);
-            SettingsContentBuilder.setControlsEnabled(legacyColors, !custom);
+            SettingsContentBuilder.setControlsEnabled(controls, enabled);
+            SettingsContentBuilder.setControlsEnabled(metrics, enabled && !custom);
+            SettingsContentBuilder.setControlsEnabled(legacyOpacity, enabled && !custom);
+            SettingsContentBuilder.setControlsEnabled(legacyColors, enabled && !custom);
+            metricHint.setVisibility(custom ? View.VISIBLE : View.GONE);
             customHint.setVisibility(custom ? View.VISIBLE : View.GONE);
         };
-        new OverlayStylePickerBuilder(activity).build(controls,
+
+        LinearLayout pickers = new LinearLayout(activity);
+        LinearLayout styleColumn = column(), fontColumn = column();
+        LinearLayout.LayoutParams styleLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        styleLp.setMarginEnd(activity.dp(4));
+        pickers.addView(styleColumn, styleLp);
+        LinearLayout.LayoutParams fontLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        fontLp.setMarginStart(activity.dp(4));
+        pickers.addView(fontColumn, fontLp);
+        new OverlayStylePickerBuilder(activity).build(styleColumn,
                 (Integer) draft.get("overlay_style"), value -> {
                     draft.put("overlay_style", value);
                     refreshAppearance.run();
-                }, false);
-        OverlayFontPicker.add(activity, controls, (String) draft.get(OverlayProfileStore.FONT),
-                value -> draft.put(OverlayProfileStore.FONT, value));
+                }, false, true);
+        OverlayFontPicker.add(activity, fontColumn, (String) draft.get(OverlayProfileStore.FONT),
+                value -> draft.put(OverlayProfileStore.FONT, value), true);
+        controls.addView(pickers, new LinearLayout.LayoutParams(-1, -2));
         addSlider(legacyOpacity, draft, "overlay_opacity", "Overlay opacity", 0, 100, 1);
         controls.addView(legacyOpacity);
         addSlider(controls, draft, "overlay_scale", "Overlay scale", 70, 130, 5);
+
+        section(controls, "COLOR PRESETS");
         OverlayColorRowBuilder colors = new OverlayColorRowBuilder(activity);
-        String[] labels = {"Overlay accent color", "Overlay text color", "Overlay background color"};
+        String[] labels = {"Accent", "Text", "Background"};
         for (int i = 0; i < labels.length; i++) {
             String key = OverlayProfileStore.INT_KEYS[i + 3];
             int def = OverlayProfileStore.INT_DEFAULTS[i + 3];
-            String label = labels[i];
-            activity.add(legacyColors, activity.text(label, 12, false, Color.WHITE), 0, 4);
-            colors.add(legacyColors, def, label, 8, () -> (Integer) draft.get(key),
-                    value -> draft.put(key, value), false);
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(activity.text(labels[i], 12, false, Color.WHITE),
+                    new LinearLayout.LayoutParams(0, -2, 0.8f));
+            LinearLayout choices = column();
+            colors.add(choices, def, "Overlay " + labels[i].toLowerCase(Locale.ROOT) + " color", 0,
+                    () -> (Integer) draft.get(key), value -> draft.put(key, value), false, true);
+            row.addView(choices, new LinearLayout.LayoutParams(0, -2, 2f));
+            legacyColors.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            if (i + 1 < labels.length) divider(legacyColors);
         }
         controls.addView(legacyColors);
-        activity.add(controls, customHint, 0, 6);
-        refreshAppearance.run();
+        activity.add(controls, customHint, 0, 4);
         body.addView(controls);
-        controls.setVisibility(original.hidden ? View.GONE : View.VISIBLE);
-        behavior.setOnCheckedChangeListener((g, id) ->
-                controls.setVisibility(id == hide.getId() ? View.GONE : View.VISIBLE));
-        ScrollView scroll = new ScrollView(activity);
-        scroll.addView(body);
-        AlertDialog.Builder builder = activity.darkDialogBuilder().setTitle("Overlay profile")
-                .setView(scroll)
-                .setPositiveButton("Save", (d, w) -> {
-                    OverlayProfileStore.save(activity, pkg, behavior.getCheckedRadioButtonId()
-                            == hide.getId(), draft);
-                    refresh();
-                })
-                .setNegativeButton("Cancel", null);
-        if (existing) builder.setNeutralButton("Use default", (d, w) -> {
+        behavior.setOnCheckedChangeListener((g, id) -> refreshAppearance.run());
+        refreshAppearance.run();
+
+        ScrollView scroll = new ScrollView(activity) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                android.graphics.Rect frame = new android.graphics.Rect();
+                activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(frame);
+                int available = frame.height() > 0 ? frame.height()
+                        : activity.getResources().getDisplayMetrics().heightPixels;
+                int cap = Math.max(activity.dp(64), available - activity.dp(170));
+                if (View.MeasureSpec.getMode(heightSpec) != View.MeasureSpec.UNSPECIFIED)
+                    cap = Math.min(cap, View.MeasureSpec.getSize(heightSpec));
+                super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+        activity.add(shell, scroll, 0, 8);
+        divider(shell);
+        LinearLayout footer = new LinearLayout(activity);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(0, activity.dp(8), 0, 0);
+        TextView useDefault = footerAction("Use default", accent, false);
+        useDefault.setEnabled(existing);
+        useDefault.setAlpha(existing ? 1f : .4f);
+        footer.addView(useDefault, new LinearLayout.LayoutParams(-2, activity.dp(40)));
+        footer.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView cancel = footerAction("Cancel", MUTED, false);
+        footer.addView(cancel, new LinearLayout.LayoutParams(-2, activity.dp(40)));
+        int saveText = androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .45
+                ? 0xff10151e : Color.WHITE;
+        TextView save = footerAction("Save", saveText, true);
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(-2, activity.dp(40));
+        saveLp.setMarginStart(activity.dp(5));
+        footer.addView(save, saveLp);
+        shell.addView(footer, new LinearLayout.LayoutParams(-1, -2));
+        AlertDialog dialog = activity.darkDialogBuilder().setView(shell).create();
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        useDefault.setOnClickListener(v -> {
+            if (!existing) return;
             OverlayProfileStore.remove(activity, pkg);
             refresh();
+            dialog.dismiss();
         });
-        showDialog(builder.create());
+        save.setOnClickListener(v -> {
+            OverlayProfileStore.save(activity, pkg, behavior.getCheckedRadioButtonId() == hide.getId(), draft);
+            refresh();
+            dialog.dismiss();
+        });
+        new DialogStyleManager(activity).show(dialog, false);
+    }
+
+    private void section(LinearLayout parent, String title) {
+        activity.add(parent, activity.text(title, 11, true, MUTED), 0, 4);
+    }
+
+    private CheckBox profileCheck(String label) {
+        CheckBox box = new CheckBox(activity);
+        box.setText(label);
+        box.setTextSize(12);
+        box.setTextColor(Color.WHITE);
+        box.setButtonTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setMinHeight(activity.dp(36));
+        box.setPadding(0, activity.dp(2), activity.dp(2), activity.dp(2));
+        return box;
+    }
+
+    private void divider(LinearLayout parent) {
+        View line = new View(activity);
+        line.setBackgroundColor(0xff2b3441);
+        parent.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, activity.dp(1))));
+    }
+
+    private TextView footerAction(String label, int color, boolean filled) {
+        TextView view = activity.text(label, 13, true, color);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(activity.dp(12), 0, activity.dp(12), 0);
+        view.setFocusable(true);
+        int accent = activity.getAppAccentColor();
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(tint(40)),
+                filled ? surface(accent, accent, 24) : null, surface(Color.WHITE, Color.WHITE, 24)));
+        return view;
     }
 
     private void addChoice(RadioGroup group, RadioButton button, boolean first) {
@@ -460,7 +557,7 @@ final class OverlayProfilesSettingsBuilder {
         b.setText(label);
         b.setTextSize(12);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(activity.dp(64));
+        b.setMinHeight(activity.dp(68));
         b.setPadding(activity.dp(6), activity.dp(8), activity.dp(6), activity.dp(8));
         b.setButtonDrawable((Drawable) null);
         int accent = activity.getAppAccentColor();
@@ -476,7 +573,7 @@ final class OverlayProfilesSettingsBuilder {
             b.setCompoundDrawablePadding(activity.dp(4));
         }
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(states[0], surface(GlassStyle.mix(Color.rgb(25, 33, 45), accent, 0.14f),
+        bg.addState(states[0], surface(GlassStyle.mix(Color.rgb(25, 33, 45), accent, 0.25f),
                 accent, 12));
         bg.addState(states[1], surface(Color.rgb(25, 33, 45), Color.rgb(55, 70, 88), 12));
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(tint(40)),
@@ -487,7 +584,10 @@ final class OverlayProfilesSettingsBuilder {
     private void addSlider(LinearLayout parent, Map<String, Object> draft, String key,
                            String title, int min, int max, int step) {
         int saved = (Integer) draft.get(key);
-        TextView label = activity.text(title + ": " + saved + "%", 13, false, Color.WHITE);
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = activity.text(title + "   " + saved + "%", 12, false, Color.WHITE);
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1.15f));
         SeekBar slider = new SeekBar(activity);
         slider.setMax((max - min) / step);
         slider.setProgress((saved - min) / step);
@@ -497,13 +597,15 @@ final class OverlayProfilesSettingsBuilder {
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 int value = min + progress * step;
-                label.setText(title + ": " + value + "%");
+                label.setText(title + "   " + value + "%");
                 if (fromUser) draft.put(key, value);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {}
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
-        activity.add(parent, label, 0, 2);
-        activity.add(parent, slider, 0, 4);
+        slider.setContentDescription(title);
+        slider.setPadding(activity.dp(8), 0, activity.dp(8), 0);
+        row.addView(slider, new LinearLayout.LayoutParams(0, activity.dp(38), 1f));
+        activity.add(parent, row, 0, 2);
     }
 }

@@ -17,16 +17,22 @@ import java.util.function.Consumer;
 /** Reuses the overlay style selector's surface and the builder's choice dialog. */
 final class OverlayFontPicker {
     static void add(MainActivity activity, LinearLayout parent, String initial, Consumer<String> onChange) {
+        add(activity, parent, initial, onChange, false);
+    }
+
+    static void add(MainActivity activity, LinearLayout parent, String initial, Consumer<String> onChange, boolean compact) {
         String[] selected = {initial == null ? OverlayFonts.DEFAULT : initial};
         LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(activity.text("Overlay Font", 13, false, Color.WHITE),
-                new LinearLayout.LayoutParams(0, -2, 1f));
+                compact ? new LinearLayout.LayoutParams(-1, -2)
+                        : new LinearLayout.LayoutParams(0, -2, 1f));
         TextView button = activity.text("", 13, true, 0xffd2dce8);
-        button.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        button.setGravity(Gravity.CENTER_VERTICAL | (compact ? Gravity.START : Gravity.END));
         button.setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8));
         button.setMinHeight(activity.dp(40));
-        button.setMaxWidth(activity.dp(180));
+        if (!compact) button.setMaxWidth(activity.dp(180));
         button.setSingleLine(true);
         button.setEllipsize(android.text.TextUtils.TruncateAt.END);
         button.setFocusable(true);
@@ -48,7 +54,9 @@ final class OverlayFontPicker {
             refresh.run();
         };
         button.setOnClickListener(v -> showLibrary(activity, selected, choose));
-        row.addView(button, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(compact ? -1 : -2, -2);
+        if (compact) buttonLp.topMargin = activity.dp(4);
+        row.addView(button, buttonLp);
         activity.add(parent, row, 0, 8);
         refresh.run();
     }

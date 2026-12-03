@@ -81,6 +81,12 @@ final class OverlayColorRowBuilder {
     void add(LinearLayout card, int onyxColor, String dialogTitle, int bottomMargin,
              java.util.function.IntSupplier getColor, java.util.function.IntConsumer setColor,
              boolean registerAccent) {
+        add(card, onyxColor, dialogTitle, bottomMargin, getColor, setColor, registerAccent, false);
+    }
+
+    void add(LinearLayout card, int onyxColor, String dialogTitle, int bottomMargin,
+             java.util.function.IntSupplier getColor, java.util.function.IntConsumer setColor,
+             boolean registerAccent, boolean compact) {
         final Runnable[] refreshRow = {() -> {}};
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -89,21 +95,22 @@ final class OverlayColorRowBuilder {
         LinearLayout onyx = new LinearLayout(activity);
         onyx.setOrientation(LinearLayout.HORIZONTAL);
         onyx.setGravity(Gravity.CENTER);
-        onyx.setPadding(activity.dp(9), activity.dp(5),
-                activity.dp(9), activity.dp(5));
+        onyx.setPadding(activity.dp(compact ? 2 : 9), activity.dp(5),
+                activity.dp(compact ? 2 : 9), activity.dp(5));
 
         android.graphics.drawable.GradientDrawable onyxBg =
                 new android.graphics.drawable.GradientDrawable();
         onyxBg.setColor(Color.rgb(30, 38, 49));
         onyxBg.setCornerRadius(activity.dp(50));
-        onyx.setBackground(onyxBg);
+        if (!compact) onyx.setBackground(onyxBg);
+        onyx.setFocusable(true);
 
         android.widget.FrameLayout swatch = createSwatchWithCheck(onyxColor);
         TextView check = (TextView) swatch.getChildAt(1);
         onyx.addView(swatch, new LinearLayout.LayoutParams(
                 activity.dp(22), activity.dp(22)));
 
-        TextView name = activity.text("ONYX", 9, true, Color.WHITE);
+        TextView name = activity.text(compact ? "Onyx" : "ONYX", compact ? 11 : 9, !compact, Color.WHITE);
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -123,14 +130,15 @@ final class OverlayColorRowBuilder {
         LinearLayout custom = new LinearLayout(activity);
         custom.setOrientation(LinearLayout.HORIZONTAL);
         custom.setGravity(Gravity.CENTER);
-        custom.setPadding(activity.dp(9), activity.dp(5),
-                activity.dp(9), activity.dp(5));
+        custom.setPadding(activity.dp(compact ? 2 : 9), activity.dp(5),
+                activity.dp(compact ? 2 : 9), activity.dp(5));
 
         android.graphics.drawable.GradientDrawable customBg =
                 new android.graphics.drawable.GradientDrawable();
         customBg.setColor(Color.rgb(30, 38, 49));
         customBg.setCornerRadius(activity.dp(50));
-        custom.setBackground(customBg);
+        if (!compact) custom.setBackground(customBg);
+        custom.setFocusable(true);
 
         Drawable rainbow = createRainbowDrawable(
                 () -> getColor.getAsInt() != onyxColor);
@@ -139,7 +147,7 @@ final class OverlayColorRowBuilder {
         custom.addView(rainbowView, new LinearLayout.LayoutParams(
                 activity.dp(20), activity.dp(20)));
 
-        TextView customName = activity.text("CUSTOM", 9, true, Color.WHITE);
+        TextView customName = activity.text(compact ? "Custom" : "CUSTOM", compact ? 11 : 9, !compact, Color.WHITE);
         LinearLayout.LayoutParams customNameParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -169,6 +177,10 @@ final class OverlayColorRowBuilder {
             check.setVisibility(customSelected ? View.GONE : View.VISIBLE);
             customBg.setStroke(activity.dp(1), customSelected ? accent : idle);
 
+            onyx.setSelected(!customSelected);
+            custom.setSelected(customSelected);
+            onyx.setContentDescription(dialogTitle + ": Onyx" + (!customSelected ? ", selected" : ""));
+            custom.setContentDescription(dialogTitle + ": Custom" + (customSelected ? ", selected" : ""));
             onyx.invalidate();
             custom.invalidate();
             rainbow.invalidateSelf();
