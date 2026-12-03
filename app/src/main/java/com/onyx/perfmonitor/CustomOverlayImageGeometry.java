@@ -23,6 +23,39 @@ final class CustomOverlayImageGeometry {
         out[2] = left + dw; out[3] = top + dh;
     }
 
+    /**
+     * Resize from one of four corners (0 TL, 1 TR, 2 BL, 3 BR).
+     * Project the drag onto the diagonal and keep the opposite corner fixed
+     * as far as the selected fit mode's positioning bounds allow.
+     * out = scale %, normalized x, normalized y.
+     */
+    static void resize(float canvasW, float canvasH, float left, float top,
+                       float width, float height, int scale, int x, int y,
+                       int corner, float dx, float dy, int[] out) {
+        float vx = (corner & 1) == 0 ? -width : width;
+        float vy = (corner & 2) == 0 ? -height : height;
+        float lengthSquared = vx * vx + vy * vy;
+        int next = lengthSquared < .001f ? scale :
+                Math.max(100, Math.min(400, Math.round(scale *
+                        (1f + (dx * vx + dy * vy) / lengthSquared))));
+        if (next == scale) {
+            out[0] = scale; out[1] = x; out[2] = y;
+            return;
+        }
+        float ratio = next / (float) scale;
+        float newW = width * ratio, newH = height * ratio;
+        float newLeft = (corner & 1) == 0 ? left + width - newW : left;
+        float newTop = (corner & 2) == 0 ? top + height - newH : top;
+        out[0] = next;
+        out[1] = position(newLeft, canvasW - newW, x);
+        out[2] = position(newTop, canvasH - newH, y);
+    }
+
+    private static int position(float offset, float travel, int fallback) {
+        if (Math.abs(travel) < .001f) return fallback;
+        return Math.max(0, Math.min(1000, Math.round(offset * 1000f / travel)));
+    }
+
     static int drag(int initial, float delta, float availableTravel) {
         if (Math.abs(availableTravel) < .001f) return initial;
         return Math.max(0, Math.min(1000, Math.round(initial + delta * 1000f / availableTravel)));

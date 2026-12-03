@@ -29,8 +29,7 @@ final class CustomOverlayEditor {
     private boolean creating;
     private LinearLayout backgroundControls, positionControls, backgroundImageControls, elementColorRow;
     private Button backgroundType, backgroundReplace, backgroundFit, backgroundMove;
-    private android.widget.SeekBar imageScale, imageX, imageY;
-    private TextView imageScaleValue, imageXValue, imageYValue;
+    private TextView cropHint;
     private boolean moveBackground;
     private android.widget.SeekBar backgroundOpacity, backgroundRadius;
     private TextView backgroundOpacityValue, backgroundRadiusValue;
@@ -290,7 +289,7 @@ final class CustomOverlayEditor {
         backgroundImageControls = column();
         LinearLayout imageActions = row();
         backgroundReplace = subtleAction("Replace image");
-        backgroundMove = subtleAction("Move image");
+        backgroundMove = subtleAction("Crop & resize");
         weighted(imageActions, backgroundReplace);
         weighted(imageActions, backgroundMove);
         add(backgroundImageControls, imageActions);
@@ -300,9 +299,9 @@ final class CustomOverlayEditor {
             if (moveBackground) {
                 panMode = false;
                 preview.setPanMode(false);
-                refreshTools();
             }
             refreshBackgroundMove();
+            refreshTools();
         });
         LinearLayout fitRow = row();
         fitRow.addView(text("Image fit", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -310,12 +309,8 @@ final class CustomOverlayEditor {
         fitRow.addView(backgroundFit, new LinearLayout.LayoutParams(-2, dp(36)));
         backgroundFit.setOnClickListener(view -> chooseImageFit());
         add(backgroundImageControls, fitRow);
-        imageScaleValue = text("", 12, Color.WHITE);
-        imageXValue = text("", 12, Color.WHITE);
-        imageYValue = text("", 12, Color.WHITE);
-        imageScale = imageSlider(backgroundImageControls, "Image scale", 100, 400, 0, imageScaleValue);
-        imageX = imageSlider(backgroundImageControls, "Horizontal position", 0, 1000, 1, imageXValue);
-        imageY = imageSlider(backgroundImageControls, "Vertical position", 0, 1000, 2, imageYValue);
+        cropHint = text("Drag the image to reposition. Drag a corner handle to resize. The white frame is the overlay crop area.", 11, MUTED);
+        add(backgroundImageControls, cropHint);
         Button resetCrop = subtleAction("Reset image crop");
         resetCrop.setOnClickListener(view -> {
             history.end();
@@ -477,6 +472,9 @@ final class CustomOverlayEditor {
             history.end();
             if (!target.importBackground(data)) return;
             selected = CustomOverlayLayout.BACKGROUND;
+            moveBackground = true;
+            panMode = false;
+            preview.setPanMode(false);
             showTab(true);
             syncControls();
         });
@@ -493,53 +491,20 @@ final class CustomOverlayEditor {
                 }).setNegativeButton("Cancel", null), false);
     }
 
-    private android.widget.SeekBar imageSlider(LinearLayout parent, String title, int min, int max,
-                                             int field, TextView value) {
-        LinearLayout header = row();
-        header.addView(text(title, 12, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
-        header.addView(value);
-        add(parent, header);
-        android.widget.SeekBar bar = new android.widget.SeekBar(activity);
-        bar.setMin(min);
-        bar.setMax(max);
-        styleCanvasSlider(bar);
-        bar.setContentDescription(title);
-        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(32)));
-        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(android.widget.SeekBar seek, int progress, boolean fromUser) {
-                if (updating || !fromUser || selected != CustomOverlayLayout.BACKGROUND
-                        || !draft.hasBackgroundImage()) return;
-                if (field == 0) current().imageScale = progress;
-                else if (field == 1) current().imageX = progress;
-                else current().imageY = progress;
-                value.setText((field == 0 ? progress : Math.round(progress / 10f)) + "%");
-                redraw();
-            }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { history.begin(seek); }
-            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { history.end(seek); }
-        });
-        return bar;
-    }
-
-    private void refreshImagePosition() {
-        if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) return;
-        boolean wasUpdating = updating;
-        updating = true;
-        CustomOverlayLayout.Element background = current();
-        imageScale.setProgress(background.imageScale);
-        imageX.setProgress(background.imageX);
-        imageY.setProgress(background.imageY);
-        imageScaleValue.setText(background.imageScale + "%");
-        imageXValue.setText(Math.round(background.imageX / 10f) + "%");
-        imageYValue.setText(Math.round(background.imageY / 10f) + "%");
-        updating = wasUpdating;
-    }
-
     private void refreshBackgroundMove() {
         if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) moveBackground = false;
-        backgroundMove.setText(moveBackground ? "Done moving" : "Move image");
+        backgroundMove.setText(moveBackground ? "Done" : "Crop & resize");
         backgroundMove.setTextColor(moveBackground ? activity.getAppAccentColor() : MUTED);
+        cropHint.setVisibility(moveBackground ? View.VISIBLE : View.GONE);
         preview.setMoveBackground(moveBackground);
+        // A larger workspace makes the whole image and all four corners accessible.
+        android.view.ViewGroup.LayoutParams lp = preview.getLayoutParams();
+        int height = dp(moveBackground ? 240 : 150);
+        if (lp != null && lp.height != height) {
+            lp.height = height;
+            preview.setLayoutParams(lp);
+        }
+        refreshTools();
     }
 
     private void rename() {
@@ -611,6 +576,10 @@ final class CustomOverlayEditor {
         canvasSegment.setBackground(ripple(element ? 0xff17212c : 0xff414e60, 0, 20));
         elementSegment.setTextColor(element ? Color.WHITE : MUTED);
         canvasSegment.setTextColor(element ? MUTED : Color.WHITE);
+        if (!element && moveBackground) {
+            moveBackground = false;
+            refreshBackgroundMove();
+        }
         if (changed && controlsScroll != null) controlsScroll.scrollTo(0, 0);
     }
 
@@ -887,7 +856,6 @@ final class CustomOverlayEditor {
         backgroundType.setText(imageBackground ? "Image  ›" : "Solid color  ›");
         if (imageBackground) {
             backgroundFit.setText(IMAGE_FITS[e.imageFit] + "  ›");
-            refreshImagePosition();
         }
         refreshBackgroundMove();
         if (background) {
@@ -947,7 +915,6 @@ final class CustomOverlayEditor {
                     syncControls();
                 } else {
                     history.record(draft, selected);
-                    if (selected == CustomOverlayLayout.BACKGROUND) refreshImagePosition();
                     refreshTools();
                 }
             }
@@ -980,10 +947,11 @@ final class CustomOverlayEditor {
         if (history == null || undoButton == null) return;
         toolEnabled(undoButton, history.canUndo());
         toolEnabled(redoButton, history.canRedo());
-        toolEnabled(zoomOut, previewZoom > 1f);
-        toolEnabled(zoomIn, previewZoom < 4f);
-        toolEnabled(panButton, previewZoom > 1f);
-        fitButton.setText(previewZoom == 1f ? "Fit" : Math.round(previewZoom * 100f) + "%");
+        toolEnabled(zoomOut, !moveBackground && previewZoom > 1f);
+        toolEnabled(zoomIn, !moveBackground && previewZoom < 4f);
+        toolEnabled(panButton, !moveBackground && previewZoom > 1f);
+        toolEnabled(fitButton, !moveBackground);
+        fitButton.setText(moveBackground ? "Crop" : previewZoom == 1f ? "Fit" : Math.round(previewZoom * 100f) + "%");
         panButton.setTextColor(panMode ? activity.getAppAccentColor() : Color.WHITE);
         panButton.setSelected(panMode);
     }

@@ -46,4 +46,44 @@ public class CustomOverlayImageGeometryTest {
         assertFalse(restored.hasBackgroundImage());
         assertEquals(mask, restored.maskBits());
     }
+    @Test public void cornerResizePreservesOppositeCornerWhenPossible() {
+        int[] out = new int[3];
+        CustomOverlayImageGeometry.resize(200, 100, 0, -50, 200, 200,
+                100, 500, 500, 3, 100, 100, out);
+        assertEquals(150, out[0]);
+        float[] bounds = new float[4];
+        CustomOverlayImageGeometry.bounds(200, 100, 100, 100,
+                CustomOverlayLayout.IMAGE_FILL, out[0], out[1], out[2], bounds);
+        assertEquals(0f, bounds[0], .21f);
+        assertEquals(-50f, bounds[1], .21f);
+        assertEquals(300f, bounds[2], .21f);
+        assertEquals(250f, bounds[3], .21f);
+    }
+
+    @Test public void topLeftResizeAnchorsBottomRight() {
+        int[] out = new int[3];
+        CustomOverlayImageGeometry.resize(200, 100, 0, -50, 200, 200,
+                100, 500, 500, 0, -100, -100, out);
+        assertEquals(150, out[0]);
+        float[] bounds = new float[4];
+        CustomOverlayImageGeometry.bounds(200, 100, 100, 100,
+                CustomOverlayLayout.IMAGE_FILL, out[0], out[1], out[2], bounds);
+        assertEquals(200f, bounds[2], .21f);
+        assertEquals(150f, bounds[3], .21f);
+    }
+
+    @Test public void resizeClampsScaleAndDoesNotChangeStateWithoutMovement() {
+        int[] out = new int[3];
+        CustomOverlayImageGeometry.resize(200, 100, -50, -50, 300, 200,
+                150, 500, 500, 3, 0, 0, out);
+        assertArrayEquals(new int[]{150, 500, 500}, out);
+        CustomOverlayImageGeometry.resize(200, 100, -50, -50, 300, 200,
+                150, 500, 500, 3, -2000, -2000, out);
+        assertEquals(100, out[0]);
+        CustomOverlayImageGeometry.resize(200, 100, -50, -50, 300, 200,
+                150, 500, 500, 3, 2000, 2000, out);
+        assertEquals(400, out[0]);
+        assertTrue(out[1] >= 0 && out[1] <= 1000);
+        assertTrue(out[2] >= 0 && out[2] <= 1000);
+    }
 }

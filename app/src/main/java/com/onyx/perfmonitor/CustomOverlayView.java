@@ -39,7 +39,12 @@ final class CustomOverlayView extends View {
     private final Path backgroundImageClip = new Path();
     private final float[] backgroundBounds = new float[4];
     private boolean moveBackground, draggingBackground;
-    private int startImageX, startImageY;
+    private int startImageX, startImageY, startImageScale, resizeCorner = -1;
+    private float startImageLeft, startImageTop, startImageWidth, startImageHeight;
+    private final int[] resizedImage = new int[3];
+    private final Path outsideCrop = new Path();
+    private final Paint cropPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ghostPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.ColorFilter[] imageTints = new android.graphics.ColorFilter[imported.length];
     private final Integer[] tintColors = new Integer[imported.length];
     private int historySize = -1;
@@ -86,6 +91,19 @@ final class CustomOverlayView extends View {
 
     private void updateViewport() {
         if (layout == null || getWidth() <= 0 || getHeight() <= 0) return;
+        if (isCropping()) {
+            if (draggingBackground) return; // Stable coordinates for the entire gesture.
+            float left = Math.min(0f, backgroundImageRect.left);
+            float top = Math.min(0f, backgroundImageRect.top);
+            float right = Math.max(layout.width, backgroundImageRect.right);
+            float bottom = Math.max(layout.height, backgroundImageRect.bottom);
+            float padding = 30f * getResources().getDisplayMetrics().density;
+            drawScale = Math.min(Math.max(1f, getWidth() - 2f * padding) / Math.max(1f, right - left),
+                    Math.max(1f, getHeight() - 2f * padding) / Math.max(1f, bottom - top));
+            originX = (getWidth() - (right - left) * drawScale) / 2f - left * drawScale;
+            originY = (getHeight() - (bottom - top) * drawScale) / 2f - top * drawScale;
+            return;
+        }
         float fit = Math.min(getWidth() / (float) layout.width, getHeight() / (float) layout.height);
         boolean interactiveEditor = editor && listener != null;
         drawScale = fit * (interactiveEditor ? previewZoom : 1f);
@@ -118,7 +136,24 @@ final class CustomOverlayView extends View {
         }
     }
 
-    void setMoveBackground(boolean enabled) { moveBackground = enabled; }
+    void setMoveBackground(boolean enabled) {
+        if (moveBackground == enabled) return;
+        moveBackground = enabled;
+        if (!enabled && draggingBackground) {
+            if (listener != null) listener.endDrag();
+            draggingBackground = false;
+            resizeCorner = -1;
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+        }
+        updateBackgroundGeometry();
+        updateViewport();
+        invalidate();
+    }
+
+    private boolean isCropping() {
+        return editor && listener != null && moveBackground && backgroundBitmap != null
+                && layout != null && layout.hasBackgroundImage();
+    }
 
     private void updateBackgroundGeometry() {
         if (layout == null || backgroundBitmap == null) return;
@@ -133,6 +168,15 @@ final class CustomOverlayView extends View {
         backgroundImageClip.addRoundRect(1f, 1f, layout.width - 1f, layout.height - 1f,
                 radius, radius, Path.Direction.CW);
         backgroundImagePaint.setAlpha(e.opacity);
+        if (moveBackground) {
+            outsideCrop.reset();
+            outsideCrop.setFillType(Path.FillType.EVEN_ODD);
+            outsideCrop.addRect(Math.min(0f, backgroundImageRect.left),
+                    Math.min(0f, backgroundImageRect.top),
+                    Math.max(layout.width, backgroundImageRect.right),
+                    Math.max(layout.height, backgroundImageRect.bottom), Path.Direction.CW);
+            outsideCrop.addRect(0f, 0f, layout.width, layout.height, Path.Direction.CW);
+        }
     }
 
     void configure(CustomOverlayLayout model, int accentColor, int textColor, int backgroundColor) {
@@ -204,6 +248,15 @@ final class CustomOverlayView extends View {
         c.save();
         c.translate(originX, originY);
         c.scale(drawScale, drawScale);
+        boolean cropping = isCropping();
+        if (cropping) {
+            // Show the part of the original picture outside the crop, dimmed.
+            c.save();
+            c.clipPath(outsideCrop);
+            ghostPaint.setAlpha(90);
+            c.drawBitmap(backgroundBitmap, null, backgroundImageRect, ghostPaint);
+            c.restore();
+        }
         c.clipRect(0, 0, layout.width, layout.height);
         if (layout.hasBackgroundImage() && backgroundBitmap != null) {
             c.save();
@@ -227,7 +280,7 @@ final class CustomOverlayView extends View {
                         Math.max(0, radius - .5f), Math.max(0, radius - .5f), paint);
                 paint.setStyle(Paint.Style.FILL);
             }
-            if (grid) {
+            if (grid && !cropping) {
                 paint.setColor(0x22ffffff); paint.setStrokeWidth(0.5f);
                 for (int x = 0; x < layout.width; x += 5) c.drawLine(x, 0, x, layout.height, paint);
                 for (int y = 0; y < layout.height; y += 5) c.drawLine(0, y, layout.width, y, paint);
@@ -315,7 +368,7 @@ final class CustomOverlayView extends View {
             }
             c.restore();
         }
-        if (editor && selection >= 0 && selection < layout.elements.length
+        if (editor && !cropping && selection >= 0 && selection < layout.elements.length
                 && layout.elements[selection].enabled) {
             CustomOverlayLayout.Element e = layout.elements[selection];
             paint.setColor(accent); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(0.8f);
@@ -332,6 +385,49 @@ final class CustomOverlayView extends View {
             c.drawRect(right - handle, bottom - handle, right, bottom, paint);
         }
         c.restore();
+        if (cropping) drawCropHandles(c);
+    }
+
+    private void drawCropHandles(Canvas c) {
+        float density = getResources().getDisplayMetrics().density;
+        float left = originX + backgroundImageRect.left * drawScale;
+        float top = originY + backgroundImageRect.top * drawScale;
+        float right = originX + backgroundImageRect.right * drawScale;
+        float bottom = originY + backgroundImageRect.bottom * drawScale;
+        // White fixed crop frame; accent outline and circular handles for the image.
+        cropPaint.setStyle(Paint.Style.STROKE);
+        cropPaint.setStrokeWidth(1.5f * density);
+        cropPaint.setColor(0xffffffff);
+        c.drawRect(originX, originY, originX + layout.width * drawScale,
+                originY + layout.height * drawScale, cropPaint);
+        cropPaint.setColor(accent | 0xff000000);
+        c.drawRect(left, top, right, bottom, cropPaint);
+        float radius = 6f * density;
+        for (int corner = 0; corner < 4; corner++) {
+            float x = (corner & 1) == 0 ? left : right;
+            float y = (corner & 2) == 0 ? top : bottom;
+            cropPaint.setStyle(Paint.Style.FILL);
+            cropPaint.setColor(Color.WHITE);
+            c.drawCircle(x, y, radius, cropPaint);
+            cropPaint.setStyle(Paint.Style.STROKE);
+            cropPaint.setColor(accent | 0xff000000);
+            c.drawCircle(x, y, radius, cropPaint);
+        }
+        cropPaint.setStyle(Paint.Style.FILL);
+    }
+
+    private int hitCropCorner(float x, float y) {
+        float target = 24f * getResources().getDisplayMetrics().density;
+        float best = target * target;
+        int hit = -1;
+        for (int corner = 0; corner < 4; corner++) {
+            float cx = originX + ((corner & 1) == 0 ? backgroundImageRect.left : backgroundImageRect.right) * drawScale;
+            float cy = originY + ((corner & 2) == 0 ? backgroundImageRect.top : backgroundImageRect.bottom) * drawScale;
+            float dx = x - cx, dy = y - cy;
+            float dist = dx * dx + dy * dy;
+            if (dist < best) { best = dist; hit = corner; }
+        }
+        return hit;
     }
 
     private void drawThermalIcon(Canvas c, CustomOverlayLayout.Element e) {
@@ -410,12 +506,21 @@ final class CustomOverlayView extends View {
             case MotionEvent.ACTION_DOWN:
                 panning = panMode && previewZoom > 1f;
                 dragging = false;
-                draggingBackground = !panning && moveBackground && backgroundBitmap != null
-                        && contains(layout.elements[CustomOverlayLayout.BACKGROUND], x, y);
-                if (draggingBackground) {
+                draggingBackground = false;
+                resizeCorner = -1;
+                if (isCropping()) {
+                    resizeCorner = hitCropCorner(event.getX(), event.getY());
+                    if (resizeCorner < 0 && !backgroundImageRect.contains(x, y)
+                            && !contains(layout.elements[CustomOverlayLayout.BACKGROUND], x, y)) return false;
+                    draggingBackground = true;
                     CustomOverlayLayout.Element background = layout.elements[CustomOverlayLayout.BACKGROUND];
                     dragX = x; dragY = y;
                     startImageX = background.imageX; startImageY = background.imageY;
+                    startImageScale = background.imageScale;
+                    startImageLeft = backgroundImageRect.left;
+                    startImageTop = backgroundImageRect.top;
+                    startImageWidth = backgroundImageRect.width();
+                    startImageHeight = backgroundImageRect.height();
                     listener.beginDrag();
                     getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
@@ -453,10 +558,20 @@ final class CustomOverlayView extends View {
             case MotionEvent.ACTION_MOVE:
                 if (draggingBackground) {
                     CustomOverlayLayout.Element background = layout.elements[CustomOverlayLayout.BACKGROUND];
-                    background.imageX = CustomOverlayImageGeometry.drag(startImageX, x - dragX,
-                            layout.width - backgroundImageRect.width());
-                    background.imageY = CustomOverlayImageGeometry.drag(startImageY, y - dragY,
-                            layout.height - backgroundImageRect.height());
+                    if (resizeCorner >= 0) {
+                        CustomOverlayImageGeometry.resize(layout.width, layout.height,
+                                startImageLeft, startImageTop, startImageWidth, startImageHeight,
+                                startImageScale, startImageX, startImageY, resizeCorner,
+                                x - dragX, y - dragY, resizedImage);
+                        background.imageScale = resizedImage[0];
+                        background.imageX = resizedImage[1];
+                        background.imageY = resizedImage[2];
+                    } else {
+                        background.imageX = CustomOverlayImageGeometry.drag(startImageX, x - dragX,
+                                layout.width - startImageWidth);
+                        background.imageY = CustomOverlayImageGeometry.drag(startImageY, y - dragY,
+                                layout.height - startImageHeight);
+                    }
                     updateBackgroundGeometry();
                     listener.changed(CustomOverlayLayout.BACKGROUND);
                     invalidate();
@@ -482,12 +597,16 @@ final class CustomOverlayView extends View {
                 // Do not let a second pointer jump the active element.
                 if (dragging || draggingBackground) listener.endDrag();
                 dragging = draggingBackground = false;
+                resizeCorner = -1;
                 panning = false;
+                invalidate();
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 if (dragging || draggingBackground) listener.endDrag();
                 dragging = panning = draggingBackground = false;
+                resizeCorner = -1;
+                invalidate();
                 getParent().requestDisallowInterceptTouchEvent(false);
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) performClick();
                 return true;
