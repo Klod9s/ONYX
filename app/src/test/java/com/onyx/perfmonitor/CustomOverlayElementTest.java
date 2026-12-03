@@ -54,7 +54,7 @@ public class CustomOverlayElementTest {
     @Test public void importedSlotsAreIndependentAndDoNotEnableSampling() {
         CustomOverlayLayout l = new CustomOverlayLayout(0);
         for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;
-        for (int i = CustomOverlayLayout.IMPORT_START; i < CustomOverlayLayout.COUNT; i++) {
+        for (int i = CustomOverlayLayout.IMPORT_START; i < CustomOverlayLayout.IMPORT_END; i++) {
             assertEquals(i, l.importIcon("data" + i));
             assertTrue(l.usesIcon(i));
             assertEquals("data" + i, l.elements[i].imageData);
@@ -80,6 +80,39 @@ public class CustomOverlayElementTest {
         e.customColor = null;
         e.accent = false;
         assertEquals(0xffffffff, e.color(0xff45a8f5, 0xffffffff));
+    }
+
+    @Test public void genericLabelsUseFreeSlotsAndKeepLegacyPositions() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        int existing = CustomOverlayLayout.LABEL_START;
+        assertEquals("FPS", l.elements[existing].label);
+        int first = l.addCustomLabel(), second = l.addCustomLabel();
+        assertTrue(CustomOverlayLayout.isLabel(first));
+        assertTrue(CustomOverlayLayout.isLabel(second));
+        assertNotEquals(first, second);
+        l.elements[first].label = "Custom";
+        assertEquals("Label · Custom", l.elementName(first));
+        assertEquals("Label", l.elements[second].label);
+        assertEquals("FPS", l.elements[existing].label);
+        l.removeElement(first);
+        assertEquals(first, l.addCustomLabel());
+        assertEquals("Label", l.elements[first].label);
+        assertFalse(l.elements[first].icon);
+    }
+
+    @Test public void customLabelsAndThermalIconRequestOnlyRequiredMetrics() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        for (CustomOverlayLayout.Element item : l.elements) item.enabled = false;
+        for (int i = CustomOverlayLayout.LABEL_START; i < CustomOverlayLayout.ICON_START; i++)
+            assertEquals(i, l.addCustomLabel());
+        assertEquals(-1, l.addCustomLabel());
+        assertEquals(0, l.maskBits());
+        l.addElement(CustomOverlayLayout.THERMAL_ICON);
+        assertTrue(l.usesIcon(CustomOverlayLayout.THERMAL_ICON));
+        assertFalse(CustomOverlayLayout.isImportedIcon(CustomOverlayLayout.THERMAL_ICON));
+        assertEquals(MetricMask.THERMAL, l.maskBits());
+        l.removeElement(CustomOverlayLayout.THERMAL_ICON);
+        assertEquals(0, l.maskBits());
     }
 
 }

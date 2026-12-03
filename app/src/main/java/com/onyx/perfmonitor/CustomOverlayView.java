@@ -24,13 +24,16 @@ final class CustomOverlayView extends View {
     private final android.graphics.drawable.Drawable[] icons = new android.graphics.drawable.Drawable[8];
     private final int[] iconColors = new int[8];
     private final android.graphics.Bitmap[] imported = new android.graphics.Bitmap[
-            CustomOverlayLayout.COUNT - CustomOverlayLayout.IMPORT_START];
+            CustomOverlayLayout.IMPORT_END - CustomOverlayLayout.IMPORT_START];
     private final String[] importedData = new String[imported.length];
     private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF imageRect = new android.graphics.RectF();
     private final android.graphics.ColorFilter[] imageTints = new android.graphics.ColorFilter[imported.length];
     private final Integer[] tintColors = new Integer[imported.length];
     private int historySize = -1;
+    private android.graphics.drawable.Drawable thermalBattery, thermalFlame;
+    private int thermalBatteryColor, thermalFlameColor;
+    private int thermalLevel;
     private static final Typeface[] FONTS = {
             Typeface.DEFAULT, Typeface.DEFAULT_BOLD,
             Typeface.create(Typeface.DEFAULT, Typeface.ITALIC),
@@ -53,6 +56,10 @@ final class CustomOverlayView extends View {
         graphPaint.setStrokeCap(Paint.Cap.ROUND);
         graphPaint.setStrokeJoin(Paint.Join.ROUND);
         fillPaint.setStyle(Paint.Style.FILL);
+        thermalBattery = context.getDrawable(R.drawable.ic_battery_temp);
+        thermalFlame = context.getDrawable(R.drawable.ic_thermal_flame);
+        if (thermalBattery != null) thermalBattery = thermalBattery.mutate();
+        if (thermalFlame != null) thermalFlame = thermalFlame.mutate();
         int[] resources = {R.drawable.ic_metric_fps, R.drawable.ic_metric_temp,
                 R.drawable.ic_compare_charts, R.drawable.ic_metric_cpu, R.drawable.ic_metric_gpu,
                 R.drawable.ic_metric_ram, R.drawable.ic_metric_cpu, R.drawable.ic_metric_gpu};
@@ -96,6 +103,16 @@ final class CustomOverlayView extends View {
                     && (graphChanged || historySize != count);
             historySize = count;
         }
+        if (layout != null && layout.elements[CustomOverlayLayout.THERMAL_ICON].enabled) {
+            int nextLevel = 0;
+            try {
+                nextLevel = ThermalStatusReader.overlayLevel(Integer.parseInt(values[6]));
+            } catch (NumberFormatException | IndexOutOfBoundsException ignored) {}
+            dirty |= nextLevel != thermalLevel;
+            thermalLevel = nextLevel;
+        } else {
+            thermalLevel = 0;
+        }
         readings = values; history = frames;
         if (dirty) invalidate();
     }
@@ -136,6 +153,8 @@ final class CustomOverlayView extends View {
             paint.setColor(e.color(accent, text));
             if (i == CustomOverlayLayout.GRAPH) {
                 drawGraph(c, e);
+            } else if (i == CustomOverlayLayout.THERMAL_ICON) {
+                drawThermalIcon(c, e);
             } else if (CustomOverlayLayout.isImportedIcon(i)) {
                 int index = i - CustomOverlayLayout.IMPORT_START;
                 android.graphics.Bitmap bitmap = imported[index];
@@ -195,6 +214,26 @@ final class CustomOverlayView extends View {
             paint.setStyle(Paint.Style.FILL);
         }
         c.restore();
+    }
+
+    private void drawThermalIcon(Canvas c, CustomOverlayLayout.Element e) {
+        // Same battery/flame resources and warning thresholds as Classic/Strip.
+        int level = editor ? 1 : thermalLevel;
+        boolean warning = level > 0;
+        android.graphics.drawable.Drawable drawable = warning ? thermalFlame : thermalBattery;
+        if (drawable == null) return;
+        int color = warning ? (level == 1 ? 0xffff9800 : 0xfff44336) : e.color(accent, text);
+        if (warning && color != thermalFlameColor) {
+            drawable.setTint(color);
+            thermalFlameColor = color;
+        } else if (!warning && color != thermalBatteryColor) {
+            drawable.setTint(color);
+            thermalBatteryColor = color;
+        }
+        int side = Math.min(e.size, Math.min(e.width, e.height));
+        c.translate(e.x + (e.width - side) / 2f, e.y + (e.height - side) / 2f);
+        drawable.setBounds(0, 0, side, side);
+        drawable.draw(c);
     }
 
     private void drawGraph(Canvas c, CustomOverlayLayout.Element e) {

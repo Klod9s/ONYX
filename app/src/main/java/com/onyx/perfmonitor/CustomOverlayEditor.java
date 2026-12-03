@@ -35,6 +35,8 @@ final class CustomOverlayEditor {
     private android.widget.SeekBar scaleSlider;
     private Button elementPicker, remove;
     private CheckBox bold, italic, iconLabel;
+    private TextView thermalNote;
+    private final android.graphics.Paint labelMeasure = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     private View colorSwatch;
     private TextView colorValue;
     private boolean editorOpen;
@@ -104,6 +106,8 @@ final class CustomOverlayEditor {
         LinearLayout selectRow = row();
         elementPicker = action("Select element");
         remove = action("Remove");
+        elementPicker.setSingleLine(true);
+        elementPicker.setEllipsize(android.text.TextUtils.TruncateAt.END);
         selectRow.addView(elementPicker, new LinearLayout.LayoutParams(0, -2, 2f));
         weighted(selectRow, remove);
         add(body, selectRow);
@@ -159,6 +163,8 @@ final class CustomOverlayEditor {
         colorRow.setFocusable(true);
         colorRow.setContentDescription("Change element color");
         add(elementControls, colorRow);
+        thermalNote = text("Warning colors are automatic: orange for light and red for moderate or higher.", 11, MUTED);
+        add(elementControls, thermalNote);
 
         textControls = column();
         font = row();
@@ -166,15 +172,15 @@ final class CustomOverlayEditor {
         weighted(font, bold); weighted(font, italic);
         add(textControls, font);
         bold.setOnCheckedChangeListener((v, value) -> {
-            if (!updating) { current().bold = value; redraw(); }
+            if (!updating) { current().bold = value; updateLabelBounds(); redraw(); }
         });
         italic.setOnCheckedChangeListener((v, value) -> {
-            if (!updating) { current().italic = value; redraw(); }
+            if (!updating) { current().italic = value; updateLabelBounds(); redraw(); }
         });
-        iconLabel = check("Show metric icon instead of text", false);
+        iconLabel = check("Legacy metric icon", false);
         add(textControls, iconLabel);
         iconLabel.setOnCheckedChangeListener((button, value) -> {
-            if (!updating) { current().icon = value; syncControls(); }
+            if (!updating) { current().icon = value; updateLabelBounds(); syncControls(); }
         });
         label = input(false, 40);
         label.setHint("Custom label");
@@ -182,6 +188,8 @@ final class CustomOverlayEditor {
         watch(label, value -> {
             if (!updating && CustomOverlayLayout.isLabel(selected)) {
                 current().label = CustomOverlayLayout.clean(value, 40);
+                updateLabelBounds();
+                elementPicker.setText(draft.elementName(selected));
                 redraw();
             }
         });
@@ -246,10 +254,13 @@ final class CustomOverlayEditor {
         java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         for (int i = 0; i < draft.elements.length; i++) {
-            if (adding && (CustomOverlayLayout.isImportedIcon(i)
+            if (adding && (CustomOverlayLayout.isImportedIcon(i) || CustomOverlayLayout.isLabel(i)
                     || CustomOverlayLayout.isIcon(i) != iconsOnly || draft.elements[i].enabled)) continue;
             if (!adding && !draft.elements[i].enabled) continue;
-            ids.add(i); names.add(CustomOverlayLayout.NAMES[i]);
+            ids.add(i); names.add(draft.elementName(i));
+        }
+        if (adding && !iconsOnly && draft.freeLabelSlot() >= 0) {
+            ids.add(-2); names.add("Custom label");
         }
         if (adding && iconsOnly) {
             ids.add(-1); names.add("Import image…");
@@ -264,6 +275,24 @@ final class CustomOverlayEditor {
                 .setItems(names.toArray(new String[0]), (d, which) -> {
                     int id = ids.get(which);
                     if (id == -1) { importImage(); return; }
+                    if (id == -2) {
+                        int labelId = draft.addCustomLabel();
+                        if (labelId < 0) return;
+                        selected = labelId;
+                        updateLabelBounds();
+                        syncControls();
+                        label.requestFocus();
+                        label.selectAll();
+                        label.post(() -> {
+                            if (editorOpen && label.hasFocus()) {
+                                android.view.inputmethod.InputMethodManager keyboard =
+                                        activity.getSystemService(android.view.inputmethod.InputMethodManager.class);
+                                if (keyboard != null) keyboard.showSoftInput(label,
+                                        android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                            }
+                        });
+                        return;
+                    }
                     selected = id;
                     if (adding) draft.addElement(selected);
                     syncControls();
@@ -322,29 +351,51 @@ final class CustomOverlayEditor {
                 }).setNegativeButton("Cancel", null), false);
     }
 
+    private void updateLabelBounds() {
+        if (!CustomOverlayLayout.isLabel(selected) || current().icon) return;
+        CustomOverlayLayout.Element item = current();
+        labelMeasure.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,
+                (item.bold ? android.graphics.Typeface.BOLD : 0)
+                        | (item.italic ? android.graphics.Typeface.ITALIC : 0)));
+        labelMeasure.setTextSize(item.size);
+        item.width = Math.max(1, (int) Math.ceil(labelMeasure.measureText(item.label)) + 1);
+        item.height = Math.max(1, (int) Math.ceil(labelMeasure.descent() - labelMeasure.ascent()));
+        draft.constrain(item);
+        refreshScaleControl();
+    }
+
+    private void refreshScaleControl() {
+        boolean wasUpdating = updating;
+        updating = true;
+        scaleSlider.setMax(draft.maxScale(current()));
+        scaleSlider.setProgress(current().scalePercent);
+        scaleValue.setText(current().scalePercent + "%");
+        updating = wasUpdating;
+    }
+
     private void syncControls() {
         updating = true;
         canvasW.setText(String.valueOf(draft.width)); canvasH.setText(String.valueOf(draft.height));
         CustomOverlayLayout.Element e = current();
         boolean visible = e.enabled;
-        elementPicker.setText(visible ? CustomOverlayLayout.NAMES[selected] : "No elements");
+        elementPicker.setText(visible ? draft.elementName(selected) : "No elements");
         elementPicker.setEnabled(visible);
         remove.setEnabled(visible);
         elementControls.setVisibility(visible ? View.VISIBLE : View.GONE);
-        scaleSlider.setMax(draft.maxScale(e));
-        scaleSlider.setProgress(e.scalePercent);
-        scaleValue.setText(e.scalePercent + "%");
+        refreshScaleControl();
         bold.setChecked(e.bold); italic.setChecked(e.italic);
         refreshColor();
         if (!e.label.contentEquals(label.getText())) label.setText(e.label);
         iconLabel.setChecked(e.icon);
         boolean isLabel = CustomOverlayLayout.isLabel(selected);
         boolean isIcon = draft.usesIcon(selected);
-        iconLabel.setVisibility(isLabel ? View.VISIBLE : View.GONE);
+        iconLabel.setVisibility(isLabel && e.icon ? View.VISIBLE : View.GONE);
         label.setVisibility(isLabel && !isIcon ? View.VISIBLE : View.GONE);
         font.setVisibility(isIcon ? View.GONE : View.VISIBLE);
+        thermalNote.setVisibility(selected == CustomOverlayLayout.THERMAL_ICON ? View.VISIBLE : View.GONE);
         textControls.setVisibility(selected == CustomOverlayLayout.GRAPH
-                || CustomOverlayLayout.isImportedIcon(selected) ? View.GONE : View.VISIBLE);
+                || CustomOverlayLayout.isImportedIcon(selected)
+                || selected == CustomOverlayLayout.THERMAL_ICON ? View.GONE : View.VISIBLE);
         updating = false;
         redraw();
     }

@@ -82,4 +82,26 @@ public class CustomOverlayStoreInstrumentedTest {
         }
     }
 
+    @Test public void genericLabelAndThermalIconRoundTrip() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences p = c.getSharedPreferences("custom_overlay_thermal_test", Context.MODE_PRIVATE);
+        p.edit().clear().commit();
+        try {
+            int style = CustomOverlayLayout.FIRST_STYLE;
+            CustomOverlayLayout draft = CustomOverlayStore.load(p, style).copy();
+            int id = draft.addCustomLabel();
+            draft.elements[id].label = "Custom text";
+            draft.addElement(CustomOverlayLayout.THERMAL_ICON);
+            draft.elements[CustomOverlayLayout.THERMAL_ICON].customColor = 0xff11aa22;
+            CustomOverlayStore.save(p, style, draft);
+            CustomOverlayLayout stored = CustomOverlayStore.load(p, style);
+            assertEquals("Custom text", stored.elements[id].label);
+            assertTrue(stored.elements[CustomOverlayLayout.THERMAL_ICON].enabled);
+            assertEquals(Integer.valueOf(0xff11aa22), stored.elements[CustomOverlayLayout.THERMAL_ICON].customColor);
+            assertTrue((stored.maskBits() & MetricMask.THERMAL) != 0);
+        } finally {
+            p.edit().clear().commit();
+        }
+    }
+
 }

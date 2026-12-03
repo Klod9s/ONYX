@@ -4,17 +4,19 @@ package com.onyx.perfmonitor;
 final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
-            CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, COUNT = 30;
+            CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
+            THERMAL_ICON = 30, COUNT = 31;
     static final int MAX_ICON_DATA = 65536;
     static final int MIN_SIDE = 24, MAX_SIDE = 600;
     static final int MIN_SCALE = 1, MAX_SCALE = 400;
     static final String[] NAMES = {"FPS value", "Temperature value", "Frame time (ms)", "CPU load",
             "GPU load", "RAM usage", "CPU frequency", "GPU frequency", "Frame-time graph",
-            "FPS label", "Temperature label", "Frame-time label", "CPU label", "GPU label",
-            "RAM label", "CPU frequency label", "GPU frequency label",
+            "Custom label 1", "Custom label 2", "Custom label 3", "Custom label 4", "Custom label 5",
+            "Custom label 6", "Custom label 7", "Custom label 8",
             "FPS icon", "Temperature icon", "Frame-time icon", "CPU icon", "GPU icon",
             "RAM icon", "CPU frequency icon", "GPU frequency icon",
-            "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5"};
+            "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5",
+            "Thermal status (automatic)"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
@@ -53,10 +55,34 @@ final class CustomOverlayLayout {
 
     static boolean isLabel(int id) { return id >= LABEL_START && id < ICON_START; }
     static boolean isIcon(int id) { return id >= ICON_START && id < COUNT; }
-    static boolean isImportedIcon(int id) { return id >= IMPORT_START && id < COUNT; }
+    static boolean isImportedIcon(int id) { return id >= IMPORT_START && id < IMPORT_END; }
+
+    int freeLabelSlot() {
+        for (int i = LABEL_START; i < ICON_START; i++) if (!elements[i].enabled) return i;
+        return -1;
+    }
+
+    int addCustomLabel() {
+        int id = freeLabelSlot();
+        if (id < 0) return -1;
+        Element label = new Element();
+        label.label = "Label";
+        label.width = 32;
+        label.height = 14;
+        elements[id] = label;
+        addElement(id);
+        return id;
+    }
+
+    String elementName(int id) {
+        Element e = elements[id];
+        if (!isLabel(id)) return NAMES[id];
+        if (e.icon) return "Legacy icon · " + DEFAULT_LABELS[id - LABEL_START];
+        return e.label.trim().isEmpty() ? NAMES[id] : "Label · " + e.label;
+    }
 
     int freeImportSlot() {
-        for (int i = IMPORT_START; i < COUNT; i++) if (!elements[i].enabled) return i;
+        for (int i = IMPORT_START; i < IMPORT_END; i++) if (!elements[i].enabled) return i;
         return -1;
     }
 
@@ -197,6 +223,7 @@ final class CustomOverlayLayout {
     int maskBits() {
         int bits = 0;
         for (int i = 0; i <= GRAPH; i++) if (elements[i].enabled) bits |= MASKS[i];
+        if (elements[THERMAL_ICON].enabled) bits |= MetricMask.THERMAL;
         return bits;
     }
 
