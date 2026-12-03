@@ -51,8 +51,12 @@ final class CustomOverlayChooser {
         for (int i = 0; i < keys.length; i++) if (activity.getPrefs().getBoolean(keys[i], true)) mask |= bits[i];
         String mode = activity.monitoringEngine == null ? "ANDROID" : activity.monitoringEngine.getMonitoringMode();
         HardwarePathProfileManager hardware = HardwarePathProfileManager.get(activity);
-        String[] metricKeys = {HardwarePathProfile.CPU_USAGE, HardwarePathProfile.GPU_LOAD,
-                HardwarePathProfile.CPU_FREQUENCY, HardwarePathProfile.GPU_FREQUENCY};
+        String[] metricKeys = {
+                HardwarePathProfile.CPU_USAGE,
+                HardwarePathProfile.GPU_LOAD,
+                HardwarePathProfile.CPU_FREQUENCY,
+                HardwarePathProfile.GPU_FREQUENCY
+        };
         int[] metricBits = {MetricMask.CPU_USAGE, MetricMask.GPU_USAGE,
                 MetricMask.CPU_FREQUENCY, MetricMask.GPU_FREQUENCY};
         for (int i = 0; i < metricKeys.length; i++) {
