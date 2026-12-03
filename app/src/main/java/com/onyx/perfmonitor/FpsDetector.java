@@ -102,8 +102,8 @@ public class FpsDetector {
             this.frameTimeStdDevMs = frameTimeStdDevMs;
             this.stutterCount = stutterCount;
             this.frameRefreshPeriodMs = frameRefreshPeriodMs;
-            this.frameIntervalsMs = Collections.unmodifiableList(
-                    new ArrayList<>(frameIntervalsMs));
+            this.frameIntervalsMs = frameIntervalsMs.isEmpty() ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(frameIntervalsMs));
             this.droppedGapCount = droppedGapCount;
         }
 
@@ -206,8 +206,10 @@ public class FpsDetector {
 
     private volatile double maxDisplayFps = 0;
     public void setMaxDisplayFps(double hz) { maxDisplayFps = hz; }
-    private volatile boolean livePacingEnabled = true;
-    public void setLivePacingEnabled(boolean enabled) { livePacingEnabled = enabled; }
+    // 0 = FPS only, 1 = average frame time, 2 = full live pacing.
+    private volatile int livePacingMode = 2;
+    public void setLivePacingEnabled(boolean enabled) { setLivePacingMode(enabled ? 2 : 0); }
+    void setLivePacingMode(int mode) { livePacingMode = mode; }
 
     public synchronized void reset() {
         boolean sessionBaselineNotYetEstablished =
@@ -714,7 +716,20 @@ public class FpsDetector {
         double averageFrameTime = -1;
         double standardDeviation = -1;
         int stutterCount = -1;
-        if (livePacingEnabled) {
+        int pacingMode = livePacingMode;
+        if (pacingMode == 1) {
+            // Same valid-interval/gap rules as the full calculator, without boxing or sorting.
+            double total = 0;
+            int count = 0;
+            for (int i = 1; i < windowPresents.size(); i++) {
+                double ms = (windowPresents.get(i) - windowPresents.get(i - 1)) / 1_000_000.0;
+                if (ms > 0 && ms <= FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
+                    total += ms;
+                    count++;
+                }
+            }
+            if (count > 0) averageFrameTime = total / count;
+        } else if (pacingMode == 2) {
             List<Double> frameTimes = new ArrayList<>(windowPresents.size() - 1);
             List<Double> refreshPeriods = new ArrayList<>(windowPresents.size() - 1);
             for (int i = 1; i < windowPresents.size(); i++) {

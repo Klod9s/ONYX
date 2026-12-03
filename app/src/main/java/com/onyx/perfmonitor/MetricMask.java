@@ -29,7 +29,9 @@ final class MetricMask {
     static final int RAM = 1 << 14;
     static final int THERMAL = 1 << 15;       // thermal status + cooling devices
 
-    static final int ALL_BITS = (1 << 16) - 1;
+    // Overlay graph/text needs the average only, not live hitch/variance work.
+    static final int FRAME_TIME_AVERAGE = 1 << 16;
+    static final int ALL_BITS = (1 << 17) - 1;
 
     static final MetricMask ALL = new MetricMask(ALL_BITS);
     static final MetricMask NONE = new MetricMask(0);
@@ -51,7 +53,7 @@ final class MetricMask {
     // ---- derived needs (what a source has to read to serve the flags) ----
 
     boolean needsFrameData() {
-        return has(FPS | FRAME_PACING);
+        return has(FPS | FRAME_PACING | FRAME_TIME_AVERAGE);
     }
 
     boolean needsBatteryCurrent() {
@@ -174,10 +176,10 @@ final class MetricMask {
     static MetricMask fromOverlaySettings(OverlayProfileStore.Config p) {
         if (p.hidden) return NONE;
         CustomOverlayLayout custom = p.customLayout();
-        if (custom != null) return new MetricMask(custom.maskBits());
+        if (custom != null) return forOverlayLayout(custom.maskBits());
         int b = 0;
         if (p.getBoolean("show_fps", true)) b |= FPS;
-        if (p.getBoolean("show_frame_time_graph", true)) b |= FRAME_PACING;
+        if (p.getBoolean("show_frame_time_graph", true)) b |= FRAME_TIME_AVERAGE;
         // Battery temp and the thermal-status flame that sits beside it.
         if (p.getBoolean("show_temperature", true)) b |= BATTERY_TEMP | THERMAL;
         if (p.getBoolean("show_cpu", true)) b |= CPU_USAGE;
@@ -186,6 +188,12 @@ final class MetricMask {
         if (p.getBoolean("show_gpu_freq", true)) b |= GPU_FREQUENCY;
         if (p.getBoolean("show_ram", true)) b |= RAM;
         return new MetricMask(b);
+    }
+
+    static MetricMask forOverlayLayout(int layoutBits) {
+        if ((layoutBits & FRAME_PACING) != 0)
+            layoutBits = (layoutBits & ~FRAME_PACING) | FRAME_TIME_AVERAGE;
+        return new MetricMask(layoutBits);
     }
 
     /**

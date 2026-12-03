@@ -394,6 +394,25 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void averageOnlyPacingMatchesFullPacingWithoutCalculatingHitches() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        String dump = latencyDumpFromTimestamps(java.util.Arrays.asList(
+                19_800_000_000L, 19_810_000_000L, 19_830_000_000L, 19_860_000_000L));
+        FpsDetector full = detectorAt(clock);
+        FpsDetector average = detectorAt(clock);
+        average.setLivePacingMode(1);
+        FpsDetector.Result a = full.detect(timestampShell(() -> dump), "com.example.game");
+        FpsDetector.Result b = average.detect(timestampShell(() -> dump), "com.example.game");
+        assertTrue(a.valid());
+        assertTrue(b.valid());
+        assertEquals(a.fps, b.fps, 0);
+        assertEquals(a.averageFrameTimeMs, b.averageFrameTimeMs, 0.0001);
+        assertEquals(-1, b.frameTimeStdDevMs, 0);
+        assertEquals(-1, b.stutterCount);
+        assertTrue(b.frameIntervalsMs.isEmpty());
+    }
+
+    @Test
     public void frameCaptureExcludesPresentationTimestampsBeforeSessionStart() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);
         FpsDetector detector = detectorAt(clock);

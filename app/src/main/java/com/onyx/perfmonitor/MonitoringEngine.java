@@ -468,7 +468,8 @@ final class MonitoringEngine {
             mask = mask.or(MetricMask.fromOverlaySettings(config));
         }
         activeMask = mask;
-        fpsDetector.setLivePacingEnabled(mask.has(MetricMask.FRAME_PACING));
+        fpsDetector.setLivePacingMode(mask.has(MetricMask.FRAME_PACING) ? 2
+                : mask.has(MetricMask.FRAME_TIME_AVERAGE) ? 1 : 0);
         if (frameCaptureStopRequested) {
             fpsDetector.endFrameCapture();
             frameCaptureStopRequested = false;
@@ -563,8 +564,9 @@ final class MonitoringEngine {
             s.fps = -1;
             s.fpsSource = "none";
         }
-        if (!m.has(MetricMask.FRAME_PACING)) {
+        if (!m.has(MetricMask.FRAME_PACING | MetricMask.FRAME_TIME_AVERAGE))
             s.averageFrameTimeMs = -1;
+        if (!m.has(MetricMask.FRAME_PACING)) {
             s.frameTimeStdDevMs = -1;
             s.stutterCount = -1;
             s.frameRefreshPeriodMs = -1;

@@ -165,6 +165,26 @@ public class MetricMaskTest {
     }
 
     @Test
+    public void graphOnlyMaskKeepsAverageWithoutFullPacing() {
+        MetricMask graph = MetricMask.forOverlayLayout(MetricMask.FRAME_PACING | MetricMask.FPS);
+        assertTrue(graph.needsFrameData());
+        assertTrue(graph.has(MetricMask.FRAME_TIME_AVERAGE));
+        assertFalse(graph.has(MetricMask.FRAME_PACING));
+        assertEquals(ProfiledReadSpec.EMPTY, ProfiledReadSpec.encode(fullProfile(), graph));
+        Sample sample = new Sample();
+        sample.averageFrameTimeMs = 8.3;
+        sample.frameTimeStdDevMs = 2;
+        sample.stutterCount = 1;
+        sample.frameIntervalsMs.add(8.3);
+        MonitoringEngine.applyMask(sample, graph);
+        assertEquals(8.3, sample.averageFrameTimeMs, 0);
+        assertEquals(-1, sample.frameTimeStdDevMs, 0);
+        assertEquals(-1, sample.stutterCount);
+        assertTrue(sample.frameIntervalsMs.isEmpty());
+        assertTrue(graph.or(new MetricMask(MetricMask.FRAME_PACING)).has(MetricMask.FRAME_PACING));
+    }
+
+    @Test
     public void applyMaskReportsDisabledMetricsAsUnavailable() {
         Sample s = new Sample();
         s.fps = 60;
