@@ -614,10 +614,12 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     @Override
     public String getWindowDump() throws RemoteException {
-        String script = "dumpsys window 2>/dev/null | " +
-                "grep -E 'mCurrentFocus|mFocusedApp|mFocusedWindow'";
-        String dump = run(new String[]{"sh", "-c", script}, 5, 16 * 1024);
-        return extractComponentReferences(dump);
+        String filter = " 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp|mFocusedWindow'";
+        String dump = run(new String[]{"sh", "-c", "dumpsys window displays" + filter}, 5, 16 * 1024);
+        String components = extractComponentReferences(dump);
+        if (!components.isEmpty()) return components;
+        return extractComponentReferences(run(new String[]{"sh", "-c", "dumpsys window" + filter},
+                5, 16 * 1024));
     }
 
 

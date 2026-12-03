@@ -35,6 +35,11 @@ final class MonitoringEngine {
     private final CpuUsageTracker cpuUsageTracker = new CpuUsageTracker();
     private volatile String cachedForegroundPackage = "";
     private volatile long lastForegroundCheckMs = 0;
+    private final java.util.concurrent.locks.ReentrantLock foregroundLookupLock =
+            new java.util.concurrent.locks.ReentrantLock();
+    private long lastForegroundAttemptMs;
+    private String lastForegroundAttemptMode = "";
+    private long fullWindowFallbackUntilMs;
     private long lastProfileLookupAttemptMs;
     private String profileLookupMode = "";
     private String profileForeground = "";
@@ -542,15 +547,7 @@ final class MonitoringEngine {
         if ((cachedForegroundPackage.isEmpty() || now - lastForegroundCheckMs >= 1500)
                 && (lastProfileLookupAttemptMs == 0 || now - lastProfileLookupAttemptMs >= 1500)) {
             lastProfileLookupAttemptMs = now;
-            if ("ROOT".equals(mode)) {
-                refreshForegroundRoot(mainRootShell);
-            } else {
-                String pkg = lookupForegroundShizuku(shizukuService);
-                if (OverlayProfileStore.validPackage(pkg)) {
-                    cachedForegroundPackage = pkg;
-                    lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
-                }
-            }
+            refreshForeground(mode, mainRootShell, shizukuService, 1500, -1);
         }
         return android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs <= 5000
                 && OverlayProfileStore.validPackage(cachedForegroundPackage)
@@ -1400,11 +1397,7 @@ final class MonitoringEngine {
             shizukuFgRefreshMs = recording ? 1000 : 1500;
             if (needsApp(recording) && (cachedForegroundPackage.isEmpty()
                     || now - lastForegroundCheckMs >= 5000)) {
-                String foundPackage = lookupForegroundShizuku(service);
-                if (!foundPackage.isEmpty()) {
-                    cachedForegroundPackage = foundPackage;
-                    lastForegroundCheckMs = now;
-                }
+                refreshForeground("SHIZUKU", null, service, 5000, -1);
             }
 
             long tFg = android.os.SystemClock.elapsedRealtime();
@@ -1548,9 +1541,12 @@ final class MonitoringEngine {
         }
     }
 
-    private static final String ROOT_FOREGROUND_SCRIPT =
-            "dumpsys window 2>/dev/null | grep -m 1 'mCurrentFocus=Window'"
+    private static final String ROOT_FOCUS_FILTER =
+            " 2>/dev/null | grep -m 1 'mCurrentFocus=Window'"
                     + " | sed 's/.* u[0-9]* //; s#/.*##'";
+    private static final String ROOT_FOREGROUND_SCRIPT = "dumpsys window" + ROOT_FOCUS_FILTER;
+    private static final String ROOT_FOREGROUND_DISPLAYS_SCRIPT =
+            "dumpsys window displays" + ROOT_FOCUS_FILTER;
 
     /**
      * Normally just returns the package kept fresh by the background loop, so the
@@ -1565,7 +1561,7 @@ final class MonitoringEngine {
             return cached;
         }
 
-        refreshForegroundRoot(mainRootShell);
+        refreshForeground("ROOT", mainRootShell, null, 5000, -1);
 
         cached = cachedForegroundPackage;
         // Keep the last known app rather than flashing "Unknown".
@@ -1573,39 +1569,57 @@ final class MonitoringEngine {
     }
 
     private void refreshForegroundRootIfDue(RootShell sh, long generation, String mode) {
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (cachedForegroundPackage.isEmpty()
-                || now - lastForegroundCheckMs >= rootFgRefreshMs) {
-            String out = sh.exec(ROOT_FOREGROUND_SCRIPT);
-            acceptFpsForeground(out == null ? "" : out.trim(), generation, mode);
-        }
-    }
-
-    private void refreshForegroundRoot(RootShell sh) {
-        String out = sh.exec(ROOT_FOREGROUND_SCRIPT);
-        if (out != null) {
-            String app = out.trim();
-            if (OverlayProfileStore.validPackage(app)) {
-                cachedForegroundPackage = app;
-                lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
-            }
-        }
+        refreshForeground(mode, sh, null, rootFgRefreshMs, generation);
     }
 
     private void refreshForegroundShizukuIfDue(IOnyxUserService service, long generation, String mode) {
+        refreshForeground(mode, null, service, shizukuFgRefreshMs, generation);
+    }
+
+    // The FPS loop, recording sampler and per-app profile lookup share one
+    // in-flight request. A busy reader never blocks the other worker.
+    private void refreshForeground(String mode, RootShell sh, IOnyxUserService service,
+                                   long interval, long generation) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (cachedForegroundPackage.isEmpty()
-                || now - lastForegroundCheckMs >= shizukuFgRefreshMs) {
-            acceptFpsForeground(lookupForegroundShizuku(service), generation, mode);
+        if (!ForegroundLookupPolicy.due(cachedForegroundPackage, lastForegroundCheckMs, now, interval)
+                || !foregroundLookupLock.tryLock()) return;
+        try {
+            now = android.os.SystemClock.elapsedRealtime();
+            if (!mode.equals(lastSamplingMode)
+                    || !ForegroundLookupPolicy.due(cachedForegroundPackage, lastForegroundCheckMs, now, interval))
+                return;
+            if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
+            if (mode.equals(lastForegroundAttemptMode) && lastForegroundAttemptMs > 0
+                    && now - lastForegroundAttemptMs < 400) return;
+            lastForegroundAttemptMode = mode;
+            lastForegroundAttemptMs = now;
+            String pkg = "ROOT".equals(mode) ? lookupForegroundRoot(sh, now)
+                    : service == null ? "" : lookupForegroundShizuku(service);
+            synchronized (this) {
+                if (!mode.equals(lastSamplingMode) || !OverlayProfileStore.validPackage(pkg)
+                        || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)))
+                    return;
+                cachedForegroundPackage = pkg;
+                lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
+                if (generation >= 0) setFpsPackage(pkg);
+            }
+        } finally {
+            foregroundLookupLock.unlock();
         }
     }
 
-    private synchronized void acceptFpsForeground(String pkg, long generation, String mode) {
-        if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
-                || !mode.equals(lastSamplingMode) || !OverlayProfileStore.validPackage(pkg)) return;
-        cachedForegroundPackage = pkg;
-        lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
-        setFpsPackage(pkg);
+    private String lookupForegroundRoot(RootShell sh, long now) {
+        if (sh == null) return "";
+        // AOSP's full window dump includes the same display-content section.
+        // Prefer that narrower section; unsupported OEM output retains the old path.
+        if (now >= fullWindowFallbackUntilMs) {
+            String out = sh.exec(ROOT_FOREGROUND_DISPLAYS_SCRIPT);
+            String pkg = out == null ? "" : out.trim();
+            if (OverlayProfileStore.validPackage(pkg)) return pkg;
+            fullWindowFallbackUntilMs = now + 60_000;
+        }
+        String out = sh.exec(ROOT_FOREGROUND_SCRIPT);
+        return out == null ? "" : out.trim();
     }
 
     /** One dumpsys round trip: resumed activity, then window focus as fallback. */
