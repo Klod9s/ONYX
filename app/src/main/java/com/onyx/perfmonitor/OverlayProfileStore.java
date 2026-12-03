@@ -60,6 +60,10 @@ final class OverlayProfileStore {
             return value instanceof Number ? ((Number) value).intValue() : defaults.getInt(key, fallback);
         }
 
+        CustomOverlayLayout customLayout() {
+            return CustomOverlayStore.load(defaults, getInt("overlay_style", 0));
+        }
+
         Map<String, Object> copySettings() {
             Map<String, Object> result = new HashMap<>();
             for (String key : BOOLEAN_KEYS) result.put(key, getBoolean(key, true));

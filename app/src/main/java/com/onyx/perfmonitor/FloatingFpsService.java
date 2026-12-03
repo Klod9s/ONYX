@@ -228,6 +228,8 @@ public class FloatingFpsService extends Service {
     private TextView gpuView;
     private TextView ramView;
     private FrameTimeGraphView frameTimeGraph;
+    private CustomOverlayView customOverlayView;
+    private CustomOverlayLayout currentCustomLayout;
     private LinearLayout leftColumn;
     private LinearLayout rightColumn;
     private LinearLayout cpuGpuRow;
@@ -305,6 +307,11 @@ public class FloatingFpsService extends Service {
             if (overlayRoot.getVisibility() != View.GONE) {
                 overlayRoot.setVisibility(View.GONE);
             }
+            return;
+        }
+        CustomOverlayLayout custom = effectiveOverlay.customLayout();
+        if (custom != null) {
+            refreshCustomOverlay(custom, readings, addToGraph);
             return;
         }
         String fps = readings[0];
@@ -624,11 +631,89 @@ public class FloatingFpsService extends Service {
             boolean showCpu, boolean showGpu, boolean showRam) {
 
         currentStyle = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
+        CustomOverlayLayout custom = effectiveOverlay.customLayout();
+        if (custom != null) {
+            buildCustomLayout(custom);
+            return;
+        }
+        customOverlayView = null;
+        currentCustomLayout = null;
 
         if (currentStyle == STYLE_STRIP) {
             buildStripLayout(showFps, showTemperature, showGraph, showCpu, showGpu, showRam);
         } else {
             buildClassicLayout(showFps, showTemperature, showGraph, showCpu, showGpu, showRam);
+        }
+    }
+
+    private void buildCustomLayout(CustomOverlayLayout layout) {
+        currentCustomLayout = layout;
+        currentStyle = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
+        currentLayoutConfig = -1;
+        currentLayoutMode = -1;
+        overlay.removeAllViews();
+        overlay.setPadding(0, 0, 0, 0);
+        overlay.setMinimumWidth(0);
+        overlay.setMinimumHeight(0);
+        frameTimeGraph = null;
+        overlayAccentColor = effectiveOverlay.getInt("overlay_accent_color", 0xff45a8f5);
+        overlayTextColor = effectiveOverlay.getInt("overlay_text_color", Color.WHITE);
+        overlayBackgroundColor = effectiveOverlay.getInt("overlay_background_color", 0xff141920);
+        currentOpacity = effectiveOverlay.getInt("overlay_opacity", 85);
+        customOverlayView = new CustomOverlayView(this);
+        customOverlayView.configure(layout, overlayAccentColor, overlayTextColor, overlayBackgroundColor);
+        overlay.addView(customOverlayView, new LinearLayout.LayoutParams(
+                dp(layout.width), dp(layout.height)));
+        overlayBackground = background(Color.argb(
+                (int) (255 * currentOpacity / 100f), Color.red(overlayBackgroundColor),
+                Color.green(overlayBackgroundColor), Color.blue(overlayBackgroundColor)));
+        overlay.setBackground(overlayBackground);
+        // GradientDrawable must not impose internal padding.
+        overlay.setPadding(0, 0, 0, 0);
+    }
+
+    private void refreshCustomOverlay(CustomOverlayLayout layout, String[] readings, boolean addToGraph) {
+        int style = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
+        int accent = effectiveOverlay.getInt("overlay_accent_color", 0xff45a8f5);
+        int text = effectiveOverlay.getInt("overlay_text_color", Color.WHITE);
+        int bg = effectiveOverlay.getInt("overlay_background_color", 0xff141920);
+        int opacity = effectiveOverlay.getInt("overlay_opacity", 85);
+        int scale = effectiveOverlay.getInt("overlay_scale", 100);
+        boolean rebuild = customOverlayView == null || layout != currentCustomLayout || style != currentStyle;
+        if (rebuild) {
+            buildCustomLayout(layout);
+            applyScale(scale);
+        } else {
+            if (scale != currentScale) applyScale(scale);
+            if (accent != overlayAccentColor || text != overlayTextColor || bg != overlayBackgroundColor) {
+                overlayAccentColor = accent;
+                overlayTextColor = text;
+                overlayBackgroundColor = bg;
+                customOverlayView.configure(layout, accent, text, bg);
+                currentOpacity = -1;
+            }
+        }
+        if (opacity != currentOpacity) {
+            overlayBackground.setColor(Color.argb((int) (255 * opacity / 100f),
+                    Color.red(bg), Color.green(bg), Color.blue(bg)));
+            currentOpacity = opacity;
+        }
+        boolean activeRecording = sessionPrefs.getBoolean("recording", false);
+        if (activeRecording != recording || rebuild) {
+            recording = activeRecording;
+            overlayBackground.setStroke(dp(1), recording ? Color.rgb(128, 0, 32)
+                    : Color.argb(100, 255, 255, 255));
+        }
+        if (addToGraph && layout.elements[CustomOverlayLayout.GRAPH].enabled) {
+            float ms = parseReading(readings[2]);
+            if (ms >= 0) {
+                frameHistory.add(ms);
+                if (frameHistory.size() > 60) frameHistory.remove(0);
+            }
+        }
+        customOverlayView.setReadings(readings, frameHistory);
+        if (overlayRoot != null && overlayRoot.getVisibility() != View.VISIBLE) {
+            overlayRoot.setVisibility(View.VISIBLE);
         }
     }
 
@@ -1632,7 +1717,7 @@ public class FloatingFpsService extends Service {
         int naturalH = overlay.getMeasuredHeight();
         if (naturalW <= 0 || naturalH <= 0) return;
 
-        float scale = currentScale > 0 ? currentScale / 100f : 1f;
+        float scale = overlay.getScaleX();
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int screenH = getResources().getDisplayMetrics().heightPixels;
         int scaledW = Math.round(naturalW * scale);
@@ -1653,8 +1738,12 @@ public class FloatingFpsService extends Service {
         int naturalH = overlay.getMeasuredHeight();
         int screenW = getResources().getDisplayMetrics().widthPixels;
         if (naturalW > 0) {
-            float maxScale = Math.max(0.1f, (screenW - dp(8)) / (float) naturalW);
+            int availableW = CustomOverlayLayout.isCustom(currentStyle) ? screenW : screenW - dp(8);
+            float maxScale = Math.max(0.01f, availableW / (float) naturalW);
             s = Math.min(s, maxScale);
+        }
+        if (naturalH > 0 && CustomOverlayLayout.isCustom(currentStyle)) {
+            s = Math.min(s, getResources().getDisplayMetrics().heightPixels / (float) naturalH);
         }
 
         overlay.setScaleX(s);

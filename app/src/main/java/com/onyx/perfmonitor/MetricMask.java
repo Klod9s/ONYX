@@ -173,6 +173,8 @@ final class MetricMask {
 
     static MetricMask fromOverlaySettings(OverlayProfileStore.Config p) {
         if (p.hidden) return NONE;
+        CustomOverlayLayout custom = p.customLayout();
+        if (custom != null) return new MetricMask(custom.maskBits());
         int b = 0;
         if (p.getBoolean("show_fps", true)) b |= FPS;
         if (p.getBoolean("show_frame_time_graph", true)) b |= FRAME_PACING;
