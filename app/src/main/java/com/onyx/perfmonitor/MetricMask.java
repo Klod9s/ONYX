@@ -108,6 +108,13 @@ final class MetricMask {
         return has(THERMAL);
     }
 
+    /** Only for the privileged reader, not the displayed/recorded metric mask. */
+    MetricMask forCoolingRead(boolean cached, long readAt, long now, long ttl) {
+        if (has(THERMAL) && cached && now >= readAt && now - readAt < ttl)
+            return new MetricMask(bits & ~THERMAL);
+        return this;
+    }
+
     /** True when any sysfs or /proc/stat section read by Shizuku / root helper is needed. */
     boolean needsSysfsMetrics() {
         return needsBatterySysfs()

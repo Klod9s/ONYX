@@ -148,6 +148,8 @@ final class MonitoringEngine {
             cachedGpuLoadPath = "";
             cachedMaliPath = "";
             maliSearchCompleted = false;
+            lastCoolingReading = null;
+            lastCoolingReadMs = 0;
             if (wasInitialized) {
                 cpuTempFilter.reset();
                 gpuTempFilter.reset();
@@ -468,6 +470,10 @@ final class MonitoringEngine {
                     : OverlayProfileStore.global(context);
             mask = mask.or(MetricMask.fromOverlaySettings(config));
         }
+        if (!mask.needsCoolingSysfs() || !activeMask.needsCoolingSysfs()) {
+            lastCoolingReading = null;
+            lastCoolingReadMs = 0;
+        }
         activeMask = mask;
         fpsDetector.setLivePacingMode(mask.has(MetricMask.FRAME_PACING) ? 2
                 : mask.has(MetricMask.FRAME_TIME_AVERAGE) ? 1 : 0);
@@ -630,14 +636,18 @@ final class MonitoringEngine {
     }
 
     /** Profile spec limited to the active metrics; re-encoded only when either changes. */
-    private synchronized String specFor(HardwarePathProfile profile) {
-        MetricMask mask = activeMask;
+    private synchronized String specFor(HardwarePathProfile profile, MetricMask mask) {
         if (profile != specProfile || !mask.equals(specMask)) {
             specCached = ProfiledReadSpec.encode(profile, mask);
             specProfile = profile;
             specMask = mask;
         }
         return specCached;
+    }
+
+    private MetricMask sysfsReadMask(MetricMask mask) {
+        return mask.forCoolingRead(lastCoolingReading != null, lastCoolingReadMs,
+                android.os.SystemClock.elapsedRealtime(), COOLING_CACHE_MS);
     }
 
     /** Reply for "nothing to read": same format as a real one, no IPC and no file access. */
@@ -907,15 +917,17 @@ final class MonitoringEngine {
         MetricMask mask = activeMask;
         RootShell helper = rootHelperShell;
         HardwarePathProfile profile = profileFor("ROOT");
-        String profileSpec = profile != null ? specFor(profile) : null;
+        MetricMask readMask = sysfsReadMask(mask);
+        boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
+        String profileSpec = profile != null ? specFor(profile, readMask) : null;
         boolean nothingToRead = profile != null
                 ? ProfiledReadSpec.EMPTY.equals(profileSpec)
-                : !mask.needsSysfsMetrics();
+                : !readMask.needsSysfsMetrics();
         String request = profile != null
                 ? "P\t" + profileSpec
                 : "M\t" + cachedGpuFreqPath + "\t" + cachedGpuLoadPath + "\t"
                 + cachedMaliPath + "\t" + (maliSearchCompleted ? "0" : "1")
-                + "\t" + mask.bits;
+                + "\t" + readMask.bits;
         String freqOutput = nothingToRead ? emptyProfiledReply()
                 : (helper == null ? null : helper.exec(request));
         if (freqOutput == null || !freqOutput.contains("__END__")) {
@@ -929,7 +941,7 @@ final class MonitoringEngine {
             java.util.Arrays.fill(sample.cpuFreqMHz, -1);
             sample.gpuFreqMHz = -1;
             sample.gpuLoadPercent = -1;
-            applySysfsMetrics(freqOutput, sample);
+            applySysfsMetrics(freqOutput, sample, coolingSkipped);
         } catch (Exception e) {
             rootHelperFailed("parse error");
             return null;
@@ -1013,12 +1025,14 @@ final class MonitoringEngine {
         if (sample == null) return null;
 
         MetricMask mask = activeMask;
-        String spec = specFor(profile);
-        if (scriptProfile != profile || !mask.equals(scriptMask)) {
+        MetricMask readMask = sysfsReadMask(mask);
+        boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
+        String spec = specFor(profile, readMask);
+        if (scriptProfile != profile || !readMask.equals(scriptMask)) {
             profiledScript = ProfiledMetricsScript.build(
                     ProfiledReadSpec.parse(spec), CpuTopology.coreCount());
             scriptProfile = profile;
-            scriptMask = mask;
+            scriptMask = readMask;
         }
         String output = ProfiledReadSpec.EMPTY.equals(spec)
                 ? emptyProfiledReply() : rootCommand(profiledScript);
@@ -1030,7 +1044,7 @@ final class MonitoringEngine {
             java.util.Arrays.fill(sample.cpuFreqMHz, -1);
             sample.gpuFreqMHz = -1;
             sample.gpuLoadPercent = -1;
-            applySysfsMetrics(output, sample);
+            applySysfsMetrics(output, sample, coolingSkipped);
         } catch (Exception e) {
             return null;
         }
@@ -1220,7 +1234,7 @@ final class MonitoringEngine {
      * Parses the marker-delimited reply of the in-process (Java) metrics reader
      * into {@code sample}. Shared by the Shizuku path and the root helper path.
      */
-    private void applySysfsMetrics(String freqOutput, Sample sample) {
+    private void applySysfsMetrics(String freqOutput, Sample sample, boolean coolingSkipped) {
         MetricMask mask = activeMask;
 
         if (mask.needsBatterySysfs()) {
@@ -1298,7 +1312,7 @@ final class MonitoringEngine {
                     between(freqOutput, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
         }
         if (mask.needsCoolingSysfs()) {
-            applyCoolingReadingCached(
+            applyCoolingReadingCached(coolingSkipped ? "__SKIP__" :
                     between(freqOutput, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
         }
 
@@ -1339,7 +1353,9 @@ final class MonitoringEngine {
 
                 MetricMask mask = activeMask;
                 HardwarePathProfile profile = profileFor("SHIZUKU");
-                String shizukuSpec = profile != null ? specFor(profile) : null;
+                MetricMask readMask = sysfsReadMask(mask);
+                boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
+                String shizukuSpec = profile != null ? specFor(profile, readMask) : null;
                 String freqOutput;
                 if (profile != null) {
                     freqOutput = ProfiledReadSpec.EMPTY.equals(shizukuSpec)
@@ -1355,16 +1371,16 @@ final class MonitoringEngine {
                     if (discoverGpu && missingRequestedGpu) {
                         lastGpuScanMs = now;
                     }
-                    freqOutput = !mask.needsSysfsMetrics()
+                    freqOutput = !readMask.needsSysfsMetrics()
                             ? emptyProfiledReply()
                             : service.readMetrics(
                             cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
-                            discoverGpu, mask.bits);
+                            discoverGpu, readMask.bits);
                 }
 
 
                 if (freqOutput != null) {
-                    applySysfsMetrics(freqOutput, sample);
+                    applySysfsMetrics(freqOutput, sample, coolingSkipped);
                 }
             } catch (android.os.RemoteException dead) {
                 shizukuService = null;
@@ -1778,8 +1794,13 @@ final class MonitoringEngine {
             reading = lastCoolingReading;
         } else {
             reading = ThermalCoolingReader.read(raw);
-            lastCoolingReading = reading;
-            lastCoolingReadMs = now;
+            if ("__SKIP__".equals(raw == null ? "" : raw.trim())) {
+                lastCoolingReading = null;
+                lastCoolingReadMs = 0;
+            } else {
+                lastCoolingReading = reading;
+                lastCoolingReadMs = now;
+            }
         }
         sample.coolingDeviceActive = reading.overallState();
         sample.cpuCoolingState = reading.cpuState;
