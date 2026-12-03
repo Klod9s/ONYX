@@ -1380,6 +1380,10 @@ public class MainActivity extends Activity {
                 : new java.util.ArrayList<>();
     }
 
+    java.util.Set<String> backupPendingDeletes() {
+        return new java.util.HashSet<>(sessionDeleteController.getPendingDeletes());
+    }
+
     void finalizePendingDeletes() {
         sessionDeleteController.finalizePendingDeletes();
     }

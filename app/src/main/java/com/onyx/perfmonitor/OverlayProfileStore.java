@@ -135,6 +135,8 @@ final class OverlayProfileStore {
         }
     }
 
+    static void clearCache() { CACHE.clear(); }
+
     static void clearForeground() {
         foreground = new Foreground("", 0);
     }

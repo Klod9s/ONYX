@@ -286,7 +286,15 @@ final class AppBackup {
             if (j.has(key) && !OverlayPosition.valid(j.getInt(key))) throw new IOException("Invalid position");
     }
 
+    private static void requireIdle(Context c) throws IOException {
+        if (overlay(c).getBoolean("overlay_enabled", false)
+                || c.getSharedPreferences("session_state", Context.MODE_PRIVATE).getBoolean("recording", false)
+                || OverlaySessionRecorder.isRecordingInProcess())
+            throw new IOException("Stop monitoring before restore");
+    }
+
     static int restore(Context c, Staged s) throws Exception {
+        requireIdle(c);
         JSONObject m = s.manifest;
         Map<String,String> fontIds = new HashMap<>();
         JSONObject fonts = m.optJSONObject("fonts");
@@ -327,6 +335,7 @@ final class AppBackup {
                 done = true; restored++;
             } finally { if (!done) destination.delete(); }
         }
+        requireIdle(c);
         SharedPreferences.Editor ae = app(c).edit(), oe = overlay(c).edit();
         if (m.has("layouts")) {
             for (int style = CustomOverlayLayout.FIRST_STYLE; style < CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT; style++) {
@@ -375,6 +384,7 @@ final class AppBackup {
             for (int style = CustomOverlayLayout.FIRST_STYLE; style < CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT; style++)
                 if (!s.layouts.containsKey(style)) OverlayProfileStore.replaceLayoutReferences(c, style);
         }
+        OverlayProfileStore.clearCache();
         OverlayProfileStore.clearForeground();
         return restored;
     }
@@ -396,7 +406,17 @@ final class AppBackup {
         if (a.length() != b.length()) return false;
         try (InputStream x = new BufferedInputStream(new FileInputStream(a));
              InputStream y = new BufferedInputStream(new FileInputStream(b))) {
-            int n; while ((n = x.read()) != -1) if (n != y.read()) return false;
+            byte[] aBuffer = new byte[8192], bBuffer = new byte[8192];
+            int n;
+            while ((n = x.read(aBuffer)) != -1) {
+                int offset = 0;
+                while (offset < n) {
+                    int count = y.read(bBuffer, offset, n - offset);
+                    if (count < 0) return false;
+                    offset += count;
+                }
+                for (int i = 0; i < n; i++) if (aBuffer[i] != bBuffer[i]) return false;
+            }
             return y.read() == -1;
         }
     }

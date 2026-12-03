@@ -9,7 +9,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.ArrayList;
 
 /** Settings-only backup actions. File processing is kept off the UI thread. */
 final class AppBackupSettings {
@@ -78,13 +77,16 @@ final class AppBackupSettings {
         a.pickOverlayLayout(true, "ONYX_Backup_" + stamp + ".onyxbackup", uri -> {
             if (!idle()) return;
             CustomOverlayStore.preserveReferencedLayouts(a, a.getPrefs());
-            // Use visible session history so pending deletions are not included.
-            java.util.List<String> sessions = new ArrayList<>(a.visibleSessionNames());
+            // Snapshot exclusions on the UI thread; enumerate every saved file on the worker.
+            java.util.Set<String> pending = a.backupPendingDeletes();
             AlertDialog progress = progress("Exporting backup…");
             a.executeFileTask(() -> {
                 String message;
                 try (OutputStream out = a.getContentResolver().openOutputStream(uri, "wt")) {
                     if (out == null) throw new java.io.IOException("Cannot open output");
+                    java.util.List<String> sessions = selected[5]
+                            ? SessionFileManager.listVisibleSessionNames(a.getFilesDir(), pending)
+                            : java.util.Collections.emptyList();
                     AppBackup.export(a, out, selected, sessions);
                     message = "Backup exported";
                 } catch (Exception e) { message = "Export failed. Check available storage and backup size."; }
@@ -131,11 +133,11 @@ final class AppBackupSettings {
             restoring[0] = true; dialog.dismiss();
             AlertDialog progress = progress("Restoring backup…");
             a.executeFileTask(() -> {
-                String message; boolean success;
-                try { int sessions = AppBackup.restore(a, staged); message = "Backup restored · " + sessions + " sessions added"; success = true; }
-                catch (Exception e) { message = "Restore interrupted. Some items may have been restored."; success = false; }
+                String message;
+                try { int sessions = AppBackup.restore(a, staged); message = "Backup restored · " + sessions + " sessions added"; }
+                catch (Exception e) { message = "Restore interrupted. Some items may have been restored."; }
                 finally { staged.close(); }
-                String result = message; boolean ok = success;
+                String result = message;
                 a.runOnUiThread(() -> {
                     if (!alive()) return;
                     finish(progress, result);
