@@ -182,7 +182,7 @@ final class CustomOverlayLayout {
         for (int i = 0; i < COUNT; i++) constrain(elements[i]);
     }
 
-    private void place(int id, int x, int y, int w, int h, int size,
+    void place(int id, int x, int y, int w, int h, int size,
                        boolean enabled, boolean accent) {
         Element e = elements[id];
         e.x = x; e.y = y; e.width = w; e.height = h; e.size = size;

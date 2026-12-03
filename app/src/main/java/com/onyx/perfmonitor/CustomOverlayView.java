@@ -212,6 +212,13 @@ final class CustomOverlayView extends View {
             c.drawRect(e.x + inset, e.y + inset, e.x + e.scaledWidth() - inset,
                     e.y + e.scaledHeight() - inset, paint);
             paint.setStyle(Paint.Style.FILL);
+            float handle = Math.min(3f / drawScale, Math.min(e.scaledWidth(), e.scaledHeight()) / 4f);
+            float left = e.x + inset, right = e.x + e.scaledWidth() - inset;
+            float top = e.y + inset, bottom = e.y + e.scaledHeight() - inset;
+            c.drawRect(left, top, left + handle, top + handle, paint);
+            c.drawRect(right - handle, top, right, top + handle, paint);
+            c.drawRect(left, bottom - handle, left + handle, bottom, paint);
+            c.drawRect(right - handle, bottom - handle, right, bottom, paint);
         }
         c.restore();
     }
@@ -280,7 +287,7 @@ final class CustomOverlayView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (!editor || layout == null) return false;
+        if (!editor || layout == null || listener == null) return false;
         float x = (event.getX() - originX) / drawScale;
         float y = (event.getY() - originY) / drawScale;
         switch (event.getActionMasked()) {

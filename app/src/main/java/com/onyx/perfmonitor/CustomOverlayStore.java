@@ -93,6 +93,11 @@ final class CustomOverlayStore {
         }
     }
 
+    static boolean isSaved(SharedPreferences prefs, int style) {
+        return CustomOverlayLayout.isCustom(style)
+                && prefs.contains(PREFIX + (style - CustomOverlayLayout.FIRST_STYLE));
+    }
+
     static String styleName(SharedPreferences prefs, int style) {
         CustomOverlayLayout l = load(prefs, style);
         return l != null ? l.name : style == 1 ? "Strip" : "Classic";
