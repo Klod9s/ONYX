@@ -4,12 +4,12 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
+import android.widget.BaseAdapter;
+import android.widget.ListPopupWindow;
 import android.widget.TextView;
 import java.util.function.IntConsumer;
 
@@ -52,9 +52,9 @@ final class OverlayStylePickerBuilder {
             picker.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_overlay_dropdown, 0);
             picker.setCompoundDrawableTintList(ColorStateList.valueOf(0xff919eaf));
             GradientDrawable neutral = new GradientDrawable();
-            neutral.setColor(0xff293440);
-            neutral.setCornerRadius(activity.dp(16));
-            neutral.setStroke(activity.dp(1), activity.getAppAccentColor());
+            neutral.setColor(0xff19212d);
+            neutral.setCornerRadius(activity.dp(12));
+            neutral.setStroke(activity.dp(1), 0xff374658);
             picker.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), neutral, null));
             picker.setTextColor(0xffd2dce8);
             boolean custom = CustomOverlayLayout.isCustom(selected[0]);
@@ -72,23 +72,11 @@ final class OverlayStylePickerBuilder {
             }
         };
 
-        picker.setOnClickListener(anchor -> {
-            PopupMenu menu = new PopupMenu(new ContextThemeWrapper(activity,
-                    android.R.style.Theme_DeviceDefault), picker, Gravity.END);
-            for (int style = 0; style < CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT; style++) {
-                menu.getMenu().add(1, style, style,
-                        CustomOverlayStore.styleName(activity.getPrefs(), style))
-                        .setCheckable(true).setChecked(style == selected[0]);
-            }
-            menu.getMenu().setGroupCheckable(1, true, true);
-            menu.setOnMenuItemClickListener(item -> {
-                selected[0] = item.getItemId();
-                onChange.accept(selected[0]);
-                refresh.run();
-                return true;
-            });
-            menu.show();
-        });
+        picker.setOnClickListener(anchor -> showStyleMenu(picker, selected[0], style -> {
+            selected[0] = style;
+            onChange.accept(style);
+            refresh.run();
+        }));
         activity.add(card, row, 0, 8);
         if (global) {
             activity.appAccentRefreshers.add(refresh);
@@ -105,6 +93,67 @@ final class OverlayStylePickerBuilder {
                     11, false, 0xff919eaf), 0, 6);
         }
         refresh.run();
+    }
+
+    private void showStyleMenu(TextView anchor, int selected, IntConsumer onChange) {
+        int accent = activity.getAppAccentColor();
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xff293440);
+        background.setCornerRadius(activity.dp(16));
+        background.setStroke(activity.dp(1), accent);
+
+        ListPopupWindow popup = new ListPopupWindow(activity);
+        popup.setAnchorView(anchor);
+        popup.setDropDownGravity(Gravity.END);
+        popup.setModal(true);
+        popup.setBackgroundDrawable(background);
+        popup.setWidth(Math.min(activity.dp(220),
+                Math.max(1, activity.getResources().getDisplayMetrics().widthPixels - activity.dp(24))));
+        popup.setHeight(ViewGroup.LayoutParams.WRAP_CONTENT);
+        popup.setVerticalOffset(activity.dp(4));
+        popup.setAdapter(new BaseAdapter() {
+            @Override public int getCount() {
+                return CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT;
+            }
+
+            @Override public Object getItem(int position) {
+                return CustomOverlayStore.styleName(activity.getPrefs(), position);
+            }
+
+            @Override public long getItemId(int position) { return position; }
+            @Override public boolean hasStableIds() { return true; }
+
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                LinearLayout item = new LinearLayout(activity);
+                item.setGravity(Gravity.CENTER_VERTICAL);
+                item.setPadding(activity.dp(14), 0, activity.dp(14), 0);
+                item.setLayoutParams(new android.widget.AbsListView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, activity.dp(40)));
+                TextView title = activity.text(String.valueOf(getItem(position)), 13, false, Color.WHITE);
+                title.setSingleLine(true);
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                item.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+                TextView check = activity.text(position == selected ? "✓" : "", 14, true, accent);
+                check.setGravity(Gravity.CENTER);
+                item.addView(check, new LinearLayout.LayoutParams(activity.dp(22), -2));
+                item.setContentDescription(getItem(position) + (position == selected ? ", selected" : ""));
+                return item;
+            }
+        });
+        popup.setOnItemClickListener((parent, view, position, id) -> {
+            popup.dismiss();
+            onChange.accept(position);
+        });
+        popup.show();
+        if (popup.getListView() != null) {
+            android.widget.ListView list = popup.getListView();
+            list.setDivider(null);
+            list.setPadding(activity.dp(4), activity.dp(6), activity.dp(4), activity.dp(6));
+            GradientDrawable highlight = new GradientDrawable();
+            highlight.setColor((accent & 0x00ffffff) | 0x22000000);
+            highlight.setCornerRadius(activity.dp(10));
+            list.setSelector(highlight);
+        }
     }
 
     private void accentSurface(TextView view) {
