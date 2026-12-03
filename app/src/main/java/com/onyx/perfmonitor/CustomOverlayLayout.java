@@ -1,0 +1,109 @@
+package com.onyx.perfmonitor;
+
+/** Fixed, density-independent layout. Values, their labels, and the graph are independent elements. */
+final class CustomOverlayLayout {
+    static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
+    static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
+            CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, COUNT = 17;
+    static final int MIN_SIDE = 24, MAX_SIDE = 600;
+    static final String[] NAMES = {"FPS value", "Temperature value", "Frame time (ms)", "CPU load",
+            "GPU load", "RAM usage", "CPU frequency", "GPU frequency", "Frame-time graph",
+            "FPS label", "Temperature label", "Frame-time label", "CPU label", "GPU label",
+            "RAM label", "CPU frequency label", "GPU frequency label"};
+    static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
+    static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
+            "2.40 GHz", "850 MHz"};
+    static final int[] READING_INDEX = {0, 1, 2, 3, 4, 5, 12, 13};
+    static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
+            MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
+            MetricMask.CPU_FREQUENCY, MetricMask.GPU_FREQUENCY, MetricMask.FRAME_PACING};
+
+    String name;
+    int width = 180, height = 64;
+    final Element[] elements = new Element[COUNT];
+
+    static final class Element {
+        boolean enabled, bold, italic, accent;
+        int x, y, width = 50, height = 16, size = 10, align;
+        String label = "";
+        Element copy() {
+            Element e = new Element();
+            e.enabled = enabled; e.bold = bold; e.italic = italic; e.accent = accent;
+            e.x = x; e.y = y; e.width = width; e.height = height; e.size = size;
+            e.align = align; e.label = label;
+            return e;
+        }
+    }
+
+    static boolean isCustom(int style) {
+        return style >= FIRST_STYLE && style < FIRST_STYLE + SLOT_COUNT;
+    }
+
+    CustomOverlayLayout(int slot) {
+        name = "Layout " + (slot + 1);
+        for (int i = 0; i < COUNT; i++) {
+            Element e = elements[i] = new Element();
+            e.x = 0; e.y = 0;
+            if (i >= LABEL_START) e.label = DEFAULT_LABELS[i - LABEL_START];
+        }
+        place(FPS, 0, 0, 50, 29, 24, true, true);
+        place(LABEL_START, 0, 29, 50, 12, 9, true, false);
+        place(TEMP, 54, 0, 62, 18, 12, true, false);
+        place(CPU, 54, 19, 62, 18, 12, true, false);
+        place(GPU, 116, 19, 64, 18, 12, true, false);
+        place(FRAME, 116, 0, 64, 18, 12, true, false);
+        place(GRAPH, 0, 42, 180, 22, 10, true, true);
+        place(LABEL_START + CPU, 54, 35, 62, 10, 8, false, false);
+        place(LABEL_START + GPU, 116, 35, 64, 10, 8, false, false);
+        for (int i = 0; i < COUNT; i++) constrain(elements[i]);
+    }
+
+    private void place(int id, int x, int y, int w, int h, int size,
+                       boolean enabled, boolean accent) {
+        Element e = elements[id];
+        e.x = x; e.y = y; e.width = w; e.height = h; e.size = size;
+        e.enabled = enabled; e.accent = accent; e.bold = id == FPS;
+    }
+
+    CustomOverlayLayout copy() {
+        CustomOverlayLayout copy = new CustomOverlayLayout(0);
+        copy.name = name; copy.width = width; copy.height = height;
+        for (int i = 0; i < COUNT; i++) copy.elements[i] = elements[i].copy();
+        return copy;
+    }
+
+    void resize(int w, int h) {
+        width = clamp(w, MIN_SIDE, MAX_SIDE);
+        height = clamp(h, MIN_SIDE, MAX_SIDE);
+        for (Element e : elements) constrain(e);
+    }
+
+    void constrain(Element e) {
+        e.width = clamp(e.width, 1, width);
+        e.height = clamp(e.height, 1, height);
+        e.x = clamp(e.x, 0, width - e.width);
+        e.y = clamp(e.y, 0, height - e.height);
+        e.size = clamp(e.size, 5, 72);
+        e.align = clamp(e.align, 0, 2);
+        e.label = clean(e.label, 40);
+    }
+
+    static String clean(String s, int max) {
+        if (s == null) return "";
+        s = s.replaceAll("[\\p{Cntrl}]", "");
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+
+    int maskBits() {
+        int bits = 0;
+        for (int i = 0; i <= GRAPH; i++) if (elements[i].enabled) bits |= MASKS[i];
+        return bits;
+    }
+
+    boolean hasVisibleElement() {
+        for (Element e : elements) if (e.enabled) return true;
+        return false;
+    }
+
+    static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+}

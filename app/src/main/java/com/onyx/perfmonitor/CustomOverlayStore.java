@@ -1,0 +1,87 @@
+package com.onyx.perfmonitor;
+
+import android.content.SharedPreferences;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Five stable slots in overlay_settings. Cache parsed immutable-by-convention snapshots. */
+final class CustomOverlayStore {
+    private static final String PREFIX = "builder_layout_";
+    private static final String[] RAW = new String[CustomOverlayLayout.SLOT_COUNT];
+    private static final CustomOverlayLayout[] CACHE = new CustomOverlayLayout[CustomOverlayLayout.SLOT_COUNT];
+    private static SharedPreferences owner;
+
+    private CustomOverlayStore() {}
+
+    static synchronized CustomOverlayLayout load(SharedPreferences prefs, int style) {
+        if (!CustomOverlayLayout.isCustom(style)) return null;
+        if (owner != prefs) {
+            owner = prefs;
+            java.util.Arrays.fill(CACHE, null);
+            java.util.Arrays.fill(RAW, null);
+        }
+        int slot = style - CustomOverlayLayout.FIRST_STYLE;
+        String raw = prefs.getString(PREFIX + slot, "");
+        if (CACHE[slot] != null && raw.equals(RAW[slot])) return CACHE[slot];
+        CustomOverlayLayout l = new CustomOverlayLayout(slot);
+        if (!raw.isEmpty()) {
+            try {
+                JSONObject j = new JSONObject(raw);
+                l.name = CustomOverlayLayout.clean(j.optString("name", l.name), 40).trim();
+                if (l.name.isEmpty()) l.name = "Layout " + (slot + 1);
+                l.resize(j.optInt("width", l.width), j.optInt("height", l.height));
+                JSONArray array = j.optJSONArray("elements");
+                if (array != null) for (int i = 0; i < Math.min(array.length(), l.elements.length); i++) {
+                    JSONObject o = array.optJSONObject(i);
+                    if (o == null) continue;
+                    CustomOverlayLayout.Element e = l.elements[i];
+                    e.enabled = o.optBoolean("enabled", e.enabled);
+                    e.bold = o.optBoolean("bold", e.bold);
+                    e.italic = o.optBoolean("italic", e.italic);
+                    e.accent = o.optBoolean("accent", e.accent);
+                    e.x = o.optInt("x", e.x); e.y = o.optInt("y", e.y);
+                    e.width = o.optInt("width", e.width); e.height = o.optInt("height", e.height);
+                    e.size = o.optInt("size", e.size); e.align = o.optInt("align", e.align);
+                    e.label = o.optString("label", e.label);
+                    l.constrain(e);
+                }
+            } catch (Exception ignored) {
+                l = new CustomOverlayLayout(slot);
+            }
+        }
+        RAW[slot] = raw;
+        CACHE[slot] = l;
+        return l;
+    }
+
+    static synchronized void save(SharedPreferences prefs, int style, CustomOverlayLayout draft) {
+        if (!CustomOverlayLayout.isCustom(style)) throw new IllegalArgumentException("Invalid layout slot");
+        CustomOverlayLayout l = draft.copy();
+        l.resize(l.width, l.height);
+        l.name = CustomOverlayLayout.clean(l.name, 40).trim();
+        int slot = style - CustomOverlayLayout.FIRST_STYLE;
+        if (l.name.isEmpty()) l.name = "Layout " + (slot + 1);
+        try {
+            JSONObject j = new JSONObject();
+            j.put("name", l.name); j.put("width", l.width); j.put("height", l.height);
+            JSONArray array = new JSONArray();
+            for (CustomOverlayLayout.Element e : l.elements) {
+                JSONObject o = new JSONObject();
+                o.put("enabled", e.enabled); o.put("bold", e.bold); o.put("italic", e.italic);
+                o.put("accent", e.accent); o.put("x", e.x); o.put("y", e.y);
+                o.put("width", e.width); o.put("height", e.height);
+                o.put("size", e.size); o.put("align", e.align); o.put("label", e.label);
+                array.put(o);
+            }
+            j.put("elements", array);
+            prefs.edit().putString(PREFIX + slot, j.toString()).apply();
+        } catch (org.json.JSONException ex) {
+            throw new IllegalArgumentException(ex);
+        }
+    }
+
+    static String styleName(SharedPreferences prefs, int style) {
+        CustomOverlayLayout l = load(prefs, style);
+        return l != null ? l.name : style == 1 ? "Strip" : "Classic";
+    }
+}
