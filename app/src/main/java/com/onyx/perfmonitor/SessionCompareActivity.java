@@ -56,13 +56,15 @@ public class SessionCompareActivity extends Activity {
                     ? AnalysisContentBuilder.PrecomputedSummary.compute(a) : null;
             AnalysisContentBuilder.PrecomputedSummary summaryB = b != null
                     ? AnalysisContentBuilder.PrecomputedSummary.compute(b) : null;
+            SessionCompareSummary statsA = a != null ? SessionCompareSummary.compute(a, summaryA) : null;
+            SessionCompareSummary statsB = b != null ? SessionCompareSummary.compute(b, summaryB) : null;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (a == null || b == null) {
                     showError("Could not load one of the sessions. A file may be "
                             + "damaged or too large for this device.");
                 } else {
-                    showComparison(a, summaryA, b, summaryB);
+                    showComparison(a, summaryA, b, summaryB, statsA, statsB);
                 }
             });
         });
@@ -118,7 +120,8 @@ public class SessionCompareActivity extends Activity {
     private void showComparison(SessionData a,
                                 AnalysisContentBuilder.PrecomputedSummary summaryA,
                                 SessionData b,
-                                AnalysisContentBuilder.PrecomputedSummary summaryB) {
+                                AnalysisContentBuilder.PrecomputedSummary summaryB,
+                                 SessionCompareSummary statsA, SessionCompareSummary statsB) {
         boolean landscape =
                 getResources().getConfiguration().orientation
                         == Configuration.ORIENTATION_LANDSCAPE;
@@ -288,7 +291,7 @@ public class SessionCompareActivity extends Activity {
         ScrollView statsScroll = new ScrollView(this);
         statsScroll.setFillViewport(true);
         statsScroll.setBackgroundColor(Color.rgb(13, 18, 26));
-        statsScroll.addView(new SessionCompareStatsBuilder(this, a, b, accent, colorB).build());
+        statsScroll.addView(new SessionCompareStatsBuilder(this, a, b, statsA, statsB, accent, colorB).build());
 
         contentContainer.addView(panes, new android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,

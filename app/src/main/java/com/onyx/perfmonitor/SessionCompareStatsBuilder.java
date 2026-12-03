@@ -10,8 +10,6 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -34,14 +32,18 @@ final class SessionCompareStatsBuilder {
     private final Context context;
     private final SessionData a;
     private final SessionData b;
+    private final SessionCompareSummary statsA, statsB;
     private final int colorA;
     private final int colorB;
 
     SessionCompareStatsBuilder(Context context, SessionData a, SessionData b,
+                               SessionCompareSummary statsA, SessionCompareSummary statsB,
                                int colorA, int colorB) {
         this.context = context;
         this.a = a;
         this.b = b;
+        this.statsA = statsA;
+        this.statsB = statsB;
         this.colorA = colorA;
         this.colorB = colorB;
     }
@@ -58,45 +60,51 @@ final class SessionCompareStatsBuilder {
         LinearLayout pacingCard = createSectionCard("FRAME PACING");
         boolean hasPacing = false;
         hasPacing |= addPercentRow(pacingCard, "Avg FPS",
-                avgPositive(a.fps), avgPositive(b.fps), "%.1f", "", HIGHER_BETTER);
+                statsA.fps, statsB.fps, "%.1f", "", HIGHER_BETTER);
         hasPacing |= addPercentRow(pacingCard, "1% Low FPS",
-                onePercentLowFps(a), onePercentLowFps(b), "%.1f", "", HIGHER_BETTER);
+                statsA.low, statsB.low, "%.1f", "", HIGHER_BETTER);
         hasPacing |= addPercentRow(pacingCard, "Avg Frame Time",
-                avgPositive(a.averageFrameTime), avgPositive(b.averageFrameTime), "%.1f", " ms", LOWER_BETTER);
+                statsA.frameTime, statsB.frameTime, "%.2f", " ms", LOWER_BETTER);
         hasPacing |= addPercentRow(pacingCard, "Frame Time Var.",
-                avgNonNegative(a.frameTimeStdDev), avgNonNegative(b.frameTimeStdDev), "%.2f", " ms", LOWER_BETTER);
+                statsA.variation, statsB.variation, "%.2f", " ms", LOWER_BETTER);
         hasPacing |= addPercentRow(pacingCard, "Total Hitches",
-                sumNonNegative(a.stutterCount), sumNonNegative(b.stutterCount), "%.0f", "", LOWER_BETTER);
+                statsA.hitches, statsB.hitches, "%.0f", "", POLARITY_NEUTRAL);
+        hasPacing |= addPercentRow(pacingCard, "Hitches/min",
+                statsA.hitchesPerMinute, statsB.hitchesPerMinute, "%.2f", "", LOWER_BETTER);
+        hasPacing |= addPercentRow(pacingCard, "Legacy stutters/s",
+                statsA.legacyStutters, statsB.legacyStutters, "%.1f", "", POLARITY_NEUTRAL);
         if (hasPacing) page.addView(pacingCard, cardMargin());
 
         // 3. CPU & GPU card
         LinearLayout computeCard = createSectionCard("CPU & GPU");
         boolean hasCompute = false;
         hasCompute |= addPercentRow(computeCard, "Avg CPU Load",
-                avgCoreSeries(a.cpu), avgCoreSeries(b.cpu), "%.1f", "%", POLARITY_NEUTRAL);
+                statsA.cpu, statsB.cpu, "%.1f", "%", POLARITY_NEUTRAL);
         hasCompute |= addPercentRow(computeCard, "Avg GPU Load",
-                avgNonNegative(a.gpuLoad), avgNonNegative(b.gpuLoad), "%.1f", "%", POLARITY_NEUTRAL);
+                statsA.gpu, statsB.gpu, "%.1f", "%", POLARITY_NEUTRAL);
         hasCompute |= addFreqRow(computeCard, "Avg CPU Freq",
-                avgPositiveCoreSeries(a.cpuFreq), avgPositiveCoreSeries(b.cpuFreq));
+                statsA.cpuFreq, statsB.cpuFreq);
         hasCompute |= addFreqRow(computeCard, "Avg GPU Freq",
-                avgPositive(a.gpuFreq), avgPositive(b.gpuFreq));
+                statsA.gpuFreq, statsB.gpuFreq);
         hasCompute |= addPercentRow(computeCard, "Avg RAM Usage",
-                avgNonNegative(a.ramUsage), avgNonNegative(b.ramUsage), "%.1f", "%", POLARITY_NEUTRAL);
+                statsA.ram, statsB.ram, "%.1f", "%", POLARITY_NEUTRAL);
         if (hasCompute) page.addView(computeCard, cardMargin());
 
         // 4. Thermal & Battery card
         LinearLayout thermalCard = createSectionCard("THERMAL & BATTERY");
         boolean hasThermal = false;
         hasThermal |= addPercentRow(thermalCard, "Avg CPU Temp",
-                avgPositive(a.cpuTemperature), avgPositive(b.cpuTemperature), "%.1f", "\u00B0C", LOWER_BETTER);
+                statsA.cpuTemp, statsB.cpuTemp, "%.1f", "\u00B0C", LOWER_BETTER);
         hasThermal |= addPercentRow(thermalCard, "Avg GPU Temp",
-                avgPositive(a.gpuTemperature), avgPositive(b.gpuTemperature), "%.1f", "\u00B0C", LOWER_BETTER);
+                statsA.gpuTemp, statsB.gpuTemp, "%.1f", "\u00B0C", LOWER_BETTER);
         hasThermal |= addPercentRow(thermalCard, "Avg Battery Temp",
-                avgPositive(a.temperature), avgPositive(b.temperature), "%.1f", "\u00B0C", LOWER_BETTER);
+                statsA.batteryTemp, statsB.batteryTemp, "%.1f", "\u00B0C", LOWER_BETTER);
         hasThermal |= addPercentRow(thermalCard, "Avg Power Draw",
-                avgAbsPower(a.power), avgAbsPower(b.power), "%.2f", " W", LOWER_BETTER);
+                statsA.power, statsB.power, "%.2f", " W", LOWER_BETTER);
         hasThermal |= addPercentRow(thermalCard, "Battery Drop",
-                batteryDrop(a.battery), batteryDrop(b.battery), "%.0f", "%", LOWER_BETTER);
+                statsA.batteryDrop, statsB.batteryDrop, "%.0f", "%", POLARITY_NEUTRAL);
+        hasThermal |= addPercentRow(thermalCard, "Drain/hr",
+                statsA.batteryDrainPerHour, statsB.batteryDrainPerHour, "%.2f", "%", LOWER_BETTER);
         if (hasThermal) page.addView(thermalCard, cardMargin());
 
         if (!hasPacing && !hasCompute && !hasThermal) {
@@ -271,133 +279,6 @@ final class SessionCompareStatsBuilder {
             color = improved ? GREEN : RED;
         }
         return new DeltaResult(text, color);
-    }
-
-    // ---- Metric aggregations ----
-
-    private static double avgPositive(List<Double> values) {
-        if (values == null) return -1;
-        double sum = 0;
-        int count = 0;
-        for (double v : values) {
-            if (Double.isFinite(v) && v > 0) {
-                sum += v;
-                count++;
-            }
-        }
-        return count > 0 ? sum / count : -1;
-    }
-
-    private static double avgNonNegative(List<Double> values) {
-        if (values == null) return -1;
-        double sum = 0;
-        int count = 0;
-        for (double v : values) {
-            if (Double.isFinite(v) && v >= 0) {
-                sum += v;
-                count++;
-            }
-        }
-        return count > 0 ? sum / count : -1;
-    }
-
-    private static double sumNonNegative(List<Double> values) {
-        if (values == null) return -1;
-        double sum = 0;
-        int count = 0;
-        for (double v : values) {
-            if (Double.isFinite(v) && v >= 0) {
-                sum += v;
-                count++;
-            }
-        }
-        return count > 0 ? sum : -1;
-    }
-
-    private static double avgAbsPower(List<Double> values) {
-        if (values == null) return -1;
-        double sum = 0;
-        int count = 0;
-        for (double v : values) {
-            // SessionData uses -1 as unavailable sentinel.
-            if (Double.isFinite(v) && v != -1) {
-                sum += Math.abs(v);
-                count++;
-            }
-        }
-        return count > 0 ? sum / count : -1;
-    }
-
-    private static double avgCoreSeries(List<List<Double>> cores) {
-        if (cores == null) return -1;
-        double sum = 0;
-        int count = 0;
-        for (List<Double> core : cores) {
-            for (double v : core) {
-                if (Double.isFinite(v) && v >= 0) {
-                    sum += v;
-                    count++;
-                }
-            }
-        }
-        return count > 0 ? sum / count : -1;
-    }
-
-    private static double avgPositiveCoreSeries(List<List<Double>> cores) {
-        if (cores == null) return -1;
-        double sum = 0;
-        int count = 0;
-        for (List<Double> core : cores) {
-            for (double v : core) {
-                if (Double.isFinite(v) && v > 0) {
-                    sum += v;
-                    count++;
-                }
-            }
-        }
-        return count > 0 ? sum / count : -1;
-    }
-
-    /** 1% Low FPS from raw frame intervals when available, else lowest 1% of FPS samples. */
-    private static double onePercentLowFps(SessionData d) {
-        if (d.frameIntervalsMs != null && d.frameIntervalsMs.size() >= 10) {
-            List<Double> sorted = new ArrayList<>(d.frameIntervalsMs.size());
-            for (double ms : d.frameIntervalsMs) {
-                if (Double.isFinite(ms) && ms > 0) sorted.add(ms);
-            }
-            if (sorted.size() >= 10) {
-                Collections.sort(sorted, Collections.reverseOrder());
-                int n = Math.max(1, (int) Math.ceil(sorted.size() * 0.01));
-                double sumMs = 0;
-                for (int i = 0; i < n; i++) sumMs += sorted.get(i);
-                double avgSlowMs = sumMs / n;
-                return avgSlowMs > 0 ? 1000.0 / avgSlowMs : -1;
-            }
-        }
-        List<Double> validFps = new ArrayList<>();
-        for (double v : d.fps) {
-            if (Double.isFinite(v) && v > 0) validFps.add(v);
-        }
-        if (validFps.isEmpty()) return -1;
-        Collections.sort(validFps);
-        int n = Math.max(1, (int) Math.ceil(validFps.size() * 0.01));
-        double sum = 0;
-        for (int i = 0; i < n; i++) sum += validFps.get(i);
-        return sum / n;
-    }
-
-    /** Total battery percentage drop (positive = drained). Returns -1 if unavailable. */
-    private static double batteryDrop(List<Double> battery) {
-        if (battery == null) return -1;
-        double first = -1, last = -1;
-        for (double v : battery) {
-            if (Double.isFinite(v) && v >= 0 && v <= 100) {
-                if (first < 0) first = v;
-                last = v;
-            }
-        }
-        if (first < 0 || last < 0) return -1;
-        return Math.max(0, first - last);
     }
 
     private static String formatFreq(double mhz) {
