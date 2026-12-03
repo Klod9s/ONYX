@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
     android.widget.SeekBar overlayOpacitySlider;
     TextView sessionsCancel;
 
-    CheckBox showFps, showTemperature;
+    CheckBox showFps, showTemperature, overlayLockBox;
     Button startButton;
 
     final Handler handler = new Handler(Looper.getMainLooper());
@@ -195,7 +195,14 @@ public class MainActivity extends Activity {
             new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    if (FloatingFpsService.ACTION_TOGGLE.equals(intent.getAction())) {
+                    if (FloatingFpsService.ACTION_STOP_APP_RECORDING.equals(intent.getAction())) {
+                        if (isOrderedBroadcast()) setResultCode(android.app.Activity.RESULT_OK);
+                        sessionController.syncOverlaySessionState();
+                        if (OverlayRecordingUiState.ownsAppRecording(running, overlaySessionUi)) {
+                            stopSession();
+                            syncSamplingOwner();
+                        }
+                    } else if (FloatingFpsService.ACTION_TOGGLE.equals(intent.getAction())) {
                         if (isOrderedBroadcast()) setResultCode(android.app.Activity.RESULT_OK);
                         sessionController.syncOverlaySessionState();
                         if (isOverlaySession()) {
@@ -330,6 +337,7 @@ public class MainActivity extends Activity {
         IntentFilter filter =
                 new IntentFilter(FloatingFpsService.ACTION_TOGGLE);
         filter.addAction(FloatingFpsService.ACTION_RECORDING_STATE_CHANGED);
+        filter.addAction(FloatingFpsService.ACTION_STOP_APP_RECORDING);
 
         androidx.core.content.ContextCompat.registerReceiver(
                 this,
@@ -745,6 +753,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        refreshOverlayLockBox();
 
         isAppForeground = true;
         if (brand != null) {
@@ -763,7 +772,14 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
+            refreshOverlayLockBox();
             updateOverlayButton();
+        }
+    }
+
+    private void refreshOverlayLockBox() {
+        if (overlayLockBox != null) {
+            overlayLockBox.setChecked(getPrefs().getBoolean(FloatingFpsService.PREF_OVERLAY_LOCKED, false));
         }
     }
 

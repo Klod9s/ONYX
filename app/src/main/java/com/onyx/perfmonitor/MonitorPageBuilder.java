@@ -115,6 +115,20 @@ final class MonitorPageBuilder {
                 overlaySettings.setElevation(activity.dp(4));
         
                 activity.add(overlaySettings, activity.section("FLOATING OVERLAY SETTINGS"), 0, 8);
+
+                activity.overlayLockBox = new CheckBox(activity);
+                activity.overlayLockBox.setText("Lock overlay (touch-through)");
+                activity.styleCheckBox(activity.overlayLockBox);
+                activity.overlayLockBox.setChecked(activity.getPrefs().getBoolean(
+                        FloatingFpsService.PREF_OVERLAY_LOCKED, false));
+                activity.overlayLockBox.setOnCheckedChangeListener((button, checked) -> {
+                    if (activity.getPrefs().getBoolean(FloatingFpsService.PREF_OVERLAY_LOCKED, false) != checked)
+                        activity.getPrefs().edit().putBoolean(FloatingFpsService.PREF_OVERLAY_LOCKED, checked).apply();
+                });
+                activity.add(overlaySettings, activity.overlayLockBox, 0, 4);
+                activity.add(overlaySettings, activity.text(
+                        "When locked, use the ONYX notification to unlock or record. Unlock here if notifications are disabled.",
+                        11, false, 0xff919eaf), 0, 8);
         
                 activity.showFps = new CheckBox(activity);
                 activity.showFps.setText("Show FPS counter");

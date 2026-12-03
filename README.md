@@ -62,7 +62,8 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 - Adjust overlay size and screen position. Classic and Strip also have adjustable opacity, accent, text, and background colors.
 - View thermal status through the automatic battery/flame indicator.
 - Toggle the floating overlay directly from Android Quick Settings using the **ONYX Overlay** tile.
-- Start and stop session recording directly from the overlay.
+- Start and stop session recording directly from the overlay or its ongoing notification.
+- Lock or unlock the floating overlay from the notification or Floating Overlay settings. Locked mode passes touches through to the underlying app and prevents accidental dragging or tapping; recording can continue or be controlled from the notification. Android 12+ limits the locked window's opacity to its system touch-through threshold.
 - Monitor performance while using other apps or playing games.
 - **Per-app overlay profiles:** automatically switch overlay style, scale, and other applicable settings for individual apps and games.
 - **Auto-hide:** hide the overlay on selected apps and avoid collecting metrics needed only by the hidden overlay. Active session recording continues according to its collection settings.
@@ -86,7 +87,7 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 - Undo and redo up to 50 editing steps, including element changes, canvas resizing, and image crop adjustments.
 - Save layouts with independent appearance settings and use them in global or per-app overlay profiles.
 
-Open **Monitor → Floating Overlay Settings → Open Overlay Builder** to create or edit a layout. To use an image background, select the Background element, choose Image as the background type, and use **Crop & resize** to adjust the picture. Custom layouts control their own elements and appearance; Classic/Strip metric, color, and opacity controls are disabled while a custom layout is selected. Overlay scale remains adjustable.
+Open **Settings → Floating Overlay → Open Overlay Builder** to create or edit a layout. To use an image background, select the Background element, choose Image as the background type, and use **Crop & resize** to adjust the picture. Custom layouts control their own elements and appearance; Classic/Strip metric, color, and opacity controls are disabled while a custom layout is selected. Overlay scale remains adjustable.
 
 ### Session recording and recovery
 - Record performance sessions from the Monitor dashboard or floating overlay.

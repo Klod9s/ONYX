@@ -1108,8 +1108,9 @@ final class SettingsContentBuilder {
                 if (!(child instanceof android.widget.CheckBox)) continue;
                 // All eight legacy metric switches are ignored by custom layouts.
                 // Hardware-specific rows are handled below, keeping their support checks.
-                if (child == activity.overlayCpuBox || child == activity.overlayCpuFreqBox
-                        || child == activity.overlayGpuBox || child == activity.overlayGpuFreqBox) continue;
+                if (child == activity.overlayLockBox || child == activity.overlayCpuBox
+                        || child == activity.overlayCpuFreqBox || child == activity.overlayGpuBox
+                        || child == activity.overlayGpuFreqBox) continue;
                 child.setEnabled(!custom);
                 child.setAlpha(custom ? 0.45f : 1f);
             }

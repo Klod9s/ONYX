@@ -3,6 +3,7 @@ package com.onyx.perfmonitor;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.ComponentName;
@@ -47,6 +48,12 @@ public class FloatingFpsService extends Service {
             "com.onyx.perfmonitor.START_RECORDING";
     public static final String ACTION_STOP_RECORDING =
             "com.onyx.perfmonitor.STOP_RECORDING";
+    static final String ACTION_LOCK_OVERLAY = "com.onyx.perfmonitor.LOCK_OVERLAY";
+    static final String ACTION_UNLOCK_OVERLAY = "com.onyx.perfmonitor.UNLOCK_OVERLAY";
+    static final String ACTION_NOTIFICATION_START = "com.onyx.perfmonitor.NOTIFICATION_START";
+    static final String ACTION_NOTIFICATION_STOP = "com.onyx.perfmonitor.NOTIFICATION_STOP";
+    static final String ACTION_STOP_APP_RECORDING = "com.onyx.perfmonitor.STOP_APP_RECORDING";
+    static final String PREF_OVERLAY_LOCKED = "overlay_locked";
     public static final String ACTION_RECORDING_STATE_CHANGED =
             "com.onyx.perfmonitor.RECORDING_STATE_CHANGED";
     public static final String SESSION_OWNER_APP = "app";
@@ -253,6 +260,13 @@ public class FloatingFpsService extends Service {
     private String graphPackage = "";
 
     private boolean attached = false;
+    private boolean overlayLocked;
+    private boolean foregroundNotificationStarted;
+    private String notificationState;
+    private final SharedPreferences.OnSharedPreferenceChangeListener notificationAccentListener =
+            (prefs, key) -> {
+                if ("app_accent_color".equals(key)) refreshNotification();
+            };
 
     private void setAttached(boolean value) {
         boolean changed = (attached != value);
@@ -260,6 +274,7 @@ public class FloatingFpsService extends Service {
         isOverlayAttached = value;
         if (changed) {
             OverlayTileService.requestSync(this);
+            refreshNotification();
         }
     }
 
@@ -313,6 +328,13 @@ public class FloatingFpsService extends Service {
     // Field (not a local) on purpose: SharedPreferences holds listeners weakly
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (prefs, key) -> {
+                if (prefs == overlayPrefs && PREF_OVERLAY_LOCKED.equals(key)) {
+                    applyOverlayLock();
+                    return;
+                }
+                if (prefs == sessionPrefs && ("recording".equals(key) || "owner".equals(key))) {
+                    refreshNotification();
+                }
                 // Throttle: at most one refresh per ~16 ms, even during a fast drag
                 if (!prefRefreshPending) {
                     prefRefreshPending = true;
@@ -545,15 +567,11 @@ public class FloatingFpsService extends Service {
         overlayPrefs.registerOnSharedPreferenceChangeListener(prefListener);
         OverlayProfileStore.prefs(this).registerOnSharedPreferenceChangeListener(prefListener);
         sessionPrefs.registerOnSharedPreferenceChangeListener(prefListener);
+        getSharedPreferences("app_settings", MODE_PRIVATE)
+                .registerOnSharedPreferenceChangeListener(notificationAccentListener);
 
         createChannel();
-
-        Notification notification = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("Onyx Performance Monitor")
-                .setContentText("Floating performance overlay is active")
-                .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                .setOngoing(true)
-                .build();
+        Notification notification = buildOverlayNotification();
 
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
@@ -565,6 +583,7 @@ public class FloatingFpsService extends Service {
             startForeground(NOTIFICATION_ID, notification);
         }
 
+        foregroundNotificationStarted = true;
         windowManager =
                 (WindowManager) getSystemService(WINDOW_SERVICE);
 
@@ -572,6 +591,98 @@ public class FloatingFpsService extends Service {
         // stale session state. Never recreate the window when the user disabled it.
         if (overlayPrefs.getBoolean("overlay_enabled", false)) {
             attachOverlay();
+        }
+    }
+
+    private PendingIntent notificationAction(String action, int requestCode) {
+        Intent intent = new Intent(this, FloatingFpsService.class).setAction(action);
+        return PendingIntent.getService(this, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private Notification buildOverlayNotification() {
+        boolean activeRecording = sessionPrefs.getBoolean("recording", false);
+        String status = !attached ? "Performance overlay starting"
+                : overlayLocked ? "Locked · Touch-through enabled" : "Unlocked · Drag or tap to record";
+        if (activeRecording) status += " · Recording";
+        Intent open = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent content = PendingIntent.getActivity(this, 71, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+                .setContentTitle("ONYX Performance Monitor")
+                .setContentText(status)
+                .setStyle(new Notification.BigTextStyle().bigText(status))
+                .setSmallIcon(R.drawable.ic_onyx_notification)
+                .setColor(AppColors.accent(this))
+                .setContentIntent(content)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setShowWhen(false)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true);
+        if (attached) {
+            builder.addAction(new Notification.Action.Builder(
+                    overlayLocked ? R.drawable.ic_overlay_unlock : R.drawable.ic_overlay_lock,
+                    overlayLocked ? "Unlock" : "Lock",
+                    notificationAction(overlayLocked ? ACTION_UNLOCK_OVERLAY : ACTION_LOCK_OVERLAY,
+                            overlayLocked ? 73 : 72)).build());
+            builder.addAction(new Notification.Action.Builder(
+                    activeRecording ? R.drawable.ic_overlay_record_stop : R.drawable.ic_overlay_record,
+                    activeRecording ? "Stop recording" : "Start recording",
+                    notificationAction(activeRecording ? ACTION_NOTIFICATION_STOP : ACTION_NOTIFICATION_START,
+                            activeRecording ? 75 : 74)).build());
+        }
+        return builder.build();
+    }
+
+    private void refreshNotification() {
+        if (serviceDestroyed || !foregroundNotificationStarted) return;
+        String state = attached + ":" + overlayLocked + ":"
+                + sessionPrefs.getBoolean("recording", false) + ":" + AppColors.accent(this);
+        if (state.equals(notificationState)) return;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        try {
+            manager.notify(NOTIFICATION_ID, buildOverlayNotification());
+            notificationState = state;
+        } catch (RuntimeException error) {
+            android.util.Log.w("FloatingFpsService", "Could not update overlay notification", error);
+        }
+    }
+
+    private float maximumTouchThroughOpacity() {
+        if (Build.VERSION.SDK_INT < 31) return 1f;
+        try {
+            android.hardware.input.InputManager manager =
+                    getSystemService(android.hardware.input.InputManager.class);
+            if (manager != null) return manager.getMaximumObscuringOpacityForTouch();
+        } catch (RuntimeException ignored) {}
+        return .8f;
+    }
+
+    private void configureOverlayLock(boolean locked) {
+        overlayParams.flags = OverlayInteractionPolicy.flags(overlayParams.flags, locked);
+        overlayParams.alpha = OverlayInteractionPolicy.alpha(locked, maximumTouchThroughOpacity());
+    }
+
+    private void applyOverlayLock() {
+        if (serviceDestroyed || overlayParams == null) return;
+        boolean wanted = overlayPrefs.getBoolean(PREF_OVERLAY_LOCKED, false);
+        if (wanted == overlayLocked) return;
+        int previousFlags = overlayParams.flags;
+        float previousAlpha = overlayParams.alpha;
+        configureOverlayLock(wanted);
+        try {
+            if (attached && overlayRoot != null) windowManager.updateViewLayout(overlayRoot, overlayParams);
+            overlayLocked = wanted;
+            moved = true; // Cancel any old in-progress drag/tap.
+            refreshNotification();
+        } catch (RuntimeException error) {
+            overlayParams.flags = previousFlags;
+            overlayParams.alpha = previousAlpha;
+            overlayPrefs.edit().putBoolean(PREF_OVERLAY_LOCKED, overlayLocked).apply();
+            android.util.Log.w("FloatingFpsService", "Could not change overlay touch mode", error);
+            Toast.makeText(this, "Could not change overlay lock", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1501,6 +1612,8 @@ public class FloatingFpsService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
 
+        overlayLocked = overlayPrefs.getBoolean(PREF_OVERLAY_LOCKED, false);
+        configureOverlayLock(overlayLocked);
         overlayParams.gravity = Gravity.TOP | Gravity.START;
         overlayParams.x = dp(12);
         overlayParams.y = dp(140);
@@ -1509,6 +1622,7 @@ public class FloatingFpsService extends Service {
         y = overlayParams.y;
 
         overlay.setOnTouchListener((view, event) -> {
+            if (overlayLocked) return false;
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN:
                     downRawX = event.getRawX();
@@ -1840,6 +1954,28 @@ public class FloatingFpsService extends Service {
             if (!attached && !overlayPrefs.getBoolean("overlay_enabled", false)) {
                 stopSelf();
             }
+        } else if (ACTION_LOCK_OVERLAY.equals(action) || ACTION_UNLOCK_OVERLAY.equals(action)
+                || ACTION_NOTIFICATION_START.equals(action) || ACTION_NOTIFICATION_STOP.equals(action)) {
+            // Stale notification actions must not recreate an intentionally disabled overlay.
+            if (!overlayPrefs.getBoolean("overlay_enabled", false)) {
+                if (!attached) stopSelf();
+                return START_NOT_STICKY;
+            }
+            if (!attached) return START_STICKY;
+            if (ACTION_LOCK_OVERLAY.equals(action) || ACTION_UNLOCK_OVERLAY.equals(action)) {
+                overlayPrefs.edit().putBoolean(PREF_OVERLAY_LOCKED,
+                        ACTION_LOCK_OVERLAY.equals(action)).apply();
+                applyOverlayLock();
+            } else if (ACTION_NOTIFICATION_START.equals(action)) {
+                setBackgroundRecording(true);
+            } else if (sessionPrefs.getBoolean("recording", false)) {
+                if (SESSION_OWNER_APP.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))) {
+                    forwardAppRecordingStop();
+                } else {
+                    setBackgroundRecording(false);
+                }
+            }
+            refreshNotification();
         } else if (ACTION_TOGGLE.equals(action)) {
             toggleBackgroundRecording();
         } else if (ACTION_START_RECORDING.equals(action)) {
@@ -1860,6 +1996,23 @@ public class FloatingFpsService extends Service {
             }
         }
         return START_STICKY;
+    }
+
+    /** A notification STOP is explicit, never an app-side toggle that could start a new session. */
+    private void forwardAppRecordingStop() {
+        Intent intent = new Intent(ACTION_STOP_APP_RECORDING).setPackage(getPackageName());
+        sendOrderedBroadcast(intent, null, new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent ignored) {
+                if (getResultCode() == android.app.Activity.RESULT_OK || serviceDestroyed) return;
+                if (sessionPrefs.getBoolean("recording", false)
+                        && SESSION_OWNER_APP.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))) {
+                    // No living activity owns this state. Do not start a new recording.
+                    sessionPrefs.edit().putBoolean("recording", false)
+                            .putString("owner", SESSION_OWNER_NONE).apply();
+                    sendRecordingStateChanged();
+                }
+            }
+        }, handler, android.app.Activity.RESULT_CANCELED, null, null);
     }
 
     private void toggleBackgroundRecording() {
@@ -2157,6 +2310,8 @@ public class FloatingFpsService extends Service {
             }
         }
 
+        getSharedPreferences("app_settings", MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(notificationAccentListener);
         OverlayProfileStore.prefs(this).unregisterOnSharedPreferenceChangeListener(prefListener);
         if (overlayPrefs != null) {
             overlayPrefs.unregisterOnSharedPreferenceChangeListener(prefListener);
