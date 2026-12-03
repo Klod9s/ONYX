@@ -41,4 +41,23 @@ public class OverlayMetricsStoreTest {
         OverlayMetricsStore.nextSampleGeneration();
         assertNull(OverlayMetricsStore.readSampleSnapshot());
     }
+    @Test
+    public void appClaimInvalidatesServiceAndLateServiceStopDoesNotInvalidateApp() {
+        OverlayMetricsStore.setAppSamplingNeeded(false);
+        int service = OverlayMetricsStore.claimServiceSampling();
+        try {
+            OverlayMetricsStore.setAppSamplingNeeded(true);
+            int app = OverlayMetricsStore.appSampleGeneration();
+            org.junit.Assert.assertFalse(OverlayMetricsStore.isCurrentGeneration(service));
+            assertEquals(0, OverlayMetricsStore.claimServiceSampling());
+            OverlayMetricsStore.releaseServiceSampling(service);
+            org.junit.Assert.assertTrue(OverlayMetricsStore.isCurrentGeneration(app));
+            org.junit.Assert.assertFalse(new OverlayMetricsStore(null).publishOwnedSample(
+                    new Sample(), "ROOT", service, false, ""));
+            OverlayMetricsStore.setAppSamplingNeeded(false);
+            org.junit.Assert.assertFalse(OverlayMetricsStore.isCurrentGeneration(app));
+        } finally {
+            OverlayMetricsStore.setAppSamplingNeeded(false);
+        }
+    }
 }

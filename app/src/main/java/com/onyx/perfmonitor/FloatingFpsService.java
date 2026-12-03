@@ -149,6 +149,9 @@ public class FloatingFpsService extends Service {
                     } catch (RuntimeException ignored) {
                         // Keep the sampling loop alive after an individual failure.
                     } finally {
+                        if (!OverlayMetricsStore.isCurrentGeneration(generation)) {
+                            monitoringEngine.stopFpsLoop();
+                        }
                         handler.post(() -> {
                             if (generation != tickGeneration || !OverlayMetricsStore.isCurrentGeneration(generation)) return;
                             if (!serviceDestroyed

@@ -222,6 +222,7 @@ final class MonitoringEngine {
     private volatile long latestFpsAtMs = 0;
     private volatile String fpsPackage = "";
     private volatile boolean fpsRunning = false;
+    private volatile long fpsGeneration = 0;
     private volatile long lastEnsureMs = 0;
     private Thread fpsThread;
 
@@ -265,7 +266,7 @@ final class MonitoringEngine {
 
     private final PendingFrameBuffer pendingFrames = new PendingFrameBuffer();
 
-    private void setFpsPackage(String packageName) {
+    private synchronized void setFpsPackage(String packageName) {
         String next = packageName == null ? "" : packageName;
         if (!fpsPackage.equals(next)) {
             fpsPackage = next;
@@ -289,28 +290,34 @@ final class MonitoringEngine {
         lastEnsureMs = android.os.SystemClock.elapsedRealtime();
         if (fpsRunning && fpsThread != null && fpsThread.isAlive()) return;
         fpsRunning = true;
+        final long generation = ++fpsGeneration;
         fpsThread = new Thread(() -> {
             int consecutiveErrors = 0;
-            while (fpsRunning) {
+            while (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) {
                 try {
                     // Self-stop if sample() hasn't called ensureFpsLoop() for 3 s
-                    if (android.os.SystemClock.elapsedRealtime() - lastEnsureMs > 3000) {
-                        fpsRunning = false;
-                        latestFps = null;
-                        return;
+                    synchronized (MonitoringEngine.this) {
+                        if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
+                        if (android.os.SystemClock.elapsedRealtime() - lastEnsureMs > 3000) {
+                            fpsRunning = false;
+                            latestFps = null;
+                            latestFpsAtMs = 0;
+                            return;
+                        }
                     }
 
                     String loopMode = lastSamplingMode;
                     if ("ROOT".equals(loopMode)) {
                         // Foreground lookup (dumpsys window) also runs here, off the
                         // sampling thread, on this loop's own su shell.
-                        refreshForegroundRootIfDue(fpsRootShell);
+                        refreshForegroundRootIfDue(fpsRootShell, generation, loopMode);
                     } else if ("SHIZUKU".equals(loopMode)) {
                         // Same off-thread refresh for Shizuku: the dumpsys round
                         // trip costs ~46 ms and belongs here, not in sample().
                         IOnyxUserService svc = shizukuService;
-                        if (svc != null) refreshForegroundShizukuIfDue(svc);
+                        if (svc != null) refreshForegroundShizukuIfDue(svc, generation, loopMode);
                     }
+                    if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
                     String pkg = fpsPackage;
                     FpsDetector.Shell loopShell = null;
                     if (!pkg.isEmpty()) {
@@ -322,9 +329,15 @@ final class MonitoringEngine {
                         }
                     }
                     if (loopShell != null) {
-                        FpsDetector.Result r = fpsDetector.detect(loopShell, pkg);
+                        FpsDetector.Result r;
+                        synchronized (fpsDetector) {
+                            if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
+                            r = fpsDetector.detect(loopShell, pkg);
+                        }
                         long now = android.os.SystemClock.elapsedRealtime();
-                        if (isFpsProbeCurrent(
+                        synchronized (MonitoringEngine.this) {
+                        if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
+                                && isFpsProbeCurrent(
                                 pkg, fpsPackage, loopMode, lastSamplingMode)) {
                             if (r.valid()) {
                                 if (!r.frameIntervalsMs.isEmpty() || r.droppedGapCount > 0) {
@@ -341,6 +354,7 @@ final class MonitoringEngine {
                                 latestFps = null;
                                 latestFpsAtMs = 0;
                             }
+                        }
                         }
                     }
                     consecutiveErrors = 0;
@@ -365,8 +379,15 @@ final class MonitoringEngine {
         fpsThread.start();
     }
 
-    void stopFpsLoop() {
+    static boolean isFpsWorkerCurrent(boolean running, long worker, long current) {
+        return running && worker == current;
+    }
+
+    synchronized void stopFpsLoop() {
         fpsRunning = false;
+        ++fpsGeneration;
+        latestFps = null;
+        latestFpsAtMs = 0;
         if (fpsThread != null) fpsThread.interrupt();
     }
 
@@ -422,14 +443,13 @@ final class MonitoringEngine {
         // CPU counters and FPS frame baselines are source-dependent. Do not
         // calculate across a transition between ROOT, SHIZUKU, and ANDROID.
         if (!mode.equals(lastSamplingMode)) {
+            stopFpsLoop();
             resetBaselines();
             // Publish the new mode before clearing so an in-flight old-mode
             // probe cannot repopulate the cache after invalidation.
             lastSamplingMode = mode;
-            if (overlayActive && OverlayProfileStore.hasProfiles(context)) {
-                cachedForegroundPackage = "";
-                lastForegroundCheckMs = 0;
-            }
+            cachedForegroundPackage = "";
+            lastForegroundCheckMs = 0;
             latestFps = null;
             latestFpsAtMs = 0;
             lastCoolingReading = null;
@@ -1518,13 +1538,12 @@ final class MonitoringEngine {
         return cached.isEmpty() ? "Unknown" : cached;
     }
 
-    private void refreshForegroundRootIfDue(RootShell sh) {
+    private void refreshForegroundRootIfDue(RootShell sh, long generation, String mode) {
         long now = android.os.SystemClock.elapsedRealtime();
         if (cachedForegroundPackage.isEmpty()
                 || now - lastForegroundCheckMs >= rootFgRefreshMs) {
-            refreshForegroundRoot(sh);
-            String pkg = cachedForegroundPackage;
-            if (!pkg.isEmpty()) setFpsPackage(pkg);
+            String out = sh.exec(ROOT_FOREGROUND_SCRIPT);
+            acceptFpsForeground(out == null ? "" : out.trim(), generation, mode);
         }
     }
 
@@ -1532,24 +1551,27 @@ final class MonitoringEngine {
         String out = sh.exec(ROOT_FOREGROUND_SCRIPT);
         if (out != null) {
             String app = out.trim();
-            if (!app.isEmpty()) {
+            if (OverlayProfileStore.validPackage(app)) {
                 cachedForegroundPackage = app;
                 lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
             }
         }
     }
 
-    private void refreshForegroundShizukuIfDue(IOnyxUserService service) {
+    private void refreshForegroundShizukuIfDue(IOnyxUserService service, long generation, String mode) {
         long now = android.os.SystemClock.elapsedRealtime();
         if (cachedForegroundPackage.isEmpty()
                 || now - lastForegroundCheckMs >= shizukuFgRefreshMs) {
-            String pkg = lookupForegroundShizuku(service);
-            if (!pkg.isEmpty()) {
-                cachedForegroundPackage = pkg;
-                lastForegroundCheckMs = now;
-                setFpsPackage(pkg);
-            }
+            acceptFpsForeground(lookupForegroundShizuku(service), generation, mode);
         }
+    }
+
+    private synchronized void acceptFpsForeground(String pkg, long generation, String mode) {
+        if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
+                || !mode.equals(lastSamplingMode) || !OverlayProfileStore.validPackage(pkg)) return;
+        cachedForegroundPackage = pkg;
+        lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
+        setFpsPackage(pkg);
     }
 
     /** One dumpsys round trip: resumed activity, then window focus as fallback. */

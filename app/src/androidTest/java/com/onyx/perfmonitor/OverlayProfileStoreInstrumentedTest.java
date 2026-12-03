@@ -39,4 +39,25 @@ public class OverlayProfileStoreInstrumentedTest {
             OverlayProfileStore.remove(context, b);
         }
     }
+    @Test public void hiddenProfileSurvivesUnknownForegroundUntilConfirmedSwitch() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String hidden = "com.onyx.test.hidden";
+        String visible = "com.onyx.test.visible";
+        OverlayProfileStore.clearForeground();
+        try {
+            OverlayProfileStore.save(context, hidden, true,
+                    OverlayProfileStore.global(context).copySettings());
+            OverlayProfileStore.publishForeground(hidden);
+            OverlayProfileStore.publishForeground("");
+            assertEquals("", OverlayProfileStore.currentPackage());
+            assertTrue(OverlayProfileStore.resolveForeground(context, "").hidden);
+            assertEquals(hidden, OverlayProfileStore.lastConfirmedPackage());
+            OverlayProfileStore.publishForeground(visible);
+            assertFalse(OverlayProfileStore.resolveForeground(context, visible).hidden);
+            assertEquals(visible, OverlayProfileStore.lastConfirmedPackage());
+        } finally {
+            OverlayProfileStore.remove(context, hidden);
+            OverlayProfileStore.clearForeground();
+        }
+    }
 }

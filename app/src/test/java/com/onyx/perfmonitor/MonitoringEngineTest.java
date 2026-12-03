@@ -93,4 +93,10 @@ public class MonitoringEngineTest {
         assertFalse(script.contains("__SKIP__"));
     }
 
+    @Test public void oldFpsWorkerNeverBecomesCurrentAfterRestart() {
+        assertTrue(MonitoringEngine.isFpsWorkerCurrent(true, 1, 1));
+        assertFalse(MonitoringEngine.isFpsWorkerCurrent(false, 1, 2));
+        assertFalse(MonitoringEngine.isFpsWorkerCurrent(true, 1, 3));
+        assertTrue(MonitoringEngine.isFpsWorkerCurrent(true, 3, 3));
+    }
 }

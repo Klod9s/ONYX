@@ -34,7 +34,9 @@ final class SamplingController {
                 final long sampleStartMs = android.os.SystemClock.elapsedRealtime();
 
                 try {
-                    taken = activity.monitoringEngine.sample(recording, mask, overlayActive);
+                    if (OverlayMetricsStore.isCurrentGeneration(generation)) {
+                        taken = activity.monitoringEngine.sample(recording, mask, overlayActive);
+                    }
                     detected = activity.monitoringEngine.getMonitoringMode();
                     activity.cachedMonitoringMode = detected;
 
@@ -51,6 +53,9 @@ final class SamplingController {
                     android.util.Log.e("ONYX_SAMPLE", "sample failed", error);
                 }
 
+                if (!OverlayMetricsStore.isCurrentGeneration(generation)) {
+                    activity.monitoringEngine.stopFpsLoop();
+                }
                 final String mode = detected;
                 final Sample sample = taken;
                 final String foreground = activity.monitoringEngine.overlayForegroundForSample(sample);
