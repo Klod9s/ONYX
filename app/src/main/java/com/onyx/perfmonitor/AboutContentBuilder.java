@@ -64,14 +64,16 @@ final class AboutContentBuilder {
         appTitleParams.rightMargin = activity.dp(8);
         titleRow.addView(appTitle, appTitleParams);
 
-        String versionName = "1.1";
+        String versionName = "unknown";
         try {
             versionName = activity.getPackageManager()
                     .getPackageInfo(activity.getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
 
-        TextView versionPill = activity.text("v" + versionName + " • STABLE", 9, true,
+        ReleaseVersion version = ReleaseVersion.parse(versionName);
+        String channel = version == null ? "" : version.isPrerelease() ? " • BETA" : " • STABLE";
+        TextView versionPill = activity.text(AboutUpdateCard.display(versionName) + channel, 9, true,
                 activity.getAppAccentColor());
         versionPill.setSingleLine(true);
         versionPill.setMinWidth(0);
@@ -130,6 +132,8 @@ final class AboutContentBuilder {
 
         activity.add(content, infoCard, 0, 14);
 
+        activity.aboutUpdateCard = new AboutUpdateCard(activity, versionName);
+        activity.add(content, activity.aboutUpdateCard.view(), 0, 14);
 
 // ================= CARD 2: support =================
 
