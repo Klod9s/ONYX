@@ -6,6 +6,7 @@ final class CustomOverlayLayout {
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, COUNT = 25;
     static final int MIN_SIDE = 24, MAX_SIDE = 600;
+    static final int MIN_SCALE = 1, MAX_SCALE = 400;
     static final String[] NAMES = {"FPS value", "Temperature value", "Frame time (ms)", "CPU load",
             "GPU load", "RAM usage", "CPU frequency", "GPU frequency", "Frame-time graph",
             "FPS label", "Temperature label", "Frame-time label", "CPU label", "GPU label",
@@ -27,12 +28,16 @@ final class CustomOverlayLayout {
     static final class Element {
         boolean enabled, bold, italic, accent, icon;
         int x, y, width = 50, height = 16, size = 10, align;
+        int scalePercent = 100;
+        float scale() { return scalePercent / 100f; }
+        float scaledWidth() { return width * scale(); }
+        float scaledHeight() { return height * scale(); }
         String label = "";
         Element copy() {
             Element e = new Element();
             e.enabled = enabled; e.bold = bold; e.italic = italic; e.accent = accent; e.icon = icon;
             e.x = x; e.y = y; e.width = width; e.height = height; e.size = size;
-            e.align = align; e.label = label;
+            e.align = align; e.label = label; e.scalePercent = scalePercent;
             return e;
         }
     }
@@ -54,6 +59,19 @@ final class CustomOverlayLayout {
         constrain(e);
     }
 
+    int maxScale(Element e) {
+        // Integer arithmetic avoids rounding a fit limit up by one percent.
+        return Math.max(MIN_SCALE, Math.min(MAX_SCALE,
+                Math.min(width * 100 / Math.max(1, e.width),
+                        height * 100 / Math.max(1, e.height))));
+    }
+
+    void scaleElement(int id, int percent) {
+        Element e = elements[id];
+        e.scalePercent = percent;
+        constrain(e);
+    }
+
     /** Enable one of the fixed element slots, preferring a vacant position. */
     void addElement(int id) {
         Element e = elements[id];
@@ -62,8 +80,8 @@ final class CustomOverlayLayout {
         if (overlapsEnabled(e, id)) {
             int oldX = e.x, oldY = e.y;
             boolean found = false;
-            for (int y = 0; y <= height - e.height && !found; y += 2) {
-                for (int x = 0; x <= width - e.width; x += 2) {
+            for (int y = 0; y <= height - e.scaledHeight() && !found; y += 2) {
+                for (int x = 0; x <= width - e.scaledWidth(); x += 2) {
                     e.x = x; e.y = y;
                     if (!overlapsEnabled(e, id)) { found = true; break; }
                 }
@@ -76,9 +94,9 @@ final class CustomOverlayLayout {
     private boolean overlapsEnabled(Element e, int id) {
         for (int i = 0; i < COUNT; i++) {
             Element other = elements[i];
-            if (i != id && other.enabled && e.x < other.x + other.width
-                    && other.x < e.x + e.width && e.y < other.y + other.height
-                    && other.y < e.y + e.height) return true;
+            if (i != id && other.enabled && e.x < other.x + other.scaledWidth()
+                    && other.x < e.x + e.scaledWidth() && e.y < other.y + other.scaledHeight()
+                    && other.y < e.y + e.scaledHeight()) return true;
         }
         return false;
     }
@@ -128,10 +146,12 @@ final class CustomOverlayLayout {
     }
 
     void constrain(Element e) {
-        e.width = clamp(e.width, 1, width);
-        e.height = clamp(e.height, 1, height);
-        e.x = clamp(e.x, 0, width - e.width);
-        e.y = clamp(e.y, 0, height - e.height);
+        // Keep the unscaled design intact even when the canvas shrinks.
+        e.width = clamp(e.width, 1, MAX_SIDE);
+        e.height = clamp(e.height, 1, MAX_SIDE);
+        e.scalePercent = clamp(e.scalePercent, MIN_SCALE, maxScale(e));
+        e.x = clamp(e.x, 0, Math.max(0, width - (int) Math.ceil(e.scaledWidth() - 0.0001f)));
+        e.y = clamp(e.y, 0, Math.max(0, height - (int) Math.ceil(e.scaledHeight() - 0.0001f)));
         e.size = clamp(e.size, 5, 72);
         e.align = clamp(e.align, 0, 2);
         e.label = clean(e.label, 40);

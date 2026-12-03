@@ -22,6 +22,7 @@ public class CustomOverlayStoreInstrumentedTest {
                 l.resize(100 + i, 48);
                 for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;
                 l.elements[CustomOverlayLayout.GPU].enabled = true;
+                l.scaleElement(CustomOverlayLayout.GPU, 75);
                 l.elements[CustomOverlayLayout.LABEL_START + CustomOverlayLayout.GPU].icon = true;
                 CustomOverlayStore.save(p, style, l);
             }
@@ -30,6 +31,7 @@ public class CustomOverlayStoreInstrumentedTest {
                 CustomOverlayLayout l = CustomOverlayStore.load(p, style);
                 assertEquals("Game " + i, l.name);
                 assertEquals(100 + i, l.width);
+                assertEquals(75, l.elements[CustomOverlayLayout.GPU].scalePercent);
                 assertTrue(l.elements[CustomOverlayLayout.LABEL_START + CustomOverlayLayout.GPU].icon);
                 p.edit().putInt("overlay_style", style).apply();
                 assertEquals(MetricMask.GPU_USAGE, MetricMask.fromOverlaySettings(

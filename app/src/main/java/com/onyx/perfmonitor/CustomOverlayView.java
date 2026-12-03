@@ -108,6 +108,10 @@ final class CustomOverlayView extends View {
             CustomOverlayLayout.Element e = layout.elements[i];
             if (!e.enabled) continue;
             c.save();
+            // Transform the whole element, including glyphs, icons, graph stroke and bounds.
+            c.translate(e.x, e.y);
+            c.scale(e.scale(), e.scale());
+            c.translate(-e.x, -e.y);
             c.clipRect(e.x, e.y, e.x + e.width, e.y + e.height);
             paint.setColor(e.accent ? accent : text);
             if (i == CustomOverlayLayout.GRAPH) {
@@ -152,16 +156,12 @@ final class CustomOverlayView extends View {
                 && layout.elements[selection].enabled) {
             CustomOverlayLayout.Element e = layout.elements[selection];
             paint.setColor(accent); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(0.8f);
-            c.drawRect(e.x + 0.4f, e.y + 0.4f, e.x + e.width - 0.4f,
-                    e.y + e.height - 0.4f, paint);
+            float inset = Math.min(0.4f, Math.min(e.scaledWidth(), e.scaledHeight()) / 4f);
+            c.drawRect(e.x + inset, e.y + inset, e.x + e.scaledWidth() - inset,
+                    e.y + e.scaledHeight() - inset, paint);
             paint.setStyle(Paint.Style.FILL);
         }
         c.restore();
-    }
-
-    /** Keep a fixed 60-point horizon like Classic, not a stretched partial history. */
-    static float graphX(int index, float width, int capacity) {
-        return width * index / (capacity - 1f);
     }
 
     private void drawGraph(Canvas c, CustomOverlayLayout.Element e) {
@@ -179,7 +179,7 @@ final class CustomOverlayView extends View {
         graph.moveTo(previousX, previousY);
         for (int i = 1; i < n; i++) {
             float ms = editor ? PREVIEW_GRAPH[i] : history.get(i);
-            float x = e.x + graphX(i, e.width, capacity);
+            float x = e.x + CustomOverlayGraphGeometry.graphX(i, e.width, capacity);
             float y = bottom - Math.min(50f, Math.max(0f, ms)) / 50f * e.height;
             minY = Math.min(minY, y);
             graph.quadTo(previousX, previousY, (previousX + x) / 2f, (previousY + y) / 2f);
@@ -248,6 +248,7 @@ final class CustomOverlayView extends View {
     @Override public boolean performClick() { super.performClick(); return true; }
 
     private static boolean contains(CustomOverlayLayout.Element e, float x, float y) {
-        return e.enabled && x >= e.x && y >= e.y && x <= e.x + e.width && y <= e.y + e.height;
+        return e.enabled && x >= e.x && y >= e.y
+                && x <= e.x + e.scaledWidth() && y <= e.y + e.scaledHeight();
     }
 }

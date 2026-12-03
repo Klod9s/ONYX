@@ -44,7 +44,46 @@ public class CustomOverlayLayoutTest {
         e.x = -4; e.y = 80;
         l.constrain(e);
         assertEquals(0, e.x);
-        assertTrue(e.y + e.height <= l.height);
-        assertTrue(e.x + e.width <= l.width);
+        assertTrue(e.y + e.scaledHeight() <= l.height + 0.0001f);
+        assertTrue(e.x + e.scaledWidth() <= l.width + 0.0001f);
+        assertEquals(50, e.width); // original aspect ratio is retained
+        assertEquals(29, e.height);
+    }
+    @Test public void elementScaleTransformsBothAxesAndContentEqually() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        CustomOverlayLayout.Element e = l.elements[CustomOverlayLayout.FPS];
+        l.scaleElement(CustomOverlayLayout.FPS, 150);
+        assertEquals(75f, e.scaledWidth(), 0.001f);
+        assertEquals(43.5f, e.scaledHeight(), 0.001f);
+        assertEquals(36f, e.size * e.scale(), 0.001f);
+        assertEquals(50, e.width);
+        assertEquals(150, l.copy().elements[CustomOverlayLayout.FPS].scalePercent);
+        l.scaleElement(CustomOverlayLayout.FPS, 50);
+        assertEquals(25f, e.scaledWidth(), 0.001f);
+        assertEquals(14.5f, e.scaledHeight(), 0.001f);
+        assertEquals(12f, e.size * e.scale(), 0.001f);
+    }
+
+    @Test public void scaleFitsCanvasAndPreservesGraphAspectRatio() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        CustomOverlayLayout.Element e = l.elements[CustomOverlayLayout.GRAPH];
+        l.scaleElement(CustomOverlayLayout.GRAPH, 400);
+        assertEquals(100, e.scalePercent);
+        l.resize(90, 40);
+        assertEquals(50, e.scalePercent);
+        assertEquals(90f, e.scaledWidth(), 0.001f);
+        assertEquals(11f, e.scaledHeight(), 0.001f);
+        assertEquals(180, e.width);
+        assertEquals(22, e.height);
+    }
+
+    @Test public void iconScaleUsesSameTransformAsText() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        int id = CustomOverlayLayout.ICON_START;
+        l.scaleElement(id, 200);
+        CustomOverlayLayout.Element e = l.elements[id];
+        assertEquals(24f, e.scaledWidth(), 0.001f);
+        assertEquals(24f, e.scaledHeight(), 0.001f);
+        assertEquals(24f, e.size * e.scale(), 0.001f);
     }
 }

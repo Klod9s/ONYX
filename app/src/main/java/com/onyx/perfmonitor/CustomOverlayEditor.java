@@ -35,11 +35,12 @@ final class CustomOverlayEditor {
     private boolean updating;
     private boolean grid = true, snap;
     private EditText name, label;
-    private TextView canvasW, canvasH, width, height, size, iconSize;
+    private TextView canvasW, canvasH, scaleValue;
+    private android.widget.SeekBar scaleSlider;
     private Button elementPicker, remove;
     private Spinner align;
     private CheckBox bold, italic, accent, iconLabel;
-    private LinearLayout elementControls, textControls, font, textSizeRow, iconSizeRow;
+    private LinearLayout elementControls, textControls, font;
     private static final int MUTED = 0xff919eaf;
 
     static void choose(MainActivity activity, Runnable saved) {
@@ -66,6 +67,7 @@ final class CustomOverlayEditor {
         LinearLayout body = column();
         body.setPadding(dp(14), 0, dp(14), dp(12));
         body.setFocusableInTouchMode(true);
+        section(body, "OVERLAY AREA", false);
         add(body, text("Edit layout name", 12, MUTED));
         name = input(false, 40);
         name.setText(draft.name);
@@ -92,7 +94,7 @@ final class CustomOverlayEditor {
         canvasH = stepper(dimensions, "Height", d -> draft.resize(draft.width, draft.height + d));
         add(body, dimensions);
 
-        add(body, text("ELEMENTS", 11, MUTED));
+        section(body, "ELEMENT ADJUSTMENTS", true);
         LinearLayout addRow = row();
         Button addElement = action("+ Add Element");
         Button addIcon = action("+ Add Icon");
@@ -122,11 +124,30 @@ final class CustomOverlayEditor {
         arrow(nudge, "←", -1, 0); arrow(nudge, "↑", 0, -1);
         arrow(nudge, "↓", 0, 1); arrow(nudge, "→", 1, 0);
         add(elementControls, nudge);
-        add(elementControls, text("ELEMENT SIZE (dp)", 11, MUTED));
-        LinearLayout bounds = row();
-        width = stepper(bounds, "Width", d -> current().width += d);
-        height = stepper(bounds, "Height", d -> current().height += d);
-        add(elementControls, bounds);
+        LinearLayout scaleRow = row();
+        scaleRow.addView(text("Element scale", 12, Color.WHITE),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        scaleValue = text("100%", 13, activity.getAppAccentColor());
+        scaleRow.addView(scaleValue);
+        add(elementControls, scaleRow);
+        scaleSlider = new android.widget.SeekBar(activity);
+        scaleSlider.setMin(CustomOverlayLayout.MIN_SCALE);
+        scaleSlider.setMax(CustomOverlayLayout.MAX_SCALE);
+        scaleSlider.setProgressTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        scaleSlider.setThumbTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        scaleSlider.setContentDescription("Proportional element scale");
+        add(elementControls, scaleSlider);
+        scaleSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                if (!updating && fromUser) {
+                    draft.scaleElement(selected, progress);
+                    scaleValue.setText(current().scalePercent + "%");
+                    redraw();
+                }
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+        });
 
         accent = check("Use overlay accent color", false);
         add(elementControls, accent);
@@ -135,12 +156,6 @@ final class CustomOverlayEditor {
         });
 
         textControls = column();
-        textSizeRow = column();
-        size = stepper(textSizeRow, "Text size (dp)", d -> current().size += d);
-        add(textControls, textSizeRow);
-        iconSizeRow = column();
-        iconSize = stepper(iconSizeRow, "Icon size (dp)", d -> draft.resizeIcon(selected, d));
-        add(textControls, iconSizeRow);
         font = row();
         bold = check("Bold", false); italic = check("Italic", false);
         weighted(font, bold); weighted(font, italic);
@@ -151,7 +166,7 @@ final class CustomOverlayEditor {
         italic.setOnCheckedChangeListener((v, value) -> {
             if (!updating) { current().italic = value; redraw(); }
         });
-        add(textControls, text("Text alignment", 12, MUTED));
+        add(textControls, text("Alignment", 12, MUTED));
         align = spinner(new String[]{"Left", "Center", "Right"});
         add(textControls, align);
         align.setOnItemSelectedListener(selection(i -> {
@@ -266,9 +281,9 @@ final class CustomOverlayEditor {
         elementPicker.setEnabled(visible);
         remove.setEnabled(visible);
         elementControls.setVisibility(visible ? View.VISIBLE : View.GONE);
-        width.setText(String.valueOf(e.width)); height.setText(String.valueOf(e.height));
-        size.setText(String.valueOf(e.size));
-        iconSize.setText(String.valueOf(Math.min(e.size, Math.min(e.width, e.height))));
+        scaleSlider.setMax(draft.maxScale(e));
+        scaleSlider.setProgress(e.scalePercent);
+        scaleValue.setText(e.scalePercent + "%");
         bold.setChecked(e.bold); italic.setChecked(e.italic); accent.setChecked(e.accent);
         if (align.getSelectedItemPosition() != e.align) align.setSelection(e.align);
         if (!e.label.contentEquals(label.getText())) label.setText(e.label);
@@ -277,9 +292,7 @@ final class CustomOverlayEditor {
         boolean isIcon = draft.usesIcon(selected);
         iconLabel.setVisibility(isLabel ? View.VISIBLE : View.GONE);
         label.setVisibility(isLabel && !isIcon ? View.VISIBLE : View.GONE);
-        textSizeRow.setVisibility(isIcon ? View.GONE : View.VISIBLE);
         font.setVisibility(isIcon ? View.GONE : View.VISIBLE);
-        iconSizeRow.setVisibility(isIcon ? View.VISIBLE : View.GONE);
         textControls.setVisibility(selected == CustomOverlayLayout.GRAPH ? View.GONE : View.VISIBLE);
         updating = false;
         redraw();
@@ -299,9 +312,9 @@ final class CustomOverlayEditor {
     }
 
     private void arrow(LinearLayout row, String caption, int dx, int dy) {
-        Button b = action(caption);
+        android.widget.ImageButton b = arrowButton(dx < 0 ? 270f : dx > 0 ? 90f : dy > 0 ? 180f : 0f);
         b.setContentDescription(dx < 0 ? "Move left" : dx > 0 ? "Move right" : dy < 0 ? "Move up" : "Move down");
-        weighted(row, b);
+        row.addView(b, new LinearLayout.LayoutParams(0, dp(44), 1f));
         IntConsumer move = step -> {
             current().x += dx * step; current().y += dy * step;
             draft.constrain(current()); syncControls();
@@ -314,14 +327,21 @@ final class CustomOverlayEditor {
         LinearLayout col = column();
         add(col, text(title, 11, MUTED));
         LinearLayout controls = row();
-        Button down = action("↓"), up = action("↑");
+        android.widget.ImageButton down = arrowButton(180f), up = arrowButton(0f);
         down.setContentDescription("Decrease " + title);
         up.setContentDescription("Increase " + title);
         TextView value = text("", 13, Color.WHITE);
         value.setGravity(Gravity.CENTER);
-        controls.addView(down, new LinearLayout.LayoutParams(dp(44), dp(44)));
         controls.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
-        controls.addView(up, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout arrows = column();
+        arrows.addView(up, new LinearLayout.LayoutParams(dp(44), dp(28)));
+        arrows.addView(down, new LinearLayout.LayoutParams(dp(44), dp(28)));
+        controls.addView(arrows, new LinearLayout.LayoutParams(-2, -2));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xff19212d);
+        bg.setCornerRadius(dp(8));
+        bg.setStroke(dp(1), 0xff374658);
+        controls.setBackground(bg);
         add(col, controls);
         if (parent.getOrientation() == LinearLayout.HORIZONTAL) weighted(parent, col);
         else add(parent, col);
@@ -336,7 +356,7 @@ final class CustomOverlayEditor {
     }
 
     /** A normal click is one step; a hold repeats until the touch ends or the view detaches. */
-    private void bindRepeatingArrow(Button button, Runnable step) {
+    private void bindRepeatingArrow(View button, Runnable step) {
         button.setOnClickListener(v -> step.run());
         Runnable repeat = new Runnable() {
             @Override public void run() {
@@ -364,6 +384,43 @@ final class CustomOverlayEditor {
                 button.removeCallbacks(repeat);
             }
         });
+    }
+
+    private android.widget.ImageButton arrowButton(float rotation) {
+        android.widget.ImageButton b = new android.widget.ImageButton(activity);
+        android.graphics.drawable.Drawable arrow = activity.getDrawable(R.drawable.ic_builder_triangle);
+        if (arrow != null) {
+            android.graphics.drawable.RotateDrawable rotated = new android.graphics.drawable.RotateDrawable();
+            rotated.setDrawable(arrow.mutate());
+            rotated.setFromDegrees(rotation);
+            rotated.setToDegrees(rotation);
+            rotated.setLevel(10000);
+            b.setImageDrawable(rotated);
+        }
+        b.setImageTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        b.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinimumWidth(0);
+        b.setMinimumHeight(0);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(dp(6));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2245a8f5), null, mask));
+        return b;
+    }
+
+    private void section(LinearLayout parent, String title, boolean divider) {
+        if (divider) {
+            View line = new View(activity);
+            line.setBackgroundColor(activity.getAppAccentColor());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
+            lp.topMargin = dp(12);
+            lp.bottomMargin = dp(12);
+            parent.addView(line, lp);
+        }
+        TextView heading = text(title, 12, activity.getAppAccentColor());
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        add(parent, heading);
     }
 
     private void watch(EditText e, java.util.function.Consumer<String> callback) {

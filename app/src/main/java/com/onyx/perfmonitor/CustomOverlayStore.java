@@ -43,6 +43,8 @@ final class CustomOverlayStore {
                     e.x = o.optInt("x", e.x); e.y = o.optInt("y", e.y);
                     e.width = o.optInt("width", e.width); e.height = o.optInt("height", e.height);
                     e.size = o.optInt("size", e.size); e.align = o.optInt("align", e.align);
+                    // Previously saved layouts used their unscaled dimensions directly.
+                    e.scalePercent = o.optInt("scalePercent", 100);
                     e.label = o.optString("label", e.label);
                     l.constrain(e);
                 }
@@ -72,6 +74,7 @@ final class CustomOverlayStore {
                 o.put("accent", e.accent); o.put("icon", e.icon); o.put("x", e.x); o.put("y", e.y);
                 o.put("width", e.width); o.put("height", e.height);
                 o.put("size", e.size); o.put("align", e.align); o.put("label", e.label);
+                o.put("scalePercent", e.scalePercent);
                 array.put(o);
             }
             j.put("elements", array);
