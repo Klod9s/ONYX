@@ -32,7 +32,7 @@ public class HardwareDiagnosticsTest {
         String out = HardwareDiagnostics.collect(f, () -> false, "Test device");
         assertTrue(out.contains(dir + "/cur_freq [OK]"));
         assertTrue(out.contains("raw: 800000"));
-        assertTrue(out.contains("parsed: 0.8 MHz"));
+        assertTrue(out.contains("parsed: unavailable"));
         assertTrue(out.contains("raw: 400000 800000"));
         assertTrue(out.contains("cpu0 100 0 20 80"));
         assertFalse(out.contains("btime"));

@@ -18,7 +18,7 @@ final class ProbePaths {
 
     static boolean isSafe(String path) {
         if (path == null || path.length() > MAX_LENGTH) return false;
-        if (!"/proc/stat".equals(path) && !path.startsWith("/sys/")) return false;
+        if (!"/proc/stat".equals(path) && !GpuFrequency.allowedProc(path) && !path.startsWith("/sys/")) return false;
         return SAFE.matcher(path).matches() && !path.contains("..");
     }
 

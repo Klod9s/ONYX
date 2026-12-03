@@ -106,9 +106,9 @@ final class HardwareDiagnostics {
                 MonitoringEngine.parseCpuFrequencies(first, mhz);
                 interpreted = mhz[0]; unit = " MHz (kHz / 1000)";
             } else if (HardwarePathProfile.GPU_FREQUENCY.equals(metric)) {
-                interpreted = MonitoringEngine.parseGpuFrequencyMHz(first, path);
+                interpreted = GpuFrequency.mhz(result.text, path);
                 double divisor = StockSensorExtras.gpuFreqDivisor(path);
-                unit = " MHz (" + (divisor > 0 ? "divisor " + divisor : "magnitude heuristic") + ")";
+                unit = " MHz (" + (divisor > 0 ? "divisor " + divisor : "format/range resolution or unknown unit") + ")";
             } else if (HardwarePathProfile.GPU_LOAD.equals(metric)) {
                 interpreted = MonitoringEngine.parseGpuLoadPercent(first + " " + path); unit = " %";
             }
@@ -157,6 +157,7 @@ final class HardwareDiagnostics {
         node(StockSensorExtras.EXYNOS_BUSY, HardwarePathProfile.GPU_LOAD);
         node(StockSensorExtras.MTK_FREQ, HardwarePathProfile.GPU_FREQUENCY);
         node(StockSensorExtras.MTK_UTIL, HardwarePathProfile.GPU_LOAD);
+        for (String path : GpuFrequency.EXTRA_PATHS) node(path, HardwarePathProfile.GPU_FREQUENCY);
         for (String root : GPU_ROOTS) {
             if (stop()) break;
             boolean all = root.equals("/sys/class/devfreq") || root.equals("/sys/class/kgsl")

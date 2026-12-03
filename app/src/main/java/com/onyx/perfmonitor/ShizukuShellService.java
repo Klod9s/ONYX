@@ -198,7 +198,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private static String readMetricsJava(String freqPath, String loadPath,
                                           String maliPath, MetricMask mask) {
         String gpuFreq = (mask.needsGpuFrequency() && !freqPath.isEmpty())
-                ? readFirstLine(freqPath) : "";
+                ? GpuFrequency.rawValue(GpuFrequency.structured(freqPath) ? readWhole(freqPath)
+                        : readFirstLine(freqPath), freqPath) : "";
         String gpuLoad = (mask.needsGpuUsage() && !loadPath.isEmpty())
                 ? readFirstLine(loadPath) : "";
 
@@ -458,7 +459,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         }
 
         if (mask.needsGpuFrequency()) {
-            script.append("CACHED_FREQ='").append(safeSysfsPath(cachedGpuFreqPath)).append("'; ")
+            script.append("rd() { R=; [ -r \"$1\" ] && { IFS= read -r R < \"$1\"; } 2>/dev/null; return 0; }; ").append(GpuFrequency.shellReader()).append("CACHED_FREQ='").append(safeSysfsPath(cachedGpuFreqPath)).append("'; ")
                     .append("GPU_FREQ=-1; FOUND_FREQ='none'; ")
                     .append("if [ -r /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq ]; then ")
                     .append(" GPU_FREQ=$(cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq); FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq'; ")
@@ -467,7 +468,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append("elif [ -r /sys/class/kgsl/kgsl-3d0/clock_mhz ]; then ")
                     .append(" GPU_FREQ=$(cat /sys/class/kgsl/kgsl-3d0/clock_mhz); FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/clock_mhz'; ")
                     .append("elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then ")
-                    .append(" GPU_FREQ=$(cat \"$CACHED_FREQ\"); FOUND_FREQ=\"$CACHED_FREQ\"; ")
+                    .append(" gf_read \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; ")
                     .append("elif [ -n \"$MALI_PATH\" ]; then ")
                     .append(" for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do ")
                     .append("  if [ -r \"$F\" ]; then GPU_FREQ=$(cat \"$F\"); FOUND_FREQ=\"$F\"; break; fi; done; ")
@@ -500,8 +501,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append("  GPU_FREQ=$(cat \"$F\" 2>/dev/null); FOUND_FREQ=\"$F\"; break; done; ")
                     .append("fi; ")
                     .append("if [ \"$FOUND_FREQ\" = 'none' ]; then ")
-                    .append(" for F in /sys/kernel/gpu/gpu_clock /sys/kernel/ged/hal/current_freqency; do ")
-                    .append("  if [ -r \"$F\" ]; then GPU_FREQ=$(cat \"$F\" 2>/dev/null); FOUND_FREQ=\"$F\"; break; fi; done; ")
+                    .append(" for F in ").append(GpuFrequency.fallbackPaths()).append("; do ")
+                    .append("  if [ -r \"$F\" ]; then gf_read \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; ")
                     .append("fi; ")
                     .append("echo __GPU_FREQ_BLOCK__; echo $GPU_FREQ; echo $FOUND_FREQ; ");
         } else {
@@ -680,9 +681,9 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private static String safeSysfsPath(String value) {
         if (value == null || value.isEmpty() || value.length() > 256
-                || !value.startsWith("/sys/")
+                || (!value.startsWith("/sys/") && !GpuFrequency.allowedProc(value))
                 || value.contains("..")
-                || !value.matches("/sys/[A-Za-z0-9_./,-]+")) {
+                || !value.matches("[A-Za-z0-9_./,-]+")) {
             return "";
         }
         return value;

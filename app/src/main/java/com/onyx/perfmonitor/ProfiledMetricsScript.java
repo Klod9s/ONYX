@@ -43,9 +43,10 @@ final class ProfiledMetricsScript {
             s.append("echo \"$V\"; ");
         }
 
+        if (!spec.gpuFreq.isEmpty()) s.append(GpuFrequency.shellReader());
         s.append("GV=-1; GP=none; ");
         for (String path : spec.gpuFreq) {
-            s.append("if [ \"$GV\" = -1 ] || [ \"$GV\" = 0 ]; then rd '").append(path).append("'; ")
+            s.append("if [ \"$GV\" = -1 ] || [ \"$GV\" = 0 ]; then gf_read '").append(path).append("'; ")
                     .append("[ -n \"$R\" ] && { GV=$R; GP='").append(path).append("'; }; fi; ");
         }
         s.append("echo __GPU_FREQ_BLOCK__; echo \"$GV\"; echo \"$GP\"; ");

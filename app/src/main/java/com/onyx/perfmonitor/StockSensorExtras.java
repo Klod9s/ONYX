@@ -22,10 +22,15 @@ final class StockSensorExtras {
     /** Divisor to turn a node's raw value into MHz; 0 = use the magnitude heuristic. */
     static double gpuFreqDivisor(String path) {
         if (path == null) return 0;
-        if (path.endsWith("/clock_mhz") || path.equals(EXYNOS_CLOCK)) return 1.0;        // MHz
-        if (path.endsWith("/gpuclk")) return 1_000_000.0;                                 // Hz
-        if (path.contains("/devfreq/") && path.endsWith("/cur_freq")) return 1_000_000.0; // Hz
-        return 0; // MTK + unknown: magnitude heuristic (verify MTK on device)
+        if (path.endsWith("/clock_mhz") || path.equals(EXYNOS_CLOCK)) return 1.0;
+        // Legacy dfrgx is an exception to standard devfreq Hz units (SmartPack GPUFreq).
+        if (path.endsWith("/dfrgx/cur_freq") || path.equals(GpuFrequency.MTK_STATUS)
+                || path.equals(GpuFrequency.MTK_LEGACY) || path.equals(GpuFrequency.MTK_THERMAL)) return 1000.0;
+        if (path.endsWith("/gpuclk") || path.equals(GpuFrequency.TEGRA)
+                || path.equals(GpuFrequency.OMAP)
+                || (path.endsWith("/clock") && path.toLowerCase(java.util.Locale.ROOT).contains("mali"))
+                || (path.contains("/devfreq/") && path.endsWith("/cur_freq"))) return 1_000_000.0;
+        return 0; // GED requires format/range resolution; unknown paths remain unavailable.
     }
 
     /** Two elifs after the kgsl devfreq check in the GPU-freq chain. */

@@ -15,7 +15,8 @@ final class GpuDevfreqMatcher {
             "xclipse",
             "g3d",
             "sgpu",
-            "panfrost"
+            "panfrost",
+            "dfrgx"
     };
 
     private GpuDevfreqMatcher() {

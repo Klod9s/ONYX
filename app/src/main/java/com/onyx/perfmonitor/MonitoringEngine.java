@@ -774,12 +774,12 @@ final class MonitoringEngine {
         }
 
         if (mask.needsGpuFrequency()) {
-            script.append("CACHED_FREQ='").append(validateSysfsPath(cachedGpuFreqPath)).append("'; ")
+            script.append(GpuFrequency.shellReader()).append("CACHED_FREQ='").append(validateSysfsPath(cachedGpuFreqPath)).append("'; ")
                     .append("GPU_FREQ=-1; FOUND_FREQ='none'; ")
                     .append("if [ -r /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq ]; then rd /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq'; ")
                     .append("elif [ -r /sys/class/kgsl/kgsl-3d0/gpuclk ]; then rd /sys/class/kgsl/kgsl-3d0/gpuclk; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/gpuclk'; ")
                     .append("elif [ -r /sys/class/kgsl/kgsl-3d0/clock_mhz ]; then rd /sys/class/kgsl/kgsl-3d0/clock_mhz; GPU_FREQ=$R; FOUND_FREQ='/sys/class/kgsl/kgsl-3d0/clock_mhz'; ")
-                    .append("elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then rd \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; ")
+                    .append("elif [ -n \"$CACHED_FREQ\" ] && [ -r \"$CACHED_FREQ\" ]; then gf_read \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; ")
                     .append("elif [ -n \"$MALI_PATH\" ]; then ")
                     .append(" for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do ")
                     .append("  if [ -r \"$F\" ]; then rd \"$F\"; GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; fi; done; ")
@@ -801,8 +801,8 @@ final class MonitoringEngine {
                     .append("  case \"$N\" in *busmon*) continue;; esac; ")
                     .append("  case \"$N\" in ").append(GpuDevfreqMatcher.shellCasePatterns()).append(") ;; *) continue;; esac; ")
                     .append("  rd \"$F\"; GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; done; fi; ")
-                    .append("if [ \"$FOUND_FREQ\" = 'none' ]; then for F in /sys/kernel/gpu/gpu_clock /sys/kernel/ged/hal/current_freqency; do ")
-                    .append(" if [ -r \"$F\" ]; then rd \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; fi; ")
+                    .append("if [ \"$FOUND_FREQ\" = 'none' ]; then for F in ").append(GpuFrequency.fallbackPaths()).append("; do ")
+                    .append(" if [ -r \"$F\" ]; then gf_read \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; fi; ")
                     .append("echo __GPU_FREQ_BLOCK__; echo $GPU_FREQ; echo $FOUND_FREQ; ");
         } else {
             script.append("echo __GPU_FREQ_BLOCK__; ");
@@ -1872,21 +1872,14 @@ final class MonitoringEngine {
     }
 
     static double parseGpuFrequencyMHz(String raw, String sourcePath) {
-        if (raw == null || raw.trim().isEmpty()) return -1;
-        String[] parts = raw.trim().split("\\s+");
-        if (parts.length < 1 || parts.length > 2) return -1;
-        if (parts.length == 2 && sourcePath != null && !parts[1].equals(sourcePath)) return -1;
-        double value;
-        try { value = Double.parseDouble(parts[0]); } catch (NumberFormatException e) { return -1; }
-        if (!Double.isFinite(value) || value <= 0) return -1;
-        double divisor = StockSensorExtras.gpuFreqDivisor(sourcePath);
-        if (divisor > 0) return value / divisor;
-        return parseGpuFrequencyMHz(raw);
+        if (raw == null) return -1;
+        String value = raw.trim();
+        if (sourcePath != null && !sourcePath.isEmpty() && value.endsWith(" " + sourcePath))
+            value = value.substring(0, value.length() - sourcePath.length()).trim();
+        else if (sourcePath != null && !sourcePath.isEmpty() && value.endsWith("\n" + sourcePath))
+            value = value.substring(0, value.length() - sourcePath.length()).trim();
+        return GpuFrequency.mhz(value, sourcePath);
     }
-
-
-
-
 
     static double parseGpuLoadPercent(String raw) {
         if (raw == null || raw.trim().isEmpty()) return -1;
@@ -1975,7 +1968,7 @@ final class MonitoringEngine {
 
     private static String validateSysfsPath(String path) {
         if (path == null || path.isEmpty() ||
-                !path.startsWith("/sys/") ||
+                (!path.startsWith("/sys/") && !GpuFrequency.allowedProc(path)) ||
                 !path.matches("[A-Za-z0-9_./,-]+") ||
                 path.contains("..")) {
             return "";

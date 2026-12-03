@@ -60,11 +60,12 @@ final class ProfiledMetricsReader {
         String gpuFreq = "-1";
         String gpuFreqPath = "none";
         for (String path : spec.gpuFreq) {
-            String v = files.firstLine(path);
+            String v = GpuFrequency.rawValue(GpuFrequency.structured(path) ? files.whole(path)
+                    : files.firstLine(path), path);
             if (v.isEmpty()) continue;
             gpuFreq = v;
             gpuFreqPath = path;
-            if (v.matches("[0-9]+") && !v.matches("0+")) break;
+            if (GpuFrequency.mhz(v, path) > 0) break;
         }
         out.append("__GPU_FREQ_BLOCK__\n").append(gpuFreq).append('\n')
                 .append(gpuFreqPath).append('\n');

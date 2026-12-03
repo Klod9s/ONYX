@@ -125,14 +125,11 @@ final class SensorPathValidators {
     }
 
     private static Outcome gpuFrequency(String text, String path) {
-        String line = firstLine(text);
-        Outcome numeric = requireNumber(line);
-        if (numeric != null) return numeric;
-        long value = parseLong(line);
-        if (value == 0) return inconclusive("zero reading");
-        if (value < 0) return fail("negative frequency");
+        String line = GpuFrequency.rawValue(text, path);
+        if (line.isEmpty()) return fail("unrecognized frequency format");
+        if (Double.parseDouble(line) == 0) return inconclusive("zero reading");
 
-        double mhz = MonitoringEngine.parseGpuFrequencyMHz(line, path);
+        double mhz = GpuFrequency.mhz(line, path);
         if (mhz < 0) return fail("rejected by parser");
         if (mhz < GPU_FREQ_MIN_MHZ || mhz > GPU_FREQ_MAX_MHZ) {
             return fail("out of range " + mhz + " MHz");
