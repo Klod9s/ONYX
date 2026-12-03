@@ -47,7 +47,7 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 ## Features
 
 ### Live performance monitoring
-- **FPS monitoring** with multiple detection methods and fallbacks, including SurfaceFlinger BLAST frame latency, display FPS, SurfaceFlinger frame counters, and TimeStats.
+- **FPS monitoring** with multiple detection methods and fallbacks, including SurfaceFlinger BLAST frame latency, SurfaceFlinger layer latency, SurfaceFlinger frame counters, and TimeStats.
 - **Foreground-app detection** with ROOT and Shizuku.
 - **Frame pacing** based on individual frame presentation timestamps when available, including frametime, frame-time variation, and hitch detection.
 - **CPU telemetry** with per-core utilization and frequency for up to 10 CPU cores, plus CPU temperature when exposed by the device.
@@ -125,7 +125,7 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 - **Frequency residency:** explore expandable breakdowns of sampled CPU cluster and GPU clock speeds. CPU cluster distributions use a representative core; percentages reflect recorded samples rather than exact hardware time-in-state.
 - Explore charts for FPS, RAM, per-core CPU load and frequency, GPU load and frequency, CPU/GPU temperatures, and battery metrics.
 - Toggle thermal-throttling indicators on the FPS chart and review recorded thermal periods and battery drain intervals.
-- Identify frame capture gaps and display-sourced FPS limitations through analysis warnings.
+- Identify frame capture gaps and source limitations through analysis warnings, including panel-rate warnings for older imported recordings.
 - **Charts Mode:** compare two recordings in stacked chart panes with optional linked scrolling.
 - **Stats Mode:** compare Session B against Session A using summary statistics and color-coded percentage differences for frame pacing, CPU/GPU, thermal, and battery metrics, including hitches per minute and battery drain per hour.
 - Adjust analysis and comparison content scaling from 75% to 125%, with the preference saved.
@@ -214,7 +214,7 @@ The optional update checker uses Android's Internet permission to retrieve publi
 
 Refresh periods are stored per captured batch so analysis can account for display refresh-rate changes during a session. If a frame source does not provide a valid refresh period, FPS and hitch metrics can still be available, while jank and big-jank counts remain unavailable. A stable low frame rate can therefore register jank without registering hitches (for example, steady 20 FPS on a 60 Hz display).
 
-> **Device compatibility:** Available metrics depend on the device, Android version, kernel, vendor implementation, and access permissions. Some devices may not expose particular CPU/GPU temperatures, frequencies, utilization values, thermal diagnostics, or frame-level timestamps. When a frame-timestamp source is unavailable, ONYX may fall back to a panel / composition-rate FPS source. This is a device-wide display reading and may not represent the foreground app; frame-pacing statistics that require individual frame intervals remain unavailable.
+> **Device compatibility:** Available metrics depend on the device, Android version, kernel, vendor implementation, and access permissions. Some devices may not expose particular CPU/GPU temperatures, frequencies, utilization values, thermal diagnostics, or frame-level timestamps. When a frame-timestamp source is unavailable, ONYX can attempt SurfaceFlinger frame counters or TimeStats. Frame-pacing statistics that require individual frame intervals remain unavailable. If no FPS detection method provides a valid reading, FPS is unavailable rather than substituted with display refresh rate. Older recordings containing panel / composition-rate FPS may still show a warning because those readings may not represent foreground-app FPS.
 
 ## Tested Devices
 
