@@ -247,13 +247,12 @@ final class CustomOverlayChooser {
             boolean ready = success;
             activity.runOnUiThread(() -> {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
-                int free = CustomOverlayStore.firstFreeStyle(activity.getPrefs());
+                int free = ready ? CustomOverlayStore.saveNew(activity.getPrefs(), imported.layout) : -1;
                 if (!ready || free < 0) {
                     android.widget.Toast.makeText(activity, ready ? "No free layout slot" : "Could not import font",
                             android.widget.Toast.LENGTH_LONG).show();
                     return;
                 }
-                CustomOverlayStore.save(activity.getPrefs(), free, imported.layout);
                 if (saved != null) saved.run();
                 if (dialog != null && dialog.isShowing()) { dialog.dismiss(); show(); }
                 android.widget.Toast.makeText(activity, "Layout imported", android.widget.Toast.LENGTH_SHORT).show();

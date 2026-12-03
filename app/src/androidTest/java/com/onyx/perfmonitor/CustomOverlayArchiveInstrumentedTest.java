@@ -1,0 +1,142 @@
+package com.onyx.perfmonitor;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.net.Uri;
+import android.util.Base64;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
+
+@RunWith(AndroidJUnit4.class)
+public class CustomOverlayArchiveInstrumentedTest {
+    private Context context() {
+        return InstrumentationRegistry.getInstrumentation().getTargetContext();
+    }
+
+    private String image() {
+        Bitmap b = Bitmap.createBitmap(12, 8, Bitmap.Config.ARGB_8888);
+        b.eraseColor(Color.BLUE);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        b.recycle();
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+    }
+
+    @Test public void roundTripPreservesMetricsImagesAndGeometry() throws Exception {
+        Context c = context();
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        source.name = "Portable layout";
+        source.resize(240, 100);
+        source.addElement(CustomOverlayLayout.BATTERY_LEVEL);
+        source.elements[CustomOverlayLayout.BATTERY_LEVEL].prefix = "BAT ";
+        assertTrue(source.importIcon(image()) >= 0);
+        assertTrue(source.importBackground(image()));
+        CustomOverlayLayout.Element bg = source.elements[CustomOverlayLayout.BACKGROUND];
+        bg.imageFit = CustomOverlayLayout.IMAGE_FREE;
+        bg.imageWidthScale = 130;
+        bg.imageHeightScale = 120;
+        bg.opacity = 140;
+        source.resize(source.width, source.height);
+        byte[] archive = CustomOverlayArchive.exportLayout(c, source, "monospace", false);
+        CustomOverlayArchive.Imported result = CustomOverlayArchive.read(c, new ByteArrayInputStream(archive));
+        assertEquals("Monospace", result.fontName);
+        assertNull(result.font);
+        assertTrue(source.sameContent(result.layout));
+    }
+
+    @Test public void rejectsUnknownEntriesAndOversizedInput() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("../unexpected"));
+            zip.write(1);
+            zip.closeEntry();
+        }
+        try {
+            CustomOverlayArchive.read(context(), new ByteArrayInputStream(out.toByteArray()));
+            fail("Unexpected archive entry accepted");
+        } catch (IOException expected) {}
+        try {
+            CustomOverlayArchive.readBounded(new ByteArrayInputStream(new byte[33]), 32);
+            fail("Oversized entry accepted");
+        } catch (IOException expected) {}
+    }
+
+    @Test public void rejectsUnsupportedVersionAndBadImage() throws Exception {
+        Context c = context();
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        JSONObject manifest = new JSONObject();
+        manifest.put("format", "onyx-overlay");
+        manifest.put("version", 999);
+        manifest.put("layout", CustomOverlayStore.encode(source));
+        manifest.put("font", "default");
+        reject(manifest);
+        manifest.put("version", 1);
+        source.importBackground("not-a-valid-image");
+        manifest.put("layout", CustomOverlayStore.encode(source));
+        reject(manifest);
+    }
+
+    private void reject(JSONObject manifest) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("layout.json"));
+            zip.write(manifest.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        try {
+            CustomOverlayArchive.read(context(), new ByteArrayInputStream(out.toByteArray()));
+            fail("Invalid archive accepted");
+        } catch (IOException expected) {}
+    }
+
+    @Test public void freeSlotSaveNeverReplacesExistingLayout() {
+        SharedPreferences prefs = context().getSharedPreferences("archive_slots_test", Context.MODE_PRIVATE);
+        prefs.edit().clear().commit();
+        try {
+            for (int i = 0; i < CustomOverlayLayout.SLOT_COUNT; i++) {
+                CustomOverlayLayout layout = new CustomOverlayLayout(i);
+                layout.name = "Original " + i;
+                assertEquals(CustomOverlayLayout.FIRST_STYLE + i, CustomOverlayStore.saveNew(prefs, layout));
+            }
+            assertEquals(-1, CustomOverlayStore.saveNew(prefs, new CustomOverlayLayout(0)));
+            for (int i = 0; i < CustomOverlayLayout.SLOT_COUNT; i++)
+                assertEquals("Original " + i, CustomOverlayStore.load(prefs, CustomOverlayLayout.FIRST_STYLE + i).name);
+        } finally { prefs.edit().clear().commit(); }
+    }
+
+    @Test public void optionalFontArchiveUsesLibraryWithoutDuplicatingFont() throws Exception {
+        Context c = context();
+        File font = new File("/system/fonts/Roboto-Regular.ttf");
+        assumeTrue(font.isFile() && font.length() <= CustomOverlayArchive.MAX_FONT);
+        List<String> before = OverlayFonts.imported(c);
+        String id = OverlayFonts.importFont(c, Uri.fromFile(font));
+        try {
+            List<String> withFont = OverlayFonts.imported(c);
+            CustomOverlayLayout source = new CustomOverlayLayout(0);
+            byte[] archive = CustomOverlayArchive.exportLayout(c, source, id, true);
+            CustomOverlayArchive.Imported imported = CustomOverlayArchive.read(c, new ByteArrayInputStream(archive));
+            assertNotNull(imported.font);
+            assertEquals(withFont, OverlayFonts.imported(c));
+            CustomOverlayArchive.installFont(c, imported);
+            assertEquals(withFont, OverlayFonts.imported(c));
+            byte[] without = CustomOverlayArchive.exportLayout(c, source, id, false);
+            assertNull(CustomOverlayArchive.read(c, new ByteArrayInputStream(without)).font);
+        } finally {
+            if (!before.contains(id)) OverlayFonts.delete(c, id);
+        }
+    }
+}

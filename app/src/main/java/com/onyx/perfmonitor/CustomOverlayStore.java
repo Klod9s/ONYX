@@ -176,6 +176,13 @@ final class CustomOverlayStore {
         return styles;
     }
 
+    /** Import can never overwrite an existing slot, even if the free slot changed during I/O. */
+    static synchronized int saveNew(SharedPreferences prefs, CustomOverlayLayout layout) {
+        int style = firstFreeStyle(prefs);
+        if (style >= 0) save(prefs, style, layout);
+        return style;
+    }
+
     static int firstFreeStyle(SharedPreferences prefs) {
         for (int style = CustomOverlayLayout.FIRST_STYLE;
                 style < CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT; style++) {
