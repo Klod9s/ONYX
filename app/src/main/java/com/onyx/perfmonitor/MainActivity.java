@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
     android.graphics.drawable.GradientDrawable customColorButtonBg;
     TextView customColorCheck;
     final ArrayList<Runnable> aboutRefreshers = new ArrayList<>();
+    AboutUpdateCard aboutUpdateCard;
 
     static final String URL_COFFEE = "https://buymeacoffee.com/klod9s";
     static final String URL_GITHUB = "https://github.com/Klod9s/ONYX";
@@ -519,6 +520,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildAboutContent() {
+        if (aboutUpdateCard != null) aboutUpdateCard.destroy();
         new AboutContentBuilder(this).build(aboutPage);
     }
 
@@ -664,6 +666,7 @@ public class MainActivity extends Activity {
         if (tab == 1 && sessionsAdapter != null) {
             loadHistory(true);
         }
+        if (tab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
     }
 
     LinearLayout tabHeader(int iconRes, String titleText) {
@@ -766,6 +769,7 @@ public class MainActivity extends Activity {
         syncSamplingOwner();
         loadHistory();
         if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
+        if (selectedTab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
     }
 
     @Override
@@ -1535,6 +1539,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (aboutUpdateCard != null) aboutUpdateCard.destroy();
         overlayIconResult = null;
         shizukuController.unbindService();
         shizukuController.unregisterListeners();
