@@ -32,6 +32,7 @@ public final class OverlayMetricsStore {
     private static volatile int activeSampleGeneration = 0;
     private static final Object SAMPLE_LOCK = new Object();
     private static volatile boolean monitorVisible;
+    private static volatile boolean appSamplingNeeded;
 
     private static final Object SNAPSHOT_LOCK = new Object();
     private static final String[] lastPublished = new String[9];
@@ -74,6 +75,59 @@ public final class OverlayMetricsStore {
             int next = ++activeSampleGeneration;
             latestSampleSnapshot = null;
             return next;
+        }
+    }
+
+    /** Owner changes and publication share the same lock, so obsolete workers cannot publish. */
+    static void setAppSamplingNeeded(boolean needed) {
+        synchronized (SAMPLE_LOCK) {
+            if (appSamplingNeeded == needed) return;
+            appSamplingNeeded = needed;
+            nextSampleGeneration();
+        }
+    }
+
+    static boolean isAppSamplingNeeded() {
+        return appSamplingNeeded;
+    }
+
+    static int appSampleGeneration() {
+        synchronized (SAMPLE_LOCK) {
+            return appSamplingNeeded ? activeSampleGeneration : 0;
+        }
+    }
+
+    static int claimServiceSampling() {
+        synchronized (SAMPLE_LOCK) {
+            return appSamplingNeeded ? 0 : nextSampleGeneration();
+        }
+    }
+
+    static void releaseServiceSampling(int generation) {
+        synchronized (SAMPLE_LOCK) {
+            if (!appSamplingNeeded && generation != 0 && generation == activeSampleGeneration) {
+                nextSampleGeneration();
+            }
+        }
+    }
+
+    static boolean isCurrentGeneration(int generation) {
+        return generation != 0 && generation == activeSampleGeneration;
+    }
+
+    boolean publishOwnedSample(Sample sample, String mode, int generation,
+                               boolean overlayActive, String foreground) {
+        synchronized (SAMPLE_LOCK) {
+            if (!isCurrentGeneration(generation)) return false;
+            if (overlayActive) OverlayProfileStore.publishForeground(foreground);
+            if (sample == null) return true;
+            publish(sample.fps, sample.fpsSource, sample.temperatureC,
+                    sample.averageFrameTimeMs, sample.cpu, sample.cpuFreqMHz,
+                    sample.gpuLoadPercent, sample.gpuFreqMHz, sample.ramUsagePercent,
+                    sample.thermalStatus, sample.cpuCoolingState, sample.cpuCoolingMaxState,
+                    sample.gpuCoolingState, sample.gpuCoolingMaxState);
+            publishSample(sample, mode, generation);
+            return true;
         }
     }
 

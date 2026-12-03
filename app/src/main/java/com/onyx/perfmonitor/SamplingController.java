@@ -14,6 +14,8 @@ final class SamplingController {
         @Override
         public void run() {
             if (busy || !isNeeded()) return;
+            OverlayMetricsStore.setAppSamplingNeeded(true);
+            final int generation = OverlayMetricsStore.appSampleGeneration();
             busy = true;
 
             final int currentSessionId = activity.sessionId;
@@ -51,11 +53,13 @@ final class SamplingController {
 
                 final String mode = detected;
                 final Sample sample = taken;
+                final String foreground = activity.monitoringEngine.overlayForegroundForSample(sample);
 
                 activity.runOnUiThread(() -> {
                     busy = false;
 
-                    if (currentSessionId != activity.sessionId) {
+                    if (currentSessionId != activity.sessionId || !isNeeded()
+                            || !OverlayMetricsStore.isCurrentGeneration(generation)) {
                         scheduleAt(sampleStartMs + 500L);
                         return;
                     }
@@ -63,23 +67,13 @@ final class SamplingController {
                         activity.setStatus(mode
                                 + (activity.running ? " · RECORDING" : " · READY"), false);
                     }
+                    if (!activity.overlayMetricsStore.publishOwnedSample(
+                            sample, mode, generation, overlayActive && MetricMask.overlayActive(activity),
+                            foreground)) {
+                        scheduleAt(sampleStartMs + 500L);
+                        return;
+                    }
                     if (sample != null) {
-                        activity.overlayMetricsStore.publish(
-                                sample.fps,
-                                sample.fpsSource,
-                                sample.temperatureC,
-                                sample.averageFrameTimeMs,
-                                sample.cpu,
-                                sample.cpuFreqMHz,
-                                sample.gpuLoadPercent,
-                                sample.gpuFreqMHz,
-                                sample.ramUsagePercent,
-                                sample.thermalStatus,
-                                sample.cpuCoolingState,
-                                sample.cpuCoolingMaxState,
-                                sample.gpuCoolingState,
-                                sample.gpuCoolingMaxState
-                        );
                         if (activity.running && !activity.isOverlaySession()) {
                             if (!activity.samples.isEmpty()) {
                                 Sample previous = activity.samples.get(
@@ -150,6 +144,7 @@ final class SamplingController {
     private void syncMonitorMirror() {
         boolean visible = activity.isAppForeground && activity.selectedTab == 0;
         OverlayMetricsStore.setMonitorVisible(visible);
+        OverlayMetricsStore.setAppSamplingNeeded(isNeeded());
         activity.handler.removeCallbacks(overlayMirror);
         lastMirroredSample = null;
         lastMirroredMode = null;
@@ -186,6 +181,7 @@ final class SamplingController {
         if (isNeeded()) {
             wake();
         } else {
+            activity.monitoringEngine.stopFpsLoop();
             resetCpuBaselineAsync();
         }
     }
@@ -224,6 +220,8 @@ final class SamplingController {
         activity.handler.removeCallbacks(sampler);
         activity.handler.removeCallbacks(overlayMirror);
         OverlayMetricsStore.setMonitorVisible(false);
+        OverlayMetricsStore.setAppSamplingNeeded(false);
+        activity.monitoringEngine.stopFpsLoop();
         lastMirroredSample = null;
         lastMirroredMode = null;
     }

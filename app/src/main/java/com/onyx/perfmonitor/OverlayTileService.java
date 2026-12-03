@@ -49,6 +49,7 @@ public class OverlayTileService extends TileService {
         if (isOverlayActive()) {
             stopService(new Intent(this, FloatingFpsService.class));
             FloatingFpsService.isOverlayAttached = false;
+            OverlayProfileStore.clearForeground();
             prefs.edit()
                     .putBoolean("overlay_enabled", false)
                     .putBoolean("overlay_engine_active", false)
@@ -74,7 +75,7 @@ public class OverlayTileService extends TileService {
         Intent serviceIntent = new Intent(this, FloatingFpsService.class);
         // Only hand off sampling to the service when MainActivity's Monitor tab
         // isn't already actively sampling, avoiding two engines running at once.
-        if (!OverlayMetricsStore.isMonitorVisible()) {
+        if (!OverlayMetricsStore.isAppSamplingNeeded()) {
             serviceIntent.setAction(FloatingFpsService.ACTION_ENGINE_HANDOFF);
             serviceIntent.putExtra(FloatingFpsService.EXTRA_REATTACH, true);
         }

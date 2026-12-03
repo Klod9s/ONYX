@@ -89,7 +89,7 @@ public class FloatingFpsService extends Service {
     }
     private OverlayMetricsStore overlayMetricsStore;
     private OverlaySessionRecorder sessionRecorder;
-    private boolean backgroundSamplingEnabled = false;
+    private volatile boolean backgroundSamplingEnabled = false;
     private boolean backgroundShizukuBindRequested = false;
     private boolean holdsShizukuClient = false;
     private long backgroundShizukuBindAtMs = 0;
@@ -98,14 +98,15 @@ public class FloatingFpsService extends Service {
     private Shizuku.UserServiceArgs backgroundShizukuArgs;
 
     static volatile boolean isOverlayAttached = false;
-    private boolean serviceDestroyed = false;
+    private volatile boolean serviceDestroyed = false;
     // Bumped on every start/stop so a sample still in flight from an older
     // handoff cannot schedule a second tick chain. Main thread only.
-    private int tickGeneration = 0;
+    private volatile int tickGeneration = 0;
     private final Runnable backgroundSampleTick = new Runnable() {
         @Override
         public void run() {
             if (serviceDestroyed || !backgroundSamplingEnabled
+                    || !OverlayMetricsStore.isCurrentGeneration(tickGeneration)
                     || (!attached && !overlayPrefs.getBoolean("overlay_enabled", false))) {
                 return;
             }
@@ -115,8 +116,10 @@ public class FloatingFpsService extends Service {
                 samplingExecutor.execute(() -> {
                     final long sampleStartMs = android.os.SystemClock.elapsedRealtime();
                     try {
+                        if (!OverlayMetricsStore.isCurrentGeneration(generation)) return;
                         boolean recording =
-                                sessionPrefs.getBoolean("recording", false);
+                                sessionPrefs.getBoolean("recording", false)
+                                && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE));
                         MetricMask mask = MetricMask.resolve(
                                 FloatingFpsService.this,
                                 OverlayMetricsStore.isMonitorVisible(),
@@ -133,42 +136,21 @@ public class FloatingFpsService extends Service {
                                 }
                             });
                         }
-                        if (sample != null) {
-                            overlayMetricsStore.publish(
-                                    sample.fps,
-                                    sample.fpsSource,
-                                    sample.temperatureC,
-                                    sample.averageFrameTimeMs,
-                                    sample.cpu,
-                                    sample.cpuFreqMHz,
-                                    sample.gpuLoadPercent,
-                                    sample.gpuFreqMHz,
-                                    sample.ramUsagePercent,
-                                    sample.thermalStatus,
-                                    sample.cpuCoolingState,
-                                    sample.cpuCoolingMaxState,
-                                    sample.gpuCoolingState,
-                                    sample.gpuCoolingMaxState);
-                            // Re-check shared state after sampling; Stop may have been
-                            // pressed while this sample was in flight. Never auto-start
-                            // the recorder from the sampling loop.
-                            if (sessionPrefs.getBoolean("recording", false)
-                                    && sessionRecorder != null
-                                    && sessionRecorder.isRecording()) {
-                                sessionRecorder.append(
-                                        sample,
-                                        monitoringEngine.getMonitoringMode());
-                            }
-                            OverlayMetricsStore.publishSample(
-                                    sample,
-                                    monitoringEngine.getMonitoringMode(),
-                                    generation);
+                        boolean accepted = overlayMetricsStore.publishOwnedSample(
+                                sample, monitoringEngine.getMonitoringMode(), generation, true,
+                                monitoringEngine.overlayForegroundForSample(sample));
+                        if (accepted && sample != null
+                                && OverlayMetricsStore.isCurrentGeneration(generation)
+                                && sessionPrefs.getBoolean("recording", false)
+                                && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))
+                                && sessionRecorder != null && sessionRecorder.isRecording()) {
+                            sessionRecorder.append(sample, monitoringEngine.getMonitoringMode());
                         }
                     } catch (RuntimeException ignored) {
                         // Keep the sampling loop alive after an individual failure.
                     } finally {
                         handler.post(() -> {
-                            if (generation != tickGeneration) return;
+                            if (generation != tickGeneration || !OverlayMetricsStore.isCurrentGeneration(generation)) return;
                             if (!serviceDestroyed
                                     && backgroundSamplingEnabled
                                     && (attached || overlayPrefs.getBoolean(
@@ -249,6 +231,7 @@ public class FloatingFpsService extends Service {
 
     // Kept at service level so the graph doesn't reset when the overlay is rebuilt
     private final ArrayList<Float> frameHistory = new ArrayList<>();
+    private String graphPackage = "";
 
     private boolean attached = false;
 
@@ -307,7 +290,14 @@ public class FloatingFpsService extends Service {
             };
 
     private void refreshOverlay(String[] readings, boolean addToGraph) {
-        effectiveOverlay = OverlayProfileStore.resolve(this, OverlayProfileStore.currentPackage());
+        effectiveOverlay = OverlayProfileStore.resolveForeground(this, OverlayProfileStore.currentPackage());
+        String confirmed = OverlayProfileStore.lastConfirmedPackage();
+        if (!confirmed.isEmpty() && !confirmed.equals(graphPackage)) {
+            graphPackage = confirmed;
+            frameHistory.clear();
+            if (frameTimeGraph != null) frameTimeGraph.invalidate();
+            addToGraph = false;
+        }
         if (overlayRoot != null && effectiveOverlay.hidden) {
             if (overlayRoot.getVisibility() != View.GONE) {
                 overlayRoot.setVisibility(View.GONE);
@@ -1364,7 +1354,7 @@ public class FloatingFpsService extends Service {
             return;
         }
 
-        effectiveOverlay = OverlayProfileStore.resolve(this, OverlayProfileStore.currentPackage());
+        effectiveOverlay = OverlayProfileStore.resolveForeground(this, OverlayProfileStore.currentPackage());
         overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
         overlay.setGravity(Gravity.TOP | Gravity.START);
@@ -1477,9 +1467,6 @@ public class FloatingFpsService extends Service {
     private void toggleRecording() {
         // A recording started from the overlay is always overlay-owned, whether
         // or not ONYX is open. The service must be sampling to record it.
-        if (!sessionPrefs.getBoolean("recording", false)) {
-            startBackgroundSampling();
-        }
         // Handles all three cases: start, stop an overlay session, and forward
         // a stop for an app-owned (Start Session) session to MainActivity.
         toggleBackgroundRecording();
@@ -1489,6 +1476,7 @@ public class FloatingFpsService extends Service {
         String[] values = OverlayMetricsStore.read();
 
         FpsDetector.Result live = backgroundSamplingEnabled && monitoringEngine != null
+                && OverlayMetricsStore.isCurrentGeneration(tickGeneration)
                 ? monitoringEngine.getLatestFps() : null;
         if (live != null) {
             values[0] = String.valueOf(Math.round(live.fps));
@@ -1727,6 +1715,10 @@ public class FloatingFpsService extends Service {
                 handler.postDelayed(reattachOverlayRunnable, 350);
             }
         } else if (ACTION_ENGINE_STOP.equals(action)) {
+            if (sessionPrefs.getBoolean("recording", false)
+                    && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))) {
+                return START_STICKY;
+            }
             stopBackgroundSampling();
             if (!attached && !overlayPrefs.getBoolean("overlay_enabled", false)) {
                 stopSelf();
@@ -1786,6 +1778,12 @@ public class FloatingFpsService extends Service {
                         ? SESSION_OWNER_OVERLAY : SESSION_OWNER_NONE)
                 .apply();
 
+        if (start) {
+            // The overlay session takes ownership even if the Monitor tab is visible.
+            OverlayMetricsStore.setAppSamplingNeeded(false);
+            startBackgroundSampling();
+        }
+
         try {
             samplingExecutor.execute(() -> {
                 if (serviceDestroyed) return;
@@ -1841,8 +1839,12 @@ public class FloatingFpsService extends Service {
 
     private void startBackgroundSampling() {
         if (!attached && !overlayPrefs.getBoolean("overlay_enabled", false)) return;
+        if (OverlayMetricsStore.isAppSamplingNeeded()) return;
+        if (backgroundSamplingEnabled && OverlayMetricsStore.isCurrentGeneration(tickGeneration)) return;
+        int generation = OverlayMetricsStore.claimServiceSampling();
+        if (generation == 0) return;
         backgroundSamplingEnabled = true;
-        tickGeneration = OverlayMetricsStore.nextSampleGeneration();
+        tickGeneration = generation;
         overlayPrefs.edit().putBoolean("overlay_engine_active", true).apply();
         handler.removeCallbacks(backgroundSampleTick);
         handler.post(backgroundSampleTick);
@@ -1850,7 +1852,8 @@ public class FloatingFpsService extends Service {
 
     private void stopBackgroundSampling() {
         backgroundSamplingEnabled = false;
-        tickGeneration = OverlayMetricsStore.nextSampleGeneration();
+        OverlayMetricsStore.releaseServiceSampling(tickGeneration);
+        tickGeneration = 0;
         overlayPrefs.edit().putBoolean("overlay_engine_active", false).apply();
         handler.removeCallbacks(backgroundSampleTick);
         monitoringEngine.stopFpsLoop();
@@ -1958,7 +1961,8 @@ public class FloatingFpsService extends Service {
         serviceDestroyed = true;
         setAttached(false);
         backgroundSamplingEnabled = false;
-        tickGeneration = OverlayMetricsStore.nextSampleGeneration();
+        OverlayMetricsStore.releaseServiceSampling(tickGeneration);
+        tickGeneration = 0;
         handler.removeCallbacksAndMessages(null);
         // Drain queued recorder finalization and any in-flight sample safely.
         samplingExecutor.shutdown();

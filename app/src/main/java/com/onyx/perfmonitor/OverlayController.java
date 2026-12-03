@@ -126,6 +126,7 @@ final class OverlayController {
             activity.stopService(
                     new Intent(activity, FloatingFpsService.class));
             FloatingFpsService.isOverlayAttached = false;
+            OverlayProfileStore.clearForeground();
             getPrefs().edit()
                     .putBoolean("overlay_enabled", false)
                     .putBoolean("overlay_engine_active", false)

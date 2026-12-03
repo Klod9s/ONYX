@@ -100,12 +100,35 @@ final class OverlayProfileStore {
     }
 
     static void publishForeground(String pkg) {
-        foreground = new Foreground(validPackage(pkg) ? pkg : "", SystemClock.elapsedRealtime());
+        if (validPackage(pkg)) {
+            foreground = new Foreground(pkg, SystemClock.elapsedRealtime());
+        } else {
+            // An unknown result is not confirmation of a new app.
+            Foreground previous = foreground;
+            foreground = new Foreground(previous.pkg, 0);
+        }
+    }
+
+    static void clearForeground() {
+        foreground = new Foreground("", 0);
     }
 
     static String currentPackage() {
         Foreground value = foreground;
-        return SystemClock.elapsedRealtime() - value.timestamp <= 5000 ? value.pkg : "";
+        return value.timestamp != 0 && SystemClock.elapsedRealtime() - value.timestamp <= 5000
+                ? value.pkg : "";
+    }
+
+    static String lastConfirmedPackage() {
+        return foreground.pkg;
+    }
+
+    static Config resolveForeground(Context context, String confirmedPackage) {
+        if (validPackage(confirmedPackage)) return resolve(context, confirmedPackage);
+        // Fail closed only for a last confirmed hidden app. For custom visible
+        // profiles use global settings until foreground detection recovers.
+        Config previous = resolve(context, lastConfirmedPackage());
+        return previous.hidden ? previous : global(context);
     }
 
     static Config global(Context context) {

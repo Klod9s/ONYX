@@ -37,6 +37,8 @@ final class MonitoringEngine {
     private volatile long lastForegroundCheckMs = 0;
     private long lastProfileLookupAttemptMs;
     private String profileLookupMode = "";
+    private String profileForeground = "";
+    private boolean profileLookupRequired;
     // Root-only: GPU sysfs discovery (devfreq scan) is throttled while nothing has
     // ever been found, instead of forking a shell per devfreq node every sample.
     private long lastGpuScanMs = 0;
@@ -437,11 +439,13 @@ final class MonitoringEngine {
             }
         }
 
+        profileLookupRequired = overlayActive && OverlayProfileStore.hasProfiles(context);
+        profileForeground = profileLookupRequired ? foregroundForOverlayProfiles(mode) : "";
         if (overlayActive) {
-            String pkg = OverlayProfileStore.hasProfiles(context)
-                    ? foregroundForOverlayProfiles(mode) : "";
-            OverlayProfileStore.publishForeground(pkg);
-            mask = mask.or(MetricMask.fromOverlaySettings(OverlayProfileStore.resolve(context, pkg)));
+            OverlayProfileStore.Config config = profileLookupRequired
+                    ? OverlayProfileStore.resolveForeground(context, profileForeground)
+                    : OverlayProfileStore.global(context);
+            mask = mask.or(MetricMask.fromOverlaySettings(config));
         }
         activeMask = mask;
         fpsDetector.setLivePacingEnabled(mask.has(MetricMask.FRAME_PACING));
@@ -494,6 +498,11 @@ final class MonitoringEngine {
      * overlay is hidden. Reuse a fresh FPS-loop result; otherwise refresh on the
      * sampling worker at most once per 1.5 seconds. No extra lookup without profiles.
      */
+    String overlayForegroundForSample(Sample sample) {
+        if (profileLookupRequired) return profileForeground;
+        return sample != null && OverlayProfileStore.validPackage(sample.app) ? sample.app : "";
+    }
+
     private String foregroundForOverlayProfiles(String mode) {
         long now = android.os.SystemClock.elapsedRealtime();
         if (!mode.equals(profileLookupMode)) {
