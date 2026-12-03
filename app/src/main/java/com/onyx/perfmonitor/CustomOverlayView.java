@@ -15,7 +15,6 @@ final class CustomOverlayView extends View {
     interface EditorListener { void changed(int selected); }
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path graph = new Path();
-    private final float density;
     private static final Typeface[] FONTS = {
             Typeface.DEFAULT, Typeface.DEFAULT_BOLD,
             Typeface.create(Typeface.DEFAULT, Typeface.ITALIC),
@@ -33,7 +32,6 @@ final class CustomOverlayView extends View {
 
     CustomOverlayView(Context context) {
         super(context);
-        density = getResources().getDisplayMetrics().density;
     }
 
     void configure(CustomOverlayLayout model, int accentColor, int textColor, int backgroundColor) {

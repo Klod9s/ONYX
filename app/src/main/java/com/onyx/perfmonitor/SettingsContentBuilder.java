@@ -519,6 +519,10 @@ final class SettingsContentBuilder {
         if (activity.overlaySettingsCard != null) {
             addGroup(content, "overlay", "FLOATING OVERLAY", false,
                     () -> {
+                        int style = activity.getPrefs().getInt("overlay_style", 0);
+                        if (CustomOverlayLayout.isCustom(style)) {
+                            return "Custom · " + CustomOverlayStore.styleName(activity.getPrefs(), style);
+                        }
                         int on = 0;
                         for (String k : overlayKeys) {
                             if (activity.getPrefs().getBoolean(k, true)) on++;
