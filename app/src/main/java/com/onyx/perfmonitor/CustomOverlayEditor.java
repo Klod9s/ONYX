@@ -157,8 +157,8 @@ final class CustomOverlayEditor {
         add(shell, tools);
 
         LinearLayout addRow = row();
-        Button addElement = subtleAction("+ Element");
-        Button addIcon = subtleAction("+ Icon");
+        Button addElement = subtleAction("+\u2002Element");
+        Button addIcon = subtleAction("+\u2002Icon");
         addElement.setBackground(ripple(0xff141b25, 0xff4a5565, 22));
         addIcon.setBackground(ripple(0xff141b25, 0xff4a5565, 22));
         addElement.setTextColor(Color.WHITE);
@@ -202,13 +202,19 @@ final class CustomOverlayEditor {
         elementPicker.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_overlay_dropdown, 0);
         elementPicker.setCompoundDrawablePadding(dp(5));
         elementPicker.setTextColor(Color.WHITE);
-        remove = subtleAction("Remove");
-        remove.setTextColor(0xffed8888);
-        remove.setBackground(ripple(0xff17212c, 0, 8));
+        remove = illustratedAction("Remove", R.drawable.ic_builder_trash, 0xffed8888);
         elementPicker.setSingleLine(true);
         elementPicker.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        selectRow.addView(elementPicker, new LinearLayout.LayoutParams(0, -2, 2f));
-        weighted(selectRow, remove);
+        elementPicker.setPadding(dp(9), 0, dp(9), 0);
+        // Wrap the selector to its label, but let the slot constrain long
+        // custom names so the trailing Remove action always fits.
+        android.widget.FrameLayout pickerSlot = new android.widget.FrameLayout(activity);
+        pickerSlot.addView(elementPicker, new android.widget.FrameLayout.LayoutParams(
+                -2, dp(34), Gravity.START | Gravity.CENTER_VERTICAL));
+        selectRow.addView(pickerSlot, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(-2, dp(34));
+        removeParams.setMarginStart(dp(8));
+        selectRow.addView(remove, removeParams);
         LinearLayout selectionCard = panel(elementTab, null);
         add(selectionCard, selectRow);
         elementPicker.setOnClickListener(v -> chooseElement(false, false));
@@ -288,10 +294,12 @@ final class CustomOverlayEditor {
         add(backgroundControls, typeRow);
         backgroundImageControls = column();
         LinearLayout imageActions = row();
-        backgroundReplace = subtleAction("Replace image");
-        backgroundMove = subtleAction("Crop & resize");
-        weighted(imageActions, backgroundReplace);
-        weighted(imageActions, backgroundMove);
+        backgroundReplace = illustratedAction("Replace image", R.drawable.ic_builder_image, MUTED);
+        backgroundMove = illustratedAction("Crop & resize", R.drawable.ic_builder_crop, MUTED);
+        imageActions.addView(backgroundReplace, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        LinearLayout.LayoutParams cropParams = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        cropParams.setMarginStart(dp(8));
+        imageActions.addView(backgroundMove, cropParams);
         add(backgroundImageControls, imageActions);
         backgroundReplace.setOnClickListener(view -> importBackground());
         backgroundMove.setOnClickListener(view -> {
@@ -311,13 +319,15 @@ final class CustomOverlayEditor {
         add(backgroundImageControls, fitRow);
         cropHint = text("Drag the image to reposition. Drag a corner handle to resize. The white frame is the overlay crop area.", 11, MUTED);
         add(backgroundImageControls, cropHint);
-        Button resetCrop = subtleAction("Reset image crop");
+        Button resetCrop = illustratedAction("Reset image crop", R.drawable.ic_builder_reset, MUTED);
         resetCrop.setOnClickListener(view -> {
             history.end();
             draft.resetBackgroundCrop();
             syncControls();
         });
         add(backgroundImageControls, resetCrop);
+        resetCrop.setMinHeight(dp(36));
+        resetCrop.setMinimumHeight(dp(36));
         add(backgroundControls, backgroundImageControls);
         backgroundOpacityValue = text("", 12, Color.WHITE);
         backgroundRadiusValue = text("", 12, Color.WHITE);
@@ -493,8 +503,9 @@ final class CustomOverlayEditor {
 
     private void refreshBackgroundMove() {
         if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) moveBackground = false;
-        backgroundMove.setText(moveBackground ? "Done" : "Crop & resize");
-        backgroundMove.setTextColor(moveBackground ? activity.getAppAccentColor() : MUTED);
+        setIllustratedLabel(backgroundMove, moveBackground ? "Done" : "Crop & resize",
+                moveBackground ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
+                moveBackground ? activity.getAppAccentColor() : MUTED);
         cropHint.setVisibility(moveBackground ? View.VISIBLE : View.GONE);
         preview.setMoveBackground(moveBackground);
         // A larger workspace makes the whole image and all four corners accessible.
@@ -1206,6 +1217,47 @@ final class CustomOverlayEditor {
             }
             @Override public void afterTextChanged(Editable e) {}
         });
+    }
+
+    /** Inline icon and label are centered together, rather than pinning the
+     * drawable to the left edge of a wide button. */
+    private Button illustratedAction(String caption, int iconRes, int color) {
+        Button button = subtleAction(caption);
+        button.setGravity(Gravity.CENTER);
+        button.setSingleLine(true);
+        button.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        button.setTextSize(12);
+        button.setPadding(dp(8), 0, dp(8), 0);
+        setIllustratedLabel(button, caption, iconRes, color);
+        return button;
+    }
+
+    private void setIllustratedLabel(Button button, String caption, int iconRes, int color) {
+        button.setTextColor(color);
+        button.setContentDescription(caption);
+        android.graphics.drawable.Drawable icon = activity.getDrawable(iconRes);
+        if (icon == null) {
+            button.setText(caption);
+            return;
+        }
+        icon = icon.mutate();
+        icon.setTint(color);
+        icon.setBounds(0, 0, dp(15), dp(15));
+        android.text.SpannableString label = new android.text.SpannableString("\uFFFC\u2002" + caption);
+        label.setSpan(new android.text.style.ImageSpan(icon, android.text.style.ImageSpan.ALIGN_BOTTOM) {
+            @Override public void draw(android.graphics.Canvas canvas, CharSequence text,
+                                       int start, int end, float x, int top, int y, int bottom,
+                                       android.graphics.Paint paint) {
+                android.graphics.drawable.Drawable drawable = getDrawable();
+                android.graphics.Paint.FontMetrics fm = paint.getFontMetrics();
+                float center = y + (fm.ascent + fm.descent) / 2f;
+                canvas.save();
+                canvas.translate(x, center - drawable.getBounds().height() / 2f);
+                drawable.draw(canvas);
+                canvas.restore();
+            }
+        }, 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        button.setText(label);
     }
 
     private Button subtleAction(String caption) {
