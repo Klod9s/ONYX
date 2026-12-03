@@ -33,6 +33,7 @@ final class OverlaySessionRecorder {
     private static volatile OverlaySessionRecorder activeRecorder;
 
     private BufferedOutputStream rowStream;
+    private final StringBuilder rowBuffer = new StringBuilder(1024);
     private int unflushedRows = 0;
 
     static boolean isRecordingInProcess() {
@@ -317,17 +318,13 @@ final class OverlaySessionRecorder {
     }
 
     private String makeRow(Sample s) {
-        StringBuilder row = new StringBuilder();
-        row.append(String.format(Locale.US, "%02d:%02d",
-                        s.timeMs / 60000, (s.timeMs / 1000) % 60)).append(',')
-                .append(s.timeMs).append(',')
+        StringBuilder row = rowBuffer;
+        row.setLength(0);
+        SessionCsvFormatter.appendElapsed(row, s.timeMs);
+        row.append(',').append(s.timeMs).append(',')
                 .append("\"").append((s.app == null ? "Unknown" : s.app)
-                        .replace("\"", "\"\"")).append("\",")
-                .append(s.fps < 0 ? "" : String.format(Locale.US, "%.1f", s.fps))
-                .append(',')
-                .append(String.format(Locale.US, "%.0f,%.3f,%.2f,%d",
-                        s.currentMa, s.voltage, s.power, s.battery));
-        row.append(',').append(String.format(Locale.US, "%.1f", s.temperatureC));
+                        .replace("\"", "\"\"")).append("\",");
+        SessionCsvFormatter.appendBasicMetrics(row, s);
         SessionCsvFormatter.appendCoreCells(row, s.cpu, 0, CpuTopology.LEGACY_CORES);
         SessionCsvFormatter.appendCoreCells(row, s.cpuFreqMHz, 0, CpuTopology.LEGACY_CORES);
         row.append(',');

@@ -718,6 +718,7 @@ public class FpsDetector {
      * used only to establish a baseline, excluding frames from before recording.
      */
     private static final class CapturedIntervals {
+        static final CapturedIntervals EMPTY = new CapturedIntervals(Collections.emptyList(), 0);
         final List<Double> intervals;
         final int droppedGapCount;
 
@@ -729,7 +730,7 @@ public class FpsDetector {
 
     private CapturedIntervals collectNewFrameIntervals(long[] presents, int presentCount) {
         if (!frameCaptureActive || presentCount == 0) {
-            return new CapturedIntervals(Collections.emptyList(), 0);
+            return CapturedIntervals.EMPTY;
         }
 
         long latest = presents[presentCount - 1];
@@ -748,7 +749,7 @@ public class FpsDetector {
                 if (previousIndex >= presentCount) {
                     lastCapturedPresentationNs = latest;
                     frameCaptureBaselinePending = false;
-                    return new CapturedIntervals(Collections.emptyList(), 0);
+                    return CapturedIntervals.EMPTY;
                 }
             }
             lastCapturedPresentationNs = presents[previousIndex];

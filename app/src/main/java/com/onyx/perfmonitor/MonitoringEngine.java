@@ -400,20 +400,21 @@ final class MonitoringEngine {
         return null;
     }
     private void drainFramesInto(Sample sample, FpsDetector.Result latest) {
-        java.util.ArrayList<Double> drained;
+        boolean hadIntervals;
         double batchRefreshMs;
         boolean mixed;
         int gaps;
         synchronized (pendingFrames) {
-            drained = new java.util.ArrayList<>(pendingFrames.intervals);
+            hadIntervals = !pendingFrames.intervals.isEmpty();
+            // The sample owns its list; copy directly while the producer is locked.
+            if (hadIntervals) sample.frameIntervalsMs.addAll(pendingFrames.intervals);
             batchRefreshMs = pendingFrames.refreshPeriodMs;
             mixed = pendingFrames.mixedRefreshPeriods;
             gaps = pendingFrames.droppedGaps;
             pendingFrames.clear();
         }
-        sample.frameIntervalsMs.addAll(drained);
         sample.droppedFrameGaps = gaps;
-        if (!drained.isEmpty()) {
+        if (hadIntervals) {
             // Use the refresh period captured with these intervals, not a later
             // fallback tick. Mark unavailable (-1) if VRR switched mid-sample.
             sample.frameRefreshPeriodMs = mixed ? -1 : batchRefreshMs;

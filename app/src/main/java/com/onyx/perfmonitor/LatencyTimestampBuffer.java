@@ -62,7 +62,8 @@ final class LatencyTimestampBuffer {
         if (start == end) return -1;
         long value = 0;
         for (int i = start; i < end; i++) {
-            int digit = Character.digit(text.charAt(i), 10);
+            char c = text.charAt(i);
+            int digit = c >= '0' && c <= '9' ? c - '0' : Character.digit(c, 10);
             if (digit < 0 || value > (Long.MAX_VALUE - digit) / 10) return -1;
             value = value * 10 + digit;
         }

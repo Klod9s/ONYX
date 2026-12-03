@@ -51,7 +51,10 @@ final class SessionDataPreferences {
     }
 
     private static boolean metricEnabled(Context context, String key, String legacyCategory) {
-        SharedPreferences prefs = get(context);
+        return metricEnabled(get(context), key, legacyCategory);
+    }
+
+    private static boolean metricEnabled(SharedPreferences prefs, String key, String legacyCategory) {
         return prefs.getBoolean(key, prefs.getBoolean(legacyCategory, true));
     }
 
@@ -61,19 +64,23 @@ final class SessionDataPreferences {
     }
 
     static boolean framePacingEnabled(Context context) {
-        SharedPreferences prefs = get(context);
+        return framePacingEnabled(get(context));
+    }
+
+    private static boolean framePacingEnabled(SharedPreferences prefs) {
         if (prefs.contains(FRAME_PACING)) {
             return prefs.getBoolean(FRAME_PACING, true);
         }
         // Migrate the previous individual controls into one combined setting.
-        return metricEnabled(context, FRAME_AVERAGE, FPS)
-                || metricEnabled(context, FRAME_VARIATION, FPS)
-                || metricEnabled(context, FRAME_STUTTERS, FPS)
-                || metricEnabled(context, FRAME_INTERVALS, FPS);
+        return metricEnabled(prefs, FRAME_AVERAGE, FPS)
+                || metricEnabled(prefs, FRAME_VARIATION, FPS)
+                || metricEnabled(prefs, FRAME_STUTTERS, FPS)
+                || metricEnabled(prefs, FRAME_INTERVALS, FPS);
     }
 
     static Sample forSession(Sample source, Context context) {
         if (source == null) return null;
+        SharedPreferences prefs = get(context);
         Sample s = new Sample();
         s.timeMs = source.timeMs;
         s.app = source.app;
@@ -92,12 +99,12 @@ final class SessionDataPreferences {
         s.temperatureC = -1;
         s.battery = -1;
 
-        if (metricEnabled(context, FPS_VALUE, FPS)) {
+        if (metricEnabled(prefs, FPS_VALUE, FPS)) {
             s.fps = source.fps;
             s.fpsSource = source.fpsSource;
         }
 
-        if (framePacingEnabled(context)) {
+        if (framePacingEnabled(prefs)) {
             s.averageFrameTimeMs = source.averageFrameTimeMs;
             s.frameTimeStdDevMs = source.frameTimeStdDevMs;
             s.stutterCount = source.stutterCount;
@@ -106,52 +113,56 @@ final class SessionDataPreferences {
             s.droppedFrameGaps = source.droppedFrameGaps;
         }
 
-        if (metricEnabled(context, BATTERY_CURRENT, BATTERY)) {
+        if (metricEnabled(prefs, BATTERY_CURRENT, BATTERY)) {
             s.currentMa = source.currentMa;
         }
-        if (metricEnabled(context, BATTERY_VOLTAGE, BATTERY)) {
+        if (metricEnabled(prefs, BATTERY_VOLTAGE, BATTERY)) {
             s.voltage = source.voltage;
         }
-        if (metricEnabled(context, BATTERY_POWER, BATTERY)) {
+        if (metricEnabled(prefs, BATTERY_POWER, BATTERY)) {
             s.power = source.power;
         }
-        if (metricEnabled(context, BATTERY_TEMP, BATTERY)) {
+        if (metricEnabled(prefs, BATTERY_TEMP, BATTERY)) {
             s.temperatureC = source.temperatureC;
         }
-        if (metricEnabled(context, BATTERY_LEVEL, BATTERY)) {
+        if (metricEnabled(prefs, BATTERY_LEVEL, BATTERY)) {
             s.battery = source.battery;
         } else {
             s.battery = -1;
         }
-        if (metricEnabled(context, BATTERY_DRAIN, BATTERY)) {
+        if (metricEnabled(prefs, BATTERY_DRAIN, BATTERY)) {
             s.secondsPerPercent = source.secondsPerPercent;
         }
 
-        if (metricEnabled(context, CPU_USAGE, CPU)) {
-            s.cpu = Arrays.copyOf(source.cpu, source.cpu.length);
+        if (metricEnabled(prefs, CPU_USAGE, CPU)) {
+            if (s.cpu.length == source.cpu.length)
+                System.arraycopy(source.cpu, 0, s.cpu, 0, source.cpu.length);
+            else s.cpu = Arrays.copyOf(source.cpu, source.cpu.length);
         } else {
             Arrays.fill(s.cpu, -1);
         }
-        if (metricEnabled(context, CPU_FREQUENCY, CPU)) {
-            s.cpuFreqMHz = Arrays.copyOf(source.cpuFreqMHz, source.cpuFreqMHz.length);
+        if (metricEnabled(prefs, CPU_FREQUENCY, CPU)) {
+            if (s.cpuFreqMHz.length == source.cpuFreqMHz.length)
+                System.arraycopy(source.cpuFreqMHz, 0, s.cpuFreqMHz, 0, source.cpuFreqMHz.length);
+            else s.cpuFreqMHz = Arrays.copyOf(source.cpuFreqMHz, source.cpuFreqMHz.length);
         } else {
             Arrays.fill(s.cpuFreqMHz, -1);
         }
-        if (metricEnabled(context, CPU_TEMP, CPU)) {
+        if (metricEnabled(prefs, CPU_TEMP, CPU)) {
             s.cpuTemperatureC = source.cpuTemperatureC;
         }
 
-        if (metricEnabled(context, GPU_FREQUENCY, GPU)) {
+        if (metricEnabled(prefs, GPU_FREQUENCY, GPU)) {
             s.gpuFreqMHz = source.gpuFreqMHz;
         }
-        if (metricEnabled(context, GPU_USAGE, GPU)) {
+        if (metricEnabled(prefs, GPU_USAGE, GPU)) {
             s.gpuLoadPercent = source.gpuLoadPercent;
         }
-        if (metricEnabled(context, GPU_TEMP, GPU)) {
+        if (metricEnabled(prefs, GPU_TEMP, GPU)) {
             s.gpuTemperatureC = source.gpuTemperatureC;
         }
 
-        if (metricEnabled(context, RAM_USAGE, RAM)) {
+        if (metricEnabled(prefs, RAM_USAGE, RAM)) {
             s.ramUsagePercent = source.ramUsagePercent;
         }
         return s;

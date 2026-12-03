@@ -94,20 +94,10 @@ final class SessionCsvFormatter {
     static void appendSample(StringBuilder csv, Sample sample) {
         StringBuilder row = csv;
 
-        row.append(formatElapsed(sample.timeMs)).append(',')
-                .append(sample.timeMs).append(',')
-                .append(quoteSafeText(sample.app)).append(',')
-                .append(sample.fps < 0 ? "" :
-                        String.format(Locale.US, "%.1f", sample.fps))
-                .append(',')
-                .append(String.format(Locale.US,
-                        "%.0f,%.3f,%.2f,%d",
-                        sample.currentMa, sample.voltage, sample.power,
-                        sample.battery));
-
-        row.append(',')
-                .append(String.format(Locale.US,
-                        "%.1f", sample.temperatureC));
+        appendElapsed(row, sample.timeMs);
+        row.append(',').append(sample.timeMs).append(',')
+                .append(quoteSafeText(sample.app)).append(',');
+        appendBasicMetrics(row, sample);
 
         appendCoreCells(row, sample.cpu, 0, CpuTopology.LEGACY_CORES);
         appendCoreCells(row, sample.cpuFreqMHz, 0, CpuTopology.LEGACY_CORES);
@@ -223,11 +213,31 @@ final class SessionCsvFormatter {
         return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
-    private static String formatElapsed(long milliseconds) {
+    static void appendElapsed(StringBuilder row, long milliseconds) {
         long totalSeconds = milliseconds / 1000;
         long minutes = totalSeconds / 60;
         long seconds = totalSeconds % 60;
-        return String.format(Locale.US, "%02d:%02d", minutes, seconds);
+        if (minutes < 0 || seconds < 0) {
+            row.append(String.format(Locale.US, "%02d:%02d", minutes, seconds));
+            return;
+        }
+        if (minutes < 10) row.append('0');
+        row.append(minutes).append(':');
+        if (seconds < 10) row.append('0');
+        row.append(seconds);
+    }
+
+    /** Shared numeric prefix, preserving the existing CSV column order and precision. */
+    static void appendBasicMetrics(StringBuilder row, Sample s) {
+        if (!(s.fps < 0)) FastDecimal.append(row, s.fps, 1);
+        row.append(',');
+        FastDecimal.append(row, s.currentMa, 0);
+        row.append(',');
+        FastDecimal.append(row, s.voltage, 3);
+        row.append(',');
+        FastDecimal.append(row, s.power, 2);
+        row.append(',').append(s.battery).append(',');
+        FastDecimal.append(row, s.temperatureC, 1);
     }
 
     private static String deviceName() {
