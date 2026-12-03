@@ -15,6 +15,12 @@ final class CustomOverlayView extends View {
     interface EditorListener { void changed(int selected); }
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path graph = new Path();
+    private final Path graphFill = new Path();
+    private final Paint graphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float cachedGlowTop = Float.NaN, cachedGlowBottom = Float.NaN;
+    private int cachedGraphColor;
+    static final int GRAPH_CAPACITY = 60;
     private final android.graphics.drawable.Drawable[] icons = new android.graphics.drawable.Drawable[8];
     private final int[] iconColors = new int[8];
     private int historySize = -1;
@@ -35,6 +41,11 @@ final class CustomOverlayView extends View {
 
     CustomOverlayView(Context context) {
         super(context);
+        graphPaint.setStyle(Paint.Style.STROKE);
+        graphPaint.setStrokeWidth(1.6f);
+        graphPaint.setStrokeCap(Paint.Cap.ROUND);
+        graphPaint.setStrokeJoin(Paint.Join.ROUND);
+        fillPaint.setStyle(Paint.Style.FILL);
         int[] resources = {R.drawable.ic_metric_fps, R.drawable.ic_metric_temp,
                 R.drawable.ic_compare_charts, R.drawable.ic_metric_cpu, R.drawable.ic_metric_gpu,
                 R.drawable.ic_metric_ram, R.drawable.ic_metric_cpu, R.drawable.ic_metric_gpu};
@@ -148,20 +159,52 @@ final class CustomOverlayView extends View {
         c.restore();
     }
 
+    /** Keep a fixed 60-point horizon like Classic, not a stretched partial history. */
+    static float graphX(int index, float width, int capacity) {
+        return width * index / (capacity - 1f);
+    }
+
     private void drawGraph(Canvas c, CustomOverlayLayout.Element e) {
-        int n = editor ? PREVIEW_GRAPH.length : history == null ? 0 : history.size();
+        int n = editor ? PREVIEW_GRAPH.length : history == null ? 0
+                : Math.min(history.size(), GRAPH_CAPACITY);
         if (n < 2) return;
+        int capacity = editor ? PREVIEW_GRAPH.length : GRAPH_CAPACITY;
+        int color = e.accent ? accent : text;
+        float bottom = e.y + e.height;
+        float previousX = e.x;
+        float previousY = bottom - Math.min(50f, Math.max(0f,
+                editor ? PREVIEW_GRAPH[0] : history.get(0))) / 50f * e.height;
+        float minY = previousY;
         graph.reset();
-        for (int i = 0; i < n; i++) {
-            float v = editor ? PREVIEW_GRAPH[i] : history.get(i);
-            float x = e.x + (e.width - 1f) * i / (n - 1f);
-            float y = e.y + e.height - 1f - Math.min(50, Math.max(0, v)) / 50f * (e.height - 1f);
-            if (i == 0) graph.moveTo(x, y); else graph.lineTo(x, y);
+        graph.moveTo(previousX, previousY);
+        for (int i = 1; i < n; i++) {
+            float ms = editor ? PREVIEW_GRAPH[i] : history.get(i);
+            float x = e.x + graphX(i, e.width, capacity);
+            float y = bottom - Math.min(50f, Math.max(0f, ms)) / 50f * e.height;
+            minY = Math.min(minY, y);
+            graph.quadTo(previousX, previousY, (previousX + x) / 2f, (previousY + y) / 2f);
+            previousX = x;
+            previousY = y;
         }
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1f);
-        c.drawPath(graph, paint);
-        paint.setStyle(Paint.Style.FILL);
+        graph.lineTo(previousX, previousY);
+        if (minY < bottom) {
+            graphFill.reset();
+            graphFill.addPath(graph);
+            graphFill.lineTo(previousX, bottom);
+            graphFill.lineTo(e.x, bottom);
+            graphFill.close();
+            if (minY != cachedGlowTop || bottom != cachedGlowBottom || color != cachedGraphColor) {
+                fillPaint.setShader(new android.graphics.LinearGradient(0, minY, 0, bottom,
+                        (color & 0x00ffffff) | 0x5a000000, color & 0x00ffffff,
+                        android.graphics.Shader.TileMode.CLAMP));
+                cachedGlowTop = minY;
+                cachedGlowBottom = bottom;
+                cachedGraphColor = color;
+            }
+            c.drawPath(graphFill, fillPaint);
+        }
+        graphPaint.setColor(color);
+        c.drawPath(graph, graphPaint);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {

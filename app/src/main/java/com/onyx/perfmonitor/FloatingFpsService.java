@@ -709,9 +709,10 @@ public class FloatingFpsService extends Service {
         }
         if (addToGraph && layout.elements[CustomOverlayLayout.GRAPH].enabled) {
             float ms = parseReading(readings[2]);
-            if (ms >= 0) {
+            // No synthetic zero/invalid frame times while waiting for a valid source.
+            if (Float.isFinite(ms) && ms > 0) {
                 frameHistory.add(ms);
-                if (frameHistory.size() > 60) frameHistory.remove(0);
+                if (frameHistory.size() > CustomOverlayView.GRAPH_CAPACITY) frameHistory.remove(0);
             }
         }
         customOverlayView.setReadings(readings, frameHistory, addToGraph);

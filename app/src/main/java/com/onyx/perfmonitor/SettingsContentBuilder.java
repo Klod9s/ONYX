@@ -1079,8 +1079,11 @@ final class SettingsContentBuilder {
         String title = String.valueOf(box.getTag());
         boolean unsupported = activity.metricSupport(metric)
                 == HardwarePathProfile.Support.UNSUPPORTED;
-        box.setEnabled(!unsupported);
-        box.setAlpha(unsupported ? 0.45f : 1f);
+        boolean overlayBox = box == activity.overlayCpuBox || box == activity.overlayCpuFreqBox
+                || box == activity.overlayGpuBox || box == activity.overlayGpuFreqBox;
+        boolean custom = overlayBox && CustomOverlayLayout.isCustom(activity.getPrefs().getInt("overlay_style", 0));
+        box.setEnabled(!unsupported && !custom);
+        box.setAlpha(unsupported || custom ? 0.45f : 1f);
         box.setText(unsupported ? title + " (no data source on this device)" : title);
     }
 

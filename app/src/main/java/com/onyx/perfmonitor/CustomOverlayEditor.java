@@ -330,11 +330,40 @@ final class CustomOverlayEditor {
             draft.constrain(current());
             syncControls();
         };
-        down.setOnClickListener(v -> apply.accept(-1));
-        up.setOnClickListener(v -> apply.accept(1));
-        down.setOnLongClickListener(v -> { apply.accept(-5); return true; });
-        up.setOnLongClickListener(v -> { apply.accept(5); return true; });
+        bindRepeatingArrow(down, () -> apply.accept(-1));
+        bindRepeatingArrow(up, () -> apply.accept(1));
         return value;
+    }
+
+    /** A normal click is one step; a hold repeats until the touch ends or the view detaches. */
+    private void bindRepeatingArrow(Button button, Runnable step) {
+        button.setOnClickListener(v -> step.run());
+        Runnable repeat = new Runnable() {
+            @Override public void run() {
+                if (!button.isAttachedToWindow() || !button.isPressed() || !button.isEnabled()
+                        || !button.hasWindowFocus() || !button.isShown()) return;
+                step.run();
+                button.postDelayed(this, 65L);
+            }
+        };
+        button.setOnLongClickListener(v -> {
+            button.removeCallbacks(repeat);
+            repeat.run();
+            return true;
+        });
+        button.setOnTouchListener((view, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_UP
+                    || action == android.view.MotionEvent.ACTION_CANCEL
+                    || action == android.view.MotionEvent.ACTION_DOWN) button.removeCallbacks(repeat);
+            return false; // Preserve normal clicks, ripple and accessibility.
+        });
+        button.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) {
+                button.removeCallbacks(repeat);
+            }
+        });
     }
 
     private void watch(EditText e, java.util.function.Consumer<String> callback) {

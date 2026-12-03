@@ -372,47 +372,9 @@ final class OverlayProfilesSettingsBuilder {
             box.setOnCheckedChangeListener((v, value) -> draft.put(key, value));
             activity.add(controls, box, 0, 2);
         }
-        activity.add(controls, activity.text("OVERLAY STYLE", 11, true, MUTED), 0, 6);
-        RadioGroup styles = new RadioGroup(activity);
-        styles.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton classic = radio("Classic", R.drawable.ic_profile_classic);
-        RadioButton strip = radio("Strip", R.drawable.ic_profile_strip);
-        RadioButton custom = radio("Custom", R.drawable.ic_profile_edit);
-        addChoice(styles, classic, true);
-        addChoice(styles, strip, false);
-        addChoice(styles, custom, false);
-        int savedStyle = (Integer) draft.get("overlay_style");
-        styles.check(CustomOverlayLayout.isCustom(savedStyle) ? custom.getId()
-                : savedStyle == 1 ? strip.getId() : classic.getId());
-        TextView layoutChoice = activity.text("", 13, true, activity.getAppAccentColor());
-        layoutChoice.setGravity(Gravity.CENTER);
-        layoutChoice.setPadding(activity.dp(10), activity.dp(10), activity.dp(10), activity.dp(10));
-        layoutChoice.setBackground(actionBackground(true));
-        Runnable refreshLayoutChoice = () -> {
-            int style = (Integer) draft.get("overlay_style");
-            boolean isCustom = CustomOverlayLayout.isCustom(style);
-            layoutChoice.setVisibility(isCustom ? View.VISIBLE : View.GONE);
-            layoutChoice.setText("Choose layout · " + CustomOverlayStore.styleName(activity.getPrefs(), style));
-            for (int i = 0; i < controls.getChildCount(); i++) {
-                View child = controls.getChildAt(i);
-                if (child instanceof CheckBox) child.setEnabled(!isCustom);
-            }
-        };
-        styles.setOnCheckedChangeListener((g, id) -> {
-            int old = (Integer) draft.get("overlay_style");
-            draft.put("overlay_style", id == custom.getId()
-                    ? (CustomOverlayLayout.isCustom(old) ? old : CustomOverlayLayout.FIRST_STYLE)
-                    : id == strip.getId() ? 1 : 0);
-            refreshLayoutChoice.run();
-        });
-        layoutChoice.setOnClickListener(v -> OverlayStylePickerBuilder.chooseCustom(activity,
-                (Integer) draft.get("overlay_style"), style -> {
-                    draft.put("overlay_style", style);
-                    refreshLayoutChoice.run();
-                }));
-        activity.add(controls, styles, 0, 8);
-        activity.add(controls, layoutChoice, 0, 12);
-        refreshLayoutChoice.run();
+        new OverlayStylePickerBuilder(activity).build(controls,
+                (Integer) draft.get("overlay_style"),
+                value -> draft.put("overlay_style", value), false);
         addSlider(controls, draft, "overlay_opacity", "Overlay opacity", 0, 100, 1);
         addSlider(controls, draft, "overlay_scale", "Overlay scale", 70, 130, 5);
         OverlayColorRowBuilder colors = new OverlayColorRowBuilder(activity);
