@@ -13,6 +13,7 @@ final class SessionController {
     }
 
     void toggle() {
+        syncOverlaySessionState();
         if (activity.isOverlaySession()) {
             android.content.SharedPreferences overlayPrefs =
                     activity.getSharedPreferences("overlay_settings",
@@ -26,6 +27,7 @@ final class SessionController {
                         .putString("owner", FloatingFpsService.SESSION_OWNER_NONE)
                         .apply();
                 syncOverlaySessionState();
+                activity.syncSamplingOwner();
                 return;
             }
             android.content.Intent stop = new android.content.Intent(
@@ -53,29 +55,24 @@ final class SessionController {
     }
 
     void syncOverlaySessionState() {
-        if (activity.isOverlaySession()) {
-            if (!activity.overlaySessionUi) {
-                restoreOverlaySession();
-            }
-            return;
-        }
-
-        boolean wasActive = activity.overlaySessionUi || activity.running;
-        activity.running = false;
-        activity.overlaySessionUi = false;
-
+        // Resolve state on the UI thread, not from a captured stale broadcast.
         runOnUi(() -> {
-            updateRecordingButton(false, true);
-            if (!wasActive) return;
-
-            activity.sessionId++;
-            activity.samples.clear();
-            activity.csv.setLength(0);
-            if (activity.summary != null) {
-                activity.summary.setText("Session saved from floating overlay.");
+            OverlayRecordingUiState.Change change = OverlayRecordingUiState.resolve(
+                    activity.running, activity.overlaySessionUi, activity.isOverlaySession());
+            if (change == OverlayRecordingUiState.Change.RESTORE) {
+                restoreOverlaySession();
+            } else if (change == OverlayRecordingUiState.Change.CLEAR) {
+                activity.running = false;
+                activity.overlaySessionUi = false;
+                activity.sessionId++;
+                activity.samples.clear();
+                activity.csv.setLength(0);
+                updateRecordingButton(false, true);
+                if (activity.summary != null) {
+                    activity.summary.setText("Overlay recording ended.");
+                }
+                activity.refreshStatusPill();
             }
-            activity.refreshStatusPill();
-            activity.loadHistory(true);
         });
     }
 
@@ -98,7 +95,8 @@ final class SessionController {
     }
 
     void startSession() {
-        if (activity.running) return;
+        syncOverlaySessionState();
+        if (activity.running || activity.isOverlaySession()) return;
 
         activity.samples.clear();
         activity.csv.setLength(0);
@@ -130,7 +128,7 @@ final class SessionController {
     }
 
     void stopSession() {
-        if (!activity.running) return;
+        if (!OverlayRecordingUiState.ownsAppRecording(activity.running, activity.overlaySessionUi)) return;
 
         activity.running = false;
         activity.monitoringEngine.endFrameCapture();

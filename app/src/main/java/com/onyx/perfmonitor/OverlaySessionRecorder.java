@@ -30,6 +30,7 @@ final class OverlaySessionRecorder {
     private String cachedMode = "";
     private static final Object ROWS_FILE_LOCK = new Object();
     private static volatile boolean activeInProcess = false;
+    private static volatile OverlaySessionRecorder activeRecorder;
 
     private BufferedOutputStream rowStream;
     private int unflushedRows = 0;
@@ -55,13 +56,17 @@ final class OverlaySessionRecorder {
 
     synchronized boolean start() {
         synchronized (ROWS_FILE_LOCK) {
+            if (activeRecorder != null && activeRecorder != this) return false;
             closeRowStream();
             File filesDir = context.getFilesDir();
             File rows = new File(filesDir, ROWS_FILE);
             if (!preserveUnfinishedRows(rows, filesDir)) {
+                activeRecorder = null;
+                activeInProcess = false;
                 prefs.edit().putBoolean("recording", false).apply();
                 return false;
             }
+            activeRecorder = this;
             activeInProcess = true;
             try {
                 rowStream = new BufferedOutputStream(new FileOutputStream(rows, false), 8192);
@@ -84,6 +89,7 @@ final class OverlaySessionRecorder {
                 cachedMode = "ANDROID";
                 return true;
             } catch (Exception ignored) {
+                activeRecorder = null;
                 activeInProcess = false;
                 closeRowStream();
                 prefs.edit().putBoolean("recording", false).apply();
@@ -129,11 +135,11 @@ final class OverlaySessionRecorder {
     }
 
     synchronized boolean isRecording() {
-        return prefs.getBoolean("recording", false);
+        return activeRecorder == this && prefs.getBoolean("recording", false);
     }
 
     synchronized void append(Sample sample, String mode) {
-        if (sample == null || !prefs.getBoolean("recording", false)) return;
+        if (sample == null || !isRecording()) return;
         long startElapsed = prefs.getLong("start_elapsed_ms", -1);
         long elapsed = startElapsed >= 0
                 ? Math.max(0, SystemClock.elapsedRealtime() - startElapsed)
@@ -200,6 +206,7 @@ final class OverlaySessionRecorder {
 
     synchronized boolean finishInto(File filesDir) {
         synchronized (ROWS_FILE_LOCK) {
+            if (activeRecorder != this) return false;
             try {
                 closeRowStream();
                 prefs.edit().putBoolean("recording", false).apply();
@@ -246,6 +253,7 @@ final class OverlaySessionRecorder {
                 "\"\n\nPERFORMANCE READINGS\n";
                 return finalizeRowsFile(rows, filesDir, baseName, meta);
             } finally {
+                activeRecorder = null;
                 activeInProcess = false;
             }
         }

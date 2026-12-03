@@ -119,7 +119,9 @@ final class ShizukuController {
         boolean acquiredHere = false;
         try {
             if (activity.shizukuService != null
-                    && activity.shizukuService.asBinder().pingBinder()) {
+                    && activity.shizukuService.asBinder().pingBinder()
+                    && activity.monitoringEngine != null
+                    && activity.monitoringEngine.hasLiveShizukuService()) {
                 activity.shizukuBindRequested = false;
                 return;
             }
@@ -128,6 +130,9 @@ final class ShizukuController {
                 return;
             }
 
+            // A responsive Activity proxy is not proof the engine still owns
+            // a usable connection. Rebind through the existing shared client.
+            setService(null);
             activity.shizukuBindRequested = true;
             bindRequestedAtMs = now;
             if (!holdsShizukuClient) {

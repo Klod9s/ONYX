@@ -99,6 +99,8 @@ public class FloatingFpsService extends Service {
 
     static volatile boolean isOverlayAttached = false;
     private volatile boolean serviceDestroyed = false;
+    private int recordingRequestGeneration; // Main thread only.
+    static final String EXTRA_RECORDING_FINALIZED = "recording_finalized";
     // Bumped on every start/stop so a sample still in flight from an older
     // handoff cannot schedule a second tick chain. Main thread only.
     private volatile int tickGeneration = 0;
@@ -1389,11 +1391,7 @@ public class FloatingFpsService extends Service {
                     && overlayPrefs.getBoolean("overlay_enabled", false)) {
                 handler.postDelayed(this::retryOverlayReattach, 1000);
             } else if (reattachAttempts >= 10) {
-                overlayPrefs.edit()
-                        .putBoolean("overlay_enabled", false)
-                        .putBoolean("overlay_engine_active", false)
-                        .apply();
-                stopSelf();
+                failOverlayAttachment();
             }
         }
     };
@@ -1432,6 +1430,16 @@ public class FloatingFpsService extends Service {
         }, handler, android.app.Activity.RESULT_CANCELED, null, null);
     }
 
+    private void failOverlayAttachment() {
+        if (overlayPrefs != null) {
+            overlayPrefs.edit().putBoolean("overlay_enabled", false)
+                    .putBoolean("overlay_engine_active", false).apply();
+        }
+        setAttached(false);
+        OverlayTileService.requestSync(this);
+        stopSelf();
+    }
+
     private void attachOverlay() {
         if (overlayPrefs == null
                 || !overlayPrefs.getBoolean("overlay_enabled", false)) {
@@ -1439,7 +1447,7 @@ public class FloatingFpsService extends Service {
         }
         if (Build.VERSION.SDK_INT >= 23
                 && !android.provider.Settings.canDrawOverlays(this)) {
-            stopSelf();
+            failOverlayAttachment();
             return;
         }
 
@@ -1549,7 +1557,7 @@ public class FloatingFpsService extends Service {
             });
             handler.post(updater);
         } catch (Exception e) {
-            stopSelf();
+            failOverlayAttachment();
         }
     }
 
@@ -1865,6 +1873,7 @@ public class FloatingFpsService extends Service {
         if (!start && (!currentlyRecording
                 || !SESSION_OWNER_OVERLAY.equals(owner))) return;
 
+        final int requestGeneration = ++recordingRequestGeneration;
         // Publish the shared state immediately. Recorder work is serialized
         // behind any sample already running on samplingExecutor.
         sessionPrefs.edit()
@@ -1881,7 +1890,8 @@ public class FloatingFpsService extends Service {
 
         try {
             samplingExecutor.execute(() -> {
-                if (serviceDestroyed) return;
+                // A queued STOP must still finish its file during teardown.
+                if (start && serviceDestroyed) return;
                 if (start) {
                     // Match the dashboard path: CPU load must only be computed
                     // from samples taken inside the session, so discard any
@@ -1889,46 +1899,67 @@ public class FloatingFpsService extends Service {
                     monitoringEngine.resetCpuBaseline();
                     boolean started = sessionRecorder != null && sessionRecorder.start();
                     if (!started || !sessionRecorder.isRecording()) {
-                        sessionPrefs.edit()
-                                .putBoolean("recording", false)
-                                .putString("owner", SESSION_OWNER_NONE)
-                                .apply();
                         handler.post(() -> {
+                            // An old failed start must not clear a newer recording.
+                            if (serviceDestroyed || requestGeneration != recordingRequestGeneration
+                                    || !SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString(
+                                    "owner", SESSION_OWNER_NONE))) return;
+                            sessionPrefs.edit().putBoolean("recording", false)
+                                    .putString("owner", SESSION_OWNER_NONE).apply();
+                            sendRecordingStateChanged();
                             Toast.makeText(
                                     getApplicationContext(),
                                     "Could not start recording. Previous temporary data was preserved.",
                                     Toast.LENGTH_LONG).show();
-                            if (attached) updater.run();
+                            if (attached) {
+                                handler.removeCallbacks(updater);
+                                handler.post(updater);
+                            }
                         });
                     } else if (SessionDataPreferences.framePacingEnabled(this)) {
                         monitoringEngine.beginFrameCapture();
                     }
                 } else {
-                    monitoringEngine.endFrameCapture();
-                    if (sessionRecorder != null) {
-                        boolean saved = sessionRecorder.finish();
-                        if (!saved && sessionRecorder.hasUnfinishedRows()) {
-                            handler.post(() -> Toast.makeText(
-                                    getApplicationContext(),
-                                    "Could not save session. Temporary data was preserved.",
-                                    Toast.LENGTH_LONG).show());
-                        }
-                    }
+                    finishOverlayRecording();
                 }
 
-                sendRecordingStateChanged();
+                if (start) sendRecordingStateChanged();
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
             // The service is shutting down; no further recording work can run.
         }
 
+        // Update UI/ownership promptly; file completion is a separate event.
+        sendRecordingStateChanged();
         handler.removeCallbacks(updater);
         if (attached) handler.post(updater);
     }
 
+    private void finishOverlayRecording() {
+        try {
+            if (monitoringEngine != null) monitoringEngine.endFrameCapture();
+            if (sessionRecorder != null && sessionRecorder.isRecording()) {
+                boolean saved = sessionRecorder.finish();
+                if (!saved && sessionRecorder.hasUnfinishedRows()) {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                            Toast.makeText(getApplicationContext(),
+                                    "Could not save session. Temporary data was preserved.",
+                                    Toast.LENGTH_LONG).show());
+                }
+            }
+        } finally {
+            sendRecordingStateChanged(true);
+        }
+    }
+
     private void sendRecordingStateChanged() {
+        sendRecordingStateChanged(false);
+    }
+
+    private void sendRecordingStateChanged(boolean finalized) {
         Intent intent = new Intent(ACTION_RECORDING_STATE_CHANGED);
         intent.setPackage(getPackageName());
+        intent.putExtra(EXTRA_RECORDING_FINALIZED, finalized);
         sendBroadcast(intent);
     }
 
@@ -2044,17 +2075,20 @@ public class FloatingFpsService extends Service {
                     .putBoolean("recording", false)
                     .putString("owner", SESSION_OWNER_NONE)
                     .apply();
-            if (sessionRecorder != null) {
-                try {
-                    samplingExecutor.execute(sessionRecorder::finish);
-                } catch (java.util.concurrent.RejectedExecutionException ignored) {
-                    // The executor is already stopping; avoid blocking teardown.
-                }
+            // The UI is no longer recording, even if file finalization takes time.
+            sendRecordingStateChanged();
+            try {
+                samplingExecutor.execute(this::finishOverlayRecording);
+            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                // Recovery can preserve unfinished rows on the next app launch.
+                sendRecordingStateChanged(true);
             }
         }
 
+        recordingRequestGeneration++;
         serviceDestroyed = true;
         setAttached(false);
+        OverlayTileService.requestSync(this);
         backgroundSamplingEnabled = false;
         OverlayMetricsStore.releaseServiceSampling(tickGeneration);
         tickGeneration = 0;

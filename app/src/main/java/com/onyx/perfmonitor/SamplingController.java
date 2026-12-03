@@ -41,10 +41,10 @@ final class SamplingController {
                     activity.cachedMonitoringMode = detected;
 
                     if ("SHIZUKU".equals(detected)
-                            && activity.shizukuService == null) {
+                            && !activity.monitoringEngine.hasLiveShizukuService()) {
                         activity.runOnUiThread(() -> {
                             if (!activity.isFinishing() && !activity.isDestroyed()
-                                    && activity.shizukuService == null) {
+                                    && !activity.monitoringEngine.hasLiveShizukuService()) {
                                 activity.startShizukuService();
                             }
                         });

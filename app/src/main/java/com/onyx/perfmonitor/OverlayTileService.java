@@ -46,7 +46,7 @@ public class OverlayTileService extends TileService {
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
-        if (isOverlayActive()) {
+        if (isOverlayActive() || prefs.getBoolean("overlay_enabled", false)) {
             stopService(new Intent(this, FloatingFpsService.class));
             FloatingFpsService.isOverlayAttached = false;
             OverlayProfileStore.clearForeground();
@@ -86,7 +86,9 @@ public class OverlayTileService extends TileService {
             } else {
                 startService(serviceIntent);
             }
-            updateTile(true);
+            // A successful start request is not a successful window attachment.
+            // setAttached() requests a fresh tile state after attachment.
+            updateTile(isOverlayActive());
         } catch (Exception ignored) {
             prefs.edit()
                     .putBoolean("overlay_enabled", false)

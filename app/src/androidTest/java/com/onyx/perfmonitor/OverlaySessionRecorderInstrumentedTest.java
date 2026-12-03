@@ -208,4 +208,39 @@ public class OverlaySessionRecorderInstrumentedTest {
             saved.delete();
         }
     }
+    @Test
+    public void oldRecorderCannotFinalizeOrAppendToNewRecording() {
+        Set<String> before = sessionFiles();
+        OverlaySessionRecorder old = new OverlaySessionRecorder(context());
+        OverlaySessionRecorder next = new OverlaySessionRecorder(context());
+        try {
+            assertTrue(old.start());
+            assertFalse(next.start());
+            assertTrue(old.isRecording());
+            old.finish();
+            assertTrue(next.start());
+            assertFalse(old.isRecording());
+            Sample sample = new Sample();
+            sample.fps = 60;
+            next.append(sample, "ROOT");
+            assertFalse(old.finish());
+            old.append(sample, "ANDROID");
+            assertTrue(next.isRecording());
+            assertTrue(next.finish());
+            Set<String> after = sessionFiles();
+            after.removeAll(before);
+            assertEquals(1, after.size());
+            File saved = new File(context().getFilesDir(), after.iterator().next());
+            SessionData data = SessionData.load(saved);
+            assertNotNull(data);
+            assertEquals(1, data.times.size());
+            assertEquals("ROOT", data.mode);
+        } finally {
+            old.finish();
+            next.finish();
+            Set<String> after = sessionFiles();
+            after.removeAll(before);
+            for (String name : after) new File(context().getFilesDir(), name).delete();
+        }
+    }
 }

@@ -197,6 +197,7 @@ public class MainActivity extends Activity {
                 public void onReceive(Context context, Intent intent) {
                     if (FloatingFpsService.ACTION_TOGGLE.equals(intent.getAction())) {
                         if (isOrderedBroadcast()) setResultCode(android.app.Activity.RESULT_OK);
+                        sessionController.syncOverlaySessionState();
                         if (isOverlaySession()) {
                             Intent stop = new Intent(
                                     MainActivity.this, FloatingFpsService.class);
@@ -213,6 +214,11 @@ public class MainActivity extends Activity {
                     } else if (FloatingFpsService.ACTION_RECORDING_STATE_CHANGED
                             .equals(intent.getAction())) {
                         sessionController.syncOverlaySessionState();
+                        if (intent.getBooleanExtra(FloatingFpsService.EXTRA_RECORDING_FINALIZED, false)) {
+                            // Finalization may arrive after another session has started.
+                            // Refresh files independently of the current recording UI.
+                            loadHistory(true);
+                        }
                         // An overlay session started or ended while ONYX is open:
                         // the app stops sampling when it starts, and takes sampling
                         // back (Monitor tab only) when it ends.
@@ -745,8 +751,10 @@ public class MainActivity extends Activity {
         }
 
         monitoringEngine.resetMonitoringModeCheck();
+        sessionController.syncOverlaySessionState();
         updateOverlayButton();
         syncSamplingOwner();
+        loadHistory();
         if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
     }
 
@@ -1500,7 +1508,8 @@ public class MainActivity extends Activity {
         shizukuController.unbindService();
         shizukuController.unregisterListeners();
 
-        if (running && !isOverlaySession() && !isChangingConfigurations()) {
+        if (OverlayRecordingUiState.ownsAppRecording(running, overlaySessionUi)
+                && !isChangingConfigurations()) {
             // Keep what was recorded so far. The file worker finishes queued
             // saves during shutdown, so this still completes below.
             if (!samples.isEmpty()) {
