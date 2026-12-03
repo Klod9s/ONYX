@@ -1402,6 +1402,25 @@ public class MainActivity extends Activity {
                 true);
     }
 
+    private static final int REQUEST_OVERLAY_LAYOUT_IMPORT = 48;
+    private static final int REQUEST_OVERLAY_LAYOUT_EXPORT = 49;
+    private java.util.function.Consumer<Uri> overlayLayoutResult;
+
+    void pickOverlayLayout(boolean exporting, String filename, java.util.function.Consumer<Uri> callback) {
+        if (overlayLayoutResult != null) return;
+        overlayLayoutResult = callback;
+        Intent intent = new Intent(exporting ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(exporting ? "application/octet-stream" : "*/*");
+        if (exporting) intent.putExtra(Intent.EXTRA_TITLE, filename);
+        try {
+            startActivityForResult(intent, exporting ? REQUEST_OVERLAY_LAYOUT_EXPORT : REQUEST_OVERLAY_LAYOUT_IMPORT);
+        } catch (android.content.ActivityNotFoundException ex) {
+            overlayLayoutResult = null;
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private static final int REQUEST_OVERLAY_FONT = 47;
     private java.util.function.Consumer<String> overlayFontResult;
 
@@ -1449,6 +1468,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQUEST_OVERLAY_LAYOUT_IMPORT || request == REQUEST_OVERLAY_LAYOUT_EXPORT) {
+            java.util.function.Consumer<Uri> callback = overlayLayoutResult;
+            overlayLayoutResult = null;
+            if (callback != null && result == RESULT_OK && data != null && data.getData() != null)
+                callback.accept(data.getData());
+            return;
+        }
         if (request == REQUEST_OVERLAY_FONT) {
             java.util.function.Consumer<String> callback = overlayFontResult;
             overlayFontResult = null;

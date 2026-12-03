@@ -93,8 +93,12 @@ final class OverlayFonts {
         } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
     }
 
-    private static boolean isCustom(String id) {
+    static boolean isCustom(String id) {
         return id != null && id.matches("custom-[0-9a-f-]{36}");
+    }
+
+    static File fontFile(Context context, String id) {
+        return isCustom(id) ? new File(directory(context), id) : null;
     }
 
     static Typeface resolve(Context context, String id) {
@@ -108,6 +112,12 @@ final class OverlayFonts {
     }
 
     static synchronized String importFont(Context context, Uri uri) throws IOException {
+        return importFont(context, uri, displayName(context, uri));
+    }
+
+    static synchronized String importFont(Context context, Uri uri, String name) throws IOException {
+        name = CustomOverlayLayout.clean(name, 100).trim();
+        if (name.isEmpty()) name = "Imported font";
         File dir = directory(context);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create font directory");
         String id = "custom-" + UUID.randomUUID();
@@ -134,7 +144,6 @@ final class OverlayFonts {
             }
             Typeface.createFromFile(file);
             byte[] fingerprint = digest(file);
-            String name = displayName(context, uri);
             for (String existing : imported(context)) {
                 if (id.equals(existing)) continue;
                 File other = new File(dir, existing);

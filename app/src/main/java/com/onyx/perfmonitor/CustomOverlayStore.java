@@ -30,54 +30,7 @@ final class CustomOverlayStore {
             try {
                 JSONObject j = new JSONObject(raw);
                 migrate = !j.has("accentColor");
-                l.accentColor = j.optInt("accentColor", l.accentColor);
-                l.textColor = j.optInt("textColor", l.textColor);
-                l.name = CustomOverlayLayout.clean(j.optString("name", l.name), 40).trim();
-                if (l.name.isEmpty()) l.name = "Layout " + (slot + 1);
-                l.resize(j.optInt("width", l.width), j.optInt("height", l.height));
-                JSONArray array = j.optJSONArray("elements");
-                if (array != null) for (int i = 0; i < Math.min(array.length(), l.elements.length); i++) {
-                    JSONObject o = array.optJSONObject(i);
-                    if (o == null) continue;
-                    CustomOverlayLayout.Element e = l.elements[i];
-                    e.enabled = o.optBoolean("enabled", e.enabled);
-                    e.bold = o.optBoolean("bold", e.bold);
-                    e.italic = o.optBoolean("italic", e.italic);
-                    e.accent = o.optBoolean("accent", e.accent);
-                    e.icon = o.optBoolean("icon", e.icon);
-                    e.x = o.optInt("x", e.x); e.y = o.optInt("y", e.y);
-                    e.width = o.optInt("width", e.width); e.height = o.optInt("height", e.height);
-                    e.size = o.optInt("size", e.size); e.align = o.optInt("align", e.align);
-                    // Previously saved layouts used their unscaled dimensions directly.
-                    e.scalePercent = o.optInt("scalePercent", 100);
-                    e.label = o.optString("label", e.label);
-                    e.prefix = o.optString("prefix", "");
-                    e.graphRange = o.optInt("graphRange", 50);
-                    e.opacity = o.optInt("opacity", 255);
-                    if (CustomOverlayLayout.isDecoration(i)) {
-                        e.decoration = o.optInt("decoration", 0);
-                        if (e.decoration < CustomOverlayLayout.DOT || e.decoration > CustomOverlayLayout.VERTICAL_LINE)
-                            e.enabled = false;
-                    }
-                    if (o.has("customColor") && !o.isNull("customColor"))
-                        e.customColor = o.optInt("customColor");
-                    if (CustomOverlayLayout.isImportedIcon(i)) {
-                        String image = o.optString("imageData", "");
-                        e.imageData = image.length() <= CustomOverlayLayout.MAX_ICON_DATA ? image : "";
-                        if (e.imageData.isEmpty()) e.enabled = false;
-                    } else if (i == CustomOverlayLayout.BACKGROUND) {
-                        String image = o.optString("imageData", "");
-                        e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
-                        e.imageFit = o.optInt("imageFit", CustomOverlayLayout.IMAGE_FILL);
-                        e.imageScale = o.optInt("imageScale", 100);
-                        e.imageWidthScale = o.optInt("imageWidthScale", 100);
-                        e.imageHeightScale = o.optInt("imageHeightScale", 100);
-                        e.imageX = o.optInt("imageX", 500);
-                        e.imageY = o.optInt("imageY", 500);
-                    }
-                    l.constrain(e);
-                }
-                l.resize(l.width, l.height);
+                decodeInto(j, l, slot);
             } catch (Exception ignored) {
                 l = new CustomOverlayLayout(slot);
                 applyInitialAppearance(prefs, l);
@@ -101,40 +54,96 @@ final class CustomOverlayStore {
         int slot = style - CustomOverlayLayout.FIRST_STYLE;
         if (l.name.isEmpty()) l.name = "Layout " + (slot + 1);
         try {
-            JSONObject j = new JSONObject();
-            j.put("name", l.name); j.put("width", l.width); j.put("height", l.height);
-            j.put("accentColor", l.accentColor); j.put("textColor", l.textColor);
-            JSONArray array = new JSONArray();
-            for (CustomOverlayLayout.Element e : l.elements) {
-                JSONObject o = new JSONObject();
-                o.put("enabled", e.enabled); o.put("bold", e.bold); o.put("italic", e.italic);
-                o.put("accent", e.accent); o.put("icon", e.icon); o.put("x", e.x); o.put("y", e.y);
-                o.put("width", e.width); o.put("height", e.height);
-                o.put("size", e.size); o.put("align", e.align); o.put("label", e.label);
-                o.put("scalePercent", e.scalePercent);
-                if (!e.prefix.isEmpty()) o.put("prefix", e.prefix);
-                if (e.graphRange != 50) o.put("graphRange", e.graphRange);
-                if (e.opacity != 255) o.put("opacity", e.opacity);
-                if (e.decoration != 0) o.put("decoration", e.decoration);
-                if (e.customColor != null) o.put("customColor", e.customColor);
-                if (!e.imageData.isEmpty()) {
-                    o.put("imageData", e.imageData);
-                    if (e == l.elements[CustomOverlayLayout.BACKGROUND]) {
-                        o.put("imageFit", e.imageFit);
-                        o.put("imageScale", e.imageScale);
-                        if (e.imageWidthScale != 100) o.put("imageWidthScale", e.imageWidthScale);
-                        if (e.imageHeightScale != 100) o.put("imageHeightScale", e.imageHeightScale);
-                        o.put("imageX", e.imageX);
-                        o.put("imageY", e.imageY);
-                    }
-                }
-                array.put(o);
-            }
-            j.put("elements", array);
+            JSONObject j = encode(l);
             prefs.edit().putString(PREFIX + slot, j.toString()).apply();
         } catch (org.json.JSONException ex) {
             throw new IllegalArgumentException(ex);
         }
+    }
+
+    static JSONObject encode(CustomOverlayLayout l) throws org.json.JSONException {
+        JSONObject j = new JSONObject();
+        j.put("name", l.name); j.put("width", l.width); j.put("height", l.height);
+        j.put("accentColor", l.accentColor); j.put("textColor", l.textColor);
+        JSONArray array = new JSONArray();
+        for (CustomOverlayLayout.Element e : l.elements) {
+            JSONObject o = new JSONObject();
+            o.put("enabled", e.enabled); o.put("bold", e.bold); o.put("italic", e.italic);
+            o.put("accent", e.accent); o.put("icon", e.icon); o.put("x", e.x); o.put("y", e.y);
+            o.put("width", e.width); o.put("height", e.height);
+            o.put("size", e.size); o.put("align", e.align); o.put("label", e.label);
+            o.put("scalePercent", e.scalePercent);
+            if (!e.prefix.isEmpty()) o.put("prefix", e.prefix);
+            if (e.graphRange != 50) o.put("graphRange", e.graphRange);
+            if (e.opacity != 255) o.put("opacity", e.opacity);
+            if (e.decoration != 0) o.put("decoration", e.decoration);
+            if (e.customColor != null) o.put("customColor", e.customColor);
+            if (!e.imageData.isEmpty()) {
+                o.put("imageData", e.imageData);
+                if (e == l.elements[CustomOverlayLayout.BACKGROUND]) {
+                    o.put("imageFit", e.imageFit);
+                    o.put("imageScale", e.imageScale);
+                    if (e.imageWidthScale != 100) o.put("imageWidthScale", e.imageWidthScale);
+                    if (e.imageHeightScale != 100) o.put("imageHeightScale", e.imageHeightScale);
+                    o.put("imageX", e.imageX);
+                    o.put("imageY", e.imageY);
+                }
+            }
+            array.put(o);
+        }
+        j.put("elements", array);
+        return j;
+    }
+
+    static void decodeInto(JSONObject j, CustomOverlayLayout l, int slot) throws org.json.JSONException {
+        l.accentColor = j.optInt("accentColor", l.accentColor);
+        l.textColor = j.optInt("textColor", l.textColor);
+        l.name = CustomOverlayLayout.clean(j.optString("name", l.name), 40).trim();
+        if (l.name.isEmpty()) l.name = "Layout " + (slot + 1);
+        l.resize(j.optInt("width", l.width), j.optInt("height", l.height));
+        JSONArray array = j.optJSONArray("elements");
+        if (array != null) for (int i = 0; i < Math.min(array.length(), l.elements.length); i++) {
+            JSONObject o = array.optJSONObject(i);
+            if (o == null) continue;
+            CustomOverlayLayout.Element e = l.elements[i];
+            e.enabled = o.optBoolean("enabled", e.enabled);
+            e.bold = o.optBoolean("bold", e.bold);
+            e.italic = o.optBoolean("italic", e.italic);
+            e.accent = o.optBoolean("accent", e.accent);
+            e.icon = o.optBoolean("icon", e.icon);
+            e.x = o.optInt("x", e.x); e.y = o.optInt("y", e.y);
+            e.width = o.optInt("width", e.width); e.height = o.optInt("height", e.height);
+            e.size = o.optInt("size", e.size); e.align = o.optInt("align", e.align);
+            // Previously saved layouts used their unscaled dimensions directly.
+            e.scalePercent = o.optInt("scalePercent", 100);
+            e.label = o.optString("label", e.label);
+            e.prefix = o.optString("prefix", "");
+            e.graphRange = o.optInt("graphRange", 50);
+            e.opacity = o.optInt("opacity", 255);
+            if (CustomOverlayLayout.isDecoration(i)) {
+                e.decoration = o.optInt("decoration", 0);
+                if (e.decoration < CustomOverlayLayout.DOT || e.decoration > CustomOverlayLayout.VERTICAL_LINE)
+                    e.enabled = false;
+            }
+            if (o.has("customColor") && !o.isNull("customColor"))
+                e.customColor = o.optInt("customColor");
+            if (CustomOverlayLayout.isImportedIcon(i)) {
+                String image = o.optString("imageData", "");
+                e.imageData = image.length() <= CustomOverlayLayout.MAX_ICON_DATA ? image : "";
+                if (e.imageData.isEmpty()) e.enabled = false;
+            } else if (i == CustomOverlayLayout.BACKGROUND) {
+                String image = o.optString("imageData", "");
+                e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
+                e.imageFit = o.optInt("imageFit", CustomOverlayLayout.IMAGE_FILL);
+                e.imageScale = o.optInt("imageScale", 100);
+                e.imageWidthScale = o.optInt("imageWidthScale", 100);
+                e.imageHeightScale = o.optInt("imageHeightScale", 100);
+                e.imageX = o.optInt("imageX", 500);
+                e.imageY = o.optInt("imageY", 500);
+            }
+            l.constrain(e);
+        }
+        l.resize(l.width, l.height);
     }
 
     static void applyInitialAppearance(SharedPreferences prefs, CustomOverlayLayout layout) {
