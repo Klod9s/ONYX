@@ -100,6 +100,18 @@ public class FloatingFpsService extends Service {
     static volatile boolean isOverlayAttached = false;
     private volatile boolean serviceDestroyed = false;
     private int recordingRequestGeneration; // Main thread only.
+    private static final OverlayRecordingStartState RECORDING_START =
+            new OverlayRecordingStartState();
+    private Object pendingRecordingStart;
+
+    static boolean hasPendingRecordingStart() {
+        return RECORDING_START.isPending();
+    }
+
+    private void completeRecordingStart(Object token) {
+        RECORDING_START.complete(token);
+        if (pendingRecordingStart == token) pendingRecordingStart = null;
+    }
     static final String EXTRA_RECORDING_FINALIZED = "recording_finalized";
     // Bumped on every start/stop so a sample still in flight from an older
     // handoff cannot schedule a second tick chain. Main thread only.
@@ -1874,6 +1886,11 @@ public class FloatingFpsService extends Service {
                 || !SESSION_OWNER_OVERLAY.equals(owner))) return;
 
         final int requestGeneration = ++recordingRequestGeneration;
+        // Mark the request before publishing persisted state. Activity startup
+        // can now distinguish an initializing recorder from a dead process.
+        if (start) pendingRecordingStart = RECORDING_START.begin();
+        else completeRecordingStart(pendingRecordingStart);
+        final Object startToken = pendingRecordingStart;
         // Publish the shared state immediately. Recorder work is serialized
         // behind any sample already running on samplingExecutor.
         sessionPrefs.edit()
@@ -1896,10 +1913,17 @@ public class FloatingFpsService extends Service {
                     // Match the dashboard path: CPU load must only be computed
                     // from samples taken inside the session, so discard any
                     // baseline carried over from before record was pressed.
-                    monitoringEngine.resetCpuBaseline();
-                    boolean started = sessionRecorder != null && sessionRecorder.start();
-                    if (!started || !sessionRecorder.isRecording()) {
+                    boolean started = false;
+                    try {
+                        monitoringEngine.resetCpuBaseline();
+                        started = sessionRecorder != null && sessionRecorder.start()
+                                && sessionRecorder.isRecording();
+                    } catch (RuntimeException error) {
+                        android.util.Log.e("FloatingFpsService", "Recording initialization failed", error);
+                    }
+                    if (!started) {
                         handler.post(() -> {
+                            completeRecordingStart(startToken);
                             // An old failed start must not clear a newer recording.
                             if (serviceDestroyed || requestGeneration != recordingRequestGeneration
                                     || !SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString(
@@ -1916,8 +1940,16 @@ public class FloatingFpsService extends Service {
                                 handler.post(updater);
                             }
                         });
-                    } else if (SessionDataPreferences.framePacingEnabled(this)) {
-                        monitoringEngine.beginFrameCapture();
+                    } else {
+                        // The recorder now owns its file. Complete the pending
+                        // request on the main thread, even if frame capture fails.
+                        try {
+                            if (SessionDataPreferences.framePacingEnabled(this)) {
+                                monitoringEngine.beginFrameCapture();
+                            }
+                        } finally {
+                            handler.post(() -> completeRecordingStart(startToken));
+                        }
                     }
                 } else {
                     finishOverlayRecording();
@@ -1926,7 +1958,15 @@ public class FloatingFpsService extends Service {
                 if (start) sendRecordingStateChanged();
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
-            // The service is shutting down; no further recording work can run.
+            if (start) {
+                completeRecordingStart(startToken);
+                if (requestGeneration == recordingRequestGeneration
+                        && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString(
+                        "owner", SESSION_OWNER_NONE))) {
+                    sessionPrefs.edit().putBoolean("recording", false)
+                            .putString("owner", SESSION_OWNER_NONE).apply();
+                }
+            }
         }
 
         // Update UI/ownership promptly; file completion is a separate event.
@@ -2086,6 +2126,7 @@ public class FloatingFpsService extends Service {
         }
 
         recordingRequestGeneration++;
+        completeRecordingStart(pendingRecordingStart);
         serviceDestroyed = true;
         setAttached(false);
         OverlayTileService.requestSync(this);

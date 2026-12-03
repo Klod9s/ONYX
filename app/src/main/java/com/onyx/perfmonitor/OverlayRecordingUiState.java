@@ -11,6 +11,11 @@ final class OverlayRecordingUiState {
         return overlayUi ? Change.CLEAR : Change.NONE;
     }
 
+    static boolean shouldRestoreOnLaunch(boolean recording, boolean overlayOwner,
+                                         boolean pendingStart, boolean activeRecorder) {
+        return recording && overlayOwner && (pendingStart || activeRecorder);
+    }
+
     static boolean ownsAppRecording(boolean running, boolean overlayUi) {
         return running && !overlayUi;
     }

@@ -313,9 +313,10 @@ public class MainActivity extends Activity {
         boolean recording = sessionState.getBoolean("recording", false);
         String owner = sessionState.getString(
                 "owner", FloatingFpsService.SESSION_OWNER_NONE);
-        if (recording
-                && FloatingFpsService.SESSION_OWNER_OVERLAY.equals(owner)
-                && OverlaySessionRecorder.isRecordingInProcess()) {
+        if (OverlayRecordingUiState.shouldRestoreOnLaunch(recording,
+                FloatingFpsService.SESSION_OWNER_OVERLAY.equals(owner),
+                FloatingFpsService.hasPendingRecordingStart(),
+                OverlaySessionRecorder.isRecordingInProcess())) {
             sessionController.restoreOverlaySession();
         } else if (recording) {
             // Either an app-owned session or a dead overlay recording from a
