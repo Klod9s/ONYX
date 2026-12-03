@@ -49,7 +49,22 @@ final class CustomOverlayChooser {
                 MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
                 MetricMask.CPU_FREQUENCY, MetricMask.GPU_FREQUENCY};
         for (int i = 0; i < keys.length; i++) if (activity.getPrefs().getBoolean(keys[i], true)) mask |= bits[i];
-        return CustomOverlayPresets.create(style, mask);
+        String mode = activity.monitoringEngine == null ? "ANDROID" : activity.monitoringEngine.getMonitoringMode();
+        HardwarePathProfileManager hardware = HardwarePathProfileManager.get(activity);
+        String[] metricKeys = {HardwarePathProfile.CPU_USAGE, HardwarePathProfile.GPU_USAGE,
+                HardwarePathProfile.CPU_FREQUENCY, HardwarePathProfile.GPU_FREQUENCY};
+        int[] metricBits = {MetricMask.CPU_USAGE, MetricMask.GPU_USAGE,
+                MetricMask.CPU_FREQUENCY, MetricMask.GPU_FREQUENCY};
+        for (int i = 0; i < metricKeys.length; i++) {
+            if (hardware.support(mode, metricKeys[i]) == HardwarePathProfile.Support.UNSUPPORTED)
+                mask &= ~metricBits[i];
+        }
+        android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        return CustomOverlayPresets.create(style, mask, (value, size) -> {
+            paint.setTextSize(size);
+            return (int) Math.ceil(paint.measureText(value));
+        });
     }
 
     private void addCard(LinearLayout list, int style) {

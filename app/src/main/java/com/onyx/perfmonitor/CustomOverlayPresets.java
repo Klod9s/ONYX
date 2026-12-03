@@ -1,83 +1,195 @@
 package com.onyx.perfmonitor;
 
-/** Editable fixed-coordinate versions of the built-in layouts, using enabled metrics. */
+/** Editable copies follow native Classic/Strip sizing, row pairing and divider rules. */
 final class CustomOverlayPresets {
+    interface Measure { int width(String text, int size); }
     private CustomOverlayPresets() {}
 
     static CustomOverlayLayout create(int style, int mask) {
+        // Pure Java fallback for model tests. The gallery uses Android's actual bold font.
+        return create(style, mask, (text, size) -> (int) Math.ceil(text.length() * size * .58));
+    }
+
+    static CustomOverlayLayout create(int style, int mask, Measure measure) {
         CustomOverlayLayout l = new CustomOverlayLayout(0);
         for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;
         l.name = style == 1 ? "Strip" : "Classic";
+        boolean strip = style == 1;
         boolean fps = (mask & MetricMask.FPS) != 0;
         boolean temp = (mask & MetricMask.BATTERY_TEMP) != 0;
         boolean graph = (mask & MetricMask.FRAME_PACING) != 0;
         boolean cpu = (mask & MetricMask.CPU_USAGE) != 0, gpu = (mask & MetricMask.GPU_USAGE) != 0;
         boolean cf = (mask & MetricMask.CPU_FREQUENCY) != 0, gf = (mask & MetricMask.GPU_FREQUENCY) != 0;
         boolean ram = (mask & MetricMask.RAM) != 0;
-        if (style == 1) {
-            int x = 0;
-            l.width = 600; l.height = 28;
+        boolean hc = cpu || cf, hg = gpu || gf, stats = hc || hg;
+        int primary = strip ? 8 : 10, freq = strip ? 6 : 7;
+        int slot = Math.max(measure.width("CPU 100%", primary), measure.width("GPU 100%", primary)) + 2;
+        int ramW = measure.width("RAM 100%", primary) + 2;
+        if (strip) slot = Math.max(slot, ramW);
+        if (cf || gf) slot = Math.max(slot, Math.max(measure.width("@ 4.80 GHz", freq),
+                measure.width("@ 1200 MHz", freq)) + 2);
+        int tempW = measure.width("88.8°C", 10) + 14;
+        boolean compact = !strip && ram && temp;
+        int fpsSize = strip ? 17 : compact ? 16 : 22;
+        int fpsW = measure.width("000", fpsSize);
+        int fpsLabelW = measure.width("FPS", strip ? 5 : 6) + 1;
+        if (strip) {
+            int x = 8, y = 3;
+            boolean section = false;
             if (fps) {
-                l.place(CustomOverlayLayout.FPS, x, 1, 35, 26, 17, true, true);
-                label(l, 0, "FPS", x + 35, 1, 15, 10, 6);
-                x += 53;
+                value(l, CustomOverlayLayout.FPS, x, y, fpsW, 28, fpsSize, true, "");
+                x += fpsW + 2;
+                label(l, 0, "FPS", x, y + 1, fpsLabelW, 9, 5);
+                x += fpsLabelW;
+                section = true;
             }
-            if (temp) { temp(l, x, 5); x += 58; }
-            if (graph) { graph(l, x, 0, 80, 28); x += 84; }
-            if (cpu || cf) { usage(l, true, cpu, cf, x, 0); x += 55; }
-            if (gpu || gf) { usage(l, false, gpu, gf, x, 0); x += 55; }
-            if (ram) { ram(l, x, 7); x += 55; }
-            l.resize(Math.max(24, x), 28);
+            if (temp) {
+                if (fps) x += 10;
+                temp(l, x, y + 6, tempW);
+                x += tempW; section = true;
+            }
+            if (graph) {
+                if (section) x = stripDivider(l, x, y);
+                graph(l, x, y, 80, 28, true);
+                x += 80; section = true;
+            }
+            if (stats || ram) {
+                if (section) x = stripDivider(l, x, y);
+                if (hc) { usage(l, measure, true, cpu, cf, x, y, slot, 28, primary, freq); x += slot; }
+                if (hc && hg) x = dot(l, x, y, 28, measure.width("·", 10));
+                if (hg) { usage(l, measure, false, gpu, gf, x, y, slot, 28, primary, freq); x += slot; }
+                if (ram) {
+                    if (stats) x = dot(l, x, y, 28, measure.width("·", 10));
+                    ram(l, measure, x, y, slot, 28, primary); x += slot;
+                }
+            }
+            l.resize(Math.max(24, x + 8), 34);
         } else {
-            int left = fps || temp || ram ? 60 : 0;
-            int right = graph || cpu || gpu || cf || gf ? 112 : 0;
-            l.width = Math.max(24, left + right); l.height = 70;
-            int y = 0;
+            int leftW = Math.max(Math.max(fps ? fpsW : 0, temp ? tempW : 0), ram ? ramW : 0);
+            // The raised FPS label can extend past the measured number; preserve room for it.
+            if (fps && !compact) leftW = Math.max(leftW, fpsW + Math.max(0, fpsLabelW - 9));
+            int sepW = measure.width("|", 10) + 10;
+            int statsW = (hc ? slot : 0) + (hg ? slot : 0) + (hc && hg ? sepW : 0);
+            int rightW = graph ? Math.max(100, stats ? statsW : 0) : stats ? slot : 0;
+            int fpsH = compact ? 24 : 38, graphH = 36, tempH = 16, ramH = 16;
+            int rowH = cf || gf ? 26 : 16;
+            int cpuH = cf ? 26 : 18, gpuH = gf ? 26 : 18, lineMargin = cf || gf ? 3 : 1;
+            int stackH = (hc ? cpuH : 0) + (hg ? gpuH : 0) + (hc && hg ? 1 + lineMargin * 2 : 0);
+            boolean leftTwo = fps && temp, rightTwo = graph && stats;
+            int topH = Math.max(leftTwo ? fpsH : 0, rightTwo ? graphH : 0);
+            int botH = Math.max(leftTwo ? tempH : 0, rightTwo ? rowH : 0);
+            int leftSingle = fps ? fpsH : temp ? tempH : 0;
+            int rightSingle = graph ? graphH : stats ? stackH : 0;
+            boolean fpsRamPair = fps && ram && !temp && rightTwo;
+            int leftStack = fpsRamPair ? topH + botH :
+                    (fps ? fpsH : 0) + (temp ? tempH : 0) + (ram ? ramH : 0);
+            int contentH = ram ? Math.max(leftStack, rightTwo ? topH + botH : rightSingle) :
+                    Math.max(topH + botH, Math.max(leftTwo ? 0 : leftSingle, rightTwo ? 0 : rightSingle));
+            int leftH = ram ? leftStack : contentH;
+            int x = 7, y = 6 + Math.max(0, (contentH - leftH) / 2);
             if (fps) {
-                l.place(CustomOverlayLayout.FPS, 2, y, 46, 28, 22, true, true);
-                label(l, 0, "FPS", 45, y, 15, 10, 6);
-                y += 28;
+                int cellH = fpsRamPair || (!ram && leftTwo) ? topH : ram ? fpsH : contentH;
+                int fx = x + (leftW - fpsW) / 2;
+                value(l, CustomOverlayLayout.FPS, fx, y, fpsW, cellH, fpsSize, true, "");
+                if (!compact) label(l, 0, "FPS", Math.max(x, fx + fpsW - 9),
+                        y + Math.max(0, cellH / 2 - 19), fpsLabelW, 10, 6);
+                y += cellH;
+                if (temp || ram) horizontal(l, x, y - 1, leftW);
             }
-            if (ram) { ram(l, 2, y); y += 14; }
-            if (temp) { temp(l, 1, y); y += 16; }
-            int ry = 0;
-            if (graph) { graph(l, left, 0, 110, 36); ry = 36; }
-            if (cpu || cf) usage(l, true, cpu, cf, left, ry);
-            if (gpu || gf) usage(l, false, gpu, gf, left + (cpu || cf ? 55 : 0), ry);
-            if (cpu || cf || gpu || gf) ry += 28;
-            l.resize(Math.max(24, left + right), Math.max(24, Math.max(y, ry)));
+            if (temp) {
+                int cellH = ram ? tempH : leftTwo ? botH : contentH;
+                temp(l, x + (leftW - tempW) / 2, y + Math.max(0, (cellH - 16) / 2), tempW);
+                y += cellH;
+                if (ram) horizontal(l, x, y - 1, leftW);
+            }
+            if (ram) ram(l, measure, x, y, leftW, fpsRamPair ? botH : ramH, primary);
+            int rightX = x + leftW;
+            if (leftW > 0 && rightW > 0) {
+                l.placeDecoration(CustomOverlayLayout.VERTICAL_LINE, rightX + 6, 6, 1, Math.max(1, contentH), 45);
+                rightX += 12;
+            }
+            int ry = 6;
+            if (graph) {
+                ry += rightTwo ? Math.max(0, topH - graphH) : Math.max(0, (contentH - graphH) / 2);
+                graph(l, rightX, ry, rightW, graphH, false);
+                if (stats) { ry = 6 + topH; horizontal(l, rightX, ry - 1, rightW); }
+            }
+            if (stats && graph) {
+                int sx = rightX + Math.max(0, (rightW - statsW) / 2);
+                if (hc) { usage(l, measure, true, cpu, cf, sx, ry, slot, botH, primary, freq); sx += slot; }
+                if (hc && hg) {
+                    l.placeDecoration(CustomOverlayLayout.VERTICAL_LINE, sx + sepW / 2, ry + Math.max(0, (botH - 10) / 2), 1, 10, 255);
+                    sx += sepW;
+                }
+                if (hg) usage(l, measure, false, gpu, gf, sx, ry, slot, botH, primary, freq);
+            } else if (stats) {
+                ry = 6 + Math.max(0, (contentH - stackH) / 2);
+                if (hc) { usage(l, measure, true, cpu, cf, rightX, ry, slot, cpuH, primary, freq); ry += cpuH; }
+                if (hc && hg) { horizontal(l, rightX, ry + lineMargin, slot); ry += 1 + lineMargin * 2; }
+                if (hg) usage(l, measure, false, gpu, gf, rightX, ry, slot, gpuH, primary, freq);
+            }
+            l.resize(Math.max(24, rightX + rightW + 7), Math.max(24, contentH + 12));
         }
         if (!l.hasVisibleElement()) l.addElement(CustomOverlayLayout.FPS);
         return l;
     }
 
+    private static int stripDivider(CustomOverlayLayout l, int x, int y) {
+        l.placeDecoration(CustomOverlayLayout.VERTICAL_LINE, x + 6, y + 5, 1, 18, 45);
+        return x + 13;
+    }
+
+    private static int dot(CustomOverlayLayout l, int x, int y, int h, int w) {
+        l.placeDecoration(CustomOverlayLayout.DOT, x + 4 + Math.max(0, (w - 2) / 2),
+                y + (h - 2) / 2, 2, 2, 255);
+        return x + w + 8;
+    }
+
+    private static void horizontal(CustomOverlayLayout l, int x, int y, int w) {
+        l.placeDecoration(CustomOverlayLayout.HORIZONTAL_LINE, x, y, Math.max(1, w), 1, 45);
+    }
+
+    private static void value(CustomOverlayLayout l, int id, int x, int y, int w, int h, int size, boolean accent, String prefix) {
+        l.place(id, x, y, Math.max(1, w), Math.max(1, h), size, true, accent);
+        CustomOverlayLayout.Element e = l.elements[id];
+        e.bold = true; e.align = 1; e.prefix = prefix;
+    }
+
     private static void label(CustomOverlayLayout l, int slot, String text, int x, int y, int w, int h, int size) {
         int id = CustomOverlayLayout.LABEL_START + slot;
         l.elements[id].label = text;
-        l.place(id, x, y, w, h, size, true, false);
+        value(l, id, x, y, w, h, size, false, "");
     }
 
-    private static void temp(CustomOverlayLayout l, int x, int y) {
-        l.place(CustomOverlayLayout.THERMAL_ICON, x, y + 1, 11, 11, 11, true, false);
-        l.place(CustomOverlayLayout.TEMP, x + 12, y, 44, 15, 10, true, false);
+    private static void temp(CustomOverlayLayout l, int x, int y, int w) {
+        l.place(CustomOverlayLayout.THERMAL_ICON, x, y + 3, 11, 10, 11, true, false);
+        value(l, CustomOverlayLayout.TEMP, x + 12, y, w - 12, 16, 10, false, "");
     }
 
-    private static void graph(CustomOverlayLayout l, int x, int y, int w, int h) {
-        l.place(CustomOverlayLayout.FRAME, x + w - 45, y, 45, 12, 8, true, false);
+    private static void graph(CustomOverlayLayout l, int x, int y, int w, int h, boolean strip) {
+        l.place(CustomOverlayLayout.GRAPH, x, y + (strip ? 10 : 0), w, strip ? 18 : h, 10, true, true);
+        l.elements[CustomOverlayLayout.GRAPH].graphRange = strip ? 20 : 50;
+        value(l, CustomOverlayLayout.FRAME, x, y, w, strip ? 12 : 14, strip ? 7 : 10, false, "");
         l.elements[CustomOverlayLayout.FRAME].align = 2;
-        l.place(CustomOverlayLayout.GRAPH, x, y + 12, w, h - 12, 10, true, true);
     }
 
-    private static void usage(CustomOverlayLayout l, boolean isCpu, boolean showUsage, boolean showFreq, int x, int y) {
+    private static void usage(CustomOverlayLayout l, Measure measure, boolean isCpu, boolean load, boolean frequency,
+                              int x, int y, int w, int h, int primary, int freq) {
         int id = isCpu ? CustomOverlayLayout.CPU : CustomOverlayLayout.GPU;
-        label(l, id, isCpu ? "CPU" : "GPU", x, y + 2, 20, 12, 8);
-        if (showUsage) l.place(id, x + 20, y + 1, 32, 14, 9, true, false);
-        if (showFreq) l.place(isCpu ? CustomOverlayLayout.CPU_FREQ : CustomOverlayLayout.GPU_FREQ,
-                x, y + 14, 53, 13, 7, true, false);
+        String label = isCpu ? "CPU" : "GPU";
+        int size = load ? primary : 6;
+        int mainH = size + 4, freqH = freq + 4;
+        int top = y + Math.max(0, (h - mainH - (frequency ? freqH : 0)) / 2);
+        if (load) value(l, id, x, top, w, mainH, size, false, label + " ");
+        else label(l, id, label, x, top, measure.width(label, size) + 2, mainH, size);
+        if (frequency) {
+            int fid = isCpu ? CustomOverlayLayout.CPU_FREQ : CustomOverlayLayout.GPU_FREQ;
+            value(l, fid, x, top + mainH, w, freqH, freq, false, "@ ");
+            l.elements[fid].opacity = 175;
+        }
     }
 
-    private static void ram(CustomOverlayLayout l, int x, int y) {
-        label(l, CustomOverlayLayout.RAM, "RAM", x, y, 22, 13, 8);
-        l.place(CustomOverlayLayout.RAM, x + 22, y, 33, 13, 9, true, false);
+    private static void ram(CustomOverlayLayout l, Measure measure, int x, int y, int w, int h, int size) {
+        value(l, CustomOverlayLayout.RAM, x, y, w, h, size, false, "RAM ");
     }
 }

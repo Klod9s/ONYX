@@ -46,6 +46,14 @@ final class CustomOverlayStore {
                     // Previously saved layouts used their unscaled dimensions directly.
                     e.scalePercent = o.optInt("scalePercent", 100);
                     e.label = o.optString("label", e.label);
+                    e.prefix = o.optString("prefix", "");
+                    e.graphRange = o.optInt("graphRange", 50);
+                    e.opacity = o.optInt("opacity", 255);
+                    if (CustomOverlayLayout.isDecoration(i)) {
+                        e.decoration = o.optInt("decoration", 0);
+                        if (e.decoration < CustomOverlayLayout.DOT || e.decoration > CustomOverlayLayout.VERTICAL_LINE)
+                            e.enabled = false;
+                    }
                     if (o.has("customColor") && !o.isNull("customColor"))
                         e.customColor = o.optInt("customColor");
                     if (CustomOverlayLayout.isImportedIcon(i)) {
@@ -82,6 +90,10 @@ final class CustomOverlayStore {
                 o.put("width", e.width); o.put("height", e.height);
                 o.put("size", e.size); o.put("align", e.align); o.put("label", e.label);
                 o.put("scalePercent", e.scalePercent);
+                if (!e.prefix.isEmpty()) o.put("prefix", e.prefix);
+                if (e.graphRange != 50) o.put("graphRange", e.graphRange);
+                if (e.opacity != 255) o.put("opacity", e.opacity);
+                if (e.decoration != 0) o.put("decoration", e.decoration);
                 if (e.customColor != null) o.put("customColor", e.customColor);
                 if (!e.imageData.isEmpty()) o.put("imageData", e.imageData);
                 array.put(o);

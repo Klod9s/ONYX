@@ -5,7 +5,8 @@ final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
-            THERMAL_ICON = 30, COUNT = 31;
+            THERMAL_ICON = 30, DECOR_START = 31, COUNT = 43;
+    static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MIN_SIDE = 24, MAX_SIDE = 600;
     static final int MIN_SCALE = 1, MAX_SCALE = 400;
@@ -16,7 +17,9 @@ final class CustomOverlayLayout {
             "FPS icon", "Temperature icon", "Frame-time icon", "CPU icon", "GPU icon",
             "RAM icon", "CPU frequency icon", "GPU frequency icon",
             "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5",
-            "Thermal status (automatic)"};
+            "Thermal status (automatic)",
+            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator",
+            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
@@ -33,6 +36,8 @@ final class CustomOverlayLayout {
         boolean enabled, bold, italic, accent, icon;
         int x, y, width = 50, height = 16, size = 10, align;
         int scalePercent = 100;
+        int decoration, graphRange = 50, opacity = 255;
+        String prefix = "";
         float scale() { return scalePercent / 100f; }
         float scaledWidth() { return width * scale(); }
         float scaledHeight() { return height * scale(); }
@@ -41,7 +46,8 @@ final class CustomOverlayLayout {
         String imageData = "";
 
         int color(int accentColor, int textColor) {
-            return customColor != null ? customColor : accent ? accentColor : textColor;
+            int color = customColor != null ? customColor : accent ? accentColor : textColor;
+            return (color & 0x00ffffff) | (((color >>> 24) * opacity / 255) << 24);
         }
         Element copy() {
             Element e = new Element();
@@ -49,12 +55,43 @@ final class CustomOverlayLayout {
             e.x = x; e.y = y; e.width = width; e.height = height; e.size = size;
             e.align = align; e.label = label; e.scalePercent = scalePercent;
             e.customColor = customColor; e.imageData = imageData;
+            e.decoration = decoration; e.graphRange = graphRange; e.opacity = opacity; e.prefix = prefix;
             return e;
         }
     }
 
     static boolean isLabel(int id) { return id >= LABEL_START && id < ICON_START; }
-    static boolean isIcon(int id) { return id >= ICON_START && id < COUNT; }
+    static boolean isIcon(int id) { return id >= ICON_START && id < DECOR_START; }
+    static boolean isDecoration(int id) { return id >= DECOR_START && id < COUNT; }
+    static boolean isRedundantIcon(int id) {
+        return id == ICON_START + CPU_FREQ || id == ICON_START + GPU_FREQ;
+    }
+
+    int freeDecorationSlot() {
+        for (int i = DECOR_START; i < COUNT; i++) if (!elements[i].enabled) return i;
+        return -1;
+    }
+
+    int addDecoration(int kind) {
+        int id = freeDecorationSlot();
+        if (id < 0 || kind < DOT || kind > VERTICAL_LINE) return -1;
+        Element e = elements[id] = new Element();
+        e.decoration = kind;
+        e.width = kind == DOT ? 5 : kind == HORIZONTAL_LINE ? 32 : 3;
+        e.height = kind == DOT ? 5 : kind == HORIZONTAL_LINE ? 3 : 18;
+        if (kind != DOT) e.opacity = 100;
+        addElement(id);
+        return id;
+    }
+
+    int placeDecoration(int kind, int x, int y, int w, int h, int alpha) {
+        int id = freeDecorationSlot();
+        if (id < 0) return -1;
+        Element e = elements[id] = new Element();
+        e.decoration = kind; e.opacity = alpha;
+        place(id, x, y, w, h, 10, true, false);
+        return id;
+    }
     static boolean isImportedIcon(int id) { return id >= IMPORT_START && id < IMPORT_END; }
 
     int freeLabelSlot() {
@@ -76,6 +113,9 @@ final class CustomOverlayLayout {
 
     String elementName(int id) {
         Element e = elements[id];
+        if (isDecoration(id)) {
+            return e.decoration == DOT ? "Dot" : e.decoration == VERTICAL_LINE ? "Vertical line" : "Horizontal line";
+        }
         if (!isLabel(id)) return NAMES[id];
         if (e.icon) return "Legacy icon · " + DEFAULT_LABELS[id - LABEL_START];
         return e.label.trim().isEmpty() ? NAMES[id] : "Label · " + e.label;
@@ -212,6 +252,9 @@ final class CustomOverlayLayout {
         e.size = clamp(e.size, 5, 72);
         e.align = clamp(e.align, 0, 2);
         e.label = clean(e.label, 40);
+        e.prefix = clean(e.prefix, 12);
+        e.graphRange = e.graphRange == 20 ? 20 : 50;
+        e.opacity = clamp(e.opacity, 0, 255);
     }
 
     static String clean(String s, int max) {

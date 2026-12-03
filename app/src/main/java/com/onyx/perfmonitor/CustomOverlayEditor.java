@@ -35,7 +35,8 @@ final class CustomOverlayEditor {
     private LinearLayout elementTab, canvasTab;
     private TextView elementSegment, canvasSegment;
     private ScrollView controlsScroll;
-    private android.widget.SeekBar widthSlider, heightSlider;
+    private android.widget.SeekBar widthSlider, heightSlider, lineLength, lineThickness;
+    private LinearLayout lineControls;
     private TextView canvasW, canvasH, scaleValue;
     private android.widget.SeekBar scaleSlider;
     private Button elementPicker, remove;
@@ -197,6 +198,10 @@ final class CustomOverlayEditor {
             @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
         });
 
+        lineControls = column();
+        lineLength = decorationSlider(lineControls, "Line length", 1, 600, true);
+        lineThickness = decorationSlider(lineControls, "Line thickness", 1, 16, false);
+        add(positionCard, lineControls);
         LinearLayout appearanceCard = panel(elementControls, "Appearance");
         LinearLayout colorRow = row();
         colorRow.addView(text("Color", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -393,12 +398,18 @@ final class CustomOverlayEditor {
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         for (int i = 0; i < draft.elements.length; i++) {
             if (adding && (CustomOverlayLayout.isImportedIcon(i) || CustomOverlayLayout.isLabel(i)
+                    || CustomOverlayLayout.isDecoration(i) || CustomOverlayLayout.isRedundantIcon(i)
                     || CustomOverlayLayout.isIcon(i) != iconsOnly || draft.elements[i].enabled)) continue;
             if (!adding && !draft.elements[i].enabled) continue;
             ids.add(i); names.add(draft.elementName(i));
         }
         if (adding && !iconsOnly && draft.freeLabelSlot() >= 0) {
             ids.add(-2); names.add("Custom label");
+        }
+        if (adding && !iconsOnly && draft.freeDecorationSlot() >= 0) {
+            ids.add(-3); names.add("Dot");
+            ids.add(-4); names.add("Horizontal line");
+            ids.add(-5); names.add("Vertical line");
         }
         if (adding && iconsOnly) {
             ids.add(-1); names.add("Import image…");
@@ -414,6 +425,14 @@ final class CustomOverlayEditor {
                     int id = ids.get(which);
                     if (id == -1) { importImage(); return; }
                     showTab(true);
+                    if (id <= -3) {
+                        int decoration = draft.addDecoration(-id - 2);
+                        if (decoration >= 0) {
+                            selected = decoration;
+                            syncControls();
+                        }
+                        return;
+                    }
                     if (id == -2) {
                         int labelId = draft.addCustomLabel();
                         if (labelId < 0) return;
@@ -526,6 +545,13 @@ final class CustomOverlayEditor {
         remove.setEnabled(visible);
         elementControls.setVisibility(visible ? View.VISIBLE : View.GONE);
         refreshScaleControl();
+        boolean line = CustomOverlayLayout.isDecoration(selected) && e.decoration != CustomOverlayLayout.DOT;
+        lineControls.setVisibility(line ? View.VISIBLE : View.GONE);
+        if (line) {
+            boolean vertical = e.decoration == CustomOverlayLayout.VERTICAL_LINE;
+            lineLength.setProgress(vertical ? e.height : e.width);
+            lineThickness.setProgress(vertical ? e.width : e.height);
+        }
         bold.setChecked(e.bold); italic.setChecked(e.italic);
         styleFormat(bold); styleFormat(italic);
         refreshColor();
@@ -538,6 +564,7 @@ final class CustomOverlayEditor {
         font.setVisibility(isIcon ? View.GONE : View.VISIBLE);
         thermalNote.setVisibility(selected == CustomOverlayLayout.THERMAL_ICON ? View.VISIBLE : View.GONE);
         textControls.setVisibility(selected == CustomOverlayLayout.GRAPH
+                || CustomOverlayLayout.isDecoration(selected)
                 || CustomOverlayLayout.isImportedIcon(selected)
                 || selected == CustomOverlayLayout.THERMAL_ICON ? View.GONE : View.VISIBLE);
         updating = false;
@@ -571,6 +598,31 @@ final class CustomOverlayEditor {
             draft.constrain(current()); syncControls();
         };
         bindRepeatingArrow(b, () -> move.accept(1));
+    }
+
+    private android.widget.SeekBar decorationSlider(LinearLayout parent, String title, int min, int max, boolean length) {
+        add(parent, text(title, 12, MUTED));
+        android.widget.SeekBar bar = new android.widget.SeekBar(activity);
+        bar.setMin(min);
+        bar.setMax(max);
+        bar.setProgressTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        bar.setThumbTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        bar.setContentDescription(title);
+        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(32)));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int value, boolean fromUser) {
+                if (updating || !fromUser || !CustomOverlayLayout.isDecoration(selected)) return;
+                CustomOverlayLayout.Element element = current();
+                boolean vertical = element.decoration == CustomOverlayLayout.VERTICAL_LINE;
+                if (length != vertical) element.width = value; else element.height = value;
+                draft.constrain(element);
+                refreshScaleControl();
+                redraw();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) {}
+        });
+        return bar;
     }
 
     private TextView dimension(LinearLayout parent, String title, boolean horizontal) {

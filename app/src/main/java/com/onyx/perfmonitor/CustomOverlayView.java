@@ -141,7 +141,9 @@ final class CustomOverlayView extends View {
                 for (int y = 0; y < layout.height; y += 5) c.drawLine(0, y, layout.width, y, paint);
             }
         }
-        for (int i = 0; i < layout.elements.length; i++) {
+        for (int order = 0; order < layout.elements.length; order++) {
+            int i = order == 0 ? CustomOverlayLayout.GRAPH
+                    : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
             CustomOverlayLayout.Element e = layout.elements[i];
             if (!e.enabled) continue;
             c.save();
@@ -153,6 +155,14 @@ final class CustomOverlayView extends View {
             paint.setColor(e.color(accent, text));
             if (i == CustomOverlayLayout.GRAPH) {
                 drawGraph(c, e);
+            } else if (CustomOverlayLayout.isDecoration(i)) {
+                paint.setStyle(Paint.Style.FILL);
+                if (e.decoration == CustomOverlayLayout.DOT) {
+                    c.drawCircle(e.x + e.width / 2f, e.y + e.height / 2f,
+                            Math.min(e.width, e.height) / 2f, paint);
+                } else {
+                    c.drawRect(e.x, e.y, e.x + e.width, e.y + e.height, paint);
+                }
             } else if (i == CustomOverlayLayout.THERMAL_ICON) {
                 drawThermalIcon(c, e);
             } else if (CustomOverlayLayout.isImportedIcon(i)) {
@@ -199,7 +209,7 @@ final class CustomOverlayView extends View {
                             : e.align == 2 ? Paint.Align.RIGHT : Paint.Align.LEFT);
                     float x = e.x + (e.align == 1 ? e.width / 2f : e.align == 2 ? e.width : 0);
                     float y = e.y + (e.height - paint.descent() - paint.ascent()) / 2f;
-                    c.drawText(value, x, y, paint);
+                    c.drawText(e.prefix.isEmpty() ? value : e.prefix + value, x, y, paint);
                 }
             }
             c.restore();
@@ -250,16 +260,17 @@ final class CustomOverlayView extends View {
         int capacity = editor ? PREVIEW_GRAPH.length : GRAPH_CAPACITY;
         int color = e.color(accent, text);
         float bottom = e.y + e.height;
+        float range = e.graphRange;
         float previousX = e.x;
-        float previousY = bottom - Math.min(50f, Math.max(0f,
-                editor ? PREVIEW_GRAPH[0] : history.get(0))) / 50f * e.height;
+        float previousY = bottom - Math.min(range, Math.max(0f,
+                editor ? PREVIEW_GRAPH[0] : history.get(0))) / range * e.height;
         float minY = previousY;
         graph.reset();
         graph.moveTo(previousX, previousY);
         for (int i = 1; i < n; i++) {
             float ms = editor ? PREVIEW_GRAPH[i] : history.get(i);
             float x = e.x + CustomOverlayGraphGeometry.graphX(i, e.width, capacity);
-            float y = bottom - Math.min(50f, Math.max(0f, ms)) / 50f * e.height;
+            float y = bottom - Math.min(range, Math.max(0f, ms)) / range * e.height;
             minY = Math.min(minY, y);
             graph.quadTo(previousX, previousY, (previousX + x) / 2f, (previousY + y) / 2f);
             previousX = x;
@@ -272,13 +283,15 @@ final class CustomOverlayView extends View {
             graphFill.lineTo(previousX, bottom);
             graphFill.lineTo(e.x, bottom);
             graphFill.close();
-            if (minY != cachedGlowTop || bottom != cachedGlowBottom || color != cachedGraphColor) {
-                fillPaint.setShader(new android.graphics.LinearGradient(0, minY, 0, bottom,
-                        (color & 0x00ffffff) | 0x5a000000, color & 0x00ffffff,
+            float glowEnd = range == 20f ? Math.min(bottom, minY + 16f) : bottom;
+            int glowColor = (color & 0x00ffffff) | (range == 20f ? 0xaf000000 : 0x5a000000);
+            if (minY != cachedGlowTop || glowEnd != cachedGlowBottom || glowColor != cachedGraphColor) {
+                fillPaint.setShader(new android.graphics.LinearGradient(0, minY, 0, glowEnd,
+                        glowColor, color & 0x00ffffff,
                         android.graphics.Shader.TileMode.CLAMP));
                 cachedGlowTop = minY;
-                cachedGlowBottom = bottom;
-                cachedGraphColor = color;
+                cachedGlowBottom = glowEnd;
+                cachedGraphColor = glowColor;
             }
             c.drawPath(graphFill, fillPaint);
         }
@@ -296,7 +309,9 @@ final class CustomOverlayView extends View {
                 if (x < 0 || y < 0 || x > layout.width || y > layout.height) return false;
                 int hit = -1;
                 if (selection >= 0 && contains(layout.elements[selection], x, y)) hit = selection;
-                else for (int i = layout.elements.length - 1; i >= 0; i--) {
+                else for (int order = layout.elements.length - 1; order >= 0; order--) {
+                    int i = order == 0 ? CustomOverlayLayout.GRAPH
+                            : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
                     if (contains(layout.elements[i], x, y)) { hit = i; break; }
                 }
                 if (hit < 0) return false;
