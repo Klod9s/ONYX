@@ -62,8 +62,8 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 - Adjust overlay size and screen position. Classic and Strip also have adjustable opacity, accent, text, and background colors.
 - View thermal status through the automatic battery/flame indicator.
 - Toggle the floating overlay directly from Android Quick Settings using the **ONYX Overlay** tile.
-- Start and stop session recording directly from the overlay or its ongoing notification.
-- Lock or unlock the floating overlay from the notification or Floating Overlay settings. Locked mode passes touches through to the underlying app and prevents accidental dragging or tapping; recording can continue or be controlled from the notification. Android 12+ limits the locked window's opacity to its system touch-through threshold.
+- **Overlay lock (touch-through):** prevent accidental dragging and recording taps while allowing gameplay inputs to pass through the overlay. Unlock to restore normal drag-and-tap behavior. The lock state is retained across overlay restarts and works with Classic, Strip, and custom layouts.
+- **Notification controls:** lock/unlock the overlay and start/stop session recording independently, without opening ONYX or unlocking the overlay. The ongoing notification reflects the current lock and recording state and uses the selected app accent where supported by Android.
 - Monitor performance while using other apps or playing games.
 - **Per-app overlay profiles:** automatically switch overlay style, scale, and other applicable settings for individual apps and games.
 - **Auto-hide:** hide the overlay on selected apps and avoid collecting metrics needed only by the hidden overlay. Active session recording continues according to its collection settings.
@@ -90,7 +90,7 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 Open **Settings → Floating Overlay → Open Overlay Builder** to create or edit a layout. To use an image background, select the Background element, choose Image as the background type, and use **Crop & resize** to adjust the picture. Custom layouts control their own elements and appearance; Classic/Strip metric, color, and opacity controls are disabled while a custom layout is selected. Overlay scale remains adjustable.
 
 ### Session recording and recovery
-- Record performance sessions from the Monitor dashboard or floating overlay.
+- Record performance sessions from the Monitor dashboard, floating overlay, or ongoing overlay notification, including while the overlay is locked.
 - Save sessions as CSV files with device information, hardware readings, and individual frame intervals when available.
 - Browse, import, export, and delete saved recordings.
 - Export individual CSV files or multiple sessions in a ZIP archive.
@@ -134,6 +134,7 @@ The scan is optional. ONYX can use its existing hardware discovery methods witho
 - Cache battery readings, thermal data, and static sensor metadata to reduce repeated I/O.
 - Minimize redundant UI updates and use buffered overlay recording writes.
 - Avoid unnecessary continuous monitoring while idle.
+- Update overlay lock flags and notification controls only when relevant state changes, without introducing additional sensor polling or continuous sampling loops.
 - Sample only the metrics required by the active custom layout, recording, or dashboard; decorative elements and image backgrounds do not trigger extra hardware polling.
 - Downsample imported background images to a maximum of 768 pixels on the longest side, compress them for storage, and cache decoded bitmaps and crop geometry. Image editing and selection dialogs do not introduce additional continuous sampling work.
 
@@ -189,6 +190,17 @@ ONYX supports two methods for privileged access.
 ### Using the floating overlay
 
 After granting privileged access, enable the floating overlay and allow Android's display-over-other-apps permission when prompted. To use the Quick Settings tile, edit your Quick Settings tiles and add **ONYX Overlay**.
+
+### Touch-through overlay and notification recording
+
+1. Enable the floating overlay and allow ONYX notifications when prompted.
+2. Open the notification shade and tap **Lock** on the ONYX notification.
+3. Tap **Start recording** in the same notification, then return to your game. The overlay remains visible, but touches pass through to the game.
+4. Tap **Stop recording** in the notification to save the session. Tap **Unlock** whenever you want to reposition the overlay or restore tap-to-record controls.
+
+Locking and recording are independent; changing the lock state does not stop an active recording. If notifications are disabled or unavailable, use **Settings → Floating Overlay → Lock overlay (touch-through)** to change the lock state, and use the Monitor dashboard for recording controls.
+
+> **Android compatibility:** Android 12 and later limit the opacity of non-touchable application overlay windows. ONYX applies the system's maximum permitted opacity while locked (normally 80%) and restores full window opacity when unlocked, without changing your saved background opacity. Notification appearance and action visibility depend on Android and the device's notification shade; expand the notification if necessary.
 
 On devices with aggressive background process management, consider setting ONYX's battery usage to **Unrestricted** for more reliable background monitoring.
 
