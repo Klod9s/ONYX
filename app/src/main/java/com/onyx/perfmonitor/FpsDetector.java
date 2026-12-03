@@ -661,29 +661,20 @@ public class FpsDetector {
 // Use the latest one-second window.
         long windowStart = latest - 500_000_000L;
 
-        List<Long> windowPresents = new ArrayList<>();
+        int windowIndex = 0;
+        int endIndex = presents.size() - 1;
+        while (windowIndex < endIndex && presents.get(windowIndex) < windowStart) windowIndex++;
+        // Low frame rate: fall back to the last two frames.
+        windowIndex = Math.min(windowIndex, endIndex - 1);
 
-        for (long timestamp : presents) {
-            if (timestamp >= windowStart) {
-                windowPresents.add(timestamp);
-            }
-        }
-
-        if (windowPresents.size() < 2) {
-            // Low frame rate: fall back to the last two frames instead of dropping the layer.
-            windowPresents.clear();
-            windowPresents.add(presents.get(presents.size() - 2));
-            windowPresents.add(presents.get(presents.size() - 1));
-        }
-
-        long first = windowPresents.get(0);
-        long last = windowPresents.get(windowPresents.size() - 1);
+        long first = presents.get(windowIndex);
+        long last = presents.get(endIndex);
 
         if (last <= first) {
             return NONE;
         }
 
-        int frameIntervals = windowPresents.size() - 1;
+        int frameIntervals = endIndex - windowIndex;
         CapturedIntervals captured = collectNewFrameIntervals(presents);
 
         double fps = frameIntervals * 1.0e9 / (last - first);
@@ -699,7 +690,8 @@ public class FpsDetector {
         int fastCount = 0;
         long fastFirst = 0;
 
-        for (long timestamp : windowPresents) {
+        for (int i = windowIndex; i <= endIndex; i++) {
+            long timestamp = presents.get(i);
             if (timestamp >= fastStart) {
                 if (fastCount == 0) fastFirst = timestamp;
                 fastCount++;
@@ -721,8 +713,8 @@ public class FpsDetector {
             // Same valid-interval/gap rules as the full calculator, without boxing or sorting.
             double total = 0;
             int count = 0;
-            for (int i = 1; i < windowPresents.size(); i++) {
-                double ms = (windowPresents.get(i) - windowPresents.get(i - 1)) / 1_000_000.0;
+            for (int i = windowIndex + 1; i <= endIndex; i++) {
+                double ms = (presents.get(i) - presents.get(i - 1)) / 1_000_000.0;
                 if (ms > 0 && ms <= FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
                     total += ms;
                     count++;
@@ -730,10 +722,10 @@ public class FpsDetector {
             }
             if (count > 0) averageFrameTime = total / count;
         } else if (pacingMode == 2) {
-            List<Double> frameTimes = new ArrayList<>(windowPresents.size() - 1);
-            List<Double> refreshPeriods = new ArrayList<>(windowPresents.size() - 1);
-            for (int i = 1; i < windowPresents.size(); i++) {
-                double intervalMs = (windowPresents.get(i) - windowPresents.get(i - 1))
+            List<Double> frameTimes = new ArrayList<>(frameIntervals);
+            List<Double> refreshPeriods = new ArrayList<>(frameIntervals);
+            for (int i = windowIndex + 1; i <= endIndex; i++) {
+                double intervalMs = (presents.get(i) - presents.get(i - 1))
                         / 1_000_000.0;
                 frameTimes.add(intervalMs);
                 refreshPeriods.add(refreshPeriodMs);

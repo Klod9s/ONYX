@@ -75,7 +75,7 @@ final class SessionCsvFormatter {
             row.append(',');
             double value = values != null && i < values.length ? values[i] : -1;
             if (value >= 0) {
-                row.append(String.format(Locale.US, "%.1f", value));
+                FastDecimal.append(row, value, 1);
             }
         }
     }
@@ -92,7 +92,7 @@ final class SessionCsvFormatter {
     }
 
     static void appendSample(StringBuilder csv, Sample sample) {
-        StringBuilder row = new StringBuilder();
+        StringBuilder row = csv;
 
         row.append(formatElapsed(sample.timeMs)).append(',')
                 .append(sample.timeMs).append(',')
@@ -114,22 +114,22 @@ final class SessionCsvFormatter {
 
         row.append(',');
         if (sample.gpuFreqMHz >= 0) {
-            row.append(String.format(Locale.US, "%.1f", sample.gpuFreqMHz));
+            FastDecimal.append(row, sample.gpuFreqMHz, 1);
         }
 
         row.append(',');
         if (sample.gpuLoadPercent >= 0) {
-            row.append(String.format(Locale.US, "%.1f", sample.gpuLoadPercent));
+            FastDecimal.append(row, sample.gpuLoadPercent, 1);
         }
 
         row.append(',');
         if (sample.averageFrameTimeMs >= 0) {
-            row.append(String.format(Locale.US, "%.2f", sample.averageFrameTimeMs));
+            FastDecimal.append(row, sample.averageFrameTimeMs, 2);
         }
 
         row.append(',');
         if (sample.frameTimeStdDevMs >= 0) {
-            row.append(String.format(Locale.US, "%.2f", sample.frameTimeStdDevMs));
+            FastDecimal.append(row, sample.frameTimeStdDevMs, 2);
         }
 
         row.append(',');
@@ -142,21 +142,21 @@ final class SessionCsvFormatter {
         row.append(',').append('"');
         for (int i = 0; i < sample.frameIntervalsMs.size(); i++) {
             if (i > 0) row.append(';');
-            row.append(String.format(Locale.US, "%.3f", sample.frameIntervalsMs.get(i)));
+            FastDecimal.append(row, sample.frameIntervalsMs.get(i), 3);
         }
         row.append('"').append(',');
         if (sample.ramUsagePercent >= 0) {
-            row.append(String.format(Locale.US, "%.1f", sample.ramUsagePercent));
+            FastDecimal.append(row, sample.ramUsagePercent, 1);
         }
 
         row.append(',');
         if (sample.cpuTemperatureC >= 0) {
-            row.append(String.format(Locale.US, "%.1f", sample.cpuTemperatureC));
+            FastDecimal.append(row, sample.cpuTemperatureC, 1);
         }
 
         row.append(',');
         if (sample.gpuTemperatureC >= 0) {
-            row.append(String.format(Locale.US, "%.1f", sample.gpuTemperatureC));
+            FastDecimal.append(row, sample.gpuTemperatureC, 1);
         }
 
         row.append(',').append(sample.thermalStatus >= 0
@@ -165,7 +165,7 @@ final class SessionCsvFormatter {
                 ? Integer.toString(sample.coolingDeviceActive) : "");
         row.append(',');
         if (sample.frameRefreshPeriodMs > 0) {
-            row.append(String.format(Locale.US, "%.6f", sample.frameRefreshPeriodMs));
+            FastDecimal.append(row, sample.frameRefreshPeriodMs, 6);
         }
         row.append(',');
         if (sample.droppedFrameGaps > 0) {
@@ -174,7 +174,7 @@ final class SessionCsvFormatter {
 
         appendExtraCpuCells(row, sample.cpu, sample.cpuFreqMHz);
 
-        csv.append(row).append('\n');
+        row.append('\n');
     }
 
     static String buildSessionCsv(

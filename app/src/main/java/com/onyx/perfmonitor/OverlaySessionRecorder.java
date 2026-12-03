@@ -331,13 +331,13 @@ final class OverlaySessionRecorder {
         SessionCsvFormatter.appendCoreCells(row, s.cpu, 0, CpuTopology.LEGACY_CORES);
         SessionCsvFormatter.appendCoreCells(row, s.cpuFreqMHz, 0, CpuTopology.LEGACY_CORES);
         row.append(',');
-        if (s.gpuFreqMHz >= 0) row.append(String.format(Locale.US, "%.1f", s.gpuFreqMHz));
+        if (s.gpuFreqMHz >= 0) FastDecimal.append(row, s.gpuFreqMHz, 1);
         row.append(',');
-        if (s.gpuLoadPercent >= 0) row.append(String.format(Locale.US, "%.1f", s.gpuLoadPercent));
+        if (s.gpuLoadPercent >= 0) FastDecimal.append(row, s.gpuLoadPercent, 1);
         row.append(',');
-        if (s.averageFrameTimeMs >= 0) row.append(String.format(Locale.US, "%.2f", s.averageFrameTimeMs));
+        if (s.averageFrameTimeMs >= 0) FastDecimal.append(row, s.averageFrameTimeMs, 2);
         row.append(',');
-        if (s.frameTimeStdDevMs >= 0) row.append(String.format(Locale.US, "%.2f", s.frameTimeStdDevMs));
+        if (s.frameTimeStdDevMs >= 0) FastDecimal.append(row, s.frameTimeStdDevMs, 2);
         row.append(',');
         if (s.stutterCount >= 0) row.append(s.stutterCount);
         row.append(',');
@@ -345,19 +345,19 @@ final class OverlaySessionRecorder {
         row.append(',').append('"');
         for (int i = 0; i < s.frameIntervalsMs.size(); i++) {
             if (i > 0) row.append(';');
-            row.append(String.format(Locale.US, "%.3f", s.frameIntervalsMs.get(i)));
+            FastDecimal.append(row, s.frameIntervalsMs.get(i), 3);
         }
         row.append('"').append(',');
         if (s.ramUsagePercent >= 0) {
-            row.append(String.format(Locale.US, "%.1f", s.ramUsagePercent));
+            FastDecimal.append(row, s.ramUsagePercent, 1);
         }
         row.append(',');
         if (s.cpuTemperatureC >= 0) {
-            row.append(String.format(Locale.US, "%.1f", s.cpuTemperatureC));
+            FastDecimal.append(row, s.cpuTemperatureC, 1);
         }
         row.append(',');
         if (s.gpuTemperatureC >= 0) {
-            row.append(String.format(Locale.US, "%.1f", s.gpuTemperatureC));
+            FastDecimal.append(row, s.gpuTemperatureC, 1);
         }
         row.append(',').append(s.thermalStatus >= 0
                 ? Integer.toString(s.thermalStatus) : "");
@@ -365,7 +365,7 @@ final class OverlaySessionRecorder {
                 ? Integer.toString(s.coolingDeviceActive) : "");
         row.append(',');
         if (s.frameRefreshPeriodMs > 0) {
-            row.append(String.format(Locale.US, "%.6f", s.frameRefreshPeriodMs));
+            FastDecimal.append(row, s.frameRefreshPeriodMs, 6);
         }
         row.append(',');
         if (s.droppedFrameGaps > 0) {
