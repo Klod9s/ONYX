@@ -43,7 +43,7 @@ final class SettingsContentBuilder {
                 false);
 
         ActionButton batterySettingsButton =
-                new ActionButton(R.drawable.ic_battery_settings, "Open Battery Settings");
+                new ActionButton(activity, R.drawable.ic_battery_settings, "Open Battery Settings");
 
         batterySettingsButton.setOnClickListener(v -> {
             Intent intent = new Intent(
@@ -82,7 +82,7 @@ final class SettingsContentBuilder {
         checkResults.setVisibility(View.GONE);
 
         ActionButton checkButton =
-                new ActionButton(R.drawable.ic_shield_check, "Check This Device");
+                new ActionButton(activity, R.drawable.ic_shield_check, "Check This Device");
 
         checkButton.setOnClickListener(v -> {
             checkButton.setText("Checking…");
@@ -232,6 +232,15 @@ final class SettingsContentBuilder {
         resultsParams.topMargin = activity.dp(10);
         checkCard.addView(checkResults, resultsParams);
         addHardwarePathScan(checkCard);
+        LinearLayout.LayoutParams diagnosticsDivider = rowDividerParams();
+        diagnosticsDivider.topMargin = activity.dp(14);
+        diagnosticsDivider.bottomMargin = activity.dp(12);
+        checkCard.addView(rowDivider(), diagnosticsDivider);
+        addInfoSectionHeader(checkCard, "HARDWARE DIAGNOSTICS",
+                "Generate a read-only CPU/GPU compatibility report with raw sensor values, "
+                        + "frequency tables and parser results. Review the report before sharing it "
+                        + "with the developer. This does not change the active hardware profile.", false);
+        checkCard.addView(new HardwareDiagnosticsSettings(activity).build());
 
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
@@ -560,8 +569,12 @@ final class SettingsContentBuilder {
                 },
                 dataCollectionCard, analysisDisplayCard);
 
+        addGroup(content, "backup", "BACKUP & RESTORE", false,
+                () -> "Export or restore your ONYX configuration",
+                AppBackupSettings.build(activity));
+
         addGroup(content, "advanced", "ADVANCED", false,
-                () -> "Device check · Hardware Path Scan · Background activity",
+                () -> "Device check · Hardware diagnostics · Background activity",
                 checkCard, backgroundCard);
     }
 
@@ -695,12 +708,14 @@ final class SettingsContentBuilder {
     }
 
     // Outlined action button: faint accent fill, accent border, icon + label.
-    private final class ActionButton extends LinearLayout {
+    static final class ActionButton extends LinearLayout {
+        private final MainActivity activity;
         private final android.widget.ImageView icon;
         private final TextView label;
 
-        ActionButton(int iconRes, String text) {
+        ActionButton(MainActivity activity, int iconRes, String text) {
             super(activity);
+            this.activity = activity;
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER);
             setMinimumHeight(activity.dp(44));
@@ -810,7 +825,7 @@ final class SettingsContentBuilder {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
-        boolean isSubHeader = "HARDWARE PATH SCAN".equals(title);
+        boolean isSubHeader = "HARDWARE PATH SCAN".equals(title) || "HARDWARE DIAGNOSTICS".equals(title);
         boolean whiteTitle = isSubHeader
                 || "DATA COLLECTION".equals(title)
                 || "DEVICE CHECK".equals(title)
@@ -930,7 +945,7 @@ final class SettingsContentBuilder {
         scanStatus = scanNote("", Color.rgb(210, 220, 232));
         activity.add(card, scanStatus, 0, 10);
 
-        scanButton = new ActionButton(R.drawable.ic_shield_check, "Test & Prune Sensor Paths");
+        scanButton = new ActionButton(activity, R.drawable.ic_sensor_prune, "Test & Prune Sensor Paths");
         activity.add(card, scanButton, 0, 4);
         activity.add(card, scanNote(
                 "Scan hardware nodes and drop dead paths to reduce polling I/O and CPU overhead.",
@@ -956,7 +971,7 @@ final class SettingsContentBuilder {
         scanProgressText.setVisibility(View.GONE);
         activity.add(card, scanProgressText, 0, 10);
 
-        ActionButton resetButton = new ActionButton(R.drawable.ic_delete_outline_x, "Reset Default Paths");
+        ActionButton resetButton = new ActionButton(activity, R.drawable.ic_sensor_reset, "Reset Default Paths");
         activity.add(card, resetButton, 0, 4);
         activity.add(card, scanNote(
                 "Go back to the built-in sensor paths. Session files and settings are not changed.",

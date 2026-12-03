@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
     android.graphics.drawable.GradientDrawable customColorButtonBg;
     TextView customColorCheck;
     final ArrayList<Runnable> aboutRefreshers = new ArrayList<>();
+    AboutUpdateCard aboutUpdateCard;
 
     static final String URL_COFFEE = "https://buymeacoffee.com/klod9s";
     static final String URL_GITHUB = "https://github.com/Klod9s/ONYX";
@@ -519,6 +520,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildAboutContent() {
+        if (aboutUpdateCard != null) aboutUpdateCard.destroy();
         new AboutContentBuilder(this).build(aboutPage);
     }
 
@@ -664,6 +666,7 @@ public class MainActivity extends Activity {
         if (tab == 1 && sessionsAdapter != null) {
             loadHistory(true);
         }
+        if (tab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
     }
 
     LinearLayout tabHeader(int iconRes, String titleText) {
@@ -766,6 +769,7 @@ public class MainActivity extends Activity {
         syncSamplingOwner();
         loadHistory();
         if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
+        if (selectedTab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
     }
 
     @Override
@@ -1376,6 +1380,10 @@ public class MainActivity extends Activity {
                 : new java.util.ArrayList<>();
     }
 
+    java.util.Set<String> backupPendingDeletes() {
+        return new java.util.HashSet<>(sessionDeleteController.getPendingDeletes());
+    }
+
     void finalizePendingDeletes() {
         sessionDeleteController.finalizePendingDeletes();
     }
@@ -1396,6 +1404,46 @@ public class MainActivity extends Activity {
                         .setPositiveButton("DELETE ALL",
                                 (dialog, which) -> queueDelete(names, true)),
                 true);
+    }
+
+    private static final int REQUEST_OVERLAY_LAYOUT_IMPORT = 48;
+    private static final int REQUEST_OVERLAY_LAYOUT_EXPORT = 49;
+    private java.util.function.Consumer<Uri> overlayLayoutResult;
+
+    void pickOverlayLayout(boolean exporting, String filename, java.util.function.Consumer<Uri> callback) {
+        pickOverlayLayout(exporting, filename, exporting ? "application/octet-stream" : "*/*", callback);
+    }
+
+    void pickOverlayLayout(boolean exporting, String filename, String mimeType, java.util.function.Consumer<Uri> callback) {
+        if (overlayLayoutResult != null) return;
+        overlayLayoutResult = callback;
+        Intent intent = new Intent(exporting ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimeType);
+        if (exporting) intent.putExtra(Intent.EXTRA_TITLE, filename);
+        try {
+            startActivityForResult(intent, exporting ? REQUEST_OVERLAY_LAYOUT_EXPORT : REQUEST_OVERLAY_LAYOUT_IMPORT);
+        } catch (android.content.ActivityNotFoundException ex) {
+            overlayLayoutResult = null;
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static final int REQUEST_OVERLAY_FONT = 47;
+    private java.util.function.Consumer<String> overlayFontResult;
+
+    void pickOverlayFont(java.util.function.Consumer<String> callback) {
+        if (overlayFontResult != null) return;
+        overlayFontResult = callback;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_OVERLAY_FONT);
+        } catch (android.content.ActivityNotFoundException ex) {
+            overlayFontResult = null;
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private static final int REQUEST_OVERLAY_ICON = 46;
@@ -1428,6 +1476,31 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQUEST_OVERLAY_LAYOUT_IMPORT || request == REQUEST_OVERLAY_LAYOUT_EXPORT) {
+            java.util.function.Consumer<Uri> callback = overlayLayoutResult;
+            overlayLayoutResult = null;
+            if (callback != null && result == RESULT_OK && data != null && data.getData() != null)
+                callback.accept(data.getData());
+            return;
+        }
+        if (request == REQUEST_OVERLAY_FONT) {
+            java.util.function.Consumer<String> callback = overlayFontResult;
+            overlayFontResult = null;
+            if (callback != null && result == RESULT_OK && data != null && data.getData() != null) {
+                Uri uri = data.getData();
+                fileWorker.execute(() -> {
+                    String id = null;
+                    try { id = OverlayFonts.importFont(this, uri); } catch (Exception ignored) {}
+                    final String imported = id;
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (imported != null) callback.accept(imported);
+                        else Toast.makeText(this, "Could not import TTF or OTF font (max 4 MB)", Toast.LENGTH_SHORT).show();
+                    });
+                });
+            }
+            return;
+        }
         if (request == REQUEST_OVERLAY_ICON) {
             java.util.function.Consumer<String> callback = overlayIconResult;
             boolean background = overlayBackgroundImport;
@@ -1535,6 +1608,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (aboutUpdateCard != null) aboutUpdateCard.destroy();
         overlayIconResult = null;
         shizukuController.unbindService();
         shizukuController.unregisterListeners();

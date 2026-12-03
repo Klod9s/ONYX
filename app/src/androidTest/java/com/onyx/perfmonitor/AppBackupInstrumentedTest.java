@@ -1,0 +1,101 @@
+package com.onyx.perfmonitor;
+
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.SharedPreferences;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+import static org.junit.Assert.*;
+
+@RunWith(AndroidJUnit4.class)
+public class AppBackupInstrumentedTest {
+    private static final class Isolated extends ContextWrapper implements AutoCloseable {
+        final String prefix = "backup_test_" + UUID.randomUUID() + "_";
+        final Set<String> prefs = new HashSet<>();
+        final File files, cache;
+        Isolated() throws IOException {
+            super(InstrumentationRegistry.getInstrumentation().getTargetContext());
+            files = File.createTempFile("backup-test-files", ".tmp", super.getCacheDir());
+            assertTrue(files.delete() && files.mkdir());
+            cache = new File(files, "cache");
+            assertTrue(cache.mkdir());
+        }
+        @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+            prefs.add(name); return super.getSharedPreferences(prefix + name, mode);
+        }
+        @Override public File getFilesDir() { return files; }
+        @Override public File getCacheDir() { return cache; }
+        @Override public void close() {
+            for (String name : prefs) super.getSharedPreferences(prefix + name, MODE_PRIVATE).edit().clear().commit();
+            remove(files);
+            OverlayProfileStore.clearCache();
+        }
+        private static void remove(File f) {
+            File[] children = f.listFiles();
+            if (children != null) for (File child : children) remove(child);
+            f.delete();
+        }
+    }
+
+    @Test public void restoresPreferencesProfilesAndLayoutsWithoutDeviceState() throws Exception {
+        try (Isolated source = new Isolated(); Isolated target = new Isolated()) {
+            SharedPreferences sp = source.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE);
+            int style = CustomOverlayLayout.FIRST_STYLE;
+            CustomOverlayLayout layout = new CustomOverlayLayout(0);
+            layout.name = "Shared layout"; layout.addElement(CustomOverlayLayout.BATTERY_LEVEL);
+            CustomOverlayStore.save(sp, style, layout);
+            sp.edit().putInt("overlay_style", style).putString(OverlayProfileStore.FONT, "serif")
+                    .putBoolean("overlay_engine_active", true).commit();
+            source.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit()
+                    .putInt("app_accent_color", 0xff123456).putBoolean("allow_animations", false)
+                    .putBoolean("show_thermal_throttling", false).putInt("chart_zoom_percent", 110).commit();
+            SessionDataPreferences.get(source).edit().putBoolean(SessionDataPreferences.BATTERY_LEVEL, false).commit();
+            Map<String,Object> config = OverlayProfileStore.global(source).copySettings();
+            config.put(OverlayProfileStore.FONT, "monospace");
+            OverlayProfileStore.save(source, "example.game", true, config);
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            AppBackup.export(source, bytes, new boolean[]{true,false,false,true,true,false}, Collections.emptyList());
+            target.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putBoolean("unrelated", true).commit();
+            try (AppBackup.Staged staged = AppBackup.read(target, new ByteArrayInputStream(bytes.toByteArray()))) {
+                assertTrue(staged.summary().contains("Appearance preferences"));
+                assertEquals(0, AppBackup.restore(target, staged));
+            }
+            SharedPreferences restored = target.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE);
+            assertEquals(style, restored.getInt("overlay_style", 0));
+            assertEquals("serif", restored.getString(OverlayProfileStore.FONT, ""));
+            assertFalse(restored.getBoolean("overlay_engine_active", false));
+            assertEquals("Shared layout", CustomOverlayStore.load(restored, style).name);
+            assertTrue(CustomOverlayStore.load(restored, style).elements[CustomOverlayLayout.BATTERY_LEVEL].enabled);
+            assertTrue(OverlayProfileStore.resolve(target, "example.game").hidden);
+            assertEquals("monospace", OverlayProfileStore.resolve(target, "example.game").getString(OverlayProfileStore.FONT, ""));
+            SharedPreferences app = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+            assertEquals(0xff123456, app.getInt("app_accent_color", 0));
+            assertFalse(app.getBoolean("allow_animations", true));
+            assertTrue(app.getBoolean("unrelated", false));
+            assertEquals(110, app.getInt("chart_zoom_percent", 0));
+            assertFalse(SessionDataPreferences.get(target).getBoolean(SessionDataPreferences.BATTERY_LEVEL, true));
+        }
+    }
+
+    @Test public void invalidBackupCannotChangePreferences() throws Exception {
+        try (Isolated target = new Isolated()) {
+            SharedPreferences app = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+            app.edit().putInt("app_accent_color", 123).commit();
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+                zip.putNextEntry(new ZipEntry("../overlay_settings.xml"));
+                zip.write(1); zip.closeEntry();
+            }
+            try {
+                AppBackup.read(target, new ByteArrayInputStream(bytes.toByteArray())).close();
+                fail("Unexpected entry accepted");
+            } catch (IOException expected) {}
+            assertEquals(123, app.getInt("app_accent_color", 0));
+        }
+    }
+}

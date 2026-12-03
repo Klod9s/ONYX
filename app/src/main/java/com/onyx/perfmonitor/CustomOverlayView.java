@@ -34,6 +34,9 @@ final class CustomOverlayView extends View {
     private final android.graphics.RectF imageRect = new android.graphics.RectF();
     private android.graphics.Bitmap backgroundBitmap;
     private String backgroundData;
+    private boolean builtInBackground, extendBackground;
+    private final Path backgroundExtension = new Path();
+    private final Paint backgroundExtensionPaint = new Paint();
     private final Paint backgroundImagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF backgroundImageRect = new android.graphics.RectF();
     private final Path backgroundImageClip = new Path();
@@ -52,7 +55,7 @@ final class CustomOverlayView extends View {
     private android.graphics.drawable.Drawable thermalBattery, thermalFlame;
     private int thermalBatteryColor, thermalFlameColor;
     private int thermalLevel;
-    private static final Typeface[] FONTS = {
+    private Typeface[] fonts = {
             Typeface.DEFAULT, Typeface.DEFAULT_BOLD,
             Typeface.create(Typeface.DEFAULT, Typeface.ITALIC),
             Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)};
@@ -169,7 +172,21 @@ final class CustomOverlayView extends View {
         float radius = Math.max(0f, layout.backgroundRadius() - 1f);
         backgroundImageClip.addRoundRect(1f, 1f, layout.width - 1f, layout.height - 1f,
                 radius, radius, Path.Direction.CW);
-        backgroundImagePaint.setAlpha(e.opacity);
+        int alpha = OverlayInteractionPolicy.compensateAlpha(e.opacity, windowOpacity);
+        backgroundImagePaint.setAlpha(alpha);
+        // Extend the bundled black backdrop into the letterbox area without stretching the logo.
+        // Do not paint under the bitmap: that would increase opacity when the overlay is translucent.
+        extendBackground = builtInBackground && e.imageFit == CustomOverlayLayout.IMAGE_FIT
+                && (backgroundImageRect.left > 0f || backgroundImageRect.top > 0f
+                || backgroundImageRect.right < layout.width || backgroundImageRect.bottom < layout.height);
+        backgroundExtension.reset();
+        if (extendBackground) {
+            backgroundExtension.setFillType(Path.FillType.EVEN_ODD);
+            backgroundExtension.addRect(0f, 0f, layout.width, layout.height, Path.Direction.CW);
+            backgroundExtension.addRect(backgroundImageRect, Path.Direction.CW);
+            backgroundExtensionPaint.setColor(Color.BLACK);
+            backgroundExtensionPaint.setAlpha(alpha);
+        }
         if (moveBackground) {
             outsideCrop.reset();
             outsideCrop.setFillType(Path.FillType.EVEN_ODD);
@@ -181,13 +198,29 @@ final class CustomOverlayView extends View {
         }
     }
 
+    private float windowOpacity = 1f;
+
+    void setWindowOpacity(float value) {
+        if (windowOpacity == value) return;
+        windowOpacity = value;
+        if (layout != null) updateBackgroundGeometry();
+        invalidate();
+    }
+
+    void setOverlayFont(Typeface font) {
+        fonts = new Typeface[]{Typeface.create(font, Typeface.NORMAL), Typeface.create(font, Typeface.BOLD),
+                Typeface.create(font, Typeface.ITALIC), Typeface.create(font, Typeface.BOLD_ITALIC)};
+        invalidate();
+    }
+
     void configure(CustomOverlayLayout model, int accentColor, int textColor, int backgroundColor) {
         layout = model; accent = accentColor; text = textColor; bg = backgroundColor;
         String image = model.hasBackgroundImage()
                 ? model.elements[CustomOverlayLayout.BACKGROUND].imageData : "";
         if (!java.util.Objects.equals(backgroundData, image)) {
             backgroundData = image;
-            backgroundBitmap = OverlayIconImporter.decodeBackground(image);
+            builtInBackground = OverlayIconImporter.isBuiltInBackground(getContext(), image);
+            backgroundBitmap = OverlayIconImporter.decodeBackground(getContext(), image);
         }
         updateBackgroundGeometry();
         for (int i = 0; i < imported.length; i++) {
@@ -206,6 +239,10 @@ final class CustomOverlayView extends View {
         invalidate();
     }
 
+    private static String readingAt(String[] values, int index) {
+        return values != null && index < values.length ? values[index] : "--";
+    }
+
     void setReadings(String[] values, List<Float> frames, boolean graphChanged) {
         boolean dirty = false;
         if (layout != null) {
@@ -216,6 +253,10 @@ final class CustomOverlayView extends View {
                     dirty = true;
                     break;
                 }
+            }
+            if (layout.elements[CustomOverlayLayout.BATTERY_LEVEL].enabled) {
+                int index = OverlayMetricsStore.BATTERY_LEVEL_INDEX;
+                dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
             }
             int count = frames == null ? 0 : frames.size();
             dirty |= layout.elements[CustomOverlayLayout.GRAPH].enabled
@@ -263,6 +304,7 @@ final class CustomOverlayView extends View {
         if (layout.hasBackgroundImage() && backgroundBitmap != null) {
             c.save();
             c.clipPath(backgroundImageClip);
+            if (extendBackground) c.drawPath(backgroundExtension, backgroundExtensionPaint);
             c.drawBitmap(backgroundBitmap, null, backgroundImageRect, backgroundImagePaint);
             c.restore();
         } else if (editor || layout.hasBackgroundImage()) {
@@ -345,11 +387,10 @@ final class CustomOverlayView extends View {
                 }
             } else {
                 String value = CustomOverlayLayout.isLabel(i) ? e.label
-                        : editor ? CustomOverlayLayout.PREVIEW[i]
-                        : readings != null && CustomOverlayLayout.READING_INDEX[i] < readings.length
-                        ? readings[CustomOverlayLayout.READING_INDEX[i]] : "--";
+                        : editor ? CustomOverlayLayout.previewValue(i)
+                        : readingAt(readings, CustomOverlayLayout.readingIndex(i));
                 if (value != null) {
-                    paint.setTypeface(FONTS[(e.bold ? 1 : 0) + (e.italic ? 2 : 0)]);
+                    paint.setTypeface(fonts[(e.bold ? 1 : 0) + (e.italic ? 2 : 0)]);
                     paint.setTextSize(e.size);
                     paint.setStyle(Paint.Style.FILL);
                     paint.setTextAlign(e.align == 1 ? Paint.Align.CENTER

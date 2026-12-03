@@ -17,6 +17,11 @@ import java.util.concurrent.ConcurrentHashMap;
 final class OverlayProfileStore {
     private static final String PREFS = "overlay_profiles";
     private static final String COUNT = "__count";
+    static final String FONT = "overlay_font";
+    static final String LOCKED = "overlay_locked";
+    static final String PORTRAIT_POSITION = "overlay_position_portrait";
+    static final String LANDSCAPE_POSITION = "overlay_position_landscape";
+    static final String RESET_POSITION = "reset_position";
     private static final java.util.regex.Pattern PACKAGE_PATTERN =
             java.util.regex.Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
     static final String[] BOOLEAN_KEYS = {
@@ -41,10 +46,13 @@ final class OverlayProfileStore {
 
     static final class Config {
         final boolean hidden;
+        final String profilePackage;
         private final SharedPreferences defaults;
         private final Map<String, Object> overrides;
 
-        Config(SharedPreferences defaults, Map<String, Object> overrides, boolean hidden) {
+        Config(SharedPreferences defaults, Map<String, Object> overrides, boolean hidden,
+               String profilePackage) {
+            this.profilePackage = profilePackage;
             this.defaults = defaults;
             this.overrides = overrides;
             this.hidden = hidden;
@@ -52,12 +60,21 @@ final class OverlayProfileStore {
 
         boolean getBoolean(String key, boolean fallback) {
             Object value = overrides == null ? null : overrides.get(key);
-            return value instanceof Boolean ? (Boolean) value : defaults.getBoolean(key, fallback);
+            if (value instanceof Boolean) return (Boolean) value;
+            // An existing profile without a remembered lock starts unlocked,
+            // independent of the global overlay's last lock state.
+            if (LOCKED.equals(key) && !profilePackage.isEmpty()) return false;
+            return defaults.getBoolean(key, fallback);
         }
 
         int getInt(String key, int fallback) {
             Object value = overrides == null ? null : overrides.get(key);
             return value instanceof Number ? ((Number) value).intValue() : defaults.getInt(key, fallback);
+        }
+
+        String getString(String key, String fallback) {
+            Object value = overrides == null ? null : overrides.get(key);
+            return value instanceof String ? (String) value : defaults.getString(key, fallback);
         }
 
         CustomOverlayLayout customLayout() {
@@ -70,6 +87,7 @@ final class OverlayProfileStore {
             for (int i = 0; i < INT_KEYS.length; i++) {
                 result.put(INT_KEYS[i], getInt(INT_KEYS[i], INT_DEFAULTS[i]));
             }
+            result.put(FONT, getString(FONT, OverlayFonts.DEFAULT));
             return result;
         }
     }
@@ -103,15 +121,21 @@ final class OverlayProfileStore {
         return pkg != null && PACKAGE_PATTERN.matcher(pkg).matches();
     }
 
+    private static boolean isProfileForeground(String pkg) {
+        return validPackage(pkg) && !"com.android.systemui".equals(pkg);
+    }
+
     static void publishForeground(String pkg) {
-        if (validPackage(pkg)) {
+        if (isProfileForeground(pkg)) {
             foreground = new Foreground(pkg, SystemClock.elapsedRealtime());
         } else {
-            // An unknown result is not confirmation of a new app.
+            // An unknown result or notification shade is not confirmation of a new app.
             Foreground previous = foreground;
             foreground = new Foreground(previous.pkg, 0);
         }
     }
+
+    static void clearCache() { CACHE.clear(); }
 
     static void clearForeground() {
         foreground = new Foreground("", 0);
@@ -128,16 +152,16 @@ final class OverlayProfileStore {
     }
 
     static Config resolveForeground(Context context, String confirmedPackage) {
-        if (validPackage(confirmedPackage)) return resolve(context, confirmedPackage);
-        // Fail closed only for a last confirmed hidden app. For custom visible
-        // profiles use global settings until foreground detection recovers.
-        Config previous = resolve(context, lastConfirmedPackage());
-        return previous.hidden ? previous : global(context);
+        // Keep one profile for appearance, visibility, sampling and interaction
+        // while the shade is open or detection is temporarily unavailable.
+        // A confirmed real app switch (including an unprofiled app) ends this.
+        String target = isProfileForeground(confirmedPackage) ? confirmedPackage : lastConfirmedPackage();
+        return resolve(context, target);
     }
 
     static Config global(Context context) {
         return new Config(context.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE),
-                null, false);
+                null, false, "");
     }
 
     static Config resolve(Context context, String pkg) {
@@ -155,7 +179,12 @@ final class OverlayProfileStore {
             for (String key : INT_KEYS) {
                 if (json.has(key)) values.put(key, json.getInt(key));
             }
-            Config result = new Config(global(context).defaults, values, json.optBoolean("hidden"));
+            if (json.has(FONT)) values.put(FONT, json.getString(FONT));
+            if (json.has(LOCKED)) values.put(LOCKED, json.getBoolean(LOCKED));
+            for (String key : new String[]{PORTRAIT_POSITION, LANDSCAPE_POSITION}) {
+                if (json.has(key)) values.put(key, json.getInt(key));
+            }
+            Config result = new Config(global(context).defaults, values, json.optBoolean("hidden"), pkg);
             CACHE.put(pkg, new Cached(raw, result));
             return result;
         } catch (Exception ignored) {
@@ -175,18 +204,57 @@ final class OverlayProfileStore {
     static synchronized void save(Context context, String pkg, boolean hidden,
                                   Map<String, Object> settings) {
         if (!validPackage(pkg)) throw new IllegalArgumentException("Invalid package");
-        JSONObject json = new JSONObject();
+        SharedPreferences p = prefs(context);
+        JSONObject json;
+        try {
+            json = new JSONObject(p.getString(pkg, "{}"));
+        } catch (org.json.JSONException ignored) {
+            json = new JSONObject();
+        }
         try {
             json.put("hidden", hidden);
             for (String key : BOOLEAN_KEYS) json.put(key, settings.get(key));
             for (String key : INT_KEYS) json.put(key, settings.get(key));
+            if (settings.get(FONT) instanceof String) json.put(FONT, settings.get(FONT));
+            if (settings.get(LOCKED) instanceof Boolean) json.put(LOCKED, settings.get(LOCKED));
+            else if (!json.has(LOCKED)) json.put(LOCKED, false);
+            if (Boolean.TRUE.equals(settings.get(RESET_POSITION))) {
+                json.remove(PORTRAIT_POSITION);
+                json.remove(LANDSCAPE_POSITION);
+            }
         } catch (org.json.JSONException e) {
             throw new IllegalArgumentException(e);
         }
-        SharedPreferences p = prefs(context);
         int count = p.getInt(COUNT, 0) + (p.contains(pkg) ? 0 : 1);
         p.edit().putString(pkg, json.toString()).putInt(COUNT, count).apply();
         CACHE.remove(pkg);
+    }
+
+    // Interaction changes merge into the latest profile rather than overwriting its settings.
+    // A removed profile is never recreated by a delayed drag or notification action.
+    static synchronized void saveInteraction(Context context, String pkg, String key, Object value) {
+        if (!LOCKED.equals(key) && !PORTRAIT_POSITION.equals(key) && !LANDSCAPE_POSITION.equals(key))
+            throw new IllegalArgumentException("Unknown interaction key");
+        if (pkg == null || pkg.isEmpty()) {
+            SharedPreferences.Editor edit = global(context).defaults.edit();
+            if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
+            else edit.putInt(key, (Integer) value);
+            edit.apply();
+            return;
+        }
+        SharedPreferences p = prefs(context);
+        String raw = p.getString(pkg, null);
+        if (raw == null) return;
+        try {
+            JSONObject json = new JSONObject(raw);
+            json.put(key, value);
+            p.edit().putString(pkg, json.toString()).apply();
+            CACHE.remove(pkg);
+        } catch (org.json.JSONException ignored) {}
+    }
+
+    static void resetGlobalPosition(Context context) {
+        global(context).defaults.edit().remove(PORTRAIT_POSITION).remove(LANDSCAPE_POSITION).apply();
     }
 
     /** Preserve all other per-app fields when a custom layout is deleted. */

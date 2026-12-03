@@ -1,0 +1,423 @@
+package com.onyx.perfmonitor;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.net.Uri;
+import org.json.JSONObject;
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+import java.nio.charset.StandardCharsets;
+
+/** Explicit portable settings only; never copies private preference files or device probe state. */
+final class AppBackup {
+    static final String[] LABELS = {"Appearance preferences", "Custom overlay layouts", "Imported fonts",
+            "Per-app overlay profiles", "Data collection and analysis preferences", "Recorded sessions"};
+    static final String[] KEYS = {"appearance", "layouts", "fonts", "profiles", "data", "sessions"};
+    private static final long MAX_TOTAL = 256L * 1024 * 1024;
+    private static final int MAX_MANIFEST = 5 * 1024 * 1024, MAX_ENTRIES = 1500;
+    private static final String[] APP_BOOL = {"allow_animations"};
+    private static final String[] DATA_BOOL = {"show_thermal_throttling", "analysis_thermal_visible"};
+    private static final String[] COLLECT = {
+        SessionDataPreferences.FPS, SessionDataPreferences.BATTERY, SessionDataPreferences.CPU,
+        SessionDataPreferences.GPU, SessionDataPreferences.RAM, SessionDataPreferences.FPS_VALUE,
+        SessionDataPreferences.FRAME_PACING, SessionDataPreferences.FRAME_AVERAGE,
+        SessionDataPreferences.FRAME_VARIATION, SessionDataPreferences.FRAME_STUTTERS,
+        SessionDataPreferences.FRAME_INTERVALS, SessionDataPreferences.BATTERY_LEVEL,
+        SessionDataPreferences.BATTERY_CURRENT, SessionDataPreferences.BATTERY_VOLTAGE,
+        SessionDataPreferences.BATTERY_POWER, SessionDataPreferences.BATTERY_DRAIN,
+        SessionDataPreferences.BATTERY_TEMP, SessionDataPreferences.CPU_USAGE, SessionDataPreferences.CPU_TEMP,
+        SessionDataPreferences.CPU_FREQUENCY, SessionDataPreferences.GPU_USAGE, SessionDataPreferences.GPU_TEMP,
+        SessionDataPreferences.GPU_FREQUENCY, SessionDataPreferences.RAM_USAGE};
+    private AppBackup() {}
+    static boolean[] dependencies(boolean[] requested) {
+        boolean[] b = requested.clone();
+        if (b[0] || b[3]) { b[1] = true; b[2] = true; }
+        return b;
+    }
+
+    private static SharedPreferences app(Context c) { return c.getSharedPreferences("app_settings", Context.MODE_PRIVATE); }
+    private static SharedPreferences overlay(Context c) { return c.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE); }
+    private static SharedPreferences meta(Context c) { return c.getSharedPreferences("session_meta", Context.MODE_PRIVATE); }
+    private static String slotKey(int style) { return "builder_layout_" + (style - CustomOverlayLayout.FIRST_STYLE); }
+
+    private static JSONObject appearance(Context c) throws Exception {
+        JSONObject j = new JSONObject(), ui = new JSONObject();
+        ui.put("app_accent_color", app(c).getInt("app_accent_color", 0xff45a8f5));
+        for (String key : APP_BOOL) ui.put(key, app(c).getBoolean(key, true));
+        j.put("app", ui);
+        j.put("overlay", profile(OverlayProfileStore.global(c)));
+        return j;
+    }
+
+    private static JSONObject profile(OverlayProfileStore.Config config) throws Exception {
+        JSONObject j = new JSONObject();
+        for (Map.Entry<String,Object> e : config.copySettings().entrySet()) j.put(e.getKey(), e.getValue());
+        j.put("hidden", config.hidden);
+        j.put(OverlayProfileStore.LOCKED, config.getBoolean(OverlayProfileStore.LOCKED, false));
+        for (String key : new String[]{OverlayProfileStore.PORTRAIT_POSITION, OverlayProfileStore.LANDSCAPE_POSITION}) {
+            int v = config.getInt(key, OverlayPosition.UNSET);
+            if (OverlayPosition.valid(v)) j.put(key, v);
+        }
+        return j;
+    }
+
+    private static JSONObject data(Context c) throws Exception {
+        JSONObject j = new JSONObject(), collection = new JSONObject(), analysis = new JSONObject();
+        SharedPreferences sp = SessionDataPreferences.get(c);
+        // Preserve absence of legacy overrides, which is meaningful to SessionDataPreferences.
+        for (String key : COLLECT) if (sp.contains(key)) collection.put(key, sp.getBoolean(key, true));
+        for (String key : DATA_BOOL) analysis.put(key, app(c).getBoolean(key, true));
+        analysis.put(AnalysisContentBuilder.PREF_CHART_ZOOM, AnalysisContentBuilder.savedChartZoom(c));
+        j.put("collection", collection); j.put("analysis", analysis);
+        return j;
+    }
+
+    static void export(Context c, OutputStream out, boolean[] requested, List<String> sessions) throws Exception {
+        boolean[] b = dependencies(requested);
+        JSONObject manifest = new JSONObject();
+        manifest.put("format", "onyx-backup"); manifest.put("version", 1);
+        Map<String,File> files = new LinkedHashMap<>();
+        if (b[0]) manifest.put(KEYS[0], appearance(c));
+        if (b[1]) {
+            JSONObject layouts = new JSONObject();
+            for (int style : CustomOverlayStore.savedStyles(overlay(c))) {
+                CustomOverlayLayout l = CustomOverlayStore.load(overlay(c), style);
+                layouts.put(String.valueOf(style), CustomOverlayStore.encode(l));
+            }
+            manifest.put(KEYS[1], layouts);
+        }
+        if (b[2]) {
+            JSONObject fonts = new JSONObject();
+            for (String id : OverlayFonts.imported(c)) {
+                File f = OverlayFonts.fontFile(c, id);
+                if (f == null || !f.isFile()) throw new IOException("Missing font");
+                fonts.put(id, OverlayFonts.label(c, id)); files.put("fonts/" + id, f);
+            }
+            manifest.put(KEYS[2], fonts);
+        }
+        if (b[3]) {
+            JSONObject profiles = new JSONObject();
+            for (String pkg : OverlayProfileStore.packages(c)) profiles.put(pkg, profile(OverlayProfileStore.resolve(c, pkg)));
+            manifest.put(KEYS[3], profiles);
+        }
+        if (b[4]) manifest.put(KEYS[4], data(c));
+        if (b[5]) {
+            JSONObject entries = new JSONObject();
+            for (String name : sessions) {
+                if (!SessionFileManager.isSafeSessionFilename(name)) continue;
+                File f = new File(c.getFilesDir(), name);
+                if (!f.isFile()) continue;
+                JSONObject details = new JSONObject();
+                details.put("modified", f.lastModified());
+                details.put("original", meta(c).getString(name + ".original", ""));
+                details.put("imported_at", meta(c).getLong(name + ".imported_at", 0));
+                entries.put(name, details); files.put("sessions/" + name, f);
+            }
+            manifest.put(KEYS[5], entries);
+        }
+        byte[] json = manifest.toString().getBytes(StandardCharsets.UTF_8);
+        if (json.length > MAX_MANIFEST || files.size() >= MAX_ENTRIES) throw new IOException("Backup too large");
+        long total = json.length;
+        for (Map.Entry<String,File> e : files.entrySet()) {
+            long size = e.getValue().length(), limit = limit(e.getKey());
+            if (size <= 0 || size > limit || size > MAX_TOTAL - total) throw new IOException("Backup exceeds size limit");
+            total += size;
+        }
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("manifest.json")); zip.write(json); zip.closeEntry();
+            long written = json.length;
+            for (Map.Entry<String,File> e : files.entrySet()) {
+                zip.putNextEntry(new ZipEntry(e.getKey()));
+                try (InputStream input = new FileInputStream(e.getValue())) {
+                    written += copy(input, zip, Math.min(limit(e.getKey()), MAX_TOTAL - written));
+                }
+                zip.closeEntry();
+            }
+        }
+    }
+
+    static final class Staged implements AutoCloseable {
+        JSONObject manifest;
+        final Map<String,File> files = new LinkedHashMap<>();
+        final Map<Integer,CustomOverlayLayout> layouts = new LinkedHashMap<>();
+        final File dir;
+        Staged(Context c) throws IOException {
+            dir = File.createTempFile("onyx-backup-", ".stage", c.getCacheDir());
+            if (!dir.delete() || !dir.mkdir()) throw new IOException("Cannot stage backup");
+        }
+        String summary() throws Exception {
+            StringBuilder s = new StringBuilder();
+            for (int i = 0; i < KEYS.length; i++) if (manifest.has(KEYS[i])) {
+                s.append(LABELS[i]);
+                if (i == 1 || i == 2 || i == 3 || i == 5) s.append(" (").append(manifest.getJSONObject(KEYS[i]).length()).append(")");
+                s.append('\n');
+            }
+            return s.toString().trim();
+        }
+        @Override public void close() {
+            File[] children = dir.listFiles();
+            if (children != null) for (File f : children) f.delete();
+            dir.delete();
+        }
+    }
+
+    static Staged read(Context c, InputStream input) throws Exception {
+        Staged stage = new Staged(c);
+        boolean ok = false;
+        try {
+            long total = 0;
+            Set<String> seen = new HashSet<>();
+            try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(input))) {
+                ZipEntry e;
+                while ((e = zip.getNextEntry()) != null) {
+                    String name = e.getName();
+                    if (e.isDirectory() || !seen.add(name) || seen.size() > MAX_ENTRIES)
+                        throw new IOException("Unexpected archive entry");
+                    long max = Math.min(limit(name), MAX_TOTAL - total);
+                    if (max <= 0) throw new IOException("Backup exceeds size limit");
+                    if ("manifest.json".equals(name)) {
+                        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                        total += copy(zip, bytes, max);
+                        stage.manifest = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+                    } else {
+                        File f = File.createTempFile("entry-", ".tmp", stage.dir);
+                        try (OutputStream out = new FileOutputStream(f)) { total += copy(zip, out, max); }
+                        stage.files.put(name, f);
+                    }
+                    zip.closeEntry();
+                }
+            }
+            validate(stage);
+            ok = true;
+            return stage;
+        } finally { if (!ok) stage.close(); }
+    }
+
+    private static long limit(String name) throws IOException {
+        if ("manifest.json".equals(name)) return MAX_MANIFEST;
+        if (name.startsWith("fonts/") && OverlayFonts.isCustom(name.substring(6))) return CustomOverlayArchive.MAX_FONT;
+        if (name.startsWith("sessions/") && SessionFileManager.isSafeSessionFilename(name.substring(9)))
+            return SessionFileManager.MAX_IMPORT_BYTES;
+        throw new IOException("Unknown backup entry");
+    }
+
+    private static long copy(InputStream in, OutputStream out, long max) throws IOException {
+        byte[] buffer = new byte[8192]; long total = 0; int n;
+        while ((n = in.read(buffer)) != -1) {
+            if (n > max - total) throw new IOException("Backup exceeds size limit");
+            out.write(buffer, 0, n); total += n;
+        }
+        return total;
+    }
+
+    private static void validate(Staged s) throws Exception {
+        JSONObject m = s.manifest;
+        if (m == null || !"onyx-backup".equals(m.getString("format")) || m.getInt("version") != 1)
+            throw new IOException("Unsupported backup");
+        boolean any = false;
+        for (String key : KEYS) if (m.has(key)) { m.getJSONObject(key); any = true; }
+        if (!any) throw new IOException("Empty backup");
+        if ((m.has("appearance") || m.has("profiles")) && (!m.has("layouts") || !m.has("fonts")))
+            throw new IOException("Missing layout/font dependencies");
+        JSONObject layouts = m.optJSONObject("layouts");
+        if (layouts != null) for (Iterator<String> it = layouts.keys(); it.hasNext();) {
+            String key = it.next(); int style = Integer.parseInt(key);
+            if (!CustomOverlayLayout.isCustom(style) || !key.equals(String.valueOf(style))) throw new IOException("Invalid slot");
+            s.layouts.put(style, CustomOverlayArchive.validateLayout(layouts.getJSONObject(key)));
+        }
+        JSONObject fonts = m.optJSONObject("fonts");
+        Set<String> expected = new HashSet<>();
+        if (fonts != null) for (Iterator<String> it = fonts.keys(); it.hasNext();) {
+            String id = it.next(); File file = s.files.get("fonts/" + id);
+            if (!OverlayFonts.isCustom(id) || file == null || fonts.getString(id).length() > 100) throw new IOException("Invalid font");
+            try (InputStream in = new FileInputStream(file)) {
+                byte[] h = new byte[4];
+                if (in.read(h) != 4 || !((h[0] == 0 && h[1] == 1 && h[2] == 0 && h[3] == 0)
+                        || (h[0] == 'O' && h[1] == 'T' && h[2] == 'T' && h[3] == 'O')) || file.length() < 12)
+                    throw new IOException("Invalid font");
+            }
+            Typeface.createFromFile(file); expected.add("fonts/" + id);
+        }
+        if (m.has("appearance")) {
+            JSONObject a = m.getJSONObject("appearance"), ui = a.getJSONObject("app");
+            ui.getInt("app_accent_color"); for (String key : APP_BOOL) ui.getBoolean(key);
+            validateProfile(a.getJSONObject("overlay"), fonts, s.layouts);
+        }
+        JSONObject profiles = m.optJSONObject("profiles");
+        if (profiles != null) for (Iterator<String> it = profiles.keys(); it.hasNext();) {
+            String pkg = it.next();
+            if (!OverlayProfileStore.validPackage(pkg) || pkg.length() > 255) throw new IOException("Invalid profile");
+            validateProfile(profiles.getJSONObject(pkg), fonts, s.layouts);
+        }
+        if (m.has("data")) {
+            JSONObject d = m.getJSONObject("data"), collection = d.getJSONObject("collection"), analysis = d.getJSONObject("analysis");
+            for (String key : COLLECT) if (collection.has(key)) collection.getBoolean(key);
+            for (String key : DATA_BOOL) analysis.getBoolean(key);
+            int zoom = analysis.getInt(AnalysisContentBuilder.PREF_CHART_ZOOM);
+            if (zoom < AnalysisContentBuilder.MIN_CHART_ZOOM || zoom > AnalysisContentBuilder.MAX_CHART_ZOOM)
+                throw new IOException("Invalid chart zoom");
+        }
+        JSONObject sessions = m.optJSONObject("sessions");
+        if (sessions != null) for (Iterator<String> it = sessions.keys(); it.hasNext();) {
+            String name = it.next(); File f = s.files.get("sessions/" + name);
+            if (!SessionFileManager.isSafeSessionFilename(name) || f == null || !SessionFileManager.isValidImportedSession(f))
+                throw new IOException("Invalid session");
+            JSONObject info = sessions.getJSONObject(name);
+            info.getLong("modified"); info.getLong("imported_at");
+            if (info.getString("original").length() > 512) throw new IOException("Invalid session metadata");
+            expected.add("sessions/" + name);
+        }
+        if (!s.files.keySet().equals(expected)) throw new IOException("Unexpected or missing backup assets");
+    }
+
+    private static void validateProfile(JSONObject j, JSONObject fonts, Map<Integer,CustomOverlayLayout> layouts) throws Exception {
+        for (String key : OverlayProfileStore.BOOLEAN_KEYS) j.getBoolean(key);
+        for (String key : OverlayProfileStore.INT_KEYS) j.getInt(key);
+        j.getBoolean("hidden"); j.getBoolean(OverlayProfileStore.LOCKED);
+        int style = j.getInt("overlay_style"), opacity = j.getInt("overlay_opacity"), scale = j.getInt("overlay_scale");
+        if (style < 0 || (style > 1 && !layouts.containsKey(style)) || opacity < 0 || opacity > 100
+                || scale < 70 || scale > 130) throw new IOException("Invalid overlay settings");
+        String font = j.getString(OverlayProfileStore.FONT);
+        if (!Arrays.asList(OverlayFonts.IDS).contains(font) && (fonts == null || !fonts.has(font)))
+            throw new IOException("Missing font");
+        for (String key : new String[]{OverlayProfileStore.PORTRAIT_POSITION, OverlayProfileStore.LANDSCAPE_POSITION})
+            if (j.has(key) && !OverlayPosition.valid(j.getInt(key))) throw new IOException("Invalid position");
+    }
+
+    private static void requireIdle(Context c) throws IOException {
+        if (overlay(c).getBoolean("overlay_enabled", false)
+                || c.getSharedPreferences("session_state", Context.MODE_PRIVATE).getBoolean("recording", false)
+                || OverlaySessionRecorder.isRecordingInProcess())
+            throw new IOException("Stop monitoring before restore");
+    }
+
+    static int restore(Context c, Staged s) throws Exception {
+        requireIdle(c);
+        JSONObject m = s.manifest;
+        Map<String,String> fontIds = new HashMap<>();
+        JSONObject fonts = m.optJSONObject("fonts");
+        if (fonts != null) for (Iterator<String> it = fonts.keys(); it.hasNext();) {
+            String id = it.next();
+            fontIds.put(id, OverlayFonts.importFont(c, Uri.fromFile(s.files.get("fonts/" + id)), fonts.getString(id)));
+        }
+        int restored = 0;
+        JSONObject sessions = m.optJSONObject("sessions");
+        if (sessions != null) for (Iterator<String> it = sessions.keys(); it.hasNext();) {
+            String name = it.next();
+            File source = s.files.get("sessions/" + name);
+            File destination = new File(c.getFilesDir(), name);
+            if (destination.exists() && sameFile(source, destination)) continue;
+            // Merge, never overwrite. If the original name collides, use a fresh safe imported filename.
+            if (destination.exists()) {
+                String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
+                int suffix = 0;
+                do {
+                    destination = new File(c.getFilesDir(), "session_imported_" + stamp
+                            + (suffix == 0 ? "" : "-" + suffix) + ".csv");
+                    if (++suffix > 999999) throw new IOException("No session filename");
+                } while (destination.exists());
+            }
+            if (!destination.createNewFile()) throw new IOException("Could not reserve session");
+            boolean done = false;
+            try {
+                try (InputStream in = new FileInputStream(source); OutputStream out = new FileOutputStream(destination)) {
+                    copy(in, out, SessionFileManager.MAX_IMPORT_BYTES);
+                }
+                JSONObject info = sessions.getJSONObject(name);
+                destination.setLastModified(info.getLong("modified"));
+                String original = info.getString("original");
+                long importedAt = info.getLong("imported_at");
+                if (!original.isEmpty() || !destination.getName().equals(name))
+                    meta(c).edit().putString(destination.getName() + ".original", original.isEmpty() ? name : original)
+                            .putLong(destination.getName() + ".imported_at", importedAt > 0 ? importedAt : System.currentTimeMillis()).apply();
+                done = true; restored++;
+            } finally { if (!done) destination.delete(); }
+        }
+        requireIdle(c);
+        SharedPreferences.Editor ae = app(c).edit(), oe = overlay(c).edit();
+        if (m.has("layouts")) {
+            for (int style = CustomOverlayLayout.FIRST_STYLE; style < CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT; style++) {
+                if (s.layouts.containsKey(style)) oe.putString(slotKey(style), CustomOverlayStore.encode(s.layouts.get(style)).toString());
+                else oe.remove(slotKey(style));
+            }
+            if (!m.has("appearance")) {
+                int selected = overlay(c).getInt("overlay_style", 0);
+                if (selected > 1 && !s.layouts.containsKey(selected)) oe.putInt("overlay_style", 0);
+            }
+        }
+        if (m.has("appearance")) {
+            JSONObject a = m.getJSONObject("appearance"), ui = a.getJSONObject("app");
+            ae.putInt("app_accent_color", ui.getInt("app_accent_color"));
+            for (String key : APP_BOOL) ae.putBoolean(key, ui.getBoolean(key));
+            JSONObject p = remap(a.getJSONObject("overlay"), fontIds);
+            for (String key : OverlayProfileStore.BOOLEAN_KEYS) oe.putBoolean(key, p.getBoolean(key));
+            for (String key : OverlayProfileStore.INT_KEYS) oe.putInt(key, p.getInt(key));
+            oe.putString(OverlayProfileStore.FONT, p.getString(OverlayProfileStore.FONT));
+            oe.putBoolean(OverlayProfileStore.LOCKED, p.getBoolean(OverlayProfileStore.LOCKED));
+            for (String key : new String[]{OverlayProfileStore.PORTRAIT_POSITION, OverlayProfileStore.LANDSCAPE_POSITION}) {
+                if (p.has(key)) oe.putInt(key, p.getInt(key)); else oe.remove(key);
+            }
+        }
+        if (m.has("data")) {
+            JSONObject d = m.getJSONObject("data"), collection = d.getJSONObject("collection"), analysis = d.getJSONObject("analysis");
+            SharedPreferences.Editor ce = SessionDataPreferences.get(c).edit();
+            for (String key : COLLECT) {
+                if (collection.has(key)) ce.putBoolean(key, collection.getBoolean(key)); else ce.remove(key);
+            }
+            if (!ce.commit()) throw new IOException("Could not save data preferences");
+            for (String key : DATA_BOOL) ae.putBoolean(key, analysis.getBoolean(key));
+            ae.putInt(AnalysisContentBuilder.PREF_CHART_ZOOM, analysis.getInt(AnalysisContentBuilder.PREF_CHART_ZOOM));
+        }
+        if (!oe.commit() || !ae.commit()) throw new IOException("Could not save preferences");
+        if (m.has("profiles")) {
+            JSONObject profiles = m.getJSONObject("profiles");
+            SharedPreferences.Editor pe = OverlayProfileStore.prefs(c).edit();
+            for (String pkg : OverlayProfileStore.packages(c)) pe.remove(pkg);
+            for (Iterator<String> it = profiles.keys(); it.hasNext();) {
+                String pkg = it.next(); pe.putString(pkg, remap(profiles.getJSONObject(pkg), fontIds).toString());
+            }
+            pe.putInt("__count", profiles.length());
+            if (!pe.commit()) throw new IOException("Could not save profiles");
+        } else if (m.has("layouts")) {
+            for (int style = CustomOverlayLayout.FIRST_STYLE; style < CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT; style++)
+                if (!s.layouts.containsKey(style)) OverlayProfileStore.replaceLayoutReferences(c, style);
+        }
+        OverlayProfileStore.clearCache();
+        OverlayProfileStore.clearForeground();
+        return restored;
+    }
+
+    private static JSONObject remap(JSONObject j, Map<String,String> ids) throws Exception {
+        JSONObject result = new JSONObject();
+        for (String key : OverlayProfileStore.BOOLEAN_KEYS) result.put(key, j.getBoolean(key));
+        for (String key : OverlayProfileStore.INT_KEYS) result.put(key, j.getInt(key));
+        result.put("hidden", j.getBoolean("hidden"));
+        result.put(OverlayProfileStore.LOCKED, j.getBoolean(OverlayProfileStore.LOCKED));
+        String font = j.getString(OverlayProfileStore.FONT);
+        result.put(OverlayProfileStore.FONT, ids.containsKey(font) ? ids.get(font) : font);
+        for (String key : new String[]{OverlayProfileStore.PORTRAIT_POSITION, OverlayProfileStore.LANDSCAPE_POSITION})
+            if (j.has(key)) result.put(key, j.getInt(key));
+        return result;
+    }
+
+    private static boolean sameFile(File a, File b) throws IOException {
+        if (a.length() != b.length()) return false;
+        try (InputStream x = new BufferedInputStream(new FileInputStream(a));
+             InputStream y = new BufferedInputStream(new FileInputStream(b))) {
+            byte[] aBuffer = new byte[8192], bBuffer = new byte[8192];
+            int n;
+            while ((n = x.read(aBuffer)) != -1) {
+                int offset = 0;
+                while (offset < n) {
+                    int count = y.read(bBuffer, offset, n - offset);
+                    if (count < 0) return false;
+                    offset += count;
+                }
+                for (int i = 0; i < n; i++) if (aBuffer[i] != bBuffer[i]) return false;
+            }
+            return y.read() == -1;
+        }
+    }
+}

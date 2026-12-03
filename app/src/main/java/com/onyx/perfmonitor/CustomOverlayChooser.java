@@ -49,6 +49,17 @@ final class CustomOverlayChooser {
             }
         });
         list.addView(header);
+        TextView importLayout = action("Import layout", activity.getAppAccentColor());
+        importLayout.setEnabled(available);
+        importLayout.setAlpha(available ? 1f : .45f);
+        importLayout.setOnClickListener(v -> importLayout());
+        LinearLayout.LayoutParams importLp = new LinearLayout.LayoutParams(-1, dp(36));
+        importLp.topMargin = dp(6);
+        list.addView(importLayout, importLp);
+        if (!available) {
+            TextView full = activity.text("Free a layout slot to import another layout.", 11, false, MUTED);
+            list.addView(full);
+        }
         if (layouts.isEmpty()) {
             TextView empty = activity.text("No custom layouts yet", 12, false, MUTED);
             empty.setPadding(0, dp(10), 0, dp(10));
@@ -129,15 +140,124 @@ final class CustomOverlayChooser {
         card.addView(line);
         CustomOverlayView preview = new CustomOverlayView(activity);
         preview.setBackground(surface(0xff0d121a, 0, 8));
+        preview.setOverlayFont(OverlayFonts.resolve(activity,
+                activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT)));
         preview.configure(model, model.accentColor, model.textColor, model.backgroundColor());
         preview.edit(false, false, -1, null);
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(-1, dp(65));
         previewLp.topMargin = dp(6);
         card.addView(preview, previewLp);
-        if (custom) preview.setOnClickListener(view -> open(style, null));
+        if (custom) {
+            preview.setOnClickListener(view -> open(style, null));
+            TextView export = action("Export layout", MUTED);
+            LinearLayout.LayoutParams exportLp = new LinearLayout.LayoutParams(-1, dp(34));
+            exportLp.topMargin = dp(6);
+            card.addView(export, exportLp);
+            export.setOnClickListener(v -> exportLayout(model));
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(6); lp.bottomMargin = dp(6);
         list.addView(card, lp);
+    }
+
+    private void exportLayout(CustomOverlayLayout model) {
+        String font = activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT);
+        if (!OverlayFonts.isCustom(font)) {
+            writeLayout(model, font, false);
+            return;
+        }
+        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+                .setTitle("Include custom font?")
+                .setMessage("Include the currently selected font only if its license allows redistribution. Otherwise export the layout without the font.")
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Without font", (d, w) -> writeLayout(model, OverlayFonts.DEFAULT, false))
+                .setPositiveButton("Include font", (d, w) -> writeLayout(model, font, true)), false);
+    }
+
+    private void writeLayout(CustomOverlayLayout model, String font, boolean includeFont) {
+        CustomOverlayLayout snapshot = model.copy();
+        String filename = model.name.replaceAll("[^a-zA-Z0-9._ -]", "_").trim();
+        if (filename.isEmpty()) filename = "overlay";
+        activity.pickOverlayLayout(true, filename + ".onyx", uri -> activity.executeFileTask(() -> {
+            String message;
+            try {
+                byte[] archive = CustomOverlayArchive.exportLayout(activity, snapshot, font, includeFont);
+                try (java.io.OutputStream output = activity.getContentResolver().openOutputStream(uri, "wt")) {
+                    if (output == null) throw new java.io.IOException("Cannot open output");
+                    output.write(archive);
+                }
+                message = "Layout exported";
+            } catch (Exception e) { message = "Could not export layout"; }
+            String result = message;
+            activity.runOnUiThread(() -> {
+                if (!activity.isFinishing() && !activity.isDestroyed())
+                    android.widget.Toast.makeText(activity, result, android.widget.Toast.LENGTH_SHORT).show();
+            });
+        }));
+    }
+
+    private void importLayout() {
+        activity.pickOverlayLayout(false, null, uri -> activity.executeFileTask(() -> {
+            CustomOverlayArchive.Imported imported = null;
+            try (java.io.InputStream input = activity.getContentResolver().openInputStream(uri)) {
+                if (input != null) imported = CustomOverlayArchive.read(activity, input);
+            } catch (Exception ignored) {}
+            CustomOverlayArchive.Imported result = imported;
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (result == null) {
+                    android.widget.Toast.makeText(activity, "Invalid or unsupported ONYX layout",
+                            android.widget.Toast.LENGTH_LONG).show();
+                } else previewImport(result);
+            });
+        }));
+    }
+
+    private void previewImport(CustomOverlayArchive.Imported imported) {
+        LinearLayout content = column();
+        content.setPadding(dp(16), dp(8), dp(16), dp(8));
+        CustomOverlayLayout model = imported.layout;
+        CustomOverlayView preview = new CustomOverlayView(activity);
+        preview.setBackground(surface(0xff0d121a, 0, 8));
+        preview.setOverlayFont(imported.previewFont);
+        preview.configure(model, model.accentColor, model.textColor, model.backgroundColor());
+        preview.edit(false, false, -1, null);
+        content.addView(preview, new LinearLayout.LayoutParams(-1, dp(140)));
+        TextView details = activity.text(model.width + " × " + model.height + " dp"
+                + "\nFont: " + imported.fontName
+                + "\nThe layout is saved to a free slot. Select the font separately in Overlay Font.",
+                12, false, MUTED);
+        details.setPadding(0, dp(8), 0, 0);
+        content.addView(details);
+        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+                .setTitle("Import " + model.name + "?").setView(content)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save layout", (d, w) -> saveImport(imported)), false);
+    }
+
+    private void saveImport(CustomOverlayArchive.Imported imported) {
+        if (CustomOverlayStore.firstFreeStyle(activity.getPrefs()) < 0) {
+            android.widget.Toast.makeText(activity, "No free layout slot", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        activity.executeFileTask(() -> {
+            boolean success;
+            try { CustomOverlayArchive.installFont(activity, imported); success = true; }
+            catch (Exception e) { success = false; }
+            boolean ready = success;
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                int free = ready ? CustomOverlayStore.saveNew(activity.getPrefs(), imported.layout) : -1;
+                if (!ready || free < 0) {
+                    android.widget.Toast.makeText(activity, ready ? "No free layout slot" : "Could not import font",
+                            android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (saved != null) saved.run();
+                if (dialog != null && dialog.isShowing()) { dialog.dismiss(); show(); }
+                android.widget.Toast.makeText(activity, "Layout imported", android.widget.Toast.LENGTH_SHORT).show();
+            });
+        });
     }
 
     private void confirmDelete(int style, String name) {

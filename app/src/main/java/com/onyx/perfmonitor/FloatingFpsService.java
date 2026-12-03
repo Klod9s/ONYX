@@ -53,7 +53,7 @@ public class FloatingFpsService extends Service {
     static final String ACTION_NOTIFICATION_START = "com.onyx.perfmonitor.NOTIFICATION_START";
     static final String ACTION_NOTIFICATION_STOP = "com.onyx.perfmonitor.NOTIFICATION_STOP";
     static final String ACTION_STOP_APP_RECORDING = "com.onyx.perfmonitor.STOP_APP_RECORDING";
-    static final String PREF_OVERLAY_LOCKED = "overlay_locked";
+    static final String PREF_OVERLAY_LOCKED = OverlayProfileStore.LOCKED;
     public static final String ACTION_RECORDING_STATE_CHANGED =
             "com.onyx.perfmonitor.RECORDING_STATE_CHANGED";
     public static final String SESSION_OWNER_APP = "app";
@@ -76,6 +76,20 @@ public class FloatingFpsService extends Service {
     private static final int STYLE_CLASSIC = 0;
     private static final int STYLE_STRIP = 1;
     private int currentStyle = -1;
+    private String currentFontId;
+    private Typeface overlayFont = Typeface.DEFAULT;
+
+    private String selectedOverlayFont() {
+        return effectiveOverlay.getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT);
+    }
+
+    private void updateOverlayFont() {
+        String id = selectedOverlayFont();
+        if (!id.equals(currentFontId)) {
+            currentFontId = id;
+            overlayFont = OverlayFonts.resolve(this, id);
+        }
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -261,6 +275,13 @@ public class FloatingFpsService extends Service {
 
     private boolean attached = false;
     private boolean overlayLocked;
+    private String interactionPackage = "";
+    private OverlayProfileStore.Config activeInteractionConfig;
+    private String interactionPositionKey = "";
+    private int restoredPosition = OverlayPosition.UNSET;
+    private boolean positionDirty = true;
+    private boolean dragActive;
+    private String dragPackage = "", dragPositionKey = "";
     private boolean foregroundNotificationStarted;
     private String notificationState;
     private final SharedPreferences.OnSharedPreferenceChangeListener notificationAccentListener =
@@ -328,10 +349,6 @@ public class FloatingFpsService extends Service {
     // Field (not a local) on purpose: SharedPreferences holds listeners weakly
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (prefs, key) -> {
-                if (prefs == overlayPrefs && PREF_OVERLAY_LOCKED.equals(key)) {
-                    applyOverlayLock();
-                    return;
-                }
                 if (prefs == sessionPrefs && ("recording".equals(key) || "owner".equals(key))) {
                     refreshNotification();
                 }
@@ -344,6 +361,7 @@ public class FloatingFpsService extends Service {
 
     private void refreshOverlay(String[] readings, boolean addToGraph) {
         effectiveOverlay = OverlayProfileStore.resolveForeground(this, OverlayProfileStore.currentPackage());
+        updateInteractionContext();
         String confirmed = OverlayProfileStore.lastConfirmedPackage();
         if (!confirmed.isEmpty() && !confirmed.equals(graphPackage)) {
             graphPackage = confirmed;
@@ -362,6 +380,7 @@ public class FloatingFpsService extends Service {
         if (custom != null) {
             refreshCustomOverlay(custom, readings,
                     updateGraphEnabled(custom.elements[CustomOverlayLayout.GRAPH].enabled, addToGraph));
+            restoreInteractionPosition();
             return;
         }
         String fps = readings[0];
@@ -413,11 +432,14 @@ public class FloatingFpsService extends Service {
                         | (showCpuFreq ? 64 : 0)
                         | (showGpuFreq ? 128 : 0);
 
-        if (scalePercent != currentScale) {
+        if (scalePercent != currentScale
+                || scaleScreenWidth != getResources().getDisplayMetrics().widthPixels
+                || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels) {
             applyScale(scalePercent);
         }
 
-        if (style != currentStyle
+        if (!selectedOverlayFont().equals(currentFontId)
+                || style != currentStyle
                 || layoutMode != currentLayoutMode
                 || layoutConfig != currentLayoutConfig
                 || effectiveOverlay.getInt("overlay_accent_color",
@@ -450,12 +472,7 @@ public class FloatingFpsService extends Service {
         }
 
         if (opacity != currentOpacity && overlayBackground != null) {
-            overlayBackground.setColor(Color.argb(
-                    (int) (255 * opacity / 100f),
-                    Color.red(overlayBackgroundColor),
-                    Color.green(overlayBackgroundColor),
-                    Color.blue(overlayBackgroundColor)));
-            currentOpacity = opacity;
+            updateLegacyBackgroundOpacity(opacity);
         }
 
         recording = sessionPrefs.getBoolean("recording", false);
@@ -536,6 +553,7 @@ public class FloatingFpsService extends Service {
         setTextIfChanged(gpuView, showGpu ? "GPU " + gpu : "GPU");
         setTextIfChanged(gpuFreqView, "@ " + gpuFreq);
         setTextIfChanged(ramView, "RAM " + ram);
+        restoreInteractionPosition();
 
         if (overlayRoot != null && overlayRoot.getVisibility() != View.VISIBLE) {
             overlayRoot.setVisibility(View.VISIBLE);
@@ -665,25 +683,111 @@ public class FloatingFpsService extends Service {
         overlayParams.alpha = OverlayInteractionPolicy.alpha(locked, maximumTouchThroughOpacity());
     }
 
-    private void applyOverlayLock() {
-        if (serviceDestroyed || overlayParams == null) return;
-        boolean wanted = overlayPrefs.getBoolean(PREF_OVERLAY_LOCKED, false);
-        if (wanted == overlayLocked) return;
+    private boolean applyOverlayLock(boolean wanted) {
+        if (serviceDestroyed || overlayParams == null) return false;
+        if (wanted == overlayLocked) return true;
         int previousFlags = overlayParams.flags;
         float previousAlpha = overlayParams.alpha;
         configureOverlayLock(wanted);
         try {
             if (attached && overlayRoot != null) windowManager.updateViewLayout(overlayRoot, overlayParams);
             overlayLocked = wanted;
+            currentOpacity = -1;
+            if (customOverlayView != null) {
+                customOverlayView.setWindowOpacity(overlayParams.alpha);
+                if (currentCustomLayout != null && !currentCustomLayout.hasBackgroundImage() && overlayBackground != null)
+                    overlayBackground.setColor(compensatedColor(overlayBackgroundColor));
+            }
+            if (customOverlayView == null && overlayBackground != null) {
+                updateLegacyBackgroundOpacity(effectiveOverlay.getInt("overlay_opacity", 85));
+            }
+            if (dragActive) positionDirty = true;
+            dragActive = false;
             moved = true; // Cancel any old in-progress drag/tap.
             refreshNotification();
+            return true;
         } catch (RuntimeException error) {
             overlayParams.flags = previousFlags;
             overlayParams.alpha = previousAlpha;
-            overlayPrefs.edit().putBoolean(PREF_OVERLAY_LOCKED, overlayLocked).apply();
             android.util.Log.w("FloatingFpsService", "Could not change overlay touch mode", error);
-            Toast.makeText(this, "Could not change overlay lock", Toast.LENGTH_SHORT).show();
+            return false;
         }
+    }
+
+    private String positionKey() {
+        return getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                ? OverlayProfileStore.LANDSCAPE_POSITION : OverlayProfileStore.PORTRAIT_POSITION;
+    }
+
+    private void updateInteractionContext() {
+        OverlayProfileStore.Config config = effectiveOverlay;
+        activeInteractionConfig = config;
+        String key = positionKey();
+        if (!interactionPackage.equals(config.profilePackage) || !interactionPositionKey.equals(key)) {
+            interactionPackage = config.profilePackage;
+            interactionPositionKey = key;
+            positionDirty = true;
+            dragActive = false;
+        }
+        applyOverlayLock(config.getBoolean(PREF_OVERLAY_LOCKED, false));
+    }
+
+    private int travelX() {
+        return Math.max(0, getResources().getDisplayMetrics().widthPixels
+                - Math.round(overlay.getMeasuredWidth() * overlay.getScaleX()));
+    }
+
+    private int travelY() {
+        return Math.max(0, getResources().getDisplayMetrics().heightPixels
+                - Math.round(overlay.getMeasuredHeight() * overlay.getScaleY()));
+    }
+
+    private void measureOverlayForPosition() {
+        overlay.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+    }
+
+    private void restoreInteractionPosition() {
+        restoreInteractionPosition(true);
+    }
+
+    // Called only when the normal Android layout pass changes the scaled size.
+    // The child is already measured, so this path does not measure again.
+    private final Runnable restoreAfterSizeChange = () -> {
+        if (!serviceDestroyed && attached && overlayRoot != null
+                && overlayRoot.getVisibility() == View.VISIBLE) {
+            restoreInteractionPosition(false);
+        }
+    };
+
+    private void restoreInteractionPosition(boolean measure) {
+        if (overlay == null || overlayParams == null || dragActive || activeInteractionConfig == null) return;
+        int saved = activeInteractionConfig.getInt(interactionPositionKey, OverlayPosition.UNSET);
+        if (!positionDirty && restoredPosition == saved) return;
+        if (measure) measureOverlayForPosition();
+        int nextX = OverlayPosition.valid(saved) ? OverlayPosition.x(saved, travelX()) : dp(12);
+        int nextY = OverlayPosition.valid(saved) ? OverlayPosition.y(saved, travelY()) : dp(140);
+        x = Math.min(nextX, travelX());
+        y = Math.min(nextY, travelY());
+        if (overlayParams.x != x || overlayParams.y != y) {
+            overlayParams.x = x;
+            overlayParams.y = y;
+            if (attached) windowManager.updateViewLayout(overlayRoot, overlayParams);
+        }
+        restoredPosition = saved;
+        positionDirty = false;
+    }
+
+    private void rememberDraggedPosition() {
+        if (!dragPackage.equals(interactionPackage) || !dragPositionKey.equals(positionKey())) return;
+        measureOverlayForPosition();
+        int saved = OverlayPosition.pack(x, y, travelX(), travelY());
+        OverlayProfileStore.saveInteraction(this, dragPackage, dragPositionKey, saved);
+        // Avoid reading an old cached snapshot if a layout callback is already queued.
+        activeInteractionConfig = OverlayProfileStore.resolve(this, interactionPackage);
+        restoredPosition = saved;
+        positionDirty = false;
     }
 
     private void createChannel() {
@@ -753,7 +857,7 @@ public class FloatingFpsService extends Service {
 
         view.setText(text);
         setOverlayTextSize(view, 10);
-        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setTypeface(overlayFont, Typeface.BOLD);
         overlayTextColor = effectiveOverlay.getInt(
                 "overlay_text_color",
                 Color.WHITE
@@ -770,6 +874,7 @@ public class FloatingFpsService extends Service {
             boolean showFps, boolean showTemperature, boolean showGraph,
             boolean showCpu, boolean showGpu, boolean showRam) {
 
+        updateOverlayFont();
         currentStyle = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         CustomOverlayLayout custom = effectiveOverlay.customLayout();
         if (custom != null) {
@@ -787,6 +892,7 @@ public class FloatingFpsService extends Service {
     }
 
     private void buildCustomLayout(CustomOverlayLayout layout) {
+        updateOverlayFont();
         currentCustomLayout = layout;
         currentStyle = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         currentLayoutConfig = -1;
@@ -801,11 +907,13 @@ public class FloatingFpsService extends Service {
         overlayBackgroundColor = layout.backgroundColor();
         currentOpacity = -1;
         customOverlayView = new CustomOverlayView(this);
+        customOverlayView.setOverlayFont(overlayFont);
+        customOverlayView.setWindowOpacity(overlayParams == null ? 1f : overlayParams.alpha);
         customOverlayView.configure(layout, overlayAccentColor, overlayTextColor, overlayBackgroundColor);
         overlay.addView(customOverlayView, new LinearLayout.LayoutParams(dp(layout.width), dp(layout.height)));
         // Image opacity is applied once by the shared canvas renderer. Do not
         // draw the saved solid color behind an image or its transparent margins.
-        overlayBackground = background(layout.hasBackgroundImage() ? Color.TRANSPARENT : overlayBackgroundColor);
+        overlayBackground = background(layout.hasBackgroundImage() ? Color.TRANSPARENT : compensatedColor(overlayBackgroundColor));
         overlayBackground.setCornerRadius(dp(layout.backgroundRadius()));
         overlay.setBackground(overlayBackground);
         // GradientDrawable must not impose internal padding.
@@ -815,7 +923,8 @@ public class FloatingFpsService extends Service {
     private void refreshCustomOverlay(CustomOverlayLayout layout, String[] readings, boolean addToGraph) {
         int style = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         int scale = effectiveOverlay.getInt("overlay_scale", 100);
-        boolean rebuild = customOverlayView == null || layout != currentCustomLayout || style != currentStyle;
+        boolean rebuild = customOverlayView == null || layout != currentCustomLayout || style != currentStyle
+                || !selectedOverlayFont().equals(currentFontId);
         if (rebuild) {
             buildCustomLayout(layout);
             applyScale(scale);
@@ -1053,7 +1162,7 @@ public class FloatingFpsService extends Service {
                 "overlay_background_color", Color.rgb(20, 25, 32));
 
         overlayBackground = background(Color.argb(
-                (int) (255 * opacity / 100f),
+                compensatedBackgroundAlpha(opacity),
                 Color.red(overlayBackgroundColor),
                 Color.green(overlayBackgroundColor),
                 Color.blue(overlayBackgroundColor)));
@@ -1458,12 +1567,29 @@ public class FloatingFpsService extends Service {
 
         overlayBackground = background(
                 Color.argb(
-                        (int) (255 * opacity / 100f),
+                        compensatedBackgroundAlpha(opacity),
                         Color.red(overlayBackgroundColor),
                         Color.green(overlayBackgroundColor),
                         Color.blue(overlayBackgroundColor)));
 
         overlay.setBackground(overlayBackground);
+    }
+
+    private int compensatedColor(int color) {
+        return (color & 0x00ffffff) | (OverlayInteractionPolicy.compensateAlpha(color >>> 24,
+                overlayParams == null ? 1f : overlayParams.alpha) << 24);
+    }
+
+    private int compensatedBackgroundAlpha(int opacity) {
+        return OverlayInteractionPolicy.compensateAlpha((int) (255 * opacity / 100f),
+                overlayParams == null ? 1f : overlayParams.alpha);
+    }
+
+    private void updateLegacyBackgroundOpacity(int opacity) {
+        overlayBackground.setColor(Color.argb(compensatedBackgroundAlpha(opacity),
+                Color.red(overlayBackgroundColor), Color.green(overlayBackgroundColor),
+                Color.blue(overlayBackgroundColor)));
+        currentOpacity = opacity;
     }
 
     private GradientDrawable background(int color) {
@@ -1612,8 +1738,19 @@ public class FloatingFpsService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
 
-        overlayLocked = overlayPrefs.getBoolean(PREF_OVERLAY_LOCKED, false);
+        activeInteractionConfig = effectiveOverlay;
+        interactionPackage = effectiveOverlay.profilePackage;
+        interactionPositionKey = positionKey();
+        overlayLocked = effectiveOverlay.getBoolean(PREF_OVERLAY_LOCKED, false);
         configureOverlayLock(overlayLocked);
+        if (customOverlayView != null) {
+            customOverlayView.setWindowOpacity(overlayParams.alpha);
+            if (currentCustomLayout != null && !currentCustomLayout.hasBackgroundImage())
+                overlayBackground.setColor(compensatedColor(overlayBackgroundColor));
+        } else if (overlayBackground != null) {
+            updateLegacyBackgroundOpacity(effectiveOverlay.getInt("overlay_opacity", 85));
+        }
+        positionDirty = true;
         overlayParams.gravity = Gravity.TOP | Gravity.START;
         overlayParams.x = dp(12);
         overlayParams.y = dp(140);
@@ -1625,6 +1762,9 @@ public class FloatingFpsService extends Service {
             if (overlayLocked) return false;
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN:
+                    dragActive = true;
+                    dragPackage = interactionPackage;
+                    dragPositionKey = positionKey();
                     downRawX = event.getRawX();
                     downRawY = event.getRawY();
                     downX = x;
@@ -1633,6 +1773,7 @@ public class FloatingFpsService extends Service {
                     return true;
 
                 case MotionEvent.ACTION_MOVE:
+                    if (!dragActive) return true;
                     int dx = (int) (event.getRawX() - downRawX);
                     int dy = (int) (event.getRawY() - downRawY);
 
@@ -1652,12 +1793,19 @@ public class FloatingFpsService extends Service {
                     return true;
 
                 case MotionEvent.ACTION_UP:
+                    if (!dragActive) return true;
+                    dragActive = false;
                     if (!moved) {
                         toggleRecording();
+                    } else {
+                        // Save only on release, never during motion.
+                        rememberDraggedPosition();
                     }
                     return true;
 
                 case MotionEvent.ACTION_CANCEL:
+                    dragActive = false;
+                    positionDirty = true;
                     return true;
             }
 
@@ -1667,12 +1815,21 @@ public class FloatingFpsService extends Service {
         try {
             overlayRoot = new ScaleFrame(this);
             overlayRoot.setClipChildren(false);
+            overlayRoot.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                                    oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) return;
+                if (right <= left || bottom <= top) return;
+                positionDirty = true;
+                handler.removeCallbacks(restoreAfterSizeChange);
+                handler.post(restoreAfterSizeChange);
+            });
             overlayRoot.addView(overlay, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
             overlay.setPivotX(0f);
             overlay.setPivotY(0f);
             applyScale(effectiveOverlay.getInt("overlay_scale", 100));
+            restoreInteractionPosition();
 
             overlayRoot.setVisibility(effectiveOverlay.hidden ? View.GONE : View.VISIBLE);
             windowManager.addView(overlayRoot, overlayParams);
@@ -1864,6 +2021,7 @@ public class FloatingFpsService extends Service {
     }
 
     private void applyScale(int percent) {
+        positionDirty = true;
         currentScale = percent;
         scaleScreenWidth = getResources().getDisplayMetrics().widthPixels;
         scaleScreenHeight = getResources().getDisplayMetrics().heightPixels;
@@ -1963,9 +2121,19 @@ public class FloatingFpsService extends Service {
             }
             if (!attached) return START_STICKY;
             if (ACTION_LOCK_OVERLAY.equals(action) || ACTION_UNLOCK_OVERLAY.equals(action)) {
-                overlayPrefs.edit().putBoolean(PREF_OVERLAY_LOCKED,
-                        ACTION_LOCK_OVERLAY.equals(action)).apply();
-                applyOverlayLock();
+                // A sample can publish a new foreground between overlay refreshes.
+                // Resolve the latest already-detected app before targeting the action.
+                OverlayProfileStore.Config latest = OverlayProfileStore.resolveForeground(
+                        this, OverlayProfileStore.currentPackage());
+                if (!latest.profilePackage.equals(interactionPackage)) {
+                    refreshOverlay(readOverlayValues(), false);
+                }
+                boolean wanted = ACTION_LOCK_OVERLAY.equals(action);
+                if (applyOverlayLock(wanted)) {
+                    OverlayProfileStore.saveInteraction(this, interactionPackage, PREF_OVERLAY_LOCKED, wanted);
+                } else {
+                    Toast.makeText(this, "Could not change overlay lock", Toast.LENGTH_SHORT).show();
+                }
             } else if (ACTION_NOTIFICATION_START.equals(action)) {
                 setBackgroundRecording(true);
             } else if (sessionPrefs.getBoolean("recording", false)) {

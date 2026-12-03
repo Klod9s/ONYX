@@ -21,4 +21,9 @@ public class OverlayInteractionPolicyTest {
         assertEquals(1f, OverlayInteractionPolicy.alpha(false, .8f), 0f);
         assertEquals(.8f, OverlayInteractionPolicy.alpha(true, Float.NaN), 0f);
     }
+    @org.junit.Test public void compensationPreservesOpacityWithinWindowLimit() {
+        org.junit.Assert.assertEquals(128, OverlayInteractionPolicy.compensateAlpha(102, .8f));
+        org.junit.Assert.assertEquals(255, OverlayInteractionPolicy.compensateAlpha(255, .8f));
+        org.junit.Assert.assertEquals(102, OverlayInteractionPolicy.compensateAlpha(102, 1f));
+    }
 }

@@ -25,22 +25,30 @@ final class OverlayStylePickerBuilder {
     }
 
     void build(LinearLayout card, int saved, IntConsumer onChange, boolean global) {
+        build(card, saved, onChange, global, false);
+    }
+
+    void build(LinearLayout card, int saved, IntConsumer onChange, boolean global, boolean compact) {
         final int[] selected = {saved == 1 || CustomOverlayLayout.isCustom(saved) ? saved : 0};
         LinearLayout row = new LinearLayout(activity);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = activity.text("Overlay Style", 13, false, Color.WHITE);
-        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(label, compact ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1f));
         TextView picker = activity.text("", 13, true, activity.getAppAccentColor());
-        picker.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        picker.setGravity(Gravity.CENTER_VERTICAL | (compact ? Gravity.START : Gravity.END));
         picker.setSingleLine(true);
         picker.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        picker.setMaxWidth(activity.dp(180));
+        if (!compact) picker.setMaxWidth(activity.dp(180));
         picker.setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8));
         picker.setMinHeight(activity.dp(40));
         picker.setCompoundDrawablePadding(activity.dp(6));
         picker.setFocusable(true);
-        row.addView(picker, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams pickerLp = new LinearLayout.LayoutParams(compact ? -1 : -2,
+                compact ? compactPickerHeight(activity, picker) : -2);
+        if (compact) pickerLp.topMargin = activity.dp(4);
+        row.addView(picker, pickerLp);
 
         Runnable refresh = () -> {
             int style = global ? activity.getPrefs().getInt("overlay_style", 0) : selected[0];
@@ -54,6 +62,7 @@ final class OverlayStylePickerBuilder {
             neutral.setCornerRadius(activity.dp(12));
             neutral.setStroke(activity.dp(1), 0xff374658);
             picker.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), neutral, null));
+            if (compact) picker.setPadding(activity.dp(10), 0, activity.dp(10), 0);
             picker.setTextColor(0xffd2dce8);
             boolean custom = CustomOverlayLayout.isCustom(selected[0]);
             if (global && activity.settingsContentBuilder != null) {
@@ -62,7 +71,7 @@ final class OverlayStylePickerBuilder {
                 // Initial global construction and the per-app editor use the same dimmed state.
                 for (int i = 0; i < card.getChildCount(); i++) {
                     View child = card.getChildAt(i);
-                    if (child instanceof android.widget.CheckBox) {
+                    if (child instanceof android.widget.CheckBox && child != activity.overlayLockBox) {
                         child.setEnabled(!custom);
                         child.setAlpha(custom ? 0.45f : 1f);
                     }
@@ -77,6 +86,9 @@ final class OverlayStylePickerBuilder {
         }));
         activity.add(card, row, 0, 8);
         if (global) {
+            OverlayFontPicker.add(activity, card,
+                    activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT),
+                    value -> activity.getPrefs().edit().putString(OverlayProfileStore.FONT, value).apply());
             activity.appAccentRefreshers.add(refresh);
             TextView editor = activity.text("Open Overlay Builder", 13, true, activity.getAppAccentColor());
             editor.setGravity(Gravity.CENTER);
@@ -91,6 +103,12 @@ final class OverlayStylePickerBuilder {
                     11, false, 0xff919eaf), 0, 6);
         }
         refresh.run();
+    }
+
+    // Both compact selectors use identical dimensions, including at larger font scales.
+    static int compactPickerHeight(MainActivity activity, TextView view) {
+        return Math.max(activity.dp(40),
+                (int) Math.ceil(view.getPaint().getFontSpacing()) + activity.dp(12));
     }
 
     private void showStyleMenu(TextView anchor, int selected, IntConsumer onChange) {
