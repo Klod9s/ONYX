@@ -13,16 +13,31 @@ import android.service.quicksettings.TileService;
 
 import androidx.annotation.RequiresApi;
 
+import java.lang.ref.WeakReference;
+
 @RequiresApi(Build.VERSION_CODES.N)
 public class OverlayTileService extends TileService {
 
     private static final String PREFS = "overlay_settings";
+    // Both services run in the same process. All accesses are on the main
+    // thread; do not retain a tile service after SystemUI stops listening.
+    private static WeakReference<OverlayTileService> listeningTile =
+            new WeakReference<>(null);
 
-    /** Notifies SystemUI to refresh the tile when overlay state changes elsewhere. */
+    /** Refresh an already-listening tile directly, or ask SystemUI to bind it. */
     static void requestSync(Context context) {
         if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        Context app = context.getApplicationContext();
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            new android.os.Handler(android.os.Looper.getMainLooper())
+                    .post(() -> requestSync(app));
+            return;
+        }
         try {
-            Context app = context.getApplicationContext();
+            // requestListeningState alone may not trigger another
+            // onStartListening while the tile is already listening.
+            OverlayTileService current = listeningTile.get();
+            if (current != null && current.updateTile(current.isOverlayActive())) return;
             requestListeningState(app, new ComponentName(app, OverlayTileService.class));
         } catch (Exception ignored) {
         }
@@ -37,12 +52,32 @@ public class OverlayTileService extends TileService {
     @Override
     public void onStartListening() {
         super.onStartListening();
+        listeningTile = new WeakReference<>(this);
         updateTile(isOverlayActive());
+    }
+
+    @Override
+    public void onStopListening() {
+        clearListeningTile();
+        super.onStopListening();
+    }
+
+    @Override
+    public void onDestroy() {
+        clearListeningTile();
+        super.onDestroy();
+    }
+
+    private void clearListeningTile() {
+        if (listeningTile.get() == this) listeningTile.clear();
     }
 
     @Override
     public void onClick() {
         super.onClick();
+        // Keep the clicked instance available for the asynchronous attachment
+        // callback even if the ROM did not repeat onStartListening.
+        listeningTile = new WeakReference<>(this);
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
@@ -102,14 +137,20 @@ public class OverlayTileService extends TileService {
         return FloatingFpsService.isOverlayAttached;
     }
 
-    private void updateTile(boolean active) {
-        Tile tile = getQsTile();
-        if (tile == null) return;
-        tile.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.setSubtitle(active ? "On" : "Off");
+    private boolean updateTile(boolean active) {
+        try {
+            Tile tile = getQsTile();
+            if (tile == null) return false;
+            tile.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                tile.setSubtitle(active ? "On" : "Off");
+            }
+            tile.updateTile();
+            return true;
+        } catch (RuntimeException ignored) {
+            // SystemUI may have disconnected since the previous callback.
+            return false;
         }
-        tile.updateTile();
     }
 
     @SuppressWarnings("deprecation")
