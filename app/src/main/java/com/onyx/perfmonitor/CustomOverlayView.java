@@ -34,6 +34,9 @@ final class CustomOverlayView extends View {
     private final android.graphics.RectF imageRect = new android.graphics.RectF();
     private android.graphics.Bitmap backgroundBitmap;
     private String backgroundData;
+    private boolean builtInBackground, extendBackground;
+    private final Path backgroundExtension = new Path();
+    private final Paint backgroundExtensionPaint = new Paint();
     private final Paint backgroundImagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF backgroundImageRect = new android.graphics.RectF();
     private final Path backgroundImageClip = new Path();
@@ -169,7 +172,21 @@ final class CustomOverlayView extends View {
         float radius = Math.max(0f, layout.backgroundRadius() - 1f);
         backgroundImageClip.addRoundRect(1f, 1f, layout.width - 1f, layout.height - 1f,
                 radius, radius, Path.Direction.CW);
-        backgroundImagePaint.setAlpha(OverlayInteractionPolicy.compensateAlpha(e.opacity, windowOpacity));
+        int alpha = OverlayInteractionPolicy.compensateAlpha(e.opacity, windowOpacity);
+        backgroundImagePaint.setAlpha(alpha);
+        // Extend the bundled black backdrop into the letterbox area without stretching the logo.
+        // Do not paint under the bitmap: that would increase opacity when the overlay is translucent.
+        extendBackground = builtInBackground && e.imageFit == CustomOverlayLayout.IMAGE_FIT
+                && (backgroundImageRect.left > 0f || backgroundImageRect.top > 0f
+                || backgroundImageRect.right < layout.width || backgroundImageRect.bottom < layout.height);
+        backgroundExtension.reset();
+        if (extendBackground) {
+            backgroundExtension.setFillType(Path.FillType.EVEN_ODD);
+            backgroundExtension.addRect(0f, 0f, layout.width, layout.height, Path.Direction.CW);
+            backgroundExtension.addRect(backgroundImageRect, Path.Direction.CW);
+            backgroundExtensionPaint.setColor(Color.BLACK);
+            backgroundExtensionPaint.setAlpha(alpha);
+        }
         if (moveBackground) {
             outsideCrop.reset();
             outsideCrop.setFillType(Path.FillType.EVEN_ODD);
@@ -202,6 +219,7 @@ final class CustomOverlayView extends View {
                 ? model.elements[CustomOverlayLayout.BACKGROUND].imageData : "";
         if (!java.util.Objects.equals(backgroundData, image)) {
             backgroundData = image;
+            builtInBackground = OverlayIconImporter.isBuiltInBackground(getContext(), image);
             backgroundBitmap = OverlayIconImporter.decodeBackground(getContext(), image);
         }
         updateBackgroundGeometry();
@@ -278,6 +296,7 @@ final class CustomOverlayView extends View {
         if (layout.hasBackgroundImage() && backgroundBitmap != null) {
             c.save();
             c.clipPath(backgroundImageClip);
+            if (extendBackground) c.drawPath(backgroundExtension, backgroundExtensionPaint);
             c.drawBitmap(backgroundBitmap, null, backgroundImageRect, backgroundImagePaint);
             c.restore();
         } else if (editor || layout.hasBackgroundImage()) {

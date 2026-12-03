@@ -19,7 +19,7 @@ final class OverlayIconImporter {
 
     /** Bundled art is trusted and is not subject to user-import downsampling. */
     static synchronized Bitmap decodeBackground(android.content.Context context, String data) {
-        if (BUILTIN_BACKGROUND.equals(data) || isLegacyBackground(context, data)) {
+        if (isBuiltInBackground(context, data)) {
             Bitmap cached = builtInBitmap.get();
             if (cached != null && !cached.isRecycled()) return cached;
             // The HD asset can be replaced independently, without touching saved layouts.
@@ -29,6 +29,10 @@ final class OverlayIconImporter {
             return bitmap;
         }
         return decodeBackground(data);
+    }
+
+    static synchronized boolean isBuiltInBackground(android.content.Context context, String data) {
+        return BUILTIN_BACKGROUND.equals(data) || isLegacyBackground(context, data);
     }
 
     private static boolean isLegacyBackground(android.content.Context context, String data) {
