@@ -73,7 +73,15 @@ final class SessionCompareStatsBuilder {
                 statsA.hitchesPerMinute, statsB.hitchesPerMinute, "%.2f", "", LOWER_BETTER);
         hasPacing |= addPercentRow(pacingCard, "Legacy stutters/s",
                 statsA.legacyStutters, statsB.legacyStutters, "%.1f", "", POLARITY_NEUTRAL);
-        if (hasPacing) page.addView(pacingCard, cardMargin());
+        if (hasPacing) {
+            if (statsA.hitchesPerMinute >= 0 || statsB.hitchesPerMinute >= 0) {
+                TextView note = makeText("Hitch rate uses captured frame time, excluding recording gaps.",
+                        10, false, MUTED);
+                note.setPadding(0, dp(6), 0, 0);
+                pacingCard.addView(note);
+            }
+            page.addView(pacingCard, cardMargin());
+        }
 
         // 3. CPU & GPU card
         LinearLayout computeCard = createSectionCard("CPU & GPU");
@@ -105,7 +113,15 @@ final class SessionCompareStatsBuilder {
                 statsA.batteryDrop, statsB.batteryDrop, "%.0f", "%", POLARITY_NEUTRAL);
         hasThermal |= addPercentRow(thermalCard, "Drain/hr",
                 statsA.batteryDrainPerHour, statsB.batteryDrainPerHour, "%.2f", "%", LOWER_BETTER);
-        if (hasThermal) page.addView(thermalCard, cardMargin());
+        if (hasThermal) {
+            if (statsA.batteryDrainPerHour >= 0 || statsB.batteryDrainPerHour >= 0) {
+                TextView note = makeText("Drain rate uses net battery drop between valid readings.",
+                        10, false, MUTED);
+                note.setPadding(0, dp(6), 0, 0);
+                thermalCard.addView(note);
+            }
+            page.addView(thermalCard, cardMargin());
+        }
 
         if (!hasPacing && !hasCompute && !hasThermal) {
             TextView empty = makeText("No comparable metrics recorded in these sessions.", 13, false, MUTED);

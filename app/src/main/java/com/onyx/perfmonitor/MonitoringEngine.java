@@ -336,25 +336,25 @@ final class MonitoringEngine {
                         }
                         long now = android.os.SystemClock.elapsedRealtime();
                         synchronized (MonitoringEngine.this) {
-                        if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
-                                && isFpsProbeCurrent(
-                                pkg, fpsPackage, loopMode, lastSamplingMode)) {
-                            if (r.valid()) {
-                                if (!r.frameIntervalsMs.isEmpty() || r.droppedGapCount > 0) {
-                                    synchronized (pendingFrames) {
-                                        pendingFrames.add(
-                                                r.frameIntervalsMs,
-                                                r.frameRefreshPeriodMs,
-                                                r.droppedGapCount);
+                            if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
+                                    && isFpsProbeCurrent(
+                                    pkg, fpsPackage, loopMode, lastSamplingMode)) {
+                                if (r.valid()) {
+                                    if (!r.frameIntervalsMs.isEmpty() || r.droppedGapCount > 0) {
+                                        synchronized (pendingFrames) {
+                                            pendingFrames.add(
+                                                    r.frameIntervalsMs,
+                                                    r.frameRefreshPeriodMs,
+                                                    r.droppedGapCount);
+                                        }
                                     }
+                                    latestFps = r;
+                                    latestFpsAtMs = now;
+                                } else if (now - latestFpsAtMs > 1500) {
+                                    latestFps = null;
+                                    latestFpsAtMs = 0;
                                 }
-                                latestFps = r;
-                                latestFpsAtMs = now;
-                            } else if (now - latestFpsAtMs > 1500) {
-                                latestFps = null;
-                                latestFpsAtMs = 0;
                             }
-                        }
                         }
                     }
                     consecutiveErrors = 0;
