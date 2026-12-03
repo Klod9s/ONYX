@@ -11,15 +11,11 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.function.IntConsumer;
@@ -38,8 +34,10 @@ final class CustomOverlayEditor {
     private TextView canvasW, canvasH, scaleValue;
     private android.widget.SeekBar scaleSlider;
     private Button elementPicker, remove;
-    private Spinner align;
-    private CheckBox bold, italic, accent, iconLabel;
+    private CheckBox bold, italic, iconLabel;
+    private View colorSwatch;
+    private TextView colorValue;
+    private boolean editorOpen;
     private LinearLayout elementControls, textControls, font;
     private static final int MUTED = 0xff919eaf;
 
@@ -96,8 +94,8 @@ final class CustomOverlayEditor {
 
         section(body, "ELEMENT ADJUSTMENTS", true);
         LinearLayout addRow = row();
-        Button addElement = action("+ Add Element");
-        Button addIcon = action("+ Add Icon");
+        Button addElement = subtleAction("+ Add element");
+        Button addIcon = subtleAction("+ Add icon");
         weighted(addRow, addElement); weighted(addRow, addIcon);
         add(shell, addRow);
         addElement.setOnClickListener(v -> chooseElement(false, true));
@@ -112,7 +110,7 @@ final class CustomOverlayEditor {
         elementPicker.setOnClickListener(v -> chooseElement(false, false));
         remove.setOnClickListener(v -> {
             if (!current().enabled) return;
-            current().enabled = false;
+            draft.removeElement(selected);
             selectFirstEnabled();
             syncControls();
         });
@@ -121,8 +119,8 @@ final class CustomOverlayEditor {
         elementControls = column();
         add(elementControls, text("POSITION", 11, MUTED));
         LinearLayout nudge = row();
-        arrow(nudge, "←", -1, 0); arrow(nudge, "↑", 0, -1);
-        arrow(nudge, "↓", 0, 1); arrow(nudge, "→", 1, 0);
+        arrow(nudge, "↑", 0, -1); arrow(nudge, "↓", 0, 1);
+        arrow(nudge, "←", -1, 0); arrow(nudge, "→", 1, 0);
         add(elementControls, nudge);
         LinearLayout scaleRow = row();
         scaleRow.addView(text("Element scale", 12, Color.WHITE),
@@ -149,11 +147,18 @@ final class CustomOverlayEditor {
             @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
         });
 
-        accent = check("Use overlay accent color", false);
-        add(elementControls, accent);
-        accent.setOnCheckedChangeListener((v, value) -> {
-            if (!updating) { current().accent = value; redraw(); }
-        });
+        LinearLayout colorRow = row();
+        colorRow.addView(text("Custom color", 12, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        colorSwatch = new View(activity);
+        colorRow.addView(colorSwatch, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        colorValue = text("", 12, MUTED);
+        colorValue.setPadding(dp(8), 0, 0, 0);
+        colorRow.addView(colorValue, new LinearLayout.LayoutParams(-2, -2));
+        colorRow.setMinimumHeight(dp(36));
+        colorRow.setOnClickListener(view -> chooseColor());
+        colorRow.setFocusable(true);
+        colorRow.setContentDescription("Change element color");
+        add(elementControls, colorRow);
 
         textControls = column();
         font = row();
@@ -166,12 +171,6 @@ final class CustomOverlayEditor {
         italic.setOnCheckedChangeListener((v, value) -> {
             if (!updating) { current().italic = value; redraw(); }
         });
-        add(textControls, text("Alignment", 12, MUTED));
-        align = spinner(new String[]{"Left", "Center", "Right"});
-        add(textControls, align);
-        align.setOnItemSelectedListener(selection(i -> {
-            if (!updating && current().align != i) { current().align = i; redraw(); }
-        }));
         iconLabel = check("Show metric icon instead of text", false);
         add(textControls, iconLabel);
         iconLabel.setOnCheckedChangeListener((button, value) -> {
@@ -201,6 +200,8 @@ final class CustomOverlayEditor {
         AlertDialog dialog = activity.darkDialogBuilder().setTitle("Overlay Builder")
                 .setView(shell).setNegativeButton("Cancel", null)
                 .setNeutralButton("Reset", null).setPositiveButton("Save", null).create();
+        editorOpen = true;
+        dialog.setOnDismissListener(d -> editorOpen = false);
         new DialogStyleManager(activity).show(dialog, false);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setLayout(-1, -1);
@@ -232,15 +233,6 @@ final class CustomOverlayEditor {
         });
     }
 
-    private AdapterView.OnItemSelectedListener selection(IntConsumer callback) {
-        return new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                callback.accept(position);
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
-        };
-    }
-
     private CustomOverlayLayout.Element current() { return draft.elements[selected]; }
 
     private void selectFirstEnabled() {
@@ -254,9 +246,13 @@ final class CustomOverlayEditor {
         java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         for (int i = 0; i < draft.elements.length; i++) {
-            if (adding && (CustomOverlayLayout.isIcon(i) != iconsOnly || draft.elements[i].enabled)) continue;
+            if (adding && (CustomOverlayLayout.isImportedIcon(i)
+                    || CustomOverlayLayout.isIcon(i) != iconsOnly || draft.elements[i].enabled)) continue;
             if (!adding && !draft.elements[i].enabled) continue;
             ids.add(i); names.add(CustomOverlayLayout.NAMES[i]);
+        }
+        if (adding && iconsOnly) {
+            ids.add(-1); names.add("Import image…");
         }
         if (ids.isEmpty()) {
             Toast.makeText(activity, adding ? "All available elements are already added" : "Add an element first",
@@ -266,9 +262,63 @@ final class CustomOverlayEditor {
         new DialogStyleManager(activity).show(activity.darkDialogBuilder()
                 .setTitle(adding ? (iconsOnly ? "Add icon" : "Add element") : "Select element")
                 .setItems(names.toArray(new String[0]), (d, which) -> {
-                    selected = ids.get(which);
+                    int id = ids.get(which);
+                    if (id == -1) { importImage(); return; }
+                    selected = id;
                     if (adding) draft.addElement(selected);
                     syncControls();
+                }).setNegativeButton("Cancel", null), false);
+    }
+
+    private void importImage() {
+        if (draft.freeImportSlot() < 0) {
+            Toast.makeText(activity, "Up to five imported icons per layout", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CustomOverlayLayout target = draft;
+        activity.pickOverlayIcon(data -> {
+            if (!editorOpen || draft != target) return;
+            int id = target.importIcon(data);
+            if (id < 0) return;
+            selected = id;
+            syncControls();
+        });
+    }
+
+    private int elementColor() {
+        return current().color(activity.getPrefs().getInt("overlay_accent_color", 0xff45a8f5),
+                activity.getPrefs().getInt("overlay_text_color", Color.WHITE));
+    }
+
+    private void refreshColor() {
+        boolean original = CustomOverlayLayout.isImportedIcon(selected) && current().customColor == null;
+        GradientDrawable swatch = new GradientDrawable();
+        swatch.setColor(original ? 0xff374658 : elementColor());
+        swatch.setCornerRadius(dp(4));
+        swatch.setStroke(dp(1), 0xff637083);
+        colorSwatch.setBackground(swatch);
+        colorValue.setText(original ? "Original  ›" : String.format(java.util.Locale.US,
+                "#%06X  ›", elementColor() & 0xffffff));
+    }
+
+    private void chooseColor() {
+        if (!current().enabled) return;
+        CustomOverlayLayout.Element target = current();
+        boolean imported = CustomOverlayLayout.isImportedIcon(selected);
+        String[] options = imported ? new String[]{"Custom color", "Original image colors"}
+                : new String[]{"Custom color", "Overlay text color", "Overlay accent color"};
+        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+                .setTitle("Element color").setItems(options, (d, which) -> {
+                    if (which == 0) {
+                        activity.showCustomColorPicker("Element color", elementColor(), color -> {
+                            target.customColor = color;
+                            syncControls();
+                        });
+                    } else {
+                        target.customColor = null;
+                        target.accent = !imported && which == 2;
+                        syncControls();
+                    }
                 }).setNegativeButton("Cancel", null), false);
     }
 
@@ -284,8 +334,8 @@ final class CustomOverlayEditor {
         scaleSlider.setMax(draft.maxScale(e));
         scaleSlider.setProgress(e.scalePercent);
         scaleValue.setText(e.scalePercent + "%");
-        bold.setChecked(e.bold); italic.setChecked(e.italic); accent.setChecked(e.accent);
-        if (align.getSelectedItemPosition() != e.align) align.setSelection(e.align);
+        bold.setChecked(e.bold); italic.setChecked(e.italic);
+        refreshColor();
         if (!e.label.contentEquals(label.getText())) label.setText(e.label);
         iconLabel.setChecked(e.icon);
         boolean isLabel = CustomOverlayLayout.isLabel(selected);
@@ -293,7 +343,8 @@ final class CustomOverlayEditor {
         iconLabel.setVisibility(isLabel ? View.VISIBLE : View.GONE);
         label.setVisibility(isLabel && !isIcon ? View.VISIBLE : View.GONE);
         font.setVisibility(isIcon ? View.GONE : View.VISIBLE);
-        textControls.setVisibility(selected == CustomOverlayLayout.GRAPH ? View.GONE : View.VISIBLE);
+        textControls.setVisibility(selected == CustomOverlayLayout.GRAPH
+                || CustomOverlayLayout.isImportedIcon(selected) ? View.GONE : View.VISIBLE);
         updating = false;
         redraw();
     }
@@ -314,7 +365,7 @@ final class CustomOverlayEditor {
     private void arrow(LinearLayout row, String caption, int dx, int dy) {
         android.widget.ImageButton b = arrowButton(dx < 0 ? 270f : dx > 0 ? 90f : dy > 0 ? 180f : 0f);
         b.setContentDescription(dx < 0 ? "Move left" : dx > 0 ? "Move right" : dy < 0 ? "Move up" : "Move down");
-        row.addView(b, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        row.addView(b, new LinearLayout.LayoutParams(0, dp(36), 1f));
         IntConsumer move = step -> {
             current().x += dx * step; current().y += dy * step;
             draft.constrain(current()); syncControls();
@@ -325,8 +376,10 @@ final class CustomOverlayEditor {
 
     private TextView stepper(LinearLayout parent, String title, IntConsumer change) {
         LinearLayout col = column();
-        add(col, text(title, 11, MUTED));
         LinearLayout controls = row();
+        TextView fieldLabel = text(title, 11, MUTED);
+        fieldLabel.setPadding(dp(6), 0, 0, 0);
+        controls.addView(fieldLabel, new LinearLayout.LayoutParams(-2, -2));
         android.widget.ImageButton down = arrowButton(180f), up = arrowButton(0f);
         down.setContentDescription("Decrease " + title);
         up.setContentDescription("Increase " + title);
@@ -334,16 +387,20 @@ final class CustomOverlayEditor {
         value.setGravity(Gravity.CENTER);
         controls.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout arrows = column();
-        arrows.addView(up, new LinearLayout.LayoutParams(dp(44), dp(28)));
-        arrows.addView(down, new LinearLayout.LayoutParams(dp(44), dp(28)));
+        arrows.addView(up, new LinearLayout.LayoutParams(dp(28), dp(17)));
+        arrows.addView(down, new LinearLayout.LayoutParams(dp(28), dp(17)));
         controls.addView(arrows, new LinearLayout.LayoutParams(-2, -2));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xff19212d);
         bg.setCornerRadius(dp(8));
         bg.setStroke(dp(1), 0xff374658);
         controls.setBackground(bg);
-        add(col, controls);
-        if (parent.getOrientation() == LinearLayout.HORIZONTAL) weighted(parent, col);
+        col.addView(controls, new LinearLayout.LayoutParams(-1, dp(36)));
+        if (parent.getOrientation() == LinearLayout.HORIZONTAL) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.setMargins(dp(2), 0, dp(2), 0);
+            parent.addView(col, lp);
+        }
         else add(parent, col);
         IntConsumer apply = delta -> {
             change.accept(delta);
@@ -414,8 +471,8 @@ final class CustomOverlayEditor {
             View line = new View(activity);
             line.setBackgroundColor(activity.getAppAccentColor());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
-            lp.topMargin = dp(12);
-            lp.bottomMargin = dp(12);
+            lp.topMargin = dp(8);
+            lp.bottomMargin = dp(8);
             parent.addView(line, lp);
         }
         TextView heading = text(title, 12, activity.getAppAccentColor());
@@ -433,24 +490,19 @@ final class CustomOverlayEditor {
         });
     }
 
-    private Spinner spinner(String[] items) {
-        Spinner spinner = new Spinner(activity);
-        ArrayAdapter<String> adapter = new ArrayAdapter<String>(activity, android.R.layout.simple_spinner_item, items) {
-            @Override public View getView(int position, View convertView, ViewGroup parent) {
-                TextView t = (TextView) super.getView(position, convertView, parent);
-                t.setTextColor(Color.WHITE);
-                t.setPadding(dp(8), dp(6), dp(8), dp(6));
-                return t;
-            }
-            @Override public View getDropDownView(int position, View convertView, ViewGroup parent) {
-                TextView t = (TextView) super.getDropDownView(position, convertView, parent);
-                t.setTextColor(Color.WHITE); t.setBackgroundColor(0xff19212d);
-                return t;
-            }
-        };
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        return spinner;
+    private Button subtleAction(String caption) {
+        Button button = action(caption);
+        button.setTextColor(MUTED);
+        button.setTextSize(12);
+        button.setMinHeight(dp(32));
+        button.setMinimumHeight(dp(32));
+        button.setPadding(dp(6), 0, dp(6), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xff141b25);
+        bg.setCornerRadius(dp(8));
+        bg.setStroke(dp(1), 0xff374658);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null));
+        return button;
     }
 
     private Button action(String caption) {

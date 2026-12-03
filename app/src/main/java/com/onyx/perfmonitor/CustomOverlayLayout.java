@@ -4,7 +4,8 @@ package com.onyx.perfmonitor;
 final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
-            CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, COUNT = 25;
+            CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, COUNT = 30;
+    static final int MAX_ICON_DATA = 65536;
     static final int MIN_SIDE = 24, MAX_SIDE = 600;
     static final int MIN_SCALE = 1, MAX_SCALE = 400;
     static final String[] NAMES = {"FPS value", "Temperature value", "Frame time (ms)", "CPU load",
@@ -12,7 +13,8 @@ final class CustomOverlayLayout {
             "FPS label", "Temperature label", "Frame-time label", "CPU label", "GPU label",
             "RAM label", "CPU frequency label", "GPU frequency label",
             "FPS icon", "Temperature icon", "Frame-time icon", "CPU icon", "GPU icon",
-            "RAM icon", "CPU frequency icon", "GPU frequency icon"};
+            "RAM icon", "CPU frequency icon", "GPU frequency icon",
+            "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
@@ -33,17 +35,46 @@ final class CustomOverlayLayout {
         float scaledWidth() { return width * scale(); }
         float scaledHeight() { return height * scale(); }
         String label = "";
+        Integer customColor;
+        String imageData = "";
+
+        int color(int accentColor, int textColor) {
+            return customColor != null ? customColor : accent ? accentColor : textColor;
+        }
         Element copy() {
             Element e = new Element();
             e.enabled = enabled; e.bold = bold; e.italic = italic; e.accent = accent; e.icon = icon;
             e.x = x; e.y = y; e.width = width; e.height = height; e.size = size;
             e.align = align; e.label = label; e.scalePercent = scalePercent;
+            e.customColor = customColor; e.imageData = imageData;
             return e;
         }
     }
 
     static boolean isLabel(int id) { return id >= LABEL_START && id < ICON_START; }
     static boolean isIcon(int id) { return id >= ICON_START && id < COUNT; }
+    static boolean isImportedIcon(int id) { return id >= IMPORT_START && id < COUNT; }
+
+    int freeImportSlot() {
+        for (int i = IMPORT_START; i < COUNT; i++) if (!elements[i].enabled) return i;
+        return -1;
+    }
+
+    int importIcon(String data) {
+        int id = freeImportSlot();
+        if (id < 0 || data == null || data.isEmpty() || data.length() > MAX_ICON_DATA) return -1;
+        Element element = new Element();
+        element.width = element.height = element.size = 16;
+        element.imageData = data;
+        elements[id] = element;
+        addElement(id);
+        return id;
+    }
+
+    void removeElement(int id) {
+        elements[id].enabled = false;
+        if (isImportedIcon(id)) elements[id].imageData = "";
+    }
 
     boolean usesIcon(int id) {
         return isIcon(id) || (isLabel(id) && elements[id].icon);

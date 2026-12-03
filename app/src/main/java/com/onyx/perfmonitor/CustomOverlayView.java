@@ -23,6 +23,13 @@ final class CustomOverlayView extends View {
     static final int GRAPH_CAPACITY = 60;
     private final android.graphics.drawable.Drawable[] icons = new android.graphics.drawable.Drawable[8];
     private final int[] iconColors = new int[8];
+    private final android.graphics.Bitmap[] imported = new android.graphics.Bitmap[
+            CustomOverlayLayout.COUNT - CustomOverlayLayout.IMPORT_START];
+    private final String[] importedData = new String[imported.length];
+    private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final android.graphics.RectF imageRect = new android.graphics.RectF();
+    private final android.graphics.ColorFilter[] imageTints = new android.graphics.ColorFilter[imported.length];
+    private final Integer[] tintColors = new Integer[imported.length];
     private int historySize = -1;
     private static final Typeface[] FONTS = {
             Typeface.DEFAULT, Typeface.DEFAULT_BOLD,
@@ -57,6 +64,19 @@ final class CustomOverlayView extends View {
 
     void configure(CustomOverlayLayout model, int accentColor, int textColor, int backgroundColor) {
         layout = model; accent = accentColor; text = textColor; bg = backgroundColor;
+        for (int i = 0; i < imported.length; i++) {
+            CustomOverlayLayout.Element e = model.elements[CustomOverlayLayout.IMPORT_START + i];
+            String data = e.enabled ? e.imageData : "";
+            if (!java.util.Objects.equals(importedData[i], data)) {
+                importedData[i] = data;
+                imported[i] = OverlayIconImporter.decode(data);
+            }
+            if (!java.util.Objects.equals(tintColors[i], e.customColor)) {
+                tintColors[i] = e.customColor;
+                imageTints[i] = e.customColor == null ? null :
+                        new android.graphics.PorterDuffColorFilter(e.customColor, android.graphics.PorterDuff.Mode.SRC_IN);
+            }
+        }
         invalidate();
     }
 
@@ -113,15 +133,28 @@ final class CustomOverlayView extends View {
             c.scale(e.scale(), e.scale());
             c.translate(-e.x, -e.y);
             c.clipRect(e.x, e.y, e.x + e.width, e.y + e.height);
-            paint.setColor(e.accent ? accent : text);
+            paint.setColor(e.color(accent, text));
             if (i == CustomOverlayLayout.GRAPH) {
                 drawGraph(c, e);
+            } else if (CustomOverlayLayout.isImportedIcon(i)) {
+                int index = i - CustomOverlayLayout.IMPORT_START;
+                android.graphics.Bitmap bitmap = imported[index];
+                if (bitmap != null) {
+                    float side = Math.min(e.width, e.height);
+                    float factor = Math.min(side / bitmap.getWidth(), side / bitmap.getHeight());
+                    float w = bitmap.getWidth() * factor, h = bitmap.getHeight() * factor;
+                    float left = e.x + (e.width - w) / 2f;
+                    float top = e.y + (e.height - h) / 2f;
+                    imageRect.set(left, top, left + w, top + h);
+                    imagePaint.setColorFilter(imageTints[index]);
+                    c.drawBitmap(bitmap, null, imageRect, imagePaint);
+                }
             } else if (layout.usesIcon(i)) {
                 int index = i - (CustomOverlayLayout.isIcon(i)
                         ? CustomOverlayLayout.ICON_START : CustomOverlayLayout.LABEL_START);
                 android.graphics.drawable.Drawable icon = icons[index];
                 if (icon != null) {
-                    int color = e.accent ? accent : text;
+                    int color = e.color(accent, text);
                     if (iconColors[index] != color) {
                         icon.setTint(color);
                         iconColors[index] = color;
@@ -169,7 +202,7 @@ final class CustomOverlayView extends View {
                 : Math.min(history.size(), GRAPH_CAPACITY);
         if (n < 2) return;
         int capacity = editor ? PREVIEW_GRAPH.length : GRAPH_CAPACITY;
-        int color = e.accent ? accent : text;
+        int color = e.color(accent, text);
         float bottom = e.y + e.height;
         float previousX = e.x;
         float previousY = bottom - Math.min(50f, Math.max(0f,

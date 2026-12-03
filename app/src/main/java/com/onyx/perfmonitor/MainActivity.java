@@ -1371,9 +1371,51 @@ public class MainActivity extends Activity {
                 true);
     }
 
+    private static final int REQUEST_OVERLAY_ICON = 46;
+    private java.util.function.Consumer<String> overlayIconResult;
+
+    void pickOverlayIcon(java.util.function.Consumer<String> callback) {
+        if (overlayIconResult != null) return;
+        overlayIconResult = callback;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        try {
+            startActivityForResult(intent, REQUEST_OVERLAY_ICON);
+        } catch (android.content.ActivityNotFoundException ex) {
+            overlayIconResult = null;
+            Toast.makeText(this, "No image picker available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQUEST_OVERLAY_ICON) {
+            java.util.function.Consumer<String> callback = overlayIconResult;
+            overlayIconResult = null;
+            if (callback != null && result == RESULT_OK && data != null && data.getData() != null) {
+                Uri uri = data.getData();
+                fileWorker.execute(() -> {
+                    String encoded;
+                    try {
+                        encoded = OverlayIconImporter.read(getContentResolver(), uri);
+                    } catch (Exception ex) {
+                        encoded = null;
+                    }
+                    final String image = encoded;
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (image == null) {
+                            Toast.makeText(this, "Could not import image", Toast.LENGTH_SHORT).show();
+                        } else {
+                            callback.accept(image);
+                        }
+                    });
+                });
+            }
+            return;
+        }
         if (request == 45 && result == RESULT_OK
                 && data != null && data.getData() != null) {
             writeAllSessionsZip(data.getData());
@@ -1452,6 +1494,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        overlayIconResult = null;
         shizukuController.unbindService();
         shizukuController.unregisterListeners();
 
