@@ -232,6 +232,15 @@ final class SettingsContentBuilder {
         resultsParams.topMargin = activity.dp(10);
         checkCard.addView(checkResults, resultsParams);
         addHardwarePathScan(checkCard);
+        LinearLayout.LayoutParams diagnosticsDivider = rowDividerParams();
+        diagnosticsDivider.topMargin = activity.dp(14);
+        diagnosticsDivider.bottomMargin = activity.dp(12);
+        checkCard.addView(rowDivider(), diagnosticsDivider);
+        addInfoSectionHeader(checkCard, "HARDWARE DIAGNOSTICS",
+                "Generate a read-only CPU/GPU compatibility report with raw sensor values, "
+                        + "frequency tables and parser results. Review the report before sharing it "
+                        + "with the developer. This does not change the active hardware profile.", false);
+        checkCard.addView(new HardwareDiagnosticsSettings(activity).build());
 
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
@@ -565,7 +574,7 @@ final class SettingsContentBuilder {
                 AppBackupSettings.build(activity));
 
         addGroup(content, "advanced", "ADVANCED", false,
-                () -> "Device check · Hardware Path Scan · Background activity",
+                () -> "Device check · Hardware diagnostics · Background activity",
                 checkCard, backgroundCard);
     }
 
@@ -816,7 +825,7 @@ final class SettingsContentBuilder {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
-        boolean isSubHeader = "HARDWARE PATH SCAN".equals(title);
+        boolean isSubHeader = "HARDWARE PATH SCAN".equals(title) || "HARDWARE DIAGNOSTICS".equals(title);
         boolean whiteTitle = isSubHeader
                 || "DATA COLLECTION".equals(title)
                 || "DEVICE CHECK".equals(title)

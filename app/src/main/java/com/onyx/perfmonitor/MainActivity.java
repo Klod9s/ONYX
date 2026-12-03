@@ -1411,11 +1411,15 @@ public class MainActivity extends Activity {
     private java.util.function.Consumer<Uri> overlayLayoutResult;
 
     void pickOverlayLayout(boolean exporting, String filename, java.util.function.Consumer<Uri> callback) {
+        pickOverlayLayout(exporting, filename, exporting ? "application/octet-stream" : "*/*", callback);
+    }
+
+    void pickOverlayLayout(boolean exporting, String filename, String mimeType, java.util.function.Consumer<Uri> callback) {
         if (overlayLayoutResult != null) return;
         overlayLayoutResult = callback;
         Intent intent = new Intent(exporting ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType(exporting ? "application/octet-stream" : "*/*");
+        intent.setType(mimeType);
         if (exporting) intent.putExtra(Intent.EXTRA_TITLE, filename);
         try {
             startActivityForResult(intent, exporting ? REQUEST_OVERLAY_LAYOUT_EXPORT : REQUEST_OVERLAY_LAYOUT_IMPORT);
