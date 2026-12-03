@@ -32,9 +32,9 @@ final class ProfiledMetricsReader {
         out.append("__BATTERY_BLOCK__\n");
         if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
                 || !spec.batteryCapacity.isEmpty()) {
-            out.append(firstMatching(files, spec.batteryCurrent, "-?[0-9]+")).append(' ')
-                    .append(firstMatching(files, spec.batteryVoltage, "[0-9]+")).append(' ')
-                    .append(firstMatching(files, spec.batteryCapacity, "[0-9]+")).append('\n');
+            out.append(firstMatching(files, spec.batteryCurrent, true)).append(' ')
+                    .append(firstMatching(files, spec.batteryVoltage, false)).append(' ')
+                    .append(firstMatching(files, spec.batteryCapacity, false)).append('\n');
         }
 
         out.append("__PROC_STAT__\n");
@@ -49,7 +49,7 @@ final class ProfiledMetricsReader {
             String value = "-1";
             for (String path : spec.cpuFreq.get(i)) {
                 String v = files.firstLine(path);
-                if (v.matches("[0-9]+") && !v.matches("0+")) {
+                if (positiveInteger(v)) {
                     value = v;
                     break;
                 }
@@ -93,10 +93,27 @@ final class ProfiledMetricsReader {
         return out.toString();
     }
 
-    private static String firstMatching(Files files, List<String> paths, String regex) {
+    static boolean integer(String value, boolean signed) {
+        if (value == null || value.isEmpty()) return false;
+        int start = signed && value.charAt(0) == '-' ? 1 : 0;
+        if (start == value.length()) return false;
+        for (int i = start; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
+    static boolean positiveInteger(String value) {
+        if (!integer(value, false)) return false;
+        for (int i = 0; i < value.length(); i++) if (value.charAt(i) != '0') return true;
+        return false;
+    }
+
+    private static String firstMatching(Files files, List<String> paths, boolean signed) {
         for (String path : paths) {
             String v = files.firstLine(path);
-            if (v.matches(regex)) return v;
+            if (integer(v, signed)) return v;
         }
         return "-";
     }
@@ -104,7 +121,7 @@ final class ProfiledMetricsReader {
     private static void appendTemps(StringBuilder out, String kind, List<String> paths, Files files) {
         for (String path : paths) {
             String v = files.firstLine(path);
-            if (v.matches("-?[0-9]+")) {
+            if (integer(v, true)) {
                 out.append(kind).append(' ').append(v).append(' ').append(path).append('\n');
             }
         }

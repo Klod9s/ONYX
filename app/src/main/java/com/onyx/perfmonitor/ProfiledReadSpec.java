@@ -51,6 +51,20 @@ final class ProfiledReadSpec {
     private ProfiledReadSpec() {
     }
 
+    /** One validated, read-only spec per service instance; no sensor values cached. */
+    static final class Cache {
+        private String key;
+        private Spec spec;
+
+        synchronized Spec get(String raw) {
+            if (spec == null || !java.util.Objects.equals(key, raw)) {
+                spec = parse(raw);
+                key = raw;
+            }
+            return spec;
+        }
+    }
+
     static String encode(HardwarePathProfile profile) {
         return encode(profile, MetricMask.ALL);
     }

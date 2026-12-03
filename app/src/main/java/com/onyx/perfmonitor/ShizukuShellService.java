@@ -83,10 +83,10 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private static volatile long lastCoolingScanMs = 0;
     private static final long EMPTY_SCAN_RETRY_MS = 30_000;
 
-    /** Reads exactly the nodes of a saved hardware path profile; never lists or searches. */
-    @Override
-    public String readMetricsProfiled(String spec) throws RemoteException {
-        return ProfiledMetricsReader.read(spec, new ProfiledMetricsReader.Files() {
+    private static final ThreadLocal<SensorTextReader> sensorReader =
+            ThreadLocal.withInitial(SensorTextReader::new);
+    private final ProfiledReadSpec.Cache profileSpecCache = new ProfiledReadSpec.Cache();
+    private static final ProfiledMetricsReader.Files PROFILE_FILES = new ProfiledMetricsReader.Files() {
             @Override
             public String firstLine(String path) {
                 return readFirstLine(path);
@@ -96,7 +96,12 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
             public String whole(String path) {
                 return readWhole(path);
             }
-        });
+        };
+
+    /** Reads exactly the nodes of a saved hardware path profile; never lists or searches. */
+    @Override
+    public String readMetricsProfiled(String spec) throws RemoteException {
+        return ProfiledMetricsReader.read(profileSpecCache.get(spec), PROFILE_FILES, CpuTopology.coreCount());
     }
 
     /**
@@ -145,21 +150,16 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     }
 
     private static String readFirstLine(String path) {
-        try (BufferedReader r = new BufferedReader(new FileReader(path))) {
-            String s = r.readLine();
-            return s == null ? "" : s.trim();
+        try (FileInputStream in = new FileInputStream(path)) {
+            return sensorReader.get().read(in, true);
         } catch (Exception e) {
             return "";
         }
     }
 
     private static String readWhole(String path) {
-        try (FileInputStream in = new FileInputStream(path);
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            return out.toString("UTF-8");
+        try (FileInputStream in = new FileInputStream(path)) {
+            return sensorReader.get().read(in, false);
         } catch (Exception e) {
             return "";
         }
@@ -167,7 +167,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     /** A cpufreq reading is usable when it is a positive whole number. */
     private static boolean usableFreq(String v) {
-        return v != null && v.matches("[0-9]+") && !v.matches("0+");
+        return ProfiledMetricsReader.positiveInteger(v);
     }
 
     /** Fallback for cores whose own cpufreq directory is missing: find the policy that covers them. */
