@@ -496,6 +496,8 @@ final class CustomOverlayEditor {
         button.setTextSize(12);
         button.setMinHeight(dp(32));
         button.setMinimumHeight(dp(32));
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
         button.setPadding(dp(6), 0, dp(6), 0);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xff141b25);

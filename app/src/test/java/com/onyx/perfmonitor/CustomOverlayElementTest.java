@@ -51,4 +51,35 @@ public class CustomOverlayElementTest {
         assertTrue(l.usesIcon(id));
         assertTrue(l.copy().usesIcon(id));
     }
+    @Test public void importedSlotsAreIndependentAndDoNotEnableSampling() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;
+        for (int i = CustomOverlayLayout.IMPORT_START; i < CustomOverlayLayout.COUNT; i++) {
+            assertEquals(i, l.importIcon("data" + i));
+            assertTrue(l.usesIcon(i));
+            assertEquals("data" + i, l.elements[i].imageData);
+        }
+        assertEquals(-1, l.importIcon("extra"));
+        assertEquals(0, l.maskBits());
+        int first = CustomOverlayLayout.IMPORT_START;
+        CustomOverlayLayout copy = l.copy();
+        copy.removeElement(first);
+        assertTrue(l.elements[first].enabled);
+        assertEquals("", copy.elements[first].imageData);
+        assertEquals(first, copy.importIcon("new"));
+        assertEquals(0, copy.maskBits());
+    }
+
+    @Test public void individualColorsOverrideLegacyDefaultsAndSurviveCopy() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        CustomOverlayLayout.Element e = l.elements[CustomOverlayLayout.FPS];
+        assertEquals(0xff45a8f5, e.color(0xff45a8f5, 0xffffffff));
+        e.customColor = 0xffff6600;
+        assertEquals(0xffff6600, e.color(0xff000000, 0xffffffff));
+        assertEquals(0xffff6600, l.copy().elements[CustomOverlayLayout.FPS].color(0, 0));
+        e.customColor = null;
+        e.accent = false;
+        assertEquals(0xffffffff, e.color(0xff45a8f5, 0xffffffff));
+    }
+
 }

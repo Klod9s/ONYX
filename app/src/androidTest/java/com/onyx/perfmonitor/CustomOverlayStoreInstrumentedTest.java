@@ -43,4 +43,43 @@ public class CustomOverlayStoreInstrumentedTest {
             p.edit().clear().commit();
         }
     }
+    @Test public void importedImagesAndColorsRoundTripWithLayout() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences p = c.getSharedPreferences("custom_overlay_import_test", Context.MODE_PRIVATE);
+        p.edit().clear().commit();
+        android.graphics.Bitmap image = android.graphics.Bitmap.createBitmap(
+                8, 4, android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            image.eraseColor(0x80ff0000);
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes));
+            String encoded = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP);
+            int style = CustomOverlayLayout.FIRST_STYLE;
+            CustomOverlayLayout draft = CustomOverlayStore.load(p, style).copy();
+            int id = draft.importIcon(encoded);
+            assertEquals(CustomOverlayLayout.IMPORT_START, id);
+            draft.elements[id].customColor = 0xff00ff00;
+            draft.elements[CustomOverlayLayout.FPS].customColor = 0xffff6600;
+            CustomOverlayStore.save(p, style, draft);
+            CustomOverlayLayout stored = CustomOverlayStore.load(p, style);
+            assertTrue(stored.elements[id].enabled);
+            assertEquals(encoded, stored.elements[id].imageData);
+            assertEquals(Integer.valueOf(0xff00ff00), stored.elements[id].customColor);
+            assertEquals(Integer.valueOf(0xffff6600), stored.elements[CustomOverlayLayout.FPS].customColor);
+            android.graphics.Bitmap decoded = OverlayIconImporter.decode(stored.elements[id].imageData);
+            assertNotNull(decoded);
+            try {
+                assertEquals(8, decoded.getWidth());
+                assertEquals(4, decoded.getHeight());
+                assertEquals(128, android.graphics.Color.alpha(decoded.getPixel(0, 0)));
+            } finally {
+                decoded.recycle();
+            }
+            assertNull(OverlayIconImporter.decode("invalid!"));
+        } finally {
+            image.recycle();
+            p.edit().clear().commit();
+        }
+    }
+
 }
