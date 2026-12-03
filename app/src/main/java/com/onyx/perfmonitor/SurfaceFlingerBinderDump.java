@@ -17,8 +17,12 @@ final class SurfaceFlingerBinderDump {
     private IBinder service;
     private final byte[] scratch = new byte[4096];
 
+    private static String error(String reason) {
+        return ExperimentalLatencyTransport.ERROR_PREFIX + reason;
+    }
+
     synchronized String latency(String layer) {
-        if (!safeLayer(layer)) return null;
+        if (!safeLayer(layer)) return error("unsupported layer name");
         long identity = Binder.clearCallingIdentity();
         ParcelFileDescriptor[] pipe = null;
         try {
@@ -28,7 +32,7 @@ final class SurfaceFlingerBinderDump {
                 service = (IBinder) Class.forName("android.os.ServiceManager")
                         .getMethod("checkService", String.class).invoke(null, "SurfaceFlinger");
             }
-            if (service == null) return null;
+            if (service == null) return error("SurfaceFlinger service unavailable");
             pipe = ParcelFileDescriptor.createPipe();
             long deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS;
             service.dumpAsync(pipe[1].getFileDescriptor(), new String[]{"--latency", layer});
@@ -42,17 +46,23 @@ final class SurfaceFlingerBinderDump {
             ByteArrayOutputStream output = new ByteArrayOutputStream(4096);
             while (true) {
                 long remaining = deadline - SystemClock.elapsedRealtime();
-                if (remaining <= 0 || Os.poll(fds, (int) remaining) <= 0) return null;
-                if ((poll.revents & (OsConstants.POLLIN | OsConstants.POLLHUP)) == 0) return null;
+                if (remaining <= 0 || Os.poll(fds, (int) remaining) <= 0)
+                    return error("direct dump pipe timeout");
+                if ((poll.revents & (OsConstants.POLLIN | OsConstants.POLLHUP)) == 0)
+                    return error("direct dump pipe poll error " + poll.revents);
                 int n = Os.read(poll.fd, scratch, 0, scratch.length);
                 if (n == 0) break;
-                if (n < 0 || output.size() + n > LIMIT) return null;
+                if (n < 0 || output.size() + n > LIMIT) return error("direct dump exceeds output limit");
                 output.write(scratch, 0, n);
             }
             return new String(output.toByteArray(), StandardCharsets.UTF_8);
         } catch (Exception | LinkageError failure) {
             service = null;
-            return null;
+            Throwable cause = failure instanceof java.lang.reflect.InvocationTargetException
+                    && failure.getCause() != null ? failure.getCause() : failure;
+            return error("direct dump " + cause.getClass().getSimpleName()
+                    + (cause instanceof android.system.ErrnoException
+                    ? " errno=" + ((android.system.ErrnoException) cause).errno : ""));
         } finally {
             if (pipe != null) for (ParcelFileDescriptor fd : pipe) {
                 if (fd != null) try { fd.close(); } catch (Exception ignored) {}

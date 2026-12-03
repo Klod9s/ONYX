@@ -300,7 +300,7 @@ final class MonitoringEngine {
         final long generation = ++fpsGeneration;
         fpsThread = new Thread(() -> {
             int consecutiveErrors = 0;
-            FpsDetector.Shell rootShellAdapter = rootFpsShell(fpsRootShell);
+            FpsDetector.Shell rootShellAdapter = rootFpsShell(fpsRootShell, generation);
             FpsDetector.Shell shizukuShellAdapter = null;
             IOnyxUserService adapterService = null;
             while (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) {
@@ -335,7 +335,7 @@ final class MonitoringEngine {
                             IOnyxUserService svc = shizukuService;
                             if (svc != adapterService) {
                                 adapterService = svc;
-                                shizukuShellAdapter = svc == null ? null : shizukuFpsShell(svc);
+                                shizukuShellAdapter = svc == null ? null : shizukuFpsShell(svc, generation);
                             }
                             loopShell = shizukuShellAdapter;
                         } else if ("ROOT".equals(loopMode)) {
@@ -462,6 +462,11 @@ final class MonitoringEngine {
             resetBaselines();
             // Publish the new mode before clearing so an in-flight old-mode
             // probe cannot repopulate the cache after invalidation.
+            if (experimentalBinderFpsEnabled()) {
+                android.util.Log.i("OnyxBinderFPS", "engine="
+                        + Integer.toHexString(System.identityHashCode(this))
+                        + " mode " + lastSamplingMode + " -> " + mode);
+            }
             lastSamplingMode = mode;
             cachedForegroundPackage = "";
             lastForegroundCheckMs = 0;
@@ -2051,9 +2056,18 @@ final class MonitoringEngine {
                 .getBoolean(ExperimentalLatencyTransport.PREF, false);
     }
 
-    private FpsDetector.Shell rootFpsShell(final RootShell sh) {
+    private void logBinderFps(String mode, long generation, String message) {
+        if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
+                && mode.equals(lastSamplingMode)) {
+            android.util.Log.i("OnyxBinderFPS", mode + " [engine="
+                    + Integer.toHexString(System.identityHashCode(this))
+                    + ", worker=" + generation + "]: " + message);
+        }
+    }
+
+    private FpsDetector.Shell rootFpsShell(final RootShell sh, long generation) {
         ExperimentalLatencyTransport transport = new ExperimentalLatencyTransport(
-                message -> android.util.Log.i("OnyxBinderFPS", "ROOT: " + message));
+                message -> logBinderFps("ROOT", generation, message));
         return new FpsDetector.Shell() {
             @Override public String surfaceFlingerDump() {
                 String out = sh.exec("dumpsys SurfaceFlinger 2>/dev/null");
@@ -2067,7 +2081,8 @@ final class MonitoringEngine {
                 RootShell helper = rootHelperShell;
                 return transport.read(experimentalBinderFpsEnabled() && rootHelperReady && helper != null,
                         layerName, () -> SurfaceFlingerBinderDump.safeLayer(layerName)
-                                ? helper.exec("L\t" + layerName) : null,
+                                ? helper.exec("L\t" + layerName)
+                                : ExperimentalLatencyTransport.ERROR_PREFIX + "unsupported layer name",
                         () -> {
                             String out = sh.exec("dumpsys SurfaceFlinger --latency " + shellQuote(layerName));
                             return out == null ? "" : out;
@@ -2096,9 +2111,9 @@ final class MonitoringEngine {
         };
     }
 
-    private FpsDetector.Shell shizukuFpsShell(IOnyxUserService service) {
+    private FpsDetector.Shell shizukuFpsShell(IOnyxUserService service, long generation) {
         ExperimentalLatencyTransport transport = new ExperimentalLatencyTransport(
-                message -> android.util.Log.i("OnyxBinderFPS", "SHIZUKU: " + message));
+                message -> logBinderFps("SHIZUKU", generation, message));
         return new FpsDetector.Shell() {
             @Override public String surfaceFlingerDump() throws Exception {
                 return service.getSurfaceFlingerDump();
