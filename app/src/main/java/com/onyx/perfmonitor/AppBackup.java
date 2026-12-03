@@ -304,11 +304,12 @@ final class AppBackup {
         }
         int restored = 0;
         JSONObject sessions = m.optJSONObject("sessions");
+        BackupSessionIndex sessionIndex = sessions == null ? null : new BackupSessionIndex(c.getFilesDir());
         if (sessions != null) for (Iterator<String> it = sessions.keys(); it.hasNext();) {
             String name = it.next();
             File source = s.files.get("sessions/" + name);
+            if (sessionIndex.contains(source)) continue;
             File destination = new File(c.getFilesDir(), name);
-            if (destination.exists() && sameFile(source, destination)) continue;
             // Merge, never overwrite. If the original name collides, use a fresh safe imported filename.
             if (destination.exists()) {
                 String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
@@ -333,6 +334,7 @@ final class AppBackup {
                     meta(c).edit().putString(destination.getName() + ".original", original.isEmpty() ? name : original)
                             .putLong(destination.getName() + ".imported_at", importedAt > 0 ? importedAt : System.currentTimeMillis()).apply();
                 done = true; restored++;
+                sessionIndex.add(destination);
             } finally { if (!done) destination.delete(); }
         }
         requireIdle(c);
@@ -402,22 +404,4 @@ final class AppBackup {
         return result;
     }
 
-    private static boolean sameFile(File a, File b) throws IOException {
-        if (a.length() != b.length()) return false;
-        try (InputStream x = new BufferedInputStream(new FileInputStream(a));
-             InputStream y = new BufferedInputStream(new FileInputStream(b))) {
-            byte[] aBuffer = new byte[8192], bBuffer = new byte[8192];
-            int n;
-            while ((n = x.read(aBuffer)) != -1) {
-                int offset = 0;
-                while (offset < n) {
-                    int count = y.read(bBuffer, offset, n - offset);
-                    if (count < 0) return false;
-                    offset += count;
-                }
-                for (int i = 0; i < n; i++) if (aBuffer[i] != bBuffer[i]) return false;
-            }
-            return y.read() == -1;
-        }
-    }
 }

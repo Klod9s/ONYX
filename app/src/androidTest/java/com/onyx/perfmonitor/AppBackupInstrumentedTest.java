@@ -98,4 +98,28 @@ public class AppBackupInstrumentedTest {
             assertEquals(123, app.getInt("app_accent_color", 0));
         }
     }
+    @Test public void repeatedRestoreDoesNotDuplicateRenamedSessions() throws Exception {
+        try (Isolated source = new Isolated(); Isolated target = new Isolated()) {
+            String name = "session_2026-12-03_12-00-00.csv";
+            String csv = "ONYX SESSION\nPERFORMANCE READINGS\nTime,FPS\n00:00:01,60\n";
+            String different = csv.replace(",60", ",90");
+            File original = new File(target.getFilesDir(), name);
+            try (FileWriter w = new FileWriter(original)) { w.write(different); }
+            try (FileWriter w = new FileWriter(new File(source.getFilesDir(), name))) { w.write(csv); }
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            AppBackup.export(source, bytes, new boolean[]{false,false,false,false,false,true},
+                    Collections.singletonList(name));
+            for (int pass = 0; pass < 2; pass++) {
+                try (AppBackup.Staged staged = AppBackup.read(target, new ByteArrayInputStream(bytes.toByteArray()))) {
+                    assertEquals(pass == 0 ? 1 : 0, AppBackup.restore(target, staged));
+                }
+            }
+            File[] sessions = target.getFilesDir().listFiles((dir, file) -> SessionFileManager.isSafeSessionFilename(file));
+            assertNotNull(sessions);
+            assertEquals(2, sessions.length);
+            assertEquals(different, new String(java.nio.file.Files.readAllBytes(original.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8));
+        }
+    }
+
 }
