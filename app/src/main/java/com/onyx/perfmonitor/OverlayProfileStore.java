@@ -190,6 +190,10 @@ final class OverlayProfileStore {
         JSONObject json;
         try {
             json = new JSONObject(p.getString(pkg, "{}"));
+        } catch (org.json.JSONException ignored) {
+            json = new JSONObject();
+        }
+        try {
             json.put("hidden", hidden);
             for (String key : BOOLEAN_KEYS) json.put(key, settings.get(key));
             for (String key : INT_KEYS) json.put(key, settings.get(key));

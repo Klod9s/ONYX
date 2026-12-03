@@ -262,6 +262,7 @@ public class FloatingFpsService extends Service {
     private boolean attached = false;
     private boolean overlayLocked;
     private String interactionPackage = "";
+    private OverlayProfileStore.Config activeInteractionConfig;
     private String interactionPositionKey = "";
     private int restoredPosition = OverlayPosition.UNSET;
     private boolean positionDirty = true;
@@ -334,7 +335,7 @@ public class FloatingFpsService extends Service {
     // Field (not a local) on purpose: SharedPreferences holds listeners weakly
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (prefs, key) -> {
-                 if (prefs == sessionPrefs && ("recording".equals(key) || "owner".equals(key))) {
+                if (prefs == sessionPrefs && ("recording".equals(key) || "owner".equals(key))) {
                     refreshNotification();
                 }
                 // Throttle: at most one refresh per ~16 ms, even during a fast drag
@@ -701,19 +702,20 @@ public class FloatingFpsService extends Service {
                 ? OverlayProfileStore.LANDSCAPE_POSITION : OverlayProfileStore.PORTRAIT_POSITION;
     }
 
-    private OverlayProfileStore.Config interactionConfig() {
-        return OverlayProfileStore.resolve(this, interactionPackage);
-    }
-
     private void updateInteractionContext(String foreground) {
+        // Reuse the existing resolved profile on the normal foreground path.
+        OverlayProfileStore.Config config = effectiveOverlay;
         // Keep the last real app while the shade is open. Do not save controls
         // against System UI or an unknown foreground.
         if ("com.android.systemui".equals(foreground) || foreground.isEmpty()) {
             String previous = OverlayProfileStore.lastConfirmedPackage();
-            foreground = OverlayProfileStore.validPackage(previous)
+            String target = OverlayProfileStore.validPackage(previous)
                     && !"com.android.systemui".equals(previous) ? previous : interactionPackage;
+            if (!target.isEmpty() && !target.equals(config.profilePackage)) {
+                config = OverlayProfileStore.resolve(this, target);
+            }
         }
-        OverlayProfileStore.Config config = OverlayProfileStore.resolve(this, foreground);
+        activeInteractionConfig = config;
         String key = positionKey();
         if (!interactionPackage.equals(config.profilePackage) || !interactionPositionKey.equals(key)) {
             interactionPackage = config.profilePackage;
@@ -740,8 +742,8 @@ public class FloatingFpsService extends Service {
     }
 
     private void restoreInteractionPosition() {
-        if (overlay == null || overlayParams == null || dragActive) return;
-        int saved = interactionConfig().getInt(interactionPositionKey, OverlayPosition.UNSET);
+        if (overlay == null || overlayParams == null || dragActive || activeInteractionConfig == null) return;
+        int saved = activeInteractionConfig.getInt(interactionPositionKey, OverlayPosition.UNSET);
         if (!positionDirty && restoredPosition == saved) return;
         measureOverlayForPosition();
         int nextX = OverlayPosition.valid(saved) ? OverlayPosition.x(saved, travelX()) : dp(12);
@@ -1692,6 +1694,7 @@ public class FloatingFpsService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
 
+        activeInteractionConfig = effectiveOverlay;
         interactionPackage = effectiveOverlay.profilePackage;
         interactionPositionKey = positionKey();
         overlayLocked = effectiveOverlay.getBoolean(PREF_OVERLAY_LOCKED, false);
