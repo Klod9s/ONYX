@@ -65,7 +65,10 @@ Supports privileged monitoring through **Shizuku** or **ROOT**.
 - **Overlay lock (touch-through):** prevent accidental dragging and recording taps while allowing gameplay inputs to pass through the overlay. Unlock to restore normal drag-and-tap behavior. The lock state is retained across overlay restarts and works with Classic, Strip, and custom layouts.
 - **Notification controls:** lock/unlock the overlay and start/stop session recording independently, without opening ONYX or unlocking the overlay. The ongoing notification reflects the current lock and recording state and uses the selected app accent where supported by Android.
 - Monitor performance while using other apps or playing games.
-- **Per-app overlay profiles:** automatically switch overlay style, scale, lock state, and other applicable settings for individual apps and games. Dragging remembers the position for the active profile, separately for portrait and landscape. New profiles start unlocked and remember subsequent lock changes. Apps without a profile use the remembered default position and lock state. Reset saved positions from profile or global overlay settings.
+- **Per-app overlay profiles:** automatically switch overlay style, scale, applicable metric and appearance settings, and visibility for individual apps and games.
+- **Remember overlay status & position:** each profile remembers its last locked/unlocked state and separate portrait and landscape positions. New profiles start unlocked, including custom layouts. Position and lock controls remain available regardless of overlay style.
+- **Adaptive positioning:** restore saved positions relative to the available screen space, accounting for overlay size changes. Apps without a profile use the remembered global position and lock state.
+- **Consistent profile switching:** retain the last confirmed app profile during notification shade transitions or temporarily unavailable foreground detection, keeping appearance, visibility, interaction settings, and metric collection consistent.
 - **Auto-hide:** hide the overlay on selected apps and avoid collecting metrics needed only by the hidden overlay. Active session recording continues according to its collection settings.
 
 Per-app profiles and auto-hide require ROOT or Shizuku for foreground-app detection.
@@ -135,6 +138,7 @@ The scan is optional. ONYX can use its existing hardware discovery methods witho
 - Minimize redundant UI updates and use buffered overlay recording writes.
 - Avoid unnecessary continuous monitoring while idle.
 - Update overlay lock flags and notification controls only when relevant state changes, without introducing additional sensor polling or continuous sampling loops.
+- Reuse foreground-app detection and Android layout-change events for per-app position and lock restoration. Save dragged positions on release rather than continuously during movement.
 - Sample only the metrics required by the active custom layout, recording, or dashboard; decorative elements and image backgrounds do not trigger extra hardware polling.
 - Downsample imported background images to a maximum of 768 pixels on the longest side, compress them for storage, and cache decoded bitmaps and crop geometry. Image editing and selection dialogs do not introduce additional continuous sampling work.
 
@@ -190,6 +194,15 @@ ONYX supports two methods for privileged access.
 ### Using the floating overlay
 
 After granting privileged access, enable the floating overlay and allow Android's display-over-other-apps permission when prompted. To use the Quick Settings tile, edit your Quick Settings tiles and add **ONYX Overlay**.
+
+### Per-app overlay profiles
+
+1. Open **Settings → Per-app Overlay Profiles** and add the desired app or game.
+2. Select its overlay style and applicable settings, then save the profile. New profiles start unlocked.
+3. Open the app, drag the overlay to the desired position, and use the notification to lock or unlock it. ONYX automatically remembers these changes for that profile.
+4. Repeat in portrait and landscape if you want different positions in each orientation.
+
+The **Remember Overlay Status & Position** section lets you view or change the saved lock state and reset both orientation positions. Saving a position reset restores the global position for that profile. Use **Reset default overlay position** in Floating Overlay settings to reset the global positions. Switching to an unprofiled app restores the global interaction settings.
 
 ### Touch-through overlay and notification recording
 
