@@ -27,7 +27,11 @@ final class CustomOverlayEditor {
     private final Runnable saved;
     private CustomOverlayLayout draft, initialDraft;
     private boolean creating;
-    private LinearLayout backgroundControls, positionControls;
+    private LinearLayout backgroundControls, positionControls, backgroundImageControls, elementColorRow;
+    private Button backgroundType, backgroundReplace, backgroundFit, backgroundMove;
+    private android.widget.SeekBar imageScale, imageX, imageY;
+    private TextView imageScaleValue, imageXValue, imageYValue;
+    private boolean moveBackground;
     private android.widget.SeekBar backgroundOpacity, backgroundRadius;
     private TextView backgroundOpacityValue, backgroundRadiusValue;
     private CustomOverlayHistory history;
@@ -141,6 +145,10 @@ final class CustomOverlayEditor {
         panButton.setOnClickListener(view -> {
             panMode = !panMode;
             preview.setPanMode(panMode);
+            if (panMode) {
+                moveBackground = false;
+                refreshBackgroundMove();
+            }
             refreshTools();
         });
         tools.addView(zoomOut, new LinearLayout.LayoutParams(dp(32), dp(32)));
@@ -253,6 +261,7 @@ final class CustomOverlayEditor {
         add(positionCard, lineControls);
         LinearLayout appearanceCard = panel(elementControls, "Appearance");
         LinearLayout colorRow = row();
+        elementColorRow = colorRow;
         colorRow.addView(text("Color", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout colorChip = row();
         colorChip.setPadding(dp(8), 0, dp(8), 0);
@@ -272,6 +281,49 @@ final class CustomOverlayEditor {
         thermalNote = text("Preview shows normal status. Warning colors are automatic: orange for light and red for moderate or higher.", 11, MUTED);
         add(appearanceCard, thermalNote);
         backgroundControls = column();
+        LinearLayout typeRow = row();
+        typeRow.addView(text("Background type", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        backgroundType = subtleAction("Solid color");
+        typeRow.addView(backgroundType, new LinearLayout.LayoutParams(-2, dp(36)));
+        backgroundType.setOnClickListener(view -> chooseBackgroundType());
+        add(backgroundControls, typeRow);
+        backgroundImageControls = column();
+        LinearLayout imageActions = row();
+        backgroundReplace = subtleAction("Replace image");
+        backgroundMove = subtleAction("Move image");
+        weighted(imageActions, backgroundReplace);
+        weighted(imageActions, backgroundMove);
+        add(backgroundImageControls, imageActions);
+        backgroundReplace.setOnClickListener(view -> importBackground());
+        backgroundMove.setOnClickListener(view -> {
+            moveBackground = !moveBackground;
+            if (moveBackground) {
+                panMode = false;
+                preview.setPanMode(false);
+                refreshTools();
+            }
+            refreshBackgroundMove();
+        });
+        LinearLayout fitRow = row();
+        fitRow.addView(text("Image fit", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        backgroundFit = subtleAction("Crop to fill");
+        fitRow.addView(backgroundFit, new LinearLayout.LayoutParams(-2, dp(36)));
+        backgroundFit.setOnClickListener(view -> chooseImageFit());
+        add(backgroundImageControls, fitRow);
+        imageScaleValue = text("", 12, Color.WHITE);
+        imageXValue = text("", 12, Color.WHITE);
+        imageYValue = text("", 12, Color.WHITE);
+        imageScale = imageSlider(backgroundImageControls, "Image scale", 100, 400, 0, imageScaleValue);
+        imageX = imageSlider(backgroundImageControls, "Horizontal position", 0, 1000, 1, imageXValue);
+        imageY = imageSlider(backgroundImageControls, "Vertical position", 0, 1000, 2, imageYValue);
+        Button resetCrop = subtleAction("Reset image crop");
+        resetCrop.setOnClickListener(view -> {
+            history.end();
+            draft.resetBackgroundCrop();
+            syncControls();
+        });
+        add(backgroundImageControls, resetCrop);
+        add(backgroundControls, backgroundImageControls);
         backgroundOpacityValue = text("", 12, Color.WHITE);
         backgroundRadiusValue = text("", 12, Color.WHITE);
         backgroundOpacity = backgroundSlider(backgroundControls, "Opacity", 100, true, backgroundOpacityValue);
@@ -401,6 +453,93 @@ final class CustomOverlayEditor {
             @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { history.end(seek); }
         });
         return bar;
+    }
+
+    private void chooseBackgroundType() {
+        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+                .setTitle("Background type").setItems(new String[]{"Solid color", "Image"}, (d, which) -> {
+                    if (which == 1) {
+                        if (!draft.hasBackgroundImage()) importBackground();
+                    } else {
+                        history.end();
+                        current().imageData = "";
+                        draft.resetBackgroundCrop();
+                        moveBackground = false;
+                        syncControls();
+                    }
+                }).setNegativeButton("Cancel", null), false);
+    }
+
+    private void importBackground() {
+        CustomOverlayLayout target = draft;
+        activity.pickOverlayBackground(data -> {
+            if (!editorOpen || draft != target) return;
+            history.end();
+            if (!target.importBackground(data)) return;
+            selected = CustomOverlayLayout.BACKGROUND;
+            showTab(true);
+            syncControls();
+        });
+    }
+
+    private static final String[] IMAGE_FITS = {"Crop to fill", "Fit inside", "Stretch"};
+
+    private void chooseImageFit() {
+        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+                .setTitle("Image fit").setItems(IMAGE_FITS, (d, which) -> {
+                    history.end();
+                    current().imageFit = which;
+                    syncControls();
+                }).setNegativeButton("Cancel", null), false);
+    }
+
+    private android.widget.SeekBar imageSlider(LinearLayout parent, String title, int min, int max,
+                                             int field, TextView value) {
+        LinearLayout header = row();
+        header.addView(text(title, 12, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(value);
+        add(parent, header);
+        android.widget.SeekBar bar = new android.widget.SeekBar(activity);
+        bar.setMin(min);
+        bar.setMax(max);
+        styleCanvasSlider(bar);
+        bar.setContentDescription(title);
+        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(32)));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int progress, boolean fromUser) {
+                if (updating || !fromUser || selected != CustomOverlayLayout.BACKGROUND
+                        || !draft.hasBackgroundImage()) return;
+                if (field == 0) current().imageScale = progress;
+                else if (field == 1) current().imageX = progress;
+                else current().imageY = progress;
+                value.setText((field == 0 ? progress : Math.round(progress / 10f)) + "%");
+                redraw();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { history.begin(seek); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { history.end(seek); }
+        });
+        return bar;
+    }
+
+    private void refreshImagePosition() {
+        if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) return;
+        boolean wasUpdating = updating;
+        updating = true;
+        CustomOverlayLayout.Element background = current();
+        imageScale.setProgress(background.imageScale);
+        imageX.setProgress(background.imageX);
+        imageY.setProgress(background.imageY);
+        imageScaleValue.setText(background.imageScale + "%");
+        imageXValue.setText(Math.round(background.imageX / 10f) + "%");
+        imageYValue.setText(Math.round(background.imageY / 10f) + "%");
+        updating = wasUpdating;
+    }
+
+    private void refreshBackgroundMove() {
+        if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) moveBackground = false;
+        backgroundMove.setText(moveBackground ? "Done moving" : "Move image");
+        backgroundMove.setTextColor(moveBackground ? activity.getAppAccentColor() : MUTED);
+        preview.setMoveBackground(moveBackground);
     }
 
     private void rename() {
@@ -742,6 +881,15 @@ final class CustomOverlayEditor {
         boolean background = selected == CustomOverlayLayout.BACKGROUND;
         positionControls.setVisibility(background ? View.GONE : View.VISIBLE);
         backgroundControls.setVisibility(background ? View.VISIBLE : View.GONE);
+        boolean imageBackground = background && draft.hasBackgroundImage();
+        elementColorRow.setVisibility(imageBackground ? View.GONE : View.VISIBLE);
+        backgroundImageControls.setVisibility(imageBackground ? View.VISIBLE : View.GONE);
+        backgroundType.setText(imageBackground ? "Image  ›" : "Solid color  ›");
+        if (imageBackground) {
+            backgroundFit.setText(IMAGE_FITS[e.imageFit] + "  ›");
+            refreshImagePosition();
+        }
+        refreshBackgroundMove();
         if (background) {
             int percent = Math.round(e.opacity * 100f / 255f);
             backgroundOpacity.setProgress(percent);
@@ -799,6 +947,7 @@ final class CustomOverlayEditor {
                     syncControls();
                 } else {
                     history.record(draft, selected);
+                    if (selected == CustomOverlayLayout.BACKGROUND) refreshImagePosition();
                     refreshTools();
                 }
             }

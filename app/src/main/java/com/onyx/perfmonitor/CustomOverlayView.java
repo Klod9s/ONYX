@@ -32,6 +32,14 @@ final class CustomOverlayView extends View {
     private final String[] importedData = new String[imported.length];
     private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF imageRect = new android.graphics.RectF();
+    private android.graphics.Bitmap backgroundBitmap;
+    private String backgroundData;
+    private final Paint backgroundImagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final android.graphics.RectF backgroundImageRect = new android.graphics.RectF();
+    private final Path backgroundImageClip = new Path();
+    private final float[] backgroundBounds = new float[4];
+    private boolean moveBackground, draggingBackground;
+    private int startImageX, startImageY;
     private final android.graphics.ColorFilter[] imageTints = new android.graphics.ColorFilter[imported.length];
     private final Integer[] tintColors = new Integer[imported.length];
     private int historySize = -1;
@@ -110,8 +118,32 @@ final class CustomOverlayView extends View {
         }
     }
 
+    void setMoveBackground(boolean enabled) { moveBackground = enabled; }
+
+    private void updateBackgroundGeometry() {
+        if (layout == null || backgroundBitmap == null) return;
+        CustomOverlayLayout.Element e = layout.elements[CustomOverlayLayout.BACKGROUND];
+        CustomOverlayImageGeometry.bounds(layout.width, layout.height,
+                backgroundBitmap.getWidth(), backgroundBitmap.getHeight(),
+                e.imageFit, e.imageScale, e.imageX, e.imageY, backgroundBounds);
+        backgroundImageRect.set(backgroundBounds[0], backgroundBounds[1], backgroundBounds[2], backgroundBounds[3]);
+        backgroundImageClip.reset();
+        // Keep the existing outer one-dp border visible.
+        float radius = Math.max(0f, layout.backgroundRadius() - 1f);
+        backgroundImageClip.addRoundRect(1f, 1f, layout.width - 1f, layout.height - 1f,
+                radius, radius, Path.Direction.CW);
+        backgroundImagePaint.setAlpha(e.opacity);
+    }
+
     void configure(CustomOverlayLayout model, int accentColor, int textColor, int backgroundColor) {
         layout = model; accent = accentColor; text = textColor; bg = backgroundColor;
+        String image = model.hasBackgroundImage()
+                ? model.elements[CustomOverlayLayout.BACKGROUND].imageData : "";
+        if (!java.util.Objects.equals(backgroundData, image)) {
+            backgroundData = image;
+            backgroundBitmap = OverlayIconImporter.decodeBackground(image);
+        }
+        updateBackgroundGeometry();
         for (int i = 0; i < imported.length; i++) {
             CustomOverlayLayout.Element e = model.elements[CustomOverlayLayout.IMPORT_START + i];
             String data = e.enabled ? e.imageData : "";
@@ -173,11 +205,20 @@ final class CustomOverlayView extends View {
         c.translate(originX, originY);
         c.scale(drawScale, drawScale);
         c.clipRect(0, 0, layout.width, layout.height);
-        if (editor) {
+        if (layout.hasBackgroundImage() && backgroundBitmap != null) {
+            c.save();
+            c.clipPath(backgroundImageClip);
+            c.drawBitmap(backgroundBitmap, null, backgroundImageRect, backgroundImagePaint);
+            c.restore();
+        } else if (editor || layout.hasBackgroundImage()) {
+            // Corrupt/unsupported images fall back to the saved solid color.
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(layout.backgroundColor());
             float radius = layout.backgroundRadius();
             c.drawRoundRect(0, 0, layout.width, layout.height, radius, radius, paint);
+        }
+        if (editor) {
+            float radius = layout.backgroundRadius();
             if (layout.elements[CustomOverlayLayout.BACKGROUND].enabled) {
                 paint.setColor(0x64ffffff);
                 paint.setStyle(Paint.Style.STROKE);
@@ -369,6 +410,16 @@ final class CustomOverlayView extends View {
             case MotionEvent.ACTION_DOWN:
                 panning = panMode && previewZoom > 1f;
                 dragging = false;
+                draggingBackground = !panning && moveBackground && backgroundBitmap != null
+                        && contains(layout.elements[CustomOverlayLayout.BACKGROUND], x, y);
+                if (draggingBackground) {
+                    CustomOverlayLayout.Element background = layout.elements[CustomOverlayLayout.BACKGROUND];
+                    dragX = x; dragY = y;
+                    startImageX = background.imageX; startImageY = background.imageY;
+                    listener.beginDrag();
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                }
                 if (!panning) {
                     int hit = -1;
                     if (selection >= 0 && selection != CustomOverlayLayout.BACKGROUND
@@ -400,6 +451,17 @@ final class CustomOverlayView extends View {
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (draggingBackground) {
+                    CustomOverlayLayout.Element background = layout.elements[CustomOverlayLayout.BACKGROUND];
+                    background.imageX = CustomOverlayImageGeometry.drag(startImageX, x - dragX,
+                            layout.width - backgroundImageRect.width());
+                    background.imageY = CustomOverlayImageGeometry.drag(startImageY, y - dragY,
+                            layout.height - backgroundImageRect.height());
+                    updateBackgroundGeometry();
+                    listener.changed(CustomOverlayLayout.BACKGROUND);
+                    invalidate();
+                    return true;
+                }
                 if (panning) {
                     panX += event.getX() - lastTouchX;
                     panY += event.getY() - lastTouchY;
@@ -418,14 +480,14 @@ final class CustomOverlayView extends View {
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 // Do not let a second pointer jump the active element.
-                if (dragging) listener.endDrag();
-                dragging = false;
+                if (dragging || draggingBackground) listener.endDrag();
+                dragging = draggingBackground = false;
                 panning = false;
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                if (dragging) listener.endDrag();
-                dragging = panning = false;
+                if (dragging || draggingBackground) listener.endDrag();
+                dragging = panning = draggingBackground = false;
                 getParent().requestDisallowInterceptTouchEvent(false);
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) performClick();
                 return true;

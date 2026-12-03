@@ -692,7 +692,9 @@ public class FloatingFpsService extends Service {
         customOverlayView = new CustomOverlayView(this);
         customOverlayView.configure(layout, overlayAccentColor, overlayTextColor, overlayBackgroundColor);
         overlay.addView(customOverlayView, new LinearLayout.LayoutParams(dp(layout.width), dp(layout.height)));
-        overlayBackground = background(overlayBackgroundColor);
+        // Image opacity is applied once by the shared canvas renderer. Do not
+        // draw the saved solid color behind an image or its transparent margins.
+        overlayBackground = background(layout.hasBackgroundImage() ? Color.TRANSPARENT : overlayBackgroundColor);
         overlayBackground.setCornerRadius(dp(layout.backgroundRadius()));
         overlay.setBackground(overlayBackground);
         // GradientDrawable must not impose internal padding.

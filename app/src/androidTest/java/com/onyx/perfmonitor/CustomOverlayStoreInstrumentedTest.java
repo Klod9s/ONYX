@@ -211,4 +211,26 @@ public class CustomOverlayStoreInstrumentedTest {
             p.edit().clear().commit();
         }
     }
+    @Test public void backgroundImageSettingsSurviveSaveAndDuplicate() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences p = c.getSharedPreferences("background_image_test", Context.MODE_PRIVATE);
+        p.edit().clear().commit();
+        try {
+            CustomOverlayLayout l = new CustomOverlayLayout(0);
+            assertTrue(l.importBackground("image-data"));
+            CustomOverlayLayout.Element bg = l.elements[CustomOverlayLayout.BACKGROUND];
+            bg.imageFit = CustomOverlayLayout.IMAGE_FIT;
+            bg.imageScale = 240;
+            bg.imageX = 250;
+            bg.imageY = 800;
+            int style = CustomOverlayLayout.FIRST_STYLE;
+            CustomOverlayStore.save(p, style, l);
+            CustomOverlayLayout loaded = CustomOverlayStore.load(p, style);
+            assertTrue(l.sameContent(loaded));
+            CustomOverlayStore.save(p, style + 1, loaded.copy());
+            assertTrue(loaded.sameContent(CustomOverlayStore.load(p, style + 1)));
+        } finally {
+            p.edit().clear().commit();
+        }
+    }
 }

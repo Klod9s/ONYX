@@ -65,6 +65,13 @@ final class CustomOverlayStore {
                         String image = o.optString("imageData", "");
                         e.imageData = image.length() <= CustomOverlayLayout.MAX_ICON_DATA ? image : "";
                         if (e.imageData.isEmpty()) e.enabled = false;
+                    } else if (i == CustomOverlayLayout.BACKGROUND) {
+                        String image = o.optString("imageData", "");
+                        e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
+                        e.imageFit = o.optInt("imageFit", CustomOverlayLayout.IMAGE_FILL);
+                        e.imageScale = o.optInt("imageScale", 100);
+                        e.imageX = o.optInt("imageX", 500);
+                        e.imageY = o.optInt("imageY", 500);
                     }
                     l.constrain(e);
                 }
@@ -108,7 +115,15 @@ final class CustomOverlayStore {
                 if (e.opacity != 255) o.put("opacity", e.opacity);
                 if (e.decoration != 0) o.put("decoration", e.decoration);
                 if (e.customColor != null) o.put("customColor", e.customColor);
-                if (!e.imageData.isEmpty()) o.put("imageData", e.imageData);
+                if (!e.imageData.isEmpty()) {
+                    o.put("imageData", e.imageData);
+                    if (e == l.elements[CustomOverlayLayout.BACKGROUND]) {
+                        o.put("imageFit", e.imageFit);
+                        o.put("imageScale", e.imageScale);
+                        o.put("imageX", e.imageX);
+                        o.put("imageY", e.imageY);
+                    }
+                }
                 array.put(o);
             }
             j.put("elements", array);

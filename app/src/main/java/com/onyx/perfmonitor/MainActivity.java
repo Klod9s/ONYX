@@ -1384,9 +1384,19 @@ public class MainActivity extends Activity {
 
     private static final int REQUEST_OVERLAY_ICON = 46;
     private java.util.function.Consumer<String> overlayIconResult;
+    private boolean overlayBackgroundImport;
 
     void pickOverlayIcon(java.util.function.Consumer<String> callback) {
+        pickOverlayImage(false, callback);
+    }
+
+    void pickOverlayBackground(java.util.function.Consumer<String> callback) {
+        pickOverlayImage(true, callback);
+    }
+
+    private void pickOverlayImage(boolean background, java.util.function.Consumer<String> callback) {
         if (overlayIconResult != null) return;
+        overlayBackgroundImport = background;
         overlayIconResult = callback;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -1404,13 +1414,17 @@ public class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (request == REQUEST_OVERLAY_ICON) {
             java.util.function.Consumer<String> callback = overlayIconResult;
+            boolean background = overlayBackgroundImport;
             overlayIconResult = null;
+            overlayBackgroundImport = false;
             if (callback != null && result == RESULT_OK && data != null && data.getData() != null) {
                 Uri uri = data.getData();
                 fileWorker.execute(() -> {
                     String encoded;
                     try {
-                        encoded = OverlayIconImporter.read(getContentResolver(), uri);
+                        encoded = background
+                                ? OverlayIconImporter.readBackground(getContentResolver(), uri)
+                                : OverlayIconImporter.read(getContentResolver(), uri);
                     } catch (Exception ex) {
                         encoded = null;
                     }
