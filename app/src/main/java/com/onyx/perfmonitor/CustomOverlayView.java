@@ -20,6 +20,8 @@ final class CustomOverlayView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path graph = new Path();
     private final Path graphFill = new Path();
+    private final GraphPathCache graphCache = new GraphPathCache(60);
+    private float graphMinY;
     private final Paint graphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float cachedGlowTop = Float.NaN, cachedGlowBottom = Float.NaN;
@@ -519,28 +521,35 @@ final class CustomOverlayView extends View {
         int color = e.color(accent, text);
         float bottom = e.y + e.height;
         float range = e.graphRange;
-        float previousX = e.x;
-        float previousY = bottom - Math.min(range, Math.max(0f,
-                editor ? PREVIEW_GRAPH[0] : history.get(0))) / range * e.height;
-        float minY = previousY;
-        graph.reset();
-        graph.moveTo(previousX, previousY);
-        for (int i = 1; i < n; i++) {
-            float ms = editor ? PREVIEW_GRAPH[i] : history.get(i);
-            float x = e.x + CustomOverlayGraphGeometry.graphX(i, e.width, capacity);
-            float y = bottom - Math.min(range, Math.max(0f, ms)) / range * e.height;
-            minY = Math.min(minY, y);
-            graph.quadTo(previousX, previousY, (previousX + x) / 2f, (previousY + y) / 2f);
-            previousX = x;
-            previousY = y;
+        if (graphCache.changed(history, editor ? PREVIEW_GRAPH : null, n,
+                e.x, e.y, e.width, e.height, range)) {
+            float previousX = e.x;
+            float previousY = bottom - Math.min(range, Math.max(0f,
+                    editor ? PREVIEW_GRAPH[0] : history.get(0))) / range * e.height;
+            float minY = previousY;
+            graph.reset();
+            graph.moveTo(previousX, previousY);
+            for (int i = 1; i < n; i++) {
+                float ms = editor ? PREVIEW_GRAPH[i] : history.get(i);
+                float x = e.x + CustomOverlayGraphGeometry.graphX(i, e.width, capacity);
+                float y = bottom - Math.min(range, Math.max(0f, ms)) / range * e.height;
+                minY = Math.min(minY, y);
+                graph.quadTo(previousX, previousY, (previousX + x) / 2f, (previousY + y) / 2f);
+                previousX = x;
+                previousY = y;
+            }
+            graph.lineTo(previousX, previousY);
+            if (minY < bottom) {
+                graphFill.reset();
+                graphFill.addPath(graph);
+                graphFill.lineTo(previousX, bottom);
+                graphFill.lineTo(e.x, bottom);
+                graphFill.close();
+            }
+            graphMinY = minY;
         }
-        graph.lineTo(previousX, previousY);
+        float minY = graphMinY;
         if (minY < bottom) {
-            graphFill.reset();
-            graphFill.addPath(graph);
-            graphFill.lineTo(previousX, bottom);
-            graphFill.lineTo(e.x, bottom);
-            graphFill.close();
             float glowEnd = range == 20f ? Math.min(bottom, minY + 16f) : bottom;
             int glowColor = (color & 0x00ffffff) | (range == 20f ? 0xaf000000 : 0x5a000000);
             if (minY != cachedGlowTop || glowEnd != cachedGlowBottom || glowColor != cachedGraphColor) {

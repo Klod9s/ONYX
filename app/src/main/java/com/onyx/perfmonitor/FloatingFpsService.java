@@ -940,15 +940,17 @@ public class FloatingFpsService extends Service {
                     : layout.elements[CustomOverlayLayout.BACKGROUND].enabled
                     ? Color.argb(100, 255, 255, 255) : Color.TRANSPARENT);
         }
+        boolean graphChanged = false;
         if (addToGraph && layout.elements[CustomOverlayLayout.GRAPH].enabled) {
             float ms = parseReading(readings[2]);
             // No synthetic zero/invalid frame times while waiting for a valid source.
             if (Float.isFinite(ms) && ms > 0) {
                 frameHistory.add(ms);
                 if (frameHistory.size() > CustomOverlayView.GRAPH_CAPACITY) frameHistory.remove(0);
+                graphChanged = true;
             }
         }
-        customOverlayView.setReadings(readings, frameHistory, addToGraph);
+        customOverlayView.setReadings(readings, frameHistory, graphChanged);
         if (overlayRoot != null && overlayRoot.getVisibility() != View.VISIBLE) {
             overlayRoot.setVisibility(View.VISIBLE);
         }
@@ -1877,6 +1879,8 @@ public class FloatingFpsService extends Service {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path linePath = new Path();
         private final Path fillPath = new Path();
+        private final GraphPathCache graphCache = new GraphPathCache(60);
+        private float graphMinY;
         private final float[] px = new float[60];
         private final float[] py = new float[60];
         private float cachedMinY = Float.NaN;
@@ -1901,8 +1905,8 @@ public class FloatingFpsService extends Service {
                 if (frameHistory.size() > 60) {
                     frameHistory.remove(0);
                 }
+                invalidate();
             }
-            invalidate();
         }
 
         @Override
@@ -1916,31 +1920,35 @@ public class FloatingFpsService extends Service {
             if (width <= 0 || height <= 0 || n < 2) return;
 
             float maxFrameTime = currentStyle == STYLE_STRIP ? 20f : 50f;
-            float minY = height;
+            if (graphCache.changed(frameHistory, null, n, 0, 0, width, height, maxFrameTime)) {
+                float minY = height;
 
-            for (int i = 0; i < n; i++) {
-                px[i] = (i / 59f) * width;
-                float value = Math.min(frameHistory.get(i), maxFrameTime);
-                py[i] = height - (value / maxFrameTime) * height;
-                minY = Math.min(minY, py[i]);
+                for (int i = 0; i < n; i++) {
+                    px[i] = (i / 59f) * width;
+                    float value = Math.min(frameHistory.get(i), maxFrameTime);
+                    py[i] = height - (value / maxFrameTime) * height;
+                    minY = Math.min(minY, py[i]);
+                }
+
+                // Smooth line (quadratic through midpoints)
+                linePath.reset();
+                linePath.moveTo(px[0], py[0]);
+                for (int i = 1; i < n; i++) {
+                    float midX = (px[i - 1] + px[i]) / 2f;
+                    float midY = (py[i - 1] + py[i]) / 2f;
+                    linePath.quadTo(px[i - 1], py[i - 1], midX, midY);
+                }
+                linePath.lineTo(px[n - 1], py[n - 1]);
+
+                // Filled area under the line
+                fillPath.reset();
+                fillPath.addPath(linePath);
+                fillPath.lineTo(px[n - 1], height);
+                fillPath.lineTo(px[0], height);
+                fillPath.close();
+                graphMinY = minY;
             }
-
-            // Smooth line (quadratic through midpoints)
-            linePath.reset();
-            linePath.moveTo(px[0], py[0]);
-            for (int i = 1; i < n; i++) {
-                float midX = (px[i - 1] + px[i]) / 2f;
-                float midY = (py[i - 1] + py[i]) / 2f;
-                linePath.quadTo(px[i - 1], py[i - 1], midX, midY);
-            }
-            linePath.lineTo(px[n - 1], py[n - 1]);
-
-            // Filled area under the line
-            fillPath.reset();
-            fillPath.addPath(linePath);
-            fillPath.lineTo(px[n - 1], height);
-            fillPath.lineTo(px[0], height);
-            fillPath.close();
+            float minY = graphMinY;
 
             float glowH = currentStyle == STYLE_STRIP
                     ? dpScaled(16)

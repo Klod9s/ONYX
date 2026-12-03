@@ -3,7 +3,6 @@ package com.onyx.perfmonitor;
 import android.content.Context;
 
 import java.util.Arrays;
-import java.util.Locale;
 
 /**
  * Publishes the latest sampled metrics for the floating overlay in memory.
@@ -37,6 +36,15 @@ public final class OverlayMetricsStore {
 
     private static final Object SNAPSHOT_LOCK = new Object();
     private static final String[] lastPublished = new String[10];
+    private static final RoundedMetricText[] metricText = new RoundedMetricText[7];
+    private static final String[] candidateValues = new String[10];
+    private static final String[] batteryText = new String[101];
+    private static long lastRoundedFps = Long.MIN_VALUE;
+    private static String roundedFpsText;
+    static {
+        for (int i = 0; i < metricText.length; i++) metricText[i] = new RoundedMetricText();
+        for (int i = 0; i < batteryText.length; i++) batteryText[i] = i + "%";
+    }
     private static int lastThermalStatus = Integer.MIN_VALUE;
     private static int lastCpuCoolingState = Integer.MIN_VALUE;
     private static int lastCpuCoolingMaxState = Integer.MIN_VALUE;
@@ -231,34 +239,27 @@ public final class OverlayMetricsStore {
                 }
             }
         }
-        String cpuFreqText = maxCpuFreq <= 0 ? "-- GHz"
-                : (maxCpuFreq >= 1000.0
-                ? String.format(Locale.US, "%.2f GHz", maxCpuFreq / 1000.0)
-                : String.format(Locale.US, "%.0f MHz", maxCpuFreq));
-        String gpuFreqText = (!Double.isFinite(gpuFreqMHz) || gpuFreqMHz <= 0) ? "-- MHz"
-                : (gpuFreqMHz >= 1000.0
-                ? String.format(Locale.US, "%.2f GHz", gpuFreqMHz / 1000.0)
-                : String.format(Locale.US, "%.0f MHz", gpuFreqMHz));
-
-        String[] values = {
-                fps < 0 ? "--" : String.valueOf(Math.round(fps)),
-                temperatureC < 0 ? "--°C"
-                        : String.format(Locale.US, "%.1f°C", temperatureC),
-                averageFrameTimeMs < 0 ? "--.- ms"
-                        : String.format(Locale.US, "%.1f ms", averageFrameTimeMs),
-                averageCpu < 0 ? "--%"
-                        : String.format(Locale.US, "%.0f%%", averageCpu),
-                gpuLoadPercent < 0 ? "--%"
-                        : String.format(Locale.US, "%.0f%%", gpuLoadPercent),
-                ramUsagePercent < 0 ? "--%"
-                        : String.format(Locale.US, "%.0f%%", ramUsagePercent),
-                fpsSource == null ? "" : fpsSource,
-                cpuFreqText,
-                gpuFreqText,
-                batteryLevel >= 0 && batteryLevel <= 100 ? batteryLevel + "%" : "--%"
-        };
-
         synchronized (SNAPSHOT_LOCK) {
+            String[] values = candidateValues;
+            long roundedFps = Math.round(fps);
+            if (roundedFpsText == null || lastRoundedFps != roundedFps) {
+                lastRoundedFps = roundedFps;
+                roundedFpsText = String.valueOf(roundedFps);
+            }
+            values[0] = fps < 0 ? "--" : roundedFpsText;
+            values[1] = temperatureC < 0 ? "--°C" : metricText[0].get(temperatureC, 1, "°C");
+            values[2] = averageFrameTimeMs < 0 ? "--.- ms" : metricText[1].get(averageFrameTimeMs, 1, " ms");
+            values[3] = averageCpu < 0 ? "--%" : metricText[2].get(averageCpu, 0, "%");
+            values[4] = gpuLoadPercent < 0 ? "--%" : metricText[3].get(gpuLoadPercent, 0, "%");
+            values[5] = ramUsagePercent < 0 ? "--%" : metricText[4].get(ramUsagePercent, 0, "%");
+            values[6] = fpsSource == null ? "" : fpsSource;
+            values[7] = maxCpuFreq <= 0 ? "-- GHz" : maxCpuFreq >= 1000
+                    ? metricText[5].get(maxCpuFreq / 1000, 2, " GHz") : metricText[5].get(maxCpuFreq, 0, " MHz");
+            values[8] = !Double.isFinite(gpuFreqMHz) || gpuFreqMHz <= 0 ? "-- MHz" : gpuFreqMHz >= 1000
+                    ? metricText[6].get(gpuFreqMHz / 1000, 2, " GHz") : metricText[6].get(gpuFreqMHz, 0, " MHz");
+            values[9] = batteryLevel >= 0 && batteryLevel <= 100
+                    ? batteryText[batteryLevel] : "--%";
+
             if (Arrays.equals(values, lastPublished)
                     && thermalStatus == lastThermalStatus
                     && cpuCoolingState == lastCpuCoolingState
