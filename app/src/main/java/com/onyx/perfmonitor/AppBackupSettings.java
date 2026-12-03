@@ -64,7 +64,7 @@ final class AppBackupSettings {
     private void chooseExport() {
         if (!idle()) return;
         boolean[] checked = {true, true, true, true, true, false};
-        BackupDialog panel = new BackupDialog("EXPORT BACKUP", "Export", false);
+        BackupDialog panel = new BackupDialog("EXPORT BACKUP", "Export");
         for (int i = 0; i < AppBackup.LABELS.length; i++) {
             final int index = i;
             CheckBox box = new CheckBox(a);
@@ -145,7 +145,7 @@ final class AppBackupSettings {
     }
 
     private void confirm(AppBackup.Staged staged) {
-        BackupDialog panel = new BackupDialog("RESTORE BACKUP?", "Restore", true);
+        BackupDialog panel = new BackupDialog("RESTORE BACKUP?", "Restore");
         try {
             for (int i = 0; i < AppBackup.KEYS.length; i++) {
                 String key = AppBackup.KEYS[i];
@@ -212,7 +212,7 @@ final class AppBackupSettings {
         final TextView positive;
         final AlertDialog dialog;
 
-        BackupDialog(String title, String action, boolean destructive) {
+        BackupDialog(String title, String action) {
             LinearLayout shell = new LinearLayout(a);
             shell.setOrientation(LinearLayout.VERTICAL);
             shell.setPadding(a.dp(16), a.dp(18), a.dp(16), a.dp(14));
@@ -246,8 +246,7 @@ final class AppBackupSettings {
             LinearLayout footer = new LinearLayout(a);
             footer.setGravity(Gravity.CENTER_VERTICAL);
             TextView cancel = dialogAction("Cancel", 0xff919eaf, 0xff465464);
-            positive = dialogAction(action, destructive ? 0xfff08787 : accent,
-                    destructive ? 0xfff08787 : accent);
+            positive = dialogAction(action, accent, accent);
             footer.addView(cancel, new LinearLayout.LayoutParams(0, a.dp(40), 1f));
             LinearLayout.LayoutParams positiveLp = new LinearLayout.LayoutParams(0, a.dp(40), 1f);
             positiveLp.setMarginStart(a.dp(10));

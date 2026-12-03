@@ -936,7 +936,7 @@ final class SettingsContentBuilder {
         scanStatus = scanNote("", Color.rgb(210, 220, 232));
         activity.add(card, scanStatus, 0, 10);
 
-        scanButton = new ActionButton(activity, R.drawable.ic_shield_check, "Test & Prune Sensor Paths");
+        scanButton = new ActionButton(activity, R.drawable.ic_sensor_prune, "Test & Prune Sensor Paths");
         activity.add(card, scanButton, 0, 4);
         activity.add(card, scanNote(
                 "Scan hardware nodes and drop dead paths to reduce polling I/O and CPU overhead.",
@@ -962,7 +962,7 @@ final class SettingsContentBuilder {
         scanProgressText.setVisibility(View.GONE);
         activity.add(card, scanProgressText, 0, 10);
 
-        ActionButton resetButton = new ActionButton(activity, R.drawable.ic_delete_outline_x, "Reset Default Paths");
+        ActionButton resetButton = new ActionButton(activity, R.drawable.ic_sensor_reset, "Reset Default Paths");
         activity.add(card, resetButton, 0, 4);
         activity.add(card, scanNote(
                 "Go back to the built-in sensor paths. Session files and settings are not changed.",
