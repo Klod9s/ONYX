@@ -224,7 +224,14 @@ final class BuilderDetailDialog {
                 copy.addView(text(item.title, 14, Color.WHITE, true));
                 if (!item.description.isEmpty()) copy.addView(text(item.description, 11, MUTED, false));
                 line.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-                if (!item.sample.isEmpty()) {
+                if (item.id == CustomOverlayLayout.GRAPH && item.icon == R.drawable.ic_compare_charts
+                        && "Graphics & system".equals(item.group)) {
+                    ImageView sample = new ImageView(activity);
+                    sample.setImageResource(R.drawable.ic_builder_frametime_sample);
+                    sample.setColorFilter(MUTED);
+                    sample.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    line.addView(sample, new LinearLayout.LayoutParams(dp(44), dp(20)));
+                } else if (!item.sample.isEmpty()) {
                     TextView sample = text(item.sample, 11, MUTED, false);
                     sample.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
                     sample.setMaxWidth(dp(82));

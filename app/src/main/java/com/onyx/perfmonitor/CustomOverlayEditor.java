@@ -793,7 +793,7 @@ final class CustomOverlayEditor {
                     CustomOverlayLayout.PREVIEW[id], icons[id], colors[id], false);
         if (id == CustomOverlayLayout.GRAPH)
             return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title,
-                    "Live frame-time history", "▁▃▂▆▂▅", R.drawable.ic_compare_charts, red, false);
+                    "Live frame-time history", "", R.drawable.ic_compare_charts, red, false);
         if (id == CustomOverlayLayout.THERMAL_ICON)
             return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title,
                     "Automatic thermal warning", "", R.drawable.ic_metric_temp, blue, false);
