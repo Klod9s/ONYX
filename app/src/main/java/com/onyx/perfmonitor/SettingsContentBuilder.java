@@ -1062,6 +1062,24 @@ final class SettingsContentBuilder {
         for (java.util.Map.Entry<String, android.widget.CheckBox> e : metricBoxes.entrySet()) {
             setBoxAvailability(e.getValue(), profileMetricFor(e.getKey()));
         }
+        refreshOverlayMetricAvailability();
+    }
+
+    private void refreshOverlayMetricAvailability() {
+        boolean custom = CustomOverlayLayout.isCustom(activity.getPrefs().getInt("overlay_style", 0));
+        LinearLayout card = activity.overlaySettingsCard;
+        if (card != null) {
+            for (int i = 0; i < card.getChildCount(); i++) {
+                View child = card.getChildAt(i);
+                if (!(child instanceof android.widget.CheckBox)) continue;
+                // All eight legacy metric switches are ignored by custom layouts.
+                // Hardware-specific rows are handled below, keeping their support checks.
+                if (child == activity.overlayCpuBox || child == activity.overlayCpuFreqBox
+                        || child == activity.overlayGpuBox || child == activity.overlayGpuFreqBox) continue;
+                child.setEnabled(!custom);
+                child.setAlpha(custom ? 0.45f : 1f);
+            }
+        }
         setBoxAvailability(activity.overlayCpuBox, HardwarePathProfile.CPU_USAGE);
         setBoxAvailability(activity.overlayCpuFreqBox, HardwarePathProfile.CPU_FREQUENCY);
         setBoxAvailability(activity.overlayGpuBox, HardwarePathProfile.GPU_LOAD);

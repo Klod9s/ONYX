@@ -58,12 +58,17 @@ final class OverlayStylePickerBuilder {
             picker.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), neutral, null));
             picker.setTextColor(0xffd2dce8);
             boolean custom = CustomOverlayLayout.isCustom(selected[0]);
-            for (int i = 0; i < card.getChildCount(); i++) {
-                View child = card.getChildAt(i);
-                if (child instanceof android.widget.CheckBox) child.setEnabled(!custom);
-            }
             if (global && activity.settingsContentBuilder != null) {
                 activity.settingsContentBuilder.refreshHardwareProfileUi();
+            } else {
+                // Initial global construction and the per-app editor use the same dimmed state.
+                for (int i = 0; i < card.getChildCount(); i++) {
+                    View child = card.getChildAt(i);
+                    if (child instanceof android.widget.CheckBox) {
+                        child.setEnabled(!custom);
+                        child.setAlpha(custom ? 0.45f : 1f);
+                    }
+                }
             }
         };
 

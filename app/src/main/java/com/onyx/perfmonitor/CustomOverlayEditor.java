@@ -396,9 +396,15 @@ final class CustomOverlayEditor {
     }
 
     private void guide(LinearLayout card, String title, boolean checked, java.util.function.Consumer<Boolean> change) {
-        // Native checked-state and accessibility, with a compact ONYX track/thumb
-        // rather than the platform-dependent Material switch appearance.
-        android.widget.Switch toggle = new android.widget.Switch(activity);
+        // CompoundButton keeps native click, keyboard and checked-state accessibility.
+        // Draw the entire indicator as one unit, so platform Switch thumb offsets
+        // cannot push the circle outside the track.
+        CheckBox toggle = new CheckBox(activity) {
+            @Override public CharSequence getAccessibilityClassName() {
+                return android.widget.Switch.class.getName();
+            }
+        };
+        toggle.setButtonDrawable((android.graphics.drawable.Drawable) null);
         toggle.setText(title);
         toggle.setTextSize(12);
         toggle.setTextColor(Color.WHITE);
@@ -407,37 +413,64 @@ final class CustomOverlayEditor {
         toggle.setMinHeight(0);
         toggle.setMinimumHeight(0);
         toggle.setGravity(Gravity.CENTER_VERTICAL);
-        toggle.setShowText(false);
-        toggle.setSplitTrack(false);
-        toggle.setSwitchMinWidth(dp(42));
-        toggle.setSwitchPadding(dp(8));
-        int accent = activity.getAppAccentColor();
+        toggle.setBackground(new RippleDrawable(ColorStateList.valueOf(0x12ffffff),
+                null, surface(Color.WHITE, 0, 6)));
+        toggle.setCompoundDrawablePadding(dp(8));
 
-        GradientDrawable onTrack = surface(accent, 0, 12);
-        onTrack.setSize(dp(42), dp(24));
-        GradientDrawable offTrack = surface(0xff27323d, 0xff586676, 12);
-        offTrack.setSize(dp(42), dp(24));
-        android.graphics.drawable.StateListDrawable tracks = new android.graphics.drawable.StateListDrawable();
-        tracks.addState(new int[]{android.R.attr.state_checked}, onTrack);
-        tracks.addState(new int[]{}, offTrack);
-
-        GradientDrawable onThumb = surface(0xff17212c, 0, 12);
-        onThumb.setShape(GradientDrawable.OVAL);
-        onThumb.setSize(dp(16), dp(16));
-        GradientDrawable offThumb = surface(0xff778493, 0, 12);
-        offThumb.setShape(GradientDrawable.OVAL);
-        offThumb.setSize(dp(16), dp(16));
-        android.graphics.drawable.StateListDrawable thumbs = new android.graphics.drawable.StateListDrawable();
-        thumbs.addState(new int[]{android.R.attr.state_checked},
-                new android.graphics.drawable.InsetDrawable(onThumb, dp(3)));
-        thumbs.addState(new int[]{}, new android.graphics.drawable.InsetDrawable(offThumb, dp(3)));
-        toggle.setThumbTintList(null);
-        toggle.setTrackTintList(null);
-        toggle.setThumbDrawable(thumbs);
-        toggle.setTrackDrawable(tracks);
+        android.graphics.drawable.StateListDrawable indicator = new android.graphics.drawable.StateListDrawable();
+        indicator.addState(new int[]{android.R.attr.state_checked}, guideIndicator(true));
+        indicator.addState(new int[]{}, guideIndicator(false));
+        toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, indicator, null);
         toggle.setChecked(checked);
         toggle.setOnCheckedChangeListener((button, value) -> change.accept(value));
         card.addView(toggle, new LinearLayout.LayoutParams(-1, dp(34)));
+    }
+
+    private android.graphics.drawable.Drawable guideIndicator(boolean checked) {
+        return new android.graphics.drawable.Drawable() {
+            private final android.graphics.Paint paint =
+                    new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.RectF pill = new android.graphics.RectF();
+            private int alpha = 255;
+
+            @Override public int getIntrinsicWidth() { return dp(50); }
+            @Override public int getIntrinsicHeight() { return dp(26); }
+
+            @Override public void draw(android.graphics.Canvas canvas) {
+                android.graphics.Rect bounds = getBounds();
+                float w = bounds.width(), h = bounds.height();
+                if (w <= 0 || h <= 0) return;
+                // Both thumb endpoints are computed from the same pill bounds.
+                float inset = Math.min(dp(4), Math.min(w, h) / 4f);
+                float radius = Math.max(0, h / 2f - inset);
+                float stroke = Math.max(1, dp(1));
+                pill.set(bounds.left + stroke / 2f, bounds.top + stroke / 2f,
+                        bounds.right - stroke / 2f, bounds.bottom - stroke / 2f);
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                paint.setColor(checked ? activity.getAppAccentColor() : 0xff27323d);
+                paint.setAlpha(alpha);
+                canvas.drawRoundRect(pill, h / 2f, h / 2f, paint);
+                if (!checked) {
+                    paint.setStyle(android.graphics.Paint.Style.STROKE);
+                    paint.setStrokeWidth(stroke);
+                    paint.setColor(0xff586676);
+                    paint.setAlpha(alpha);
+                    canvas.drawRoundRect(pill, h / 2f, h / 2f, paint);
+                }
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                paint.setColor(checked ? 0xff17212c : 0xff778493);
+                paint.setAlpha(alpha);
+                float centerX = checked ? bounds.right - h / 2f : bounds.left + h / 2f;
+                canvas.drawCircle(centerX, bounds.exactCenterY(), radius, paint);
+            }
+
+            @Override public void setAlpha(int value) { alpha = value; invalidateSelf(); }
+            @Override public void setColorFilter(android.graphics.ColorFilter filter) {
+                paint.setColorFilter(filter);
+                invalidateSelf();
+            }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
     }
 
     private CustomOverlayLayout.Element current() { return draft.elements[selected]; }
