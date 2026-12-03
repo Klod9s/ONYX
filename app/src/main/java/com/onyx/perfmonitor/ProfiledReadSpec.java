@@ -32,6 +32,7 @@ final class ProfiledReadSpec {
     static final class Spec {
         boolean cpuStat;
         final List<List<String>> cpuFreq = new ArrayList<>();
+        final java.util.Set<String> repeatedCpuFrequencyPaths = new java.util.HashSet<>();
         final List<String> gpuFreq = new ArrayList<>();
         final List<String> gpuLoad = new ArrayList<>();
         final List<String> cpuTemp = new ArrayList<>();
@@ -179,6 +180,12 @@ final class ProfiledReadSpec {
                 case "BV": spec.batteryVoltage.add(rest); break;
                 case "BP": spec.batteryCapacity.add(rest); break;
                 default: break;
+            }
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (List<String> paths : spec.cpuFreq) {
+            for (String path : paths) {
+                if (!seen.add(path)) spec.repeatedCpuFrequencyPaths.add(path);
             }
         }
         return spec;

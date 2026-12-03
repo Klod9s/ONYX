@@ -10,6 +10,10 @@ final class CpuUsageTracker {
     private final long[] previousTotal = new long[CORES];
     private final long[] previousIdle = new long[CORES];
     private final boolean[] previousFound = new boolean[CORES];
+    private final long[] currentTotal = new long[CORES];
+    private final long[] currentIdle = new long[CORES];
+    private final boolean[] found = new boolean[CORES];
+    private static final java.util.regex.Pattern WHITESPACE = java.util.regex.Pattern.compile("\\s+");
 
     void reset() {
         haveBaseline = false;
@@ -20,15 +24,13 @@ final class CpuUsageTracker {
 
     double[] parse(String raw) {
         double[] loads = new double[CORES];
-        long[] currentTotal = new long[CORES];
-        long[] currentIdle = new long[CORES];
-        boolean[] found = new boolean[CORES];
+        Arrays.fill(found, false);
         Arrays.fill(loads, -1);
 
         if (raw != null) {
             for (String line : raw.split("\\n")) {
                 if (!line.startsWith("cpu")) continue;
-                String[] fields = line.trim().split("\\s+");
+                String[] fields = WHITESPACE.split(line.trim());
                 if (fields.length < 5) continue;
 
                 final int id;

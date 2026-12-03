@@ -1433,6 +1433,21 @@ final class MonitoringEngine {
 
     private Sample readAndroidSample(boolean recording) {
         try {
+            if (!recording && !activeMask.needsBatterySysfs()
+                    && !activeMask.has(MetricMask.BATTERY_TEMP)) {
+                Sample sample = new Sample();
+                sample.timeMs = Math.max(0,
+                        android.os.SystemClock.elapsedRealtime() - startElapsedMs);
+                sample.app = "Unknown";
+                sample.fpsSource = "none";
+                sample.currentMa = -1;
+                sample.voltage = -1;
+                sample.power = -1;
+                sample.battery = -1;
+                sample.temperatureC = -1;
+                java.util.Arrays.fill(sample.cpu, -1);
+                return sample;
+            }
             Intent batteryIntent = context.registerReceiver(
                     null,
                     new IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -1469,8 +1484,6 @@ final class MonitoringEngine {
             sample.gpuFreqMHz = -1;
             sample.gpuLoadPercent = -1;
 
-            BatteryManager bm = (BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
-
             int level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
             int scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
             sample.battery = (level >= 0 && scale > 0) ? Math.round(level * 100f / scale) : -1;
@@ -1492,12 +1505,14 @@ final class MonitoringEngine {
             // per cache window. A cached "unsupported" stays unsupported.
             boolean currentValid = false;
             sample.currentMa = -1;
-            if (mask.needsBatteryCurrent() && bm != null) {
+            if (mask.needsBatteryCurrent()) {
                 boolean fresh = currentCacheValid
                         && now - lastCurrentReadMs < BATTERY_CACHE_MS
                         && cachedCurrentUnplugged == unplugged;
                 if (!fresh) {
-                    long raw = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+                    BatteryManager bm = (BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
+                    long raw = bm == null ? Long.MIN_VALUE
+                            : bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
                     cachedCurrentIsValid = raw != Long.MIN_VALUE;
                     cachedCurrentMa = cachedCurrentIsValid
                             ? batteryCurrent.toMilliamps(raw, unplugged) : -1;

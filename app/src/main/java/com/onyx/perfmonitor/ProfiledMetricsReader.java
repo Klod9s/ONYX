@@ -45,10 +45,19 @@ final class ProfiledMetricsReader {
         }
 
         out.append("__CPU_FREQ__\n");
+        java.util.Map<String, String> repeatedReads = null;
         for (int i = 0; i < coreCount && i < spec.cpuFreq.size(); i++) {
             String value = "-1";
             for (String path : spec.cpuFreq.get(i)) {
-                String v = files.firstLine(path);
+                String v;
+                if (spec.repeatedCpuFrequencyPaths.contains(path)) {
+                    if (repeatedReads == null) repeatedReads = new java.util.HashMap<>();
+                    v = repeatedReads.get(path);
+                    if (v == null) {
+                        v = files.firstLine(path);
+                        repeatedReads.put(path, v);
+                    }
+                } else v = files.firstLine(path);
                 if (positiveInteger(v)) {
                     value = v;
                     break;

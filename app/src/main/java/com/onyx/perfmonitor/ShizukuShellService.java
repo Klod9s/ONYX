@@ -1,9 +1,7 @@
 package com.onyx.perfmonitor;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileReader;
 
 import android.os.RemoteException;
 
