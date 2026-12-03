@@ -6,7 +6,10 @@ Monitor real-time FPS, frame pacing, hardware telemetry, thermal behavior, and b
 
 Supports privileged monitoring through **Shizuku** or **ROOT**.
 
-**[Download ONYX — latest release](https://github.com/Klod9s/ONYX/releases/latest)**
+**[Download ONYX — latest stable release](https://github.com/Klod9s/ONYX/releases/latest)**
+
+> [!TIP]
+> Want to try the latest features early? Check out the **[beta pre-releases](https://github.com/Klod9s/ONYX/releases)** (tagged as *Pre-release* on the Releases page).
 
 ## Screenshots
 
