@@ -3,6 +3,16 @@ package com.onyx.perfmonitor;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.CheckBox;
+import android.widget.ScrollView;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -54,12 +64,26 @@ final class AppBackupSettings {
     private void chooseExport() {
         if (!idle()) return;
         boolean[] checked = {true, true, true, true, true, false};
-        AlertDialog dialog = a.darkDialogBuilder().setTitle("Export backup")
-                .setMultiChoiceItems(AppBackup.LABELS, checked, (d, which, on) -> checked[which] = on)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Export", null).create();
-        new DialogStyleManager(a).show(dialog, false);
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        BackupDialog panel = new BackupDialog("EXPORT BACKUP", "Export", false);
+        for (int i = 0; i < AppBackup.LABELS.length; i++) {
+            final int index = i;
+            CheckBox box = new CheckBox(a);
+            box.setText(AppBackup.LABELS[i]);
+            box.setTextSize(14);
+            box.setTextColor(Color.WHITE);
+            box.setButtonTintList(new ColorStateList(
+                    new int[][]{{android.R.attr.state_checked}, {}},
+                    new int[]{a.getAppAccentColor(), 0xff919eaf}));
+            box.setGravity(Gravity.CENTER_VERTICAL);
+            box.setMinHeight(a.dp(40));
+            box.setPadding(0, a.dp(5), 0, a.dp(5));
+            box.setChecked(checked[i]);
+            box.setOnCheckedChangeListener((view, on) -> checked[index] = on);
+            panel.body.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            if (i + 1 < AppBackup.LABELS.length) addDivider(panel.body);
+        }
+        AlertDialog dialog = panel.dialog;
+        panel.positive.setOnClickListener(v -> {
             boolean[] selected = AppBackup.dependencies(checked);
             boolean any = false; for (boolean b : selected) any |= b;
             if (!any) { toast("Select at least one category."); return; }
@@ -71,6 +95,7 @@ final class AppBackupSettings {
                         .setNegativeButton("Cancel", null).setPositiveButton("Continue", (d,w) -> next.run()), false);
             } else next.run();
         });
+        panel.show();
     }
 
     private void export(boolean[] selected) {
@@ -120,17 +145,41 @@ final class AppBackupSettings {
     }
 
     private void confirm(AppBackup.Staged staged) {
-        String summary;
-        try { summary = staged.summary(); }
-        catch (Exception e) { staged.close(); toast("Invalid backup"); return; }
-        AlertDialog dialog = a.darkDialogBuilder().setTitle("Restore backup?")
-                .setMessage(summary + "\n\nIncluded preferences, layouts and profiles replace their current categories. Existing profiles using replaced layout slots may change. Fonts and sessions are merged; existing session files are not overwritten. ONYX will refresh after restoring.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Restore", null).create();
+        BackupDialog panel = new BackupDialog("RESTORE BACKUP?", "Restore", true);
+        try {
+            for (int i = 0; i < AppBackup.KEYS.length; i++) {
+                String key = AppBackup.KEYS[i];
+                if (!staged.manifest.has(key)) continue;
+                String label = AppBackup.LABELS[i];
+                TextView row = a.text(label, 14, false, Color.WHITE);
+                if (i == 1 || i == 2 || i == 3 || i == 5) {
+                    String count = " (" + staged.manifest.getJSONObject(key).length() + ")";
+                    SpannableString value = new SpannableString(label + count);
+                    value.setSpan(new ForegroundColorSpan(a.getAppAccentColor()), label.length(),
+                            value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    row.setText(value);
+                }
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinHeight(a.dp(36));
+                row.setPadding(0, a.dp(7), 0, a.dp(7));
+                panel.body.addView(row, new LinearLayout.LayoutParams(-1, -2));
+                addDivider(panel.body);
+            }
+            TextView note = a.text("Included preferences, layouts and profiles replace their current categories. "
+                    + "Existing profiles using replaced layout slots may change. Fonts and sessions are merged; "
+                    + "existing session files are not overwritten. ONYX will refresh after restoring.",
+                    12, false, 0xffa6b2c1);
+            note.setPadding(0, a.dp(12), 0, a.dp(2));
+            panel.body.addView(note, new LinearLayout.LayoutParams(-1, -2));
+        } catch (Exception e) {
+            staged.close();
+            toast("Invalid backup");
+            return;
+        }
+        AlertDialog dialog = panel.dialog;
         final boolean[] restoring = {false};
         dialog.setOnDismissListener(d -> { if (!restoring[0]) staged.close(); });
-        new DialogStyleManager(a).show(dialog, true);
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        panel.positive.setOnClickListener(v -> {
             if (!idle()) { dialog.dismiss(); return; }
             restoring[0] = true; dialog.dismiss();
             AlertDialog progress = progress("Restoring backup…");
@@ -148,6 +197,84 @@ final class AppBackupSettings {
                 });
             });
         });
+        panel.show();
+    }
+
+    private void addDivider(LinearLayout parent) {
+        View divider = new View(a);
+        divider.setBackgroundColor(0xff2b3441);
+        parent.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, a.dp(1))));
+    }
+
+    /** Custom rows and equal-width outlined actions; scrolling keeps the footer accessible. */
+    private final class BackupDialog {
+        final LinearLayout body;
+        final TextView positive;
+        final AlertDialog dialog;
+
+        BackupDialog(String title, String action, boolean destructive) {
+            LinearLayout shell = new LinearLayout(a);
+            shell.setOrientation(LinearLayout.VERTICAL);
+            shell.setPadding(a.dp(16), a.dp(18), a.dp(16), a.dp(14));
+
+            int accent = a.getAppAccentColor();
+            TextView heading = a.text(title, 15, true, accent);
+            heading.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_section_mark, 0, 0, 0);
+            heading.setCompoundDrawablePadding(a.dp(8));
+            heading.setCompoundDrawableTintList(ColorStateList.valueOf(accent));
+            a.add(shell, heading, 0, 12);
+
+            ScrollView scroll = new ScrollView(a) {
+                @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                    android.graphics.Rect visible = new android.graphics.Rect();
+                    a.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
+                    int available = visible.height() > 0 ? visible.height()
+                            : a.getResources().getDisplayMetrics().heightPixels;
+                    int cap = Math.max(a.dp(64), available - a.dp(160));
+                    int mode = View.MeasureSpec.getMode(heightSpec);
+                    if (mode != View.MeasureSpec.UNSPECIFIED)
+                        cap = Math.min(cap, View.MeasureSpec.getSize(heightSpec));
+                    super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
+                }
+            };
+            scroll.setFillViewport(false);
+            body = new LinearLayout(a);
+            body.setOrientation(LinearLayout.VERTICAL);
+            scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+            a.add(shell, scroll, 0, 14);
+
+            LinearLayout footer = new LinearLayout(a);
+            footer.setGravity(Gravity.CENTER_VERTICAL);
+            TextView cancel = dialogAction("Cancel", 0xff919eaf, 0xff465464);
+            positive = dialogAction(action, destructive ? 0xfff08787 : accent,
+                    destructive ? 0xfff08787 : accent);
+            footer.addView(cancel, new LinearLayout.LayoutParams(0, a.dp(40), 1f));
+            LinearLayout.LayoutParams positiveLp = new LinearLayout.LayoutParams(0, a.dp(40), 1f);
+            positiveLp.setMarginStart(a.dp(10));
+            footer.addView(positive, positiveLp);
+            shell.addView(footer, new LinearLayout.LayoutParams(-1, -2));
+
+            dialog = a.darkDialogBuilder().setView(shell).create();
+            cancel.setOnClickListener(v -> dialog.dismiss());
+        }
+
+        void show() { new DialogStyleManager(a).show(dialog, false); }
+    }
+
+    private TextView dialogAction(String title, int textColor, int stroke) {
+        TextView button = a.text(title, 14, true, textColor);
+        button.setGravity(Gravity.CENTER);
+        button.setSingleLine(true);
+        button.setFocusable(true);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xff202a38);
+        background.setCornerRadius(a.dp(12));
+        background.setStroke(a.dp(1), stroke);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(a.dp(12));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), background, mask));
+        return button;
     }
 
     private AlertDialog progress(String title) {
