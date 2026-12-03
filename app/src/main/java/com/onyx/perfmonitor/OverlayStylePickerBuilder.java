@@ -45,7 +45,8 @@ final class OverlayStylePickerBuilder {
         picker.setMinHeight(activity.dp(40));
         picker.setCompoundDrawablePadding(activity.dp(6));
         picker.setFocusable(true);
-        LinearLayout.LayoutParams pickerLp = new LinearLayout.LayoutParams(compact ? -1 : -2, -2);
+        LinearLayout.LayoutParams pickerLp = new LinearLayout.LayoutParams(compact ? -1 : -2,
+                compact ? compactPickerHeight(activity, picker) : -2);
         if (compact) pickerLp.topMargin = activity.dp(4);
         row.addView(picker, pickerLp);
 
@@ -61,6 +62,7 @@ final class OverlayStylePickerBuilder {
             neutral.setCornerRadius(activity.dp(12));
             neutral.setStroke(activity.dp(1), 0xff374658);
             picker.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), neutral, null));
+            if (compact) picker.setPadding(activity.dp(10), 0, activity.dp(10), 0);
             picker.setTextColor(0xffd2dce8);
             boolean custom = CustomOverlayLayout.isCustom(selected[0]);
             if (global && activity.settingsContentBuilder != null) {
@@ -101,6 +103,12 @@ final class OverlayStylePickerBuilder {
                     11, false, 0xff919eaf), 0, 6);
         }
         refresh.run();
+    }
+
+    // Both compact selectors use identical dimensions, including at larger font scales.
+    static int compactPickerHeight(MainActivity activity, TextView view) {
+        return Math.max(activity.dp(40),
+                (int) Math.ceil(view.getPaint().getFontSpacing()) + activity.dp(12));
     }
 
     private void showStyleMenu(TextView anchor, int selected, IntConsumer onChange) {

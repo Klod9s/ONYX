@@ -44,6 +44,7 @@ final class OverlayFontPicker {
         bg.setCornerRadius(activity.dp(12));
         bg.setStroke(activity.dp(1), 0xff374658);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null));
+        if (compact) button.setPadding(activity.dp(10), 0, activity.dp(10), 0);
         Runnable refresh = () -> {
             button.setText(OverlayFonts.label(activity, selected[0]));
             button.setContentDescription("Overlay Font: " + button.getText());
@@ -54,7 +55,8 @@ final class OverlayFontPicker {
             refresh.run();
         };
         button.setOnClickListener(v -> showLibrary(activity, selected, choose));
-        LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(compact ? -1 : -2, -2);
+        LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(compact ? -1 : -2,
+                compact ? OverlayStylePickerBuilder.compactPickerHeight(activity, button) : -2);
         if (compact) buttonLp.topMargin = activity.dp(4);
         row.addView(button, buttonLp);
         activity.add(parent, row, 0, 8);

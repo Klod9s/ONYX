@@ -390,16 +390,22 @@ final class OverlayProfilesSettingsBuilder {
         for (int[] pair : order) {
             LinearLayout line = new LinearLayout(activity);
             line.setGravity(Gravity.TOP);
+            // Measure weighted checkboxes at their final column width so wrapped
+            // labels contribute their full height before the next section.
+            line.setBaselineAligned(false);
             for (int index : pair) {
                 String key = OverlayProfileStore.BOOLEAN_KEYS[index];
                 CheckBox box = profileCheck(OverlayProfileStore.LABELS[index]);
+                box.setSingleLine(false);
+                box.setMinHeight(activity.dp(index == 2 ? 48 : 36));
+                box.setPadding(0, activity.dp(4), activity.dp(2), activity.dp(4));
                 box.setChecked(Boolean.TRUE.equals(draft.get(key)));
                 box.setOnCheckedChangeListener((v, value) -> draft.put(key, value));
                 line.addView(box, new LinearLayout.LayoutParams(0, -2, 1f));
             }
             metrics.addView(line, new LinearLayout.LayoutParams(-1, -2));
         }
-        activity.add(controls, metrics, 0, 4);
+        activity.add(controls, metrics, 0, 12);
         TextView metricHint = activity.text("Custom layouts manage visible metrics in Overlay Builder.",
                 11, false, MUTED);
         activity.add(controls, metricHint, 0, 8);
@@ -420,6 +426,8 @@ final class OverlayProfilesSettingsBuilder {
         };
 
         LinearLayout pickers = new LinearLayout(activity);
+        pickers.setBaselineAligned(false);
+        pickers.setGravity(Gravity.TOP);
         LinearLayout styleColumn = column(), fontColumn = column();
         LinearLayout.LayoutParams styleLp = new LinearLayout.LayoutParams(0, -2, 1f);
         styleLp.setMarginEnd(activity.dp(4));
