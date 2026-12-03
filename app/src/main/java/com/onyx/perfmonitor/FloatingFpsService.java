@@ -346,10 +346,8 @@ public class FloatingFpsService extends Service {
             };
 
     private void refreshOverlay(String[] readings, boolean addToGraph) {
-        String foreground = OverlayProfileStore.currentPackage();
-        effectiveOverlay = OverlayProfileStore.resolveForeground(this, foreground);
-        // An unknown foreground (including transient shade transitions) is not a new app.
-        updateInteractionContext(foreground);
+        effectiveOverlay = OverlayProfileStore.resolveForeground(this, OverlayProfileStore.currentPackage());
+        updateInteractionContext();
         String confirmed = OverlayProfileStore.lastConfirmedPackage();
         if (!confirmed.isEmpty() && !confirmed.equals(graphPackage)) {
             graphPackage = confirmed;
@@ -684,6 +682,7 @@ public class FloatingFpsService extends Service {
         try {
             if (attached && overlayRoot != null) windowManager.updateViewLayout(overlayRoot, overlayParams);
             overlayLocked = wanted;
+            if (dragActive) positionDirty = true;
             dragActive = false;
             moved = true; // Cancel any old in-progress drag/tap.
             refreshNotification();
@@ -702,19 +701,8 @@ public class FloatingFpsService extends Service {
                 ? OverlayProfileStore.LANDSCAPE_POSITION : OverlayProfileStore.PORTRAIT_POSITION;
     }
 
-    private void updateInteractionContext(String foreground) {
-        // Reuse the existing resolved profile on the normal foreground path.
+    private void updateInteractionContext() {
         OverlayProfileStore.Config config = effectiveOverlay;
-        // Keep the last real app while the shade is open. Do not save controls
-        // against System UI or an unknown foreground.
-        if ("com.android.systemui".equals(foreground) || foreground.isEmpty()) {
-            String previous = OverlayProfileStore.lastConfirmedPackage();
-            String target = OverlayProfileStore.validPackage(previous)
-                    && !"com.android.systemui".equals(previous) ? previous : interactionPackage;
-            if (!target.isEmpty() && !target.equals(config.profilePackage)) {
-                config = OverlayProfileStore.resolve(this, target);
-            }
-        }
         activeInteractionConfig = config;
         String key = positionKey();
         if (!interactionPackage.equals(config.profilePackage) || !interactionPositionKey.equals(key)) {
@@ -742,10 +730,23 @@ public class FloatingFpsService extends Service {
     }
 
     private void restoreInteractionPosition() {
+        restoreInteractionPosition(true);
+    }
+
+    // Called only when the normal Android layout pass changes the scaled size.
+    // The child is already measured, so this path does not measure again.
+    private final Runnable restoreAfterSizeChange = () -> {
+        if (!serviceDestroyed && attached && overlayRoot != null
+                && overlayRoot.getVisibility() == View.VISIBLE) {
+            restoreInteractionPosition(false);
+        }
+    };
+
+    private void restoreInteractionPosition(boolean measure) {
         if (overlay == null || overlayParams == null || dragActive || activeInteractionConfig == null) return;
         int saved = activeInteractionConfig.getInt(interactionPositionKey, OverlayPosition.UNSET);
         if (!positionDirty && restoredPosition == saved) return;
-        measureOverlayForPosition();
+        if (measure) measureOverlayForPosition();
         int nextX = OverlayPosition.valid(saved) ? OverlayPosition.x(saved, travelX()) : dp(12);
         int nextY = OverlayPosition.valid(saved) ? OverlayPosition.y(saved, travelY()) : dp(140);
         x = Math.min(nextX, travelX());
@@ -764,6 +765,8 @@ public class FloatingFpsService extends Service {
         measureOverlayForPosition();
         int saved = OverlayPosition.pack(x, y, travelX(), travelY());
         OverlayProfileStore.saveInteraction(this, dragPackage, dragPositionKey, saved);
+        // Avoid reading an old cached snapshot if a layout callback is already queued.
+        activeInteractionConfig = OverlayProfileStore.resolve(this, interactionPackage);
         restoredPosition = saved;
         positionDirty = false;
     }
@@ -1764,6 +1767,14 @@ public class FloatingFpsService extends Service {
         try {
             overlayRoot = new ScaleFrame(this);
             overlayRoot.setClipChildren(false);
+            overlayRoot.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                                    oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) return;
+                if (right <= left || bottom <= top) return;
+                positionDirty = true;
+                handler.removeCallbacks(restoreAfterSizeChange);
+                handler.post(restoreAfterSizeChange);
+            });
             overlayRoot.addView(overlay, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2062,6 +2073,13 @@ public class FloatingFpsService extends Service {
             }
             if (!attached) return START_STICKY;
             if (ACTION_LOCK_OVERLAY.equals(action) || ACTION_UNLOCK_OVERLAY.equals(action)) {
+                // A sample can publish a new foreground between overlay refreshes.
+                // Resolve the latest already-detected app before targeting the action.
+                OverlayProfileStore.Config latest = OverlayProfileStore.resolveForeground(
+                        this, OverlayProfileStore.currentPackage());
+                if (!latest.profilePackage.equals(interactionPackage)) {
+                    refreshOverlay(readOverlayValues(), false);
+                }
                 boolean wanted = ACTION_LOCK_OVERLAY.equals(action);
                 if (applyOverlayLock(wanted)) {
                     OverlayProfileStore.saveInteraction(this, interactionPackage, PREF_OVERLAY_LOCKED, wanted);

@@ -89,4 +89,62 @@ public class OverlayProfileStoreInstrumentedTest {
             OverlayProfileStore.remove(c, b);
         }
     }
+    @Test public void visibleProfileSurvivesShadeAndUnknownForeground() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String game = "com.onyx.test.shadegame", other = "com.onyx.test.unprofiled";
+        OverlayProfileStore.clearForeground();
+        try {
+            Map<String, Object> draft = OverlayProfileStore.global(c).copySettings();
+            for (String key : OverlayProfileStore.BOOLEAN_KEYS) draft.put(key, false);
+            draft.put("show_gpu", true);
+            draft.put("overlay_style", 1);
+            draft.put(OverlayProfileStore.LOCKED, true);
+            OverlayProfileStore.save(c, game, false, draft);
+            OverlayProfileStore.saveInteraction(c, game, OverlayProfileStore.LANDSCAPE_POSITION, 1234);
+            OverlayProfileStore.publishForeground(game);
+            // The sampling resolver may see SystemUI before the worker publishes it.
+            assertEquals(game, OverlayProfileStore.resolveForeground(c, "com.android.systemui").profilePackage);
+            OverlayProfileStore.publishForeground("com.android.systemui");
+            assertEquals(game, OverlayProfileStore.lastConfirmedPackage());
+            OverlayProfileStore.Config config = OverlayProfileStore.resolveForeground(c, OverlayProfileStore.currentPackage());
+            assertEquals(game, config.profilePackage);
+            assertEquals(1, config.getInt("overlay_style", 0));
+            assertTrue(config.getBoolean(OverlayProfileStore.LOCKED, false));
+            assertEquals(1234, config.getInt(OverlayProfileStore.LANDSCAPE_POSITION, -1));
+            assertEquals(MetricMask.GPU_USAGE, MetricMask.fromOverlaySettings(config).bits);
+            OverlayProfileStore.publishForeground("");
+            assertEquals(game, OverlayProfileStore.resolveForeground(c, "").profilePackage);
+            OverlayProfileStore.publishForeground(other);
+            assertEquals("", OverlayProfileStore.resolveForeground(c, other).profilePackage);
+        } finally {
+            OverlayProfileStore.remove(c, game);
+            OverlayProfileStore.clearForeground();
+        }
+    }
+
+    @Test public void newAndLegacyProfilesDefaultToUnlockedEvenIfGlobalIsLocked() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        android.content.SharedPreferences global = c.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE);
+        String key = OverlayProfileStore.LOCKED, pkg = "com.onyx.test.newlock";
+        boolean existed = global.contains(key), prior = global.getBoolean(key, false);
+        try {
+            global.edit().putBoolean(key, true).apply();
+            OverlayProfileStore.remove(c, pkg);
+            OverlayProfileStore.save(c, pkg, false, OverlayProfileStore.global(c).copySettings());
+            assertFalse(OverlayProfileStore.resolve(c, pkg).getBoolean(key, true));
+            android.content.SharedPreferences profiles = OverlayProfileStore.prefs(c);
+            org.json.JSONObject legacy = new org.json.JSONObject(profiles.getString(pkg, "{}"));
+            legacy.remove(key);
+            profiles.edit().putString(pkg, legacy.toString()).apply();
+            assertFalse(OverlayProfileStore.resolve(c, pkg).getBoolean(key, true));
+            OverlayProfileStore.saveInteraction(c, pkg, key, true);
+            assertTrue(OverlayProfileStore.resolve(c, pkg).getBoolean(key, false));
+        } catch (org.json.JSONException error) {
+            throw new AssertionError(error);
+        } finally {
+            OverlayProfileStore.remove(c, pkg);
+            if (existed) global.edit().putBoolean(key, prior).apply();
+            else global.edit().remove(key).apply();
+        }
+    }
 }

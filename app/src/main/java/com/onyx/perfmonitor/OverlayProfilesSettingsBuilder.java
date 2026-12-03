@@ -361,15 +361,17 @@ final class OverlayProfilesSettingsBuilder {
         behavior.check(original.hidden ? hide.getId() : show.getId());
         activity.add(body, behavior, 0, 12);
         LinearLayout controls = column();
-        activity.add(controls, activity.text("POSITION & LOCK", 11, true, MUTED), 0, 4);
+        // Keep interaction controls separate from the legacy metric switches.
+        LinearLayout interaction = column();
+        activity.add(interaction, activity.text("REMEMBER OVERLAY STATUS & POSITION", 11, true, MUTED), 0, 4);
         CheckBox lock = new CheckBox(activity);
-        lock.setText("Lock overlay (touch-through)");
+        lock.setText("Locked (touch-through)");
         lock.setTextColor(Color.WHITE);
         lock.setButtonTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
-        lock.setChecked(original.getBoolean(OverlayProfileStore.LOCKED, false));
+        lock.setChecked(existing && original.getBoolean(OverlayProfileStore.LOCKED, false));
         lock.setOnCheckedChangeListener((v, value) -> draft.put(OverlayProfileStore.LOCKED, value));
-        activity.add(controls, lock, 0, 2);
-        activity.add(controls, activity.text("Drag the overlay in this app to remember separate portrait and landscape positions. Notification lock controls are saved to this profile.", 11, false, MUTED), 0, 6);
+        activity.add(interaction, lock, 0, 2);
+        activity.add(interaction, activity.text("New profiles start unlocked. ONYX remembers the last lock state and position automatically. Drag to set separate portrait and landscape positions; use the notification to lock or unlock.", 11, false, MUTED), 0, 6);
         TextView resetPosition = activity.text("Reset position", 13, true, activity.getAppAccentColor());
         resetPosition.setPadding(activity.dp(10), activity.dp(10), activity.dp(10), activity.dp(10));
         resetPosition.setBackground(actionBackground(false));
@@ -377,7 +379,8 @@ final class OverlayProfilesSettingsBuilder {
             draft.put(OverlayProfileStore.RESET_POSITION, true);
             resetPosition.setText("Position will reset on save");
         });
-        activity.add(controls, resetPosition, 0, 12);
+        activity.add(interaction, resetPosition, 0, 12);
+        controls.addView(interaction);
         activity.add(controls, activity.text("OVERLAY METRICS", 11, true, MUTED), 0, 4);
         for (int i = 0; i < OverlayProfileStore.BOOLEAN_KEYS.length; i++) {
             String key = OverlayProfileStore.BOOLEAN_KEYS[i];

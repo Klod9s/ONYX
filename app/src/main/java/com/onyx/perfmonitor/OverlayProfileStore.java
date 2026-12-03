@@ -59,7 +59,11 @@ final class OverlayProfileStore {
 
         boolean getBoolean(String key, boolean fallback) {
             Object value = overrides == null ? null : overrides.get(key);
-            return value instanceof Boolean ? (Boolean) value : defaults.getBoolean(key, fallback);
+            if (value instanceof Boolean) return (Boolean) value;
+            // An existing profile without a remembered lock starts unlocked,
+            // independent of the global overlay's last lock state.
+            if (LOCKED.equals(key) && !profilePackage.isEmpty()) return false;
+            return defaults.getBoolean(key, fallback);
         }
 
         int getInt(String key, int fallback) {
@@ -110,11 +114,15 @@ final class OverlayProfileStore {
         return pkg != null && PACKAGE_PATTERN.matcher(pkg).matches();
     }
 
+    private static boolean isProfileForeground(String pkg) {
+        return validPackage(pkg) && !"com.android.systemui".equals(pkg);
+    }
+
     static void publishForeground(String pkg) {
-        if (validPackage(pkg)) {
+        if (isProfileForeground(pkg)) {
             foreground = new Foreground(pkg, SystemClock.elapsedRealtime());
         } else {
-            // An unknown result is not confirmation of a new app.
+            // An unknown result or notification shade is not confirmation of a new app.
             Foreground previous = foreground;
             foreground = new Foreground(previous.pkg, 0);
         }
@@ -135,11 +143,11 @@ final class OverlayProfileStore {
     }
 
     static Config resolveForeground(Context context, String confirmedPackage) {
-        if (validPackage(confirmedPackage)) return resolve(context, confirmedPackage);
-        // Fail closed only for a last confirmed hidden app. For custom visible
-        // profiles use global settings until foreground detection recovers.
-        Config previous = resolve(context, lastConfirmedPackage());
-        return previous.hidden ? previous : global(context);
+        // Keep one profile for appearance, visibility, sampling and interaction
+        // while the shade is open or detection is temporarily unavailable.
+        // A confirmed real app switch (including an unprofiled app) ends this.
+        String target = isProfileForeground(confirmedPackage) ? confirmedPackage : lastConfirmedPackage();
+        return resolve(context, target);
     }
 
     static Config global(Context context) {
@@ -198,7 +206,7 @@ final class OverlayProfileStore {
             for (String key : BOOLEAN_KEYS) json.put(key, settings.get(key));
             for (String key : INT_KEYS) json.put(key, settings.get(key));
             if (settings.get(LOCKED) instanceof Boolean) json.put(LOCKED, settings.get(LOCKED));
-            else if (!json.has(LOCKED)) json.put(LOCKED, global(context).getBoolean(LOCKED, false));
+            else if (!json.has(LOCKED)) json.put(LOCKED, false);
             if (Boolean.TRUE.equals(settings.get(RESET_POSITION))) {
                 json.remove(PORTRAIT_POSITION);
                 json.remove(LANDSCAPE_POSITION);
