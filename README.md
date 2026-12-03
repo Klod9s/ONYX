@@ -224,7 +224,9 @@ ONYX has been tested on the following devices and environments:
 - **Honor 400 Pro** — Android 16 / Android 17
 - **Honor 200** — Android 16
 - **Lenovo Legion Y70 (2026)** — Android 16 / Android 17
+- **iQOO Neo 10r** — Android 16 / Android 17 
 - **iQOO Z9x** — Android 14
+- **Motorola Moto G75** 
 
 ## Installation
 
