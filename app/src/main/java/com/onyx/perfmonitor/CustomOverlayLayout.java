@@ -236,6 +236,24 @@ final class CustomOverlayLayout {
         return copy;
     }
 
+    boolean sameContent(CustomOverlayLayout other) {
+        if (other == null || width != other.width || height != other.height
+                || !java.util.Objects.equals(name, other.name)) return false;
+        for (int i = 0; i < COUNT; i++) {
+            Element a = elements[i], b = other.elements[i];
+            if (a.enabled != b.enabled || a.bold != b.bold || a.italic != b.italic
+                    || a.accent != b.accent || a.icon != b.icon || a.x != b.x || a.y != b.y
+                    || a.width != b.width || a.height != b.height || a.size != b.size
+                    || a.align != b.align || a.scalePercent != b.scalePercent
+                    || a.decoration != b.decoration || a.graphRange != b.graphRange || a.opacity != b.opacity
+                    || !java.util.Objects.equals(a.label, b.label)
+                    || !java.util.Objects.equals(a.prefix, b.prefix)
+                    || !java.util.Objects.equals(a.customColor, b.customColor)
+                    || !java.util.Objects.equals(a.imageData, b.imageData)) return false;
+        }
+        return true;
+    }
+
     void resize(int w, int h) {
         width = clamp(w, MIN_SIDE, MAX_SIDE);
         height = clamp(h, MIN_SIDE, MAX_SIDE);

@@ -12,7 +12,11 @@ import java.util.List;
 
 /** One drawing surface shared by editor and live overlay. No child reflow or internal margins. */
 final class CustomOverlayView extends View {
-    interface EditorListener { void changed(int selected); }
+    interface EditorListener {
+        void changed(int selected);
+        default void beginDrag() {}
+        default void endDrag() {}
+    }
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path graph = new Path();
     private final Path graphFill = new Path();
@@ -48,6 +52,43 @@ final class CustomOverlayView extends View {
     private EditorListener listener;
     private float drawScale = 1, originX, originY, dragX, dragY;
     private int startX, startY;
+    private float previewZoom = 1f, panX, panY, lastTouchX, lastTouchY;
+    private boolean panMode, panning, dragging;
+
+    void setPreviewZoom(float zoom) {
+        float next = Math.max(1f, Math.min(4f, zoom));
+        if (next == previewZoom) return;
+        panX *= next / previewZoom;
+        panY *= next / previewZoom;
+        previewZoom = next;
+        updateViewport();
+        invalidate();
+    }
+
+    void resetPreviewZoom() {
+        previewZoom = 1f;
+        panX = panY = 0f;
+        updateViewport();
+        invalidate();
+    }
+
+    void setPanMode(boolean enabled) {
+        panMode = enabled;
+    }
+
+    private void updateViewport() {
+        if (layout == null || getWidth() <= 0 || getHeight() <= 0) return;
+        float fit = Math.min(getWidth() / (float) layout.width, getHeight() / (float) layout.height);
+        boolean interactiveEditor = editor && listener != null;
+        drawScale = fit * (interactiveEditor ? previewZoom : 1f);
+        float contentW = layout.width * drawScale, contentH = layout.height * drawScale;
+        if (interactiveEditor) {
+            panX = CustomOverlayPreviewGeometry.clampPan(panX, getWidth(), contentW);
+            panY = CustomOverlayPreviewGeometry.clampPan(panY, getHeight(), contentH);
+        }
+        originX = (getWidth() - contentW) / 2f + (interactiveEditor ? panX : 0);
+        originY = (getHeight() - contentH) / 2f + (interactiveEditor ? panY : 0);
+    }
 
     CustomOverlayView(Context context) {
         super(context);
@@ -125,10 +166,9 @@ final class CustomOverlayView extends View {
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
         if (layout == null) return;
-        drawScale = Math.min(getWidth() / (float) layout.width, getHeight() / (float) layout.height);
+        if (getWidth() <= 0 || getHeight() <= 0) return;
+        updateViewport();
         if (drawScale <= 0) return;
-        originX = (getWidth() - layout.width * drawScale) / 2f;
-        originY = (getHeight() - layout.height * drawScale) / 2f;
         c.save();
         c.translate(originX, originY);
         c.scale(drawScale, drawScale);
@@ -302,37 +342,64 @@ final class CustomOverlayView extends View {
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (!editor || layout == null) return false;
         if (listener == null) return super.onTouchEvent(event);
+        updateViewport();
         float x = (event.getX() - originX) / drawScale;
         float y = (event.getY() - originY) / drawScale;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                if (x < 0 || y < 0 || x > layout.width || y > layout.height) return false;
-                int hit = -1;
-                if (selection >= 0 && contains(layout.elements[selection], x, y)) hit = selection;
-                else for (int order = layout.elements.length - 1; order >= 0; order--) {
-                    int i = order == 0 ? CustomOverlayLayout.GRAPH
-                            : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
-                    if (contains(layout.elements[i], x, y)) { hit = i; break; }
+                panning = panMode && previewZoom > 1f;
+                dragging = false;
+                if (!panning) {
+                    int hit = -1;
+                    if (selection >= 0 && contains(layout.elements[selection], x, y)) hit = selection;
+                    else for (int order = layout.elements.length - 1; order >= 0; order--) {
+                        int i = order == 0 ? CustomOverlayLayout.GRAPH
+                                : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
+                        if (contains(layout.elements[i], x, y)) { hit = i; break; }
+                    }
+                    if (hit < 0) {
+                        if (previewZoom <= 1f) return false;
+                        panning = true; // Empty preview space can always be used to pan.
+                    } else {
+                        selection = hit;
+                        dragX = x; dragY = y;
+                        startX = layout.elements[hit].x; startY = layout.elements[hit].y;
+                        dragging = true;
+                        listener.beginDrag();
+                        listener.changed(selection);
+                    }
                 }
-                if (hit < 0) return false;
-                selection = hit;
-                dragX = x; dragY = y;
-                startX = layout.elements[hit].x; startY = layout.elements[hit].y;
+                lastTouchX = event.getX(); lastTouchY = event.getY();
                 getParent().requestDisallowInterceptTouchEvent(true);
-                if (listener != null) listener.changed(selection);
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (selection < 0) return false;
+                if (panning) {
+                    panX += event.getX() - lastTouchX;
+                    panY += event.getY() - lastTouchY;
+                    lastTouchX = event.getX(); lastTouchY = event.getY();
+                    updateViewport();
+                    invalidate();
+                    return true;
+                }
+                if (!dragging || selection < 0) return false;
                 CustomOverlayLayout.Element e = layout.elements[selection];
                 e.x = Math.round(startX + x - dragX); e.y = Math.round(startY + y - dragY);
                 if (snap) { e.x = Math.round(e.x / 5f) * 5; e.y = Math.round(e.y / 5f) * 5; }
                 layout.constrain(e);
-                if (listener != null) listener.changed(selection);
+                listener.changed(selection);
                 invalidate();
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // Do not let a second pointer jump the active element.
+                if (dragging) listener.endDrag();
+                dragging = false;
+                panning = false;
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                if (dragging) listener.endDrag();
+                dragging = panning = false;
                 getParent().requestDisallowInterceptTouchEvent(false);
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) performClick();
                 return true;

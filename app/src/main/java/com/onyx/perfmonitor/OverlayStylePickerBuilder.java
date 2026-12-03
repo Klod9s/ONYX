@@ -52,9 +52,9 @@ final class OverlayStylePickerBuilder {
             picker.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_overlay_dropdown, 0);
             picker.setCompoundDrawableTintList(ColorStateList.valueOf(0xff919eaf));
             GradientDrawable neutral = new GradientDrawable();
-            neutral.setColor(0xff19212d);
-            neutral.setCornerRadius(activity.dp(8));
-            neutral.setStroke(activity.dp(1), 0xff374658);
+            neutral.setColor(0xff293440);
+            neutral.setCornerRadius(activity.dp(16));
+            neutral.setStroke(activity.dp(1), activity.getAppAccentColor());
             picker.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), neutral, null));
             picker.setTextColor(0xffd2dce8);
             boolean custom = CustomOverlayLayout.isCustom(selected[0]);

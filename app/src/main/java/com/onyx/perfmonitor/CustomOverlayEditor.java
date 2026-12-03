@@ -26,6 +26,11 @@ final class CustomOverlayEditor {
     private final int style;
     private final Runnable saved;
     private CustomOverlayLayout draft;
+    private CustomOverlayHistory history;
+    private Button undoButton, redoButton, zoomOut, zoomIn, fitButton, panButton;
+    private float previewZoom = 1f;
+    private boolean panMode;
+    private final Object dragGroup = new Object();
     private CustomOverlayView preview;
     private int selected;
     private boolean updating;
@@ -88,7 +93,7 @@ final class CustomOverlayEditor {
         name.setOnClickListener(view -> rename());
         name.setFocusable(true);
         header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
-        Button reset = subtleAction("↶");
+        Button reset = subtleAction("⟳");
         reset.setContentDescription("Reset layout");
         header.addView(reset, new LinearLayout.LayoutParams(dp(40), dp(40)));
         Button save = subtleAction("Save");
@@ -103,6 +108,34 @@ final class CustomOverlayEditor {
         preview.setBackground(surface(0xff0a1018, 0xff374658, 12));
         preview.setClipToOutline(true);
         shell.addView(preview, new LinearLayout.LayoutParams(-1, dp(150)));
+        LinearLayout tools = row();
+        undoButton = toolButton("↶", "Undo layout edit");
+        redoButton = toolButton("↷", "Redo layout edit");
+        undoButton.setOnClickListener(view -> restore(history.undo()));
+        redoButton.setOnClickListener(view -> restore(history.redo()));
+        tools.addView(undoButton, new LinearLayout.LayoutParams(dp(36), dp(32)));
+        tools.addView(redoButton, new LinearLayout.LayoutParams(dp(36), dp(32)));
+        tools.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        zoomOut = toolButton("−", "Zoom out preview");
+        zoomIn = toolButton("+", "Zoom in preview");
+        fitButton = toolButton("Fit", "Reset preview zoom");
+        panButton = toolButton("Pan", "Pan preview instead of moving elements");
+        zoomOut.setOnClickListener(view -> setZoom(previewZoom - .25f));
+        zoomIn.setOnClickListener(view -> setZoom(previewZoom + .25f));
+        fitButton.setOnClickListener(view -> {
+            preview.resetPreviewZoom();
+            setZoom(1f);
+        });
+        panButton.setOnClickListener(view -> {
+            panMode = !panMode;
+            preview.setPanMode(panMode);
+            refreshTools();
+        });
+        tools.addView(zoomOut, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        tools.addView(fitButton, new LinearLayout.LayoutParams(dp(52), dp(32)));
+        tools.addView(zoomIn, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        tools.addView(panButton, new LinearLayout.LayoutParams(dp(44), dp(32)));
+        add(shell, tools);
 
         LinearLayout addRow = row();
         Button addElement = subtleAction("+ Element");
@@ -162,6 +195,7 @@ final class CustomOverlayEditor {
         elementPicker.setOnClickListener(v -> chooseElement(false, false));
         remove.setOnClickListener(v -> {
             if (!current().enabled) return;
+            history.end();
             draft.removeElement(selected);
             selectFirstEnabled();
             syncControls();
@@ -189,13 +223,15 @@ final class CustomOverlayEditor {
         scaleSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
                 if (!updating && fromUser) {
+                    history.end(label);
+                    history.end(prefix);
                     draft.scaleElement(selected, progress);
                     scaleValue.setText(current().scalePercent + "%");
                     redraw();
                 }
             }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
-            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { history.begin(bar); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { history.end(bar); }
         });
 
         lineControls = column();
@@ -233,15 +269,15 @@ final class CustomOverlayEditor {
         font.addView(italic, italicLp);
         add(textControls, font);
         bold.setOnCheckedChangeListener((v, value) -> {
-            if (!updating) { current().bold = value; styleFormat(bold); updateLabelBounds(); redraw(); }
+            if (!updating) { history.end(); current().bold = value; styleFormat(bold); updateLabelBounds(); redraw(); }
         });
         italic.setOnCheckedChangeListener((v, value) -> {
-            if (!updating) { current().italic = value; styleFormat(italic); updateLabelBounds(); redraw(); }
+            if (!updating) { history.end(); current().italic = value; styleFormat(italic); updateLabelBounds(); redraw(); }
         });
         iconLabel = check("Legacy metric icon", false);
         add(textControls, iconLabel);
         iconLabel.setOnCheckedChangeListener((button, value) -> {
-            if (!updating) { current().icon = value; updateLabelBounds(); syncControls(); }
+            if (!updating) { history.end(); current().icon = value; updateLabelBounds(); syncControls(); }
         });
         label = input(false, 40);
         label.setHint("Custom label");
@@ -266,7 +302,9 @@ final class CustomOverlayEditor {
         add(appearanceCard, textControls);
         add(elementTab, elementControls);
         selectFirstEnabled();
+        history = new CustomOverlayHistory(draft, selected);
         syncControls();
+        refreshTools();
         showTab(true);
 
         ScrollView scroll = new ScrollView(activity);
@@ -289,6 +327,7 @@ final class CustomOverlayEditor {
                 .setTitle("Reset this layout?")
                 .setMessage("Restore the default arrangement. Changes are not saved until you press Save.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Reset", (d, w) -> {
+                    history.end();
                     String oldName = draft.name;
                     draft = new CustomOverlayLayout(style - CustomOverlayLayout.FIRST_STYLE);
                     draft.name = oldName;
@@ -313,8 +352,10 @@ final class CustomOverlayEditor {
                 .setTitle("Rename layout").setView(edit)
                 .setNegativeButton("Cancel", null).setPositiveButton("Apply", (dialog, which) -> {
                     String value = CustomOverlayLayout.clean(edit.getText().toString(), 40).trim();
+                    history.end();
                     if (!value.isEmpty()) draft.name = value;
                     name.setText(draft.name + "  ✎");
+                    redraw();
                 }), false);
     }
 
@@ -512,6 +553,7 @@ final class CustomOverlayEditor {
                 .setTitle(adding ? (iconsOnly ? "Add icon" : "Add element") : "Select element")
                 .setItems(names.toArray(new String[0]), (d, which) -> {
                     int id = ids.get(which);
+                    history.end();
                     if (id == -1) { importImage(); return; }
                     showTab(true);
                     if (id <= -3) {
@@ -554,6 +596,7 @@ final class CustomOverlayEditor {
         CustomOverlayLayout target = draft;
         activity.pickOverlayIcon(data -> {
             if (!editorOpen || draft != target) return;
+            history.end();
             int id = target.importIcon(data);
             if (id < 0) return;
             selected = id;
@@ -588,10 +631,12 @@ final class CustomOverlayEditor {
                 .setTitle("Element color").setItems(options, (d, which) -> {
                     if (which == 0) {
                         activity.showCustomColorPicker("Element color", elementColor(), color -> {
+                            history.end();
                             target.customColor = color;
                             syncControls();
                         });
                     } else {
+                        history.end();
                         target.customColor = null;
                         target.accent = !imported && which == 2;
                         syncControls();
@@ -670,16 +715,75 @@ final class CustomOverlayEditor {
 
     private void redraw() {
         if (preview == null) return;
+        if (history != null) {
+            history.record(draft, selected);
+            refreshTools();
+        }
         preview.configure(draft, activity.getPrefs().getInt("overlay_accent_color", 0xff45a8f5),
                 activity.getPrefs().getInt("overlay_text_color", Color.WHITE),
                 activity.getPrefs().getInt("overlay_background_color", 0xff141920));
-        preview.edit(grid, snap, current().enabled ? selected : -1, i -> {
-            if (i != selected) {
-                selected = i;
-                showTab(true);
-                syncControls();
+        preview.edit(grid, snap, current().enabled ? selected : -1, new CustomOverlayView.EditorListener() {
+            @Override public void beginDrag() { history.begin(dragGroup); }
+            @Override public void endDrag() { history.end(dragGroup); }
+            @Override public void changed(int i) {
+                if (i != selected) {
+                    selected = i;
+                    showTab(true);
+                    syncControls();
+                } else {
+                    history.record(draft, selected);
+                    refreshTools();
+                }
             }
         });
+    }
+
+    private Button toolButton(String title, String description) {
+        Button button = subtleAction(title);
+        button.setTextColor(Color.WHITE);
+        button.setContentDescription(description);
+        button.setTextSize(13);
+        button.setPadding(0, 0, 0, 0);
+        button.setBackground(ripple(0xff10151e, 0, 8));
+        return button;
+    }
+
+    private void setZoom(float value) {
+        previewZoom = Math.max(1f, Math.min(4f, value));
+        if (previewZoom == 1f) {
+            preview.resetPreviewZoom();
+            panMode = false;
+            preview.setPanMode(false);
+        } else {
+            preview.setPreviewZoom(previewZoom);
+        }
+        refreshTools();
+    }
+
+    private void refreshTools() {
+        if (history == null || undoButton == null) return;
+        toolEnabled(undoButton, history.canUndo());
+        toolEnabled(redoButton, history.canRedo());
+        toolEnabled(zoomOut, previewZoom > 1f);
+        toolEnabled(zoomIn, previewZoom < 4f);
+        toolEnabled(panButton, previewZoom > 1f);
+        fitButton.setText(previewZoom == 1f ? "Fit" : Math.round(previewZoom * 100f) + "%");
+        panButton.setTextColor(panMode ? activity.getAppAccentColor() : Color.WHITE);
+        panButton.setSelected(panMode);
+    }
+
+    private static void toolEnabled(View view, boolean enabled) {
+        view.setEnabled(enabled);
+        view.setAlpha(enabled ? 1f : .35f);
+    }
+
+    private void restore(CustomOverlayHistory.State state) {
+        if (state == null) return;
+        draft = state.layout;
+        selected = state.selected;
+        selectFirstEnabled();
+        name.setText(draft.name + "  ✎");
+        syncControls();
     }
 
     private void arrow(LinearLayout row, String caption, int dx, int dy) {
@@ -709,6 +813,8 @@ final class CustomOverlayEditor {
         bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar seek, int value, boolean fromUser) {
                 if (updating || !fromUser || !CustomOverlayLayout.isDecoration(selected)) return;
+                history.end(label);
+                history.end(prefix);
                 CustomOverlayLayout.Element element = current();
                 boolean vertical = element.decoration == CustomOverlayLayout.VERTICAL_LINE;
                 if (length != vertical) element.width = value; else element.height = value;
@@ -716,8 +822,8 @@ final class CustomOverlayEditor {
                 refreshScaleControl();
                 redraw();
             }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) {}
-            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) {}
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { history.begin(seek); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { history.end(seek); }
         });
         return bar;
     }
@@ -771,15 +877,23 @@ final class CustomOverlayEditor {
         bindRepeatingArrow(plus, () -> resize.accept((horizontal ? draft.width : draft.height) + 1));
         slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             private CustomOverlayLayout original;
-            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { original = draft.copy(); }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {
+                history.begin(bar);
+                original = draft.copy();
+            }
             @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
                 if (!updating && fromUser) {
                     // Avoid permanently shrinking elements while the thumb travels through small sizes.
+                    history.end(label);
+                    history.end(prefix);
                     if (original != null) draft = original.copy();
                     resize.accept(progress);
                 }
             }
-            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { original = null; }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {
+                original = null;
+                history.end(bar);
+            }
         });
         return value;
     }
@@ -813,17 +927,24 @@ final class CustomOverlayEditor {
 
     /** A normal click is one step; a hold repeats until the touch ends or the view detaches. */
     private void bindRepeatingArrow(View button, Runnable step) {
-        button.setOnClickListener(v -> step.run());
+        button.setOnClickListener(v -> {
+            history.end();
+            step.run();
+        });
         Runnable repeat = new Runnable() {
             @Override public void run() {
                 if (!button.isAttachedToWindow() || !button.isPressed() || !button.isEnabled()
-                        || !button.hasWindowFocus() || !button.isShown()) return;
+                        || !button.hasWindowFocus() || !button.isShown()) {
+                    history.end(button);
+                    return;
+                }
                 step.run();
                 button.postDelayed(this, 65L);
             }
         };
         button.setOnLongClickListener(v -> {
             button.removeCallbacks(repeat);
+            history.begin(button);
             repeat.run();
             return true;
         });
@@ -831,13 +952,17 @@ final class CustomOverlayEditor {
             int action = event.getActionMasked();
             if (action == android.view.MotionEvent.ACTION_UP
                     || action == android.view.MotionEvent.ACTION_CANCEL
-                    || action == android.view.MotionEvent.ACTION_DOWN) button.removeCallbacks(repeat);
+                    || action == android.view.MotionEvent.ACTION_DOWN) {
+                button.removeCallbacks(repeat);
+                history.end(button);
+            }
             return false; // Preserve normal clicks, ripple and accessibility.
         });
         button.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {}
             @Override public void onViewDetachedFromWindow(View v) {
                 button.removeCallbacks(repeat);
+                if (history != null) history.end(button);
             }
         });
     }
@@ -880,9 +1005,19 @@ final class CustomOverlayEditor {
     }
 
     private void watch(EditText e, java.util.function.Consumer<String> callback) {
+        e.setOnFocusChangeListener((view, focused) -> {
+            if (!focused && history != null) history.end(e);
+        });
         e.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (updating || history == null) {
+                    callback.accept(s.toString());
+                    return;
+                }
+                // One focused typing session is one edit; focus loss or another
+                // interaction finishes it.
+                history.begin(e);
                 callback.accept(s.toString());
             }
             @Override public void afterTextChanged(Editable e) {}
