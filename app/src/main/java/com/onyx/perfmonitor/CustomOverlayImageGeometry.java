@@ -6,10 +6,20 @@ final class CustomOverlayImageGeometry {
 
     static void bounds(float w, float h, int iw, int ih, int fit, int scale,
                        int x, int y, float[] out) {
+        bounds(w, h, iw, ih, fit, scale, x, y, 100, 100, out);
+    }
+
+    static void bounds(float w, float h, int iw, int ih, int fit, int scale,
+                       int x, int y, int widthScale, int heightScale, float[] out) {
         float sx = w / Math.max(1, iw), sy = h / Math.max(1, ih);
         float zoom = Math.max(100, Math.min(400, scale)) / 100f;
         float dw, dh;
-        if (fit == CustomOverlayLayout.IMAGE_STRETCH) {
+        if (fit == CustomOverlayLayout.IMAGE_FREE) {
+            dw = w * CustomOverlayLayout.clamp(widthScale, CustomOverlayLayout.IMAGE_FREE_MIN,
+                    CustomOverlayLayout.IMAGE_FREE_MAX) / 100f;
+            dh = h * CustomOverlayLayout.clamp(heightScale, CustomOverlayLayout.IMAGE_FREE_MIN,
+                    CustomOverlayLayout.IMAGE_FREE_MAX) / 100f;
+        } else if (fit == CustomOverlayLayout.IMAGE_STRETCH) {
             dw = w * zoom;
             dh = h * zoom;
         } else {
@@ -49,6 +59,37 @@ final class CustomOverlayImageGeometry {
         out[0] = next;
         out[1] = position(newLeft, canvasW - newW, x);
         out[2] = position(newTop, canvasH - newH, y);
+    }
+
+    // Handles 0..3 are corners (TL, TR, BL, BR); 4..7 are left, right, top, bottom.
+    static float handleX(int handle) {
+        return handle == 4 ? 0f : handle == 5 ? 1f : handle >= 6 ? .5f : (handle & 1);
+    }
+
+    static float handleY(int handle) {
+        return handle == 6 ? 0f : handle == 7 ? 1f : handle >= 4 ? .5f : ((handle & 2) >> 1);
+    }
+
+    static int freeScale(float size, float canvasSize) {
+        return CustomOverlayLayout.clamp(Math.round(size * 100f / Math.max(1f, canvasSize)),
+                CustomOverlayLayout.IMAGE_FREE_MIN, CustomOverlayLayout.IMAGE_FREE_MAX);
+    }
+
+    /** Independent axis resize. Preserve the opposite edge where position bounds permit.
+     * out = width %, height %, normalized x, normalized y. */
+    static void resizeFree(float canvasW, float canvasH, float left, float top,
+                           float width, float height, int widthScale, int heightScale,
+                           int x, int y, int handle, float dx, float dy, int[] out) {
+        float hx = handleX(handle), hy = handleY(handle);
+        int nextW = hx == .5f ? widthScale : freeScale(width + (hx == 0f ? -dx : dx), canvasW);
+        int nextH = hy == .5f ? heightScale : freeScale(height + (hy == 0f ? -dy : dy), canvasH);
+        float newW = canvasW * nextW / 100f, newH = canvasH * nextH / 100f;
+        out[0] = nextW;
+        out[1] = nextH;
+        out[2] = nextW == widthScale ? x : position(hx == 0f ? left + width - newW : left,
+                canvasW - newW, x);
+        out[3] = nextH == heightScale ? y : position(hy == 0f ? top + height - newH : top,
+                canvasH - newH, y);
     }
 
     private static int position(float offset, float travel, int fallback) {

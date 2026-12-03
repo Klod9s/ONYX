@@ -80,7 +80,7 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 - Add decorative dots and horizontal or vertical separator lines, with adjustable line length and thickness.
 - Customize individual element colors, bold/italic text styling, and icon tint; imported icons can retain their original colors. Choose color sources using visual swatches and hex values, or use the custom color picker.
 - Choose a solid-color or custom image background, adjust opacity and corner radius, or remove the background for a transparent overlay.
-- Import a background image and choose **Crop to fill**, **Fit inside**, or **Stretch**. Use the interactive crop editor to drag the image into position and resize it proportionally with corner handles; the visible overlay area and dimmed cropped-out portions are shown while editing.
+- Import a background image and choose **Crop to fill**, **Fit inside**, **Stretch**, or **Free resize**. Use the interactive crop editor to drag the image into position and resize it with corner handles. Free resize unlocks independent width and height adjustment using corner and side handles; the visible overlay area and dimmed cropped-out portions are shown while editing.
 - Adjust canvas dimensions, drag elements, use directional nudges, and enable grid guides or 5 dp snapping.
 - Zoom the preview up to **400%**, pan around the canvas, or reset the preview to fit without changing the actual overlay size.
 - Undo and redo up to 50 editing steps, including element changes, canvas resizing, and image crop adjustments.

@@ -490,12 +490,18 @@ final class CustomOverlayEditor {
         });
     }
 
-    private static final String[] IMAGE_FITS = {"Crop to fill", "Fit inside", "Stretch"};
+    private static final String[] IMAGE_FITS = {"Crop to fill", "Fit inside", "Stretch", "Free resize"};
 
     private void chooseImageFit() {
         new DialogStyleManager(activity).show(activity.darkDialogBuilder()
                 .setTitle("Image fit").setItems(IMAGE_FITS, (d, which) -> {
                     history.end();
+                    if (which == CustomOverlayLayout.IMAGE_FREE) {
+                        if (current().imageFit != which) preview.initializeFreeImageSize(current());
+                        moveBackground = true;
+                        panMode = false;
+                        preview.setPanMode(false);
+                    }
                     current().imageFit = which;
                     syncControls();
                 }).setNegativeButton("Cancel", null), false);
@@ -506,6 +512,9 @@ final class CustomOverlayEditor {
         setIllustratedLabel(backgroundMove, moveBackground ? "Done" : "Crop & resize",
                 moveBackground ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
                 moveBackground ? activity.getAppAccentColor() : MUTED);
+        cropHint.setText(current().imageFit == CustomOverlayLayout.IMAGE_FREE
+                ? "Drag the image to move it. Drag side handles to change width or height, or a corner to resize both independently."
+                : "Drag the image to reposition. Drag a corner handle to resize. The white frame is the overlay crop area.");
         cropHint.setVisibility(moveBackground ? View.VISIBLE : View.GONE);
         preview.setMoveBackground(moveBackground);
         // A larger workspace makes the whole image and all four corners accessible.

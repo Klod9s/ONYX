@@ -41,7 +41,8 @@ final class CustomOverlayView extends View {
     private boolean moveBackground, draggingBackground;
     private int startImageX, startImageY, startImageScale, resizeCorner = -1;
     private float startImageLeft, startImageTop, startImageWidth, startImageHeight;
-    private final int[] resizedImage = new int[3];
+    private final int[] resizedImage = new int[4];
+    private int startImageWidthScale, startImageHeightScale;
     private final Path outsideCrop = new Path();
     private final Paint cropPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ghostPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -160,7 +161,8 @@ final class CustomOverlayView extends View {
         CustomOverlayLayout.Element e = layout.elements[CustomOverlayLayout.BACKGROUND];
         CustomOverlayImageGeometry.bounds(layout.width, layout.height,
                 backgroundBitmap.getWidth(), backgroundBitmap.getHeight(),
-                e.imageFit, e.imageScale, e.imageX, e.imageY, backgroundBounds);
+                e.imageFit, e.imageScale, e.imageX, e.imageY,
+                e.imageWidthScale, e.imageHeightScale, backgroundBounds);
         backgroundImageRect.set(backgroundBounds[0], backgroundBounds[1], backgroundBounds[2], backgroundBounds[3]);
         backgroundImageClip.reset();
         // Keep the existing outer one-dp border visible.
@@ -388,6 +390,20 @@ final class CustomOverlayView extends View {
         if (cropping) drawCropHandles(c);
     }
 
+    /** Initialize free mode from the already-rendered image, not a new preset. */
+    void initializeFreeImageSize(CustomOverlayLayout.Element e) {
+        if (layout == null || backgroundBitmap == null) {
+            e.imageWidthScale = e.imageHeightScale = 100;
+            return;
+        }
+        e.imageWidthScale = CustomOverlayImageGeometry.freeScale(backgroundImageRect.width(), layout.width);
+        e.imageHeightScale = CustomOverlayImageGeometry.freeScale(backgroundImageRect.height(), layout.height);
+    }
+
+    private boolean freeImageResize() {
+        return layout.elements[CustomOverlayLayout.BACKGROUND].imageFit == CustomOverlayLayout.IMAGE_FREE;
+    }
+
     private void drawCropHandles(Canvas c) {
         float density = getResources().getDisplayMetrics().density;
         float left = originX + backgroundImageRect.left * drawScale;
@@ -403,9 +419,10 @@ final class CustomOverlayView extends View {
         cropPaint.setColor(accent | 0xff000000);
         c.drawRect(left, top, right, bottom, cropPaint);
         float radius = 6f * density;
-        for (int corner = 0; corner < 4; corner++) {
-            float x = (corner & 1) == 0 ? left : right;
-            float y = (corner & 2) == 0 ? top : bottom;
+        int count = freeImageResize() ? 8 : 4;
+        for (int corner = 0; corner < count; corner++) {
+            float x = left + (right - left) * CustomOverlayImageGeometry.handleX(corner);
+            float y = top + (bottom - top) * CustomOverlayImageGeometry.handleY(corner);
             cropPaint.setStyle(Paint.Style.FILL);
             cropPaint.setColor(Color.WHITE);
             c.drawCircle(x, y, radius, cropPaint);
@@ -420,9 +437,12 @@ final class CustomOverlayView extends View {
         float target = 24f * getResources().getDisplayMetrics().density;
         float best = target * target;
         int hit = -1;
-        for (int corner = 0; corner < 4; corner++) {
-            float cx = originX + ((corner & 1) == 0 ? backgroundImageRect.left : backgroundImageRect.right) * drawScale;
-            float cy = originY + ((corner & 2) == 0 ? backgroundImageRect.top : backgroundImageRect.bottom) * drawScale;
+        int count = freeImageResize() ? 8 : 4;
+        for (int corner = 0; corner < count; corner++) {
+            float cx = originX + (backgroundImageRect.left + backgroundImageRect.width()
+                    * CustomOverlayImageGeometry.handleX(corner)) * drawScale;
+            float cy = originY + (backgroundImageRect.top + backgroundImageRect.height()
+                    * CustomOverlayImageGeometry.handleY(corner)) * drawScale;
             float dx = x - cx, dy = y - cy;
             float dist = dx * dx + dy * dy;
             if (dist < best) { best = dist; hit = corner; }
@@ -517,6 +537,8 @@ final class CustomOverlayView extends View {
                     dragX = x; dragY = y;
                     startImageX = background.imageX; startImageY = background.imageY;
                     startImageScale = background.imageScale;
+                    startImageWidthScale = background.imageWidthScale;
+                    startImageHeightScale = background.imageHeightScale;
                     startImageLeft = backgroundImageRect.left;
                     startImageTop = backgroundImageRect.top;
                     startImageWidth = backgroundImageRect.width();
@@ -558,7 +580,16 @@ final class CustomOverlayView extends View {
             case MotionEvent.ACTION_MOVE:
                 if (draggingBackground) {
                     CustomOverlayLayout.Element background = layout.elements[CustomOverlayLayout.BACKGROUND];
-                    if (resizeCorner >= 0) {
+                    if (resizeCorner >= 0 && freeImageResize()) {
+                        CustomOverlayImageGeometry.resizeFree(layout.width, layout.height,
+                                startImageLeft, startImageTop, startImageWidth, startImageHeight,
+                                startImageWidthScale, startImageHeightScale, startImageX, startImageY,
+                                resizeCorner, x - dragX, y - dragY, resizedImage);
+                        background.imageWidthScale = resizedImage[0];
+                        background.imageHeightScale = resizedImage[1];
+                        background.imageX = resizedImage[2];
+                        background.imageY = resizedImage[3];
+                    } else if (resizeCorner >= 0) {
                         CustomOverlayImageGeometry.resize(layout.width, layout.height,
                                 startImageLeft, startImageTop, startImageWidth, startImageHeight,
                                 startImageScale, startImageX, startImageY, resizeCorner,

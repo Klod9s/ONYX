@@ -9,7 +9,8 @@ final class CustomOverlayLayout {
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
-    static final int IMAGE_FILL = 0, IMAGE_FIT = 1, IMAGE_STRETCH = 2;
+    static final int IMAGE_FILL = 0, IMAGE_FIT = 1, IMAGE_STRETCH = 2, IMAGE_FREE = 3;
+    static final int IMAGE_FREE_MIN = 1, IMAGE_FREE_MAX = 800;
     static final int MIN_SIDE = 24, MAX_SIDE = 600;
     static final int MIN_SCALE = 1, MAX_SCALE = 400;
     static final String[] NAMES = {"FPS value", "Temperature value", "Frame time (ms)", "CPU load",
@@ -70,6 +71,7 @@ final class CustomOverlayLayout {
         Element e = elements[BACKGROUND];
         e.imageFit = IMAGE_FILL;
         e.imageScale = 100;
+        e.imageWidthScale = e.imageHeightScale = 100;
         e.imageX = e.imageY = 500;
     }
 
@@ -93,6 +95,7 @@ final class CustomOverlayLayout {
         Integer customColor;
         String imageData = "";
         int imageFit = IMAGE_FILL, imageScale = 100, imageX = 500, imageY = 500;
+        int imageWidthScale = 100, imageHeightScale = 100;
 
         int color(int accentColor, int textColor) {
             int color = customColor != null ? customColor : accent ? accentColor : textColor;
@@ -105,6 +108,7 @@ final class CustomOverlayLayout {
             e.align = align; e.label = label; e.scalePercent = scalePercent;
             e.customColor = customColor; e.imageData = imageData;
             e.imageFit = imageFit; e.imageScale = imageScale; e.imageX = imageX; e.imageY = imageY;
+            e.imageWidthScale = imageWidthScale; e.imageHeightScale = imageHeightScale;
             e.decoration = decoration; e.graphRange = graphRange; e.opacity = opacity; e.prefix = prefix;
             return e;
         }
@@ -303,6 +307,7 @@ final class CustomOverlayLayout {
                     || a.decoration != b.decoration || a.graphRange != b.graphRange || a.opacity != b.opacity
                     || a.imageFit != b.imageFit || a.imageScale != b.imageScale
                     || a.imageX != b.imageX || a.imageY != b.imageY
+                    || a.imageWidthScale != b.imageWidthScale || a.imageHeightScale != b.imageHeightScale
                     || !java.util.Objects.equals(a.label, b.label)
                     || !java.util.Objects.equals(a.prefix, b.prefix)
                     || !java.util.Objects.equals(a.customColor, b.customColor)
@@ -332,8 +337,10 @@ final class CustomOverlayLayout {
         e.graphRange = e.graphRange == 20 ? 20 : 50;
         e.opacity = clamp(e.opacity, 0, 255);
         if (e == elements[BACKGROUND]) {
-            e.imageFit = clamp(e.imageFit, IMAGE_FILL, IMAGE_STRETCH);
+            e.imageFit = clamp(e.imageFit, IMAGE_FILL, IMAGE_FREE);
             e.imageScale = clamp(e.imageScale, 100, 400);
+            e.imageWidthScale = clamp(e.imageWidthScale, IMAGE_FREE_MIN, IMAGE_FREE_MAX);
+            e.imageHeightScale = clamp(e.imageHeightScale, IMAGE_FREE_MIN, IMAGE_FREE_MAX);
             e.imageX = clamp(e.imageX, 0, 1000);
             e.imageY = clamp(e.imageY, 0, 1000);
             if (e.imageData == null || e.imageData.length() > MAX_BACKGROUND_DATA) e.imageData = "";

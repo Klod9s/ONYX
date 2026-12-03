@@ -86,4 +86,53 @@ public class CustomOverlayImageGeometryTest {
         assertTrue(out[1] >= 0 && out[1] <= 1000);
         assertTrue(out[2] >= 0 && out[2] <= 1000);
     }
+    @Test public void freeModeUsesIndependentCanvasRelativeDimensions() {
+        float[] out = new float[4];
+        CustomOverlayImageGeometry.bounds(200, 100, 100, 100, CustomOverlayLayout.IMAGE_FREE,
+                100, 500, 500, 150, 50, out);
+        assertArrayEquals(new float[]{-50, 25, 250, 75}, out, .001f);
+    }
+
+    @Test public void freeSideHandlesChangeOnlyOneAxis() {
+        int[] out = new int[4];
+        CustomOverlayImageGeometry.resizeFree(200, 100, 0, 0, 200, 100, 100, 100,
+                500, 500, 5, 100, 50, out);
+        assertArrayEquals(new int[]{150, 100, 0, 500}, out);
+        CustomOverlayImageGeometry.resizeFree(200, 100, 0, 0, 200, 100, 100, 100,
+                500, 500, 6, 100, -50, out);
+        assertArrayEquals(new int[]{100, 150, 500, 1000}, out);
+    }
+
+    @Test public void freeCornerChangesBothAxesAndKeepsOppositeCorner() {
+        int[] out = new int[4];
+        CustomOverlayImageGeometry.resizeFree(200, 100, 0, 0, 200, 100, 100, 100,
+                500, 500, 0, -100, -20, out);
+        assertArrayEquals(new int[]{150, 120, 1000, 1000}, out);
+        CustomOverlayImageGeometry.resizeFree(200, 100, 0, 0, 200, 100, 100, 100,
+                500, 500, 3, -100, -25, out);
+        assertArrayEquals(new int[]{50, 75, 0, 0}, out);
+    }
+
+    @Test public void freeResizeClampsAndSupportsUndoRedo() {
+        int[] out = new int[4];
+        CustomOverlayImageGeometry.resizeFree(200, 100, 0, 0, 200, 100, 100, 100,
+                500, 500, 3, -500, 5000, out);
+        assertEquals(CustomOverlayLayout.IMAGE_FREE_MIN, out[0]);
+        assertEquals(CustomOverlayLayout.IMAGE_FREE_MAX, out[1]);
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        l.importBackground("image");
+        int id = CustomOverlayLayout.BACKGROUND;
+        int mask = l.maskBits();
+        CustomOverlayHistory history = new CustomOverlayHistory(l, id);
+        l.elements[id].imageFit = CustomOverlayLayout.IMAGE_FREE;
+        l.elements[id].imageWidthScale = 150;
+        l.elements[id].imageHeightScale = 75;
+        history.record(l, id);
+        assertEquals(mask, l.maskBits());
+        assertEquals(CustomOverlayLayout.IMAGE_FILL, history.undo().layout.elements[id].imageFit);
+        assertTrue(l.sameContent(history.redo().layout));
+        l.resetBackgroundCrop();
+        assertEquals(100, l.elements[id].imageWidthScale);
+        assertEquals(100, l.elements[id].imageHeightScale);
+    }
 }

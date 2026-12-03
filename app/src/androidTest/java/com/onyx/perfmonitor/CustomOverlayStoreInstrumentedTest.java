@@ -219,8 +219,10 @@ public class CustomOverlayStoreInstrumentedTest {
             CustomOverlayLayout l = new CustomOverlayLayout(0);
             assertTrue(l.importBackground("image-data"));
             CustomOverlayLayout.Element bg = l.elements[CustomOverlayLayout.BACKGROUND];
-            bg.imageFit = CustomOverlayLayout.IMAGE_FIT;
+            bg.imageFit = CustomOverlayLayout.IMAGE_FREE;
             bg.imageScale = 240;
+            bg.imageWidthScale = 175;
+            bg.imageHeightScale = 70;
             bg.imageX = 250;
             bg.imageY = 800;
             int style = CustomOverlayLayout.FIRST_STYLE;

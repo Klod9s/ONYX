@@ -70,6 +70,8 @@ final class CustomOverlayStore {
                         e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
                         e.imageFit = o.optInt("imageFit", CustomOverlayLayout.IMAGE_FILL);
                         e.imageScale = o.optInt("imageScale", 100);
+                        e.imageWidthScale = o.optInt("imageWidthScale", 100);
+                        e.imageHeightScale = o.optInt("imageHeightScale", 100);
                         e.imageX = o.optInt("imageX", 500);
                         e.imageY = o.optInt("imageY", 500);
                     }
@@ -120,6 +122,8 @@ final class CustomOverlayStore {
                     if (e == l.elements[CustomOverlayLayout.BACKGROUND]) {
                         o.put("imageFit", e.imageFit);
                         o.put("imageScale", e.imageScale);
+                        if (e.imageWidthScale != 100) o.put("imageWidthScale", e.imageWidthScale);
+                        if (e.imageHeightScale != 100) o.put("imageHeightScale", e.imageHeightScale);
                         o.put("imageX", e.imageX);
                         o.put("imageY", e.imageY);
                     }
