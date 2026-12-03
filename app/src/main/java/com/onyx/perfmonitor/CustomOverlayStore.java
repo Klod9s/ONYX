@@ -110,6 +110,40 @@ final class CustomOverlayStore {
                 && prefs.contains(PREFIX + (style - CustomOverlayLayout.FIRST_STYLE));
     }
 
+    /** Only user-created layouts are listed; unsaved slot defaults remain internal. */
+    static java.util.List<Integer> savedStyles(SharedPreferences prefs) {
+        java.util.List<Integer> styles = new java.util.ArrayList<>();
+        for (int style = CustomOverlayLayout.FIRST_STYLE;
+                style < CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT; style++) {
+            if (isSaved(prefs, style)) styles.add(style);
+        }
+        return styles;
+    }
+
+    static int firstFreeStyle(SharedPreferences prefs) {
+        for (int style = CustomOverlayLayout.FIRST_STYLE;
+                style < CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT; style++) {
+            if (!isSaved(prefs, style)) return style;
+        }
+        return -1;
+    }
+
+    /** Old versions allowed assigning a slot before saving it. Preserve such assignments
+     * when the new picker or gallery is opened, without creating unrelated default layouts. */
+    static synchronized void preserveReferencedStyle(SharedPreferences prefs, int style) {
+        if (CustomOverlayLayout.isCustom(style) && !isSaved(prefs, style)) {
+            save(prefs, style, load(prefs, style));
+        }
+    }
+
+    static void preserveReferencedLayouts(android.content.Context context, SharedPreferences prefs) {
+        preserveReferencedStyle(prefs, prefs.getInt("overlay_style", 0));
+        for (String pkg : OverlayProfileStore.packages(context)) {
+            preserveReferencedStyle(prefs, OverlayProfileStore.resolve(context, pkg)
+                    .getInt("overlay_style", 0));
+        }
+    }
+
     static String styleName(SharedPreferences prefs, int style) {
         CustomOverlayLayout l = load(prefs, style);
         return l != null ? l.name : style == 1 ? "Strip" : "Classic";

@@ -6,14 +6,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.BaseAdapter;
-import android.widget.ListPopupWindow;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 import java.util.function.IntConsumer;
 
-/** Single dropdown for both built-in styles and the five named custom slots. */
+/** Non-scrolling dropdown for built-in styles and user-created layouts. */
 final class OverlayStylePickerBuilder {
     private final MainActivity activity;
 
@@ -96,63 +94,81 @@ final class OverlayStylePickerBuilder {
     }
 
     private void showStyleMenu(TextView anchor, int selected, IntConsumer onChange) {
+        CustomOverlayStore.preserveReferencedLayouts(activity, activity.getPrefs());
+        // Also preserve an old style supplied by an open per-app editor.
+        CustomOverlayStore.preserveReferencedStyle(activity.getPrefs(), selected);
+        java.util.List<Integer> styles = new java.util.ArrayList<>();
+        styles.add(0);
+        styles.add(1);
+        styles.addAll(CustomOverlayStore.savedStyles(activity.getPrefs()));
+
         int accent = activity.getAppAccentColor();
         GradientDrawable background = new GradientDrawable();
         background.setColor(0xff293440);
         background.setCornerRadius(activity.dp(16));
         background.setStroke(activity.dp(1), accent);
 
-        ListPopupWindow popup = new ListPopupWindow(activity);
-        popup.setAnchorView(anchor);
-        popup.setDropDownGravity(Gravity.END);
-        popup.setModal(true);
+        android.graphics.Rect frame = new android.graphics.Rect();
+        anchor.getWindowVisibleDisplayFrame(frame);
+        int availableHeight = frame.height() > 0 ? frame.height()
+                : activity.getResources().getDisplayMetrics().heightPixels;
+        int availableWidth = frame.width() > 0 ? frame.width()
+                : activity.getResources().getDisplayMetrics().widthPixels;
+        // All rows are visible without a ListView or ScrollView. On a short
+        // window, reduce row height uniformly rather than introducing scrolling.
+        int padding = Math.min(activity.dp(8), Math.max(1, availableHeight / 20));
+        int rowHeight = Math.max(1, Math.min(activity.dp(40),
+                (availableHeight - 2 * padding - activity.dp(8)) / styles.size()));
+        int height = rowHeight * styles.size() + 2 * padding;
+        int width = Math.min(activity.dp(220), Math.max(1, availableWidth - activity.dp(24)));
+
+        LinearLayout menu = new LinearLayout(activity);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setPadding(activity.dp(5), padding, activity.dp(5), padding);
+        PopupWindow popup = new PopupWindow(menu, width, height, true);
         popup.setBackgroundDrawable(background);
-        popup.setWidth(Math.min(activity.dp(220),
-                Math.max(1, activity.getResources().getDisplayMetrics().widthPixels - activity.dp(24))));
-        popup.setHeight(ViewGroup.LayoutParams.WRAP_CONTENT);
-        popup.setVerticalOffset(activity.dp(4));
-        popup.setAdapter(new BaseAdapter() {
-            @Override public int getCount() {
-                return CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT;
-            }
-
-            @Override public Object getItem(int position) {
-                return CustomOverlayStore.styleName(activity.getPrefs(), position);
-            }
-
-            @Override public long getItemId(int position) { return position; }
-            @Override public boolean hasStableIds() { return true; }
-
-            @Override public View getView(int position, View convertView, ViewGroup parent) {
-                LinearLayout item = new LinearLayout(activity);
-                item.setGravity(Gravity.CENTER_VERTICAL);
-                item.setPadding(activity.dp(14), 0, activity.dp(14), 0);
-                item.setLayoutParams(new android.widget.AbsListView.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, activity.dp(40)));
-                TextView title = activity.text(String.valueOf(getItem(position)), 13, false, Color.WHITE);
-                title.setSingleLine(true);
-                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                item.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-                TextView check = activity.text(position == selected ? "✓" : "", 14, true, accent);
-                check.setGravity(Gravity.CENTER);
-                item.addView(check, new LinearLayout.LayoutParams(activity.dp(22), -2));
-                item.setContentDescription(getItem(position) + (position == selected ? ", selected" : ""));
-                return item;
-            }
-        });
-        popup.setOnItemClickListener((parent, view, position, id) -> {
-            popup.dismiss();
-            onChange.accept(position);
-        });
-        popup.show();
-        if (popup.getListView() != null) {
-            android.widget.ListView list = popup.getListView();
-            list.setDivider(null);
-            list.setPadding(activity.dp(4), activity.dp(6), activity.dp(4), activity.dp(6));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(activity.dp(8));
+        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        for (int style : styles) {
+            LinearLayout item = new LinearLayout(activity);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(activity.dp(10), 0, activity.dp(10), 0);
             GradientDrawable highlight = new GradientDrawable();
-            highlight.setColor((accent & 0x00ffffff) | 0x22000000);
+            highlight.setColor(Color.WHITE);
             highlight.setCornerRadius(activity.dp(10));
-            list.setSelector(highlight);
+            item.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf((accent & 0x00ffffff) | 0x33000000), null, highlight));
+            String name = CustomOverlayStore.styleName(activity.getPrefs(), style);
+            TextView title = activity.text(name, 13, false, Color.WHITE);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            item.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView check = activity.text(style == selected ? "✓" : "", 14, true, accent);
+            check.setGravity(Gravity.CENTER);
+            item.addView(check, new LinearLayout.LayoutParams(activity.dp(22), -2));
+            item.setContentDescription(name + (style == selected ? ", selected" : ""));
+            item.setSelected(style == selected);
+            item.setFocusable(true);
+            item.setOnClickListener(view -> {
+                popup.dismiss();
+                onChange.accept(style);
+            });
+            menu.addView(item, new LinearLayout.LayoutParams(-1, rowHeight));
+        }
+
+        int[] position = new int[2];
+        anchor.getLocationOnScreen(position);
+        int gap = activity.dp(4);
+        int above = position[1] - frame.top;
+        int below = frame.bottom - position[1] - anchor.getHeight();
+        if (below >= height + gap || above >= height + gap) {
+            // Platform positions the dropdown above the anchor if needed.
+            popup.showAsDropDown(anchor, 0, gap, Gravity.END);
+        } else {
+            // No room on either side of the anchor: center the complete menu
+            // instead of clipping options or turning them into a scrolling list.
+            popup.showAtLocation(anchor, Gravity.CENTER, 0, 0);
         }
     }
 

@@ -126,4 +126,35 @@ public class CustomOverlayStoreInstrumentedTest {
         }
     }
 
+    @Test public void onlySavedLayoutsAreListedAndCreationUsesFreeSlots() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences p = c.getSharedPreferences("custom_overlay_creation_test", Context.MODE_PRIVATE);
+        p.edit().clear().commit();
+        try {
+            int first = CustomOverlayLayout.FIRST_STYLE;
+            assertTrue(CustomOverlayStore.savedStyles(p).isEmpty());
+            assertEquals(first, CustomOverlayStore.firstFreeStyle(p));
+            CustomOverlayLayout draft = CustomOverlayStore.load(p, first).copy();
+            draft.name = "New layout";
+            // Opening and cancelling an editor must not create a saved slot.
+            assertTrue(CustomOverlayStore.savedStyles(p).isEmpty());
+            CustomOverlayStore.save(p, first, draft);
+            assertEquals(java.util.Collections.singletonList(first), CustomOverlayStore.savedStyles(p));
+            assertEquals(first + 1, CustomOverlayStore.firstFreeStyle(p));
+            // Preserve previously selected default layouts without affecting other slots.
+            CustomOverlayStore.preserveReferencedStyle(p, first + 3);
+            CustomOverlayStore.preserveReferencedStyle(p, first);
+            CustomOverlayStore.preserveReferencedStyle(p, 0);
+            assertEquals(java.util.Arrays.asList(first, first + 3), CustomOverlayStore.savedStyles(p));
+            assertEquals("New layout", CustomOverlayStore.load(p, first).name);
+            assertEquals(first + 1, CustomOverlayStore.firstFreeStyle(p));
+            for (int style = first; style < first + CustomOverlayLayout.SLOT_COUNT; style++) {
+                CustomOverlayStore.preserveReferencedStyle(p, style);
+            }
+            assertEquals(CustomOverlayLayout.SLOT_COUNT, CustomOverlayStore.savedStyles(p).size());
+            assertEquals(-1, CustomOverlayStore.firstFreeStyle(p));
+        } finally {
+            p.edit().clear().commit();
+        }
+    }
 }

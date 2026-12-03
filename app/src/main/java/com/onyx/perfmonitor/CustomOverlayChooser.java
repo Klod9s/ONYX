@@ -24,14 +24,33 @@ final class CustomOverlayChooser {
     }
 
     void show() {
+        CustomOverlayStore.preserveReferencedLayouts(activity, activity.getPrefs());
         LinearLayout list = column();
         list.setPadding(dp(12), dp(6), dp(12), dp(6));
         list.addView(activity.text("BUILT-IN STYLES", 11, true, MUTED));
         for (int style = 0; style < 2; style++) addCard(list, style);
-        list.addView(activity.text("YOUR LAYOUTS  ·  5 SLOTS", 11, true, MUTED));
-        for (int style = CustomOverlayLayout.FIRST_STYLE;
-                style < CustomOverlayLayout.FIRST_STYLE + CustomOverlayLayout.SLOT_COUNT; style++)
-            addCard(list, style);
+        java.util.List<Integer> layouts = CustomOverlayStore.savedStyles(activity.getPrefs());
+        LinearLayout header = new LinearLayout(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(activity.text("YOUR LAYOUTS  ·  " + layouts.size() + "/"
+                + CustomOverlayLayout.SLOT_COUNT, 11, true, MUTED),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView addLayout = action("+ Add layout", activity.getAppAccentColor());
+        header.addView(addLayout, new LinearLayout.LayoutParams(-2, dp(36)));
+        boolean available = CustomOverlayStore.firstFreeStyle(activity.getPrefs()) >= 0;
+        addLayout.setEnabled(available);
+        addLayout.setAlpha(available ? 1f : .45f);
+        addLayout.setOnClickListener(view -> {
+            int slot = CustomOverlayStore.firstFreeStyle(activity.getPrefs());
+            if (slot >= 0) open(slot, new CustomOverlayLayout(slot - CustomOverlayLayout.FIRST_STYLE));
+        });
+        list.addView(header);
+        if (layouts.isEmpty()) {
+            TextView empty = activity.text("No custom layouts yet", 12, false, MUTED);
+            empty.setPadding(0, dp(10), 0, dp(10));
+            list.addView(empty);
+        }
+        for (int style : layouts) addCard(list, style);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(list);
         dialog = activity.darkDialogBuilder().setTitle("Choose layout")
@@ -81,8 +100,7 @@ final class CustomOverlayChooser {
         line.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout names = column();
         names.addView(activity.text(model.name, 14, true, Color.WHITE));
-        names.addView(activity.text(custom ? "Slot " + (style - CustomOverlayLayout.FIRST_STYLE + 1)
-                + (CustomOverlayStore.isSaved(activity.getPrefs(), style) ? " · Saved layout" : " · Default layout")
+        names.addView(activity.text(custom ? "Saved layout"
                 : "Built-in · Duplicate to edit", 11, false, MUTED));
         line.addView(names, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView duplicate = action("Duplicate", MUTED);
@@ -113,34 +131,35 @@ final class CustomOverlayChooser {
     }
 
     private void duplicate(int sourceStyle, CustomOverlayLayout source) {
+        int free = CustomOverlayStore.firstFreeStyle(activity.getPrefs());
+        if (free >= 0) {
+            open(free, duplicateDraft(source));
+            return;
+        }
+        // Keep the existing overwrite workflow at the five-layout limit.
         java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
-        for (boolean occupied : new boolean[]{false, true}) {
-            for (int i = 0; i < CustomOverlayLayout.SLOT_COUNT; i++) {
-                int style = CustomOverlayLayout.FIRST_STYLE + i;
-                if (style == sourceStyle || CustomOverlayStore.isSaved(activity.getPrefs(), style) != occupied) continue;
-                ids.add(style);
-                names.add((i + 1) + ". " + CustomOverlayStore.styleName(activity.getPrefs(), style)
-                        + (occupied ? " · Saved" : " · Default"));
-            }
+        for (int style : CustomOverlayStore.savedStyles(activity.getPrefs())) {
+            if (style == sourceStyle) continue;
+            ids.add(style);
+            names.add(CustomOverlayStore.styleName(activity.getPrefs(), style));
         }
         new DialogStyleManager(activity).show(activity.darkDialogBuilder()
-                .setTitle("Duplicate into slot")
+                .setTitle("Replace a layout")
                 .setItems(names.toArray(new String[0]), (d, which) -> {
                     int target = ids.get(which);
-                    Runnable copy = () -> {
-                        CustomOverlayLayout draft = source.copy();
-                        draft.name = CustomOverlayLayout.clean(source.name, 35) + " copy";
-                        open(target, draft);
-                    };
-                    if (CustomOverlayStore.isSaved(activity.getPrefs(), target)
-                            || activity.getPrefs().getInt("overlay_style", 0) == target) {
-                        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
-                                .setTitle("Replace saved layout?")
-                                .setMessage("The destination layout (including apps using that slot) changes only when you press Save. The source stays unchanged.")
-                                .setNegativeButton("Cancel", null).setPositiveButton("Continue", (a, w) -> copy.run()), true);
-                    } else copy.run();
+                    new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+                            .setTitle("Replace saved layout?")
+                            .setMessage("All five layout slots are in use. The destination layout (including apps using it) changes only when you press Save. The source stays unchanged.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Continue", (a, w) -> open(target, duplicateDraft(source))), true);
                 }).setNegativeButton("Cancel", null), false);
+    }
+
+    private CustomOverlayLayout duplicateDraft(CustomOverlayLayout source) {
+        CustomOverlayLayout draft = source.copy();
+        draft.name = CustomOverlayLayout.clean(source.name, 35) + " copy";
+        return draft;
     }
 
     private void open(int style, CustomOverlayLayout model) {
