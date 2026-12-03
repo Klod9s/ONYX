@@ -75,6 +75,7 @@ final class OverlayFonts {
                 new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
         } catch (RuntimeException ignored) {}
+        if (name == null && "file".equals(uri.getScheme())) name = uri.getLastPathSegment();
         if (name == null) return "Imported font";
         name = name.replaceFirst("(?i)\\.(ttf|otf)$", "").replaceAll("[\\p{Cntrl}]", "").trim();
         return name.isEmpty() ? "Imported font" : name.substring(0, Math.min(100, name.length()));
