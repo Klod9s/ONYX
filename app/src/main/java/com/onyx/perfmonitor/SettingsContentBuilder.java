@@ -15,6 +15,8 @@ import android.widget.Toast;
 
 final class SettingsContentBuilder {
     private final MainActivity activity;
+    private LinearLayout overlayColors;
+    private TextView customColorHint;
 
     SettingsContentBuilder(MainActivity activity) {
         this.activity = activity;
@@ -383,19 +385,30 @@ final class SettingsContentBuilder {
         overlayAppearanceCard.setBackground(activity.cardBg(16));
 
         activity.overlayColorRefreshers.clear();
+        // Freeze all legacy custom-layout palettes before the built-in colors can change.
+        CustomOverlayStore.preserveReferencedLayouts(activity, activity.getPrefs());
+        for (int style : CustomOverlayStore.savedStyles(activity.getPrefs())) {
+            CustomOverlayStore.load(activity.getPrefs(), style);
+        }
+        overlayColors = new LinearLayout(activity);
+        overlayColors.setOrientation(LinearLayout.VERTICAL);
+        overlayAppearanceCard.addView(overlayColors);
+        customColorHint = activity.text("Custom layout colors and background opacity are edited in Overlay Builder.",
+                11, false, 0xff919eaf);
+        activity.add(overlayAppearanceCard, customColorHint, 0, 0);
 
-        activity.add(overlayAppearanceCard, plainSection("OVERLAY ACCENT COLOR"), 0, 8);
-        activity.addOverlayColorRow(overlayAppearanceCard, "overlay_accent_color",
+        activity.add(overlayColors, plainSection("OVERLAY ACCENT COLOR"), 0, 8);
+        activity.addOverlayColorRow(overlayColors, "overlay_accent_color",
                 Color.rgb(69, 168, 245), "Custom Accent Color", 8);
-        activity.addOverlayDivider(overlayAppearanceCard);
+        activity.addOverlayDivider(overlayColors);
 
-        activity.add(overlayAppearanceCard, plainSection("OVERLAY TEXT COLOR"), 0, 8);
-        activity.addOverlayColorRow(overlayAppearanceCard, "overlay_text_color",
+        activity.add(overlayColors, plainSection("OVERLAY TEXT COLOR"), 0, 8);
+        activity.addOverlayColorRow(overlayColors, "overlay_text_color",
                 Color.WHITE, "Custom Text Color", 8);
-        activity.addOverlayDivider(overlayAppearanceCard);
+        activity.addOverlayDivider(overlayColors);
 
-        activity.add(overlayAppearanceCard, plainSection("OVERLAY BACKGROUND COLOR"), 0, 8);
-        activity.addOverlayColorRow(overlayAppearanceCard, "overlay_background_color",
+        activity.add(overlayColors, plainSection("OVERLAY BACKGROUND COLOR"), 0, 8);
+        activity.addOverlayColorRow(overlayColors, "overlay_background_color",
                 Color.rgb(20, 25, 32), "Custom Background Color", 0);
 
         // ANALYSIS DISPLAY OPTIONS
@@ -1065,8 +1078,29 @@ final class SettingsContentBuilder {
         refreshOverlayMetricAvailability();
     }
 
+    static void setControlsEnabled(View view, boolean enabled) {
+        view.setAlpha(enabled ? 1f : .45f);
+        setEnabledRecursive(view, enabled);
+    }
+
+    private static void setEnabledRecursive(View view, boolean enabled) {
+        view.setEnabled(enabled);
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                setEnabledRecursive(group.getChildAt(i), enabled);
+        }
+    }
+
     private void refreshOverlayMetricAvailability() {
         boolean custom = CustomOverlayLayout.isCustom(activity.getPrefs().getInt("overlay_style", 0));
+        if (overlayColors != null) setControlsEnabled(overlayColors, !custom);
+        if (customColorHint != null) customColorHint.setVisibility(custom ? View.VISIBLE : View.GONE);
+        if (activity.overlayOpacityLabel != null) activity.overlayOpacityLabel.setAlpha(custom ? .45f : 1f);
+        if (activity.overlayOpacitySlider != null) {
+            activity.overlayOpacitySlider.setEnabled(!custom);
+            activity.overlayOpacitySlider.setAlpha(custom ? .45f : 1f);
+        }
         LinearLayout card = activity.overlaySettingsCard;
         if (card != null) {
             for (int i = 0; i < card.getChildCount(); i++) {

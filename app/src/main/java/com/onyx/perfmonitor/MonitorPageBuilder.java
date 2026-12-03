@@ -242,6 +242,8 @@ final class MonitorPageBuilder {
                             }
                         });
         
+                activity.overlayOpacityLabel = opacityLabel;
+                activity.overlayOpacitySlider = opacitySlider;
                 activity.add(overlaySettings, opacityLabel, 0, 2);
                 activity.add(overlaySettings, opacitySlider, 0, 2);
         

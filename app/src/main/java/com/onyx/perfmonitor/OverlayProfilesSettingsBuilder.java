@@ -372,10 +372,23 @@ final class OverlayProfilesSettingsBuilder {
             box.setOnCheckedChangeListener((v, value) -> draft.put(key, value));
             activity.add(controls, box, 0, 2);
         }
+        LinearLayout legacyOpacity = column();
+        LinearLayout legacyColors = column();
+        TextView customHint = activity.text("Edit custom layout colors and opacity in Overlay Builder.",
+                11, false, MUTED);
+        Runnable refreshAppearance = () -> {
+            boolean custom = CustomOverlayLayout.isCustom((Integer) draft.get("overlay_style"));
+            SettingsContentBuilder.setControlsEnabled(legacyOpacity, !custom);
+            SettingsContentBuilder.setControlsEnabled(legacyColors, !custom);
+            customHint.setVisibility(custom ? View.VISIBLE : View.GONE);
+        };
         new OverlayStylePickerBuilder(activity).build(controls,
-                (Integer) draft.get("overlay_style"),
-                value -> draft.put("overlay_style", value), false);
-        addSlider(controls, draft, "overlay_opacity", "Overlay opacity", 0, 100, 1);
+                (Integer) draft.get("overlay_style"), value -> {
+                    draft.put("overlay_style", value);
+                    refreshAppearance.run();
+                }, false);
+        addSlider(legacyOpacity, draft, "overlay_opacity", "Overlay opacity", 0, 100, 1);
+        controls.addView(legacyOpacity);
         addSlider(controls, draft, "overlay_scale", "Overlay scale", 70, 130, 5);
         OverlayColorRowBuilder colors = new OverlayColorRowBuilder(activity);
         String[] labels = {"Overlay accent color", "Overlay text color", "Overlay background color"};
@@ -383,10 +396,13 @@ final class OverlayProfilesSettingsBuilder {
             String key = OverlayProfileStore.INT_KEYS[i + 3];
             int def = OverlayProfileStore.INT_DEFAULTS[i + 3];
             String label = labels[i];
-            activity.add(controls, activity.text(label, 12, false, Color.WHITE), 0, 4);
-            colors.add(controls, def, label, 8, () -> (Integer) draft.get(key),
+            activity.add(legacyColors, activity.text(label, 12, false, Color.WHITE), 0, 4);
+            colors.add(legacyColors, def, label, 8, () -> (Integer) draft.get(key),
                     value -> draft.put(key, value), false);
         }
+        controls.addView(legacyColors);
+        activity.add(controls, customHint, 0, 6);
+        refreshAppearance.run();
         body.addView(controls);
         controls.setVisibility(original.hidden ? View.GONE : View.VISIBLE);
         behavior.setOnCheckedChangeListener((g, id) ->

@@ -66,4 +66,36 @@ public class CustomOverlayHistoryTest {
         assertEquals(-50f, CustomOverlayPreviewGeometry.clampPan(-90, 200, 300), .001f);
         assertEquals(20f, CustomOverlayPreviewGeometry.clampPan(20, 200, 300), .001f);
     }
+    @Test public void undoRestoresSelectionBeforeEdit() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        CustomOverlayHistory h = new CustomOverlayHistory(l, 0);
+        h.record(l, CustomOverlayLayout.CPU);
+        l.elements[CustomOverlayLayout.CPU].bold = true;
+        h.record(l, CustomOverlayLayout.CPU);
+        assertEquals(CustomOverlayLayout.CPU, h.undo().selected);
+        assertFalse(h.canUndo());
+    }
+
+    @Test public void backgroundFollowsCanvasAndIsIndependentOfMetrics() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        int mask = l.maskBits();
+        l.initAppearance(0xff112233, 0xffddeeff, 0xff334455, 50);
+        l.resize(220, 80);
+        CustomOverlayLayout.Element bg = l.elements[CustomOverlayLayout.BACKGROUND];
+        assertEquals(220, bg.width);
+        assertEquals(80, bg.height);
+        assertEquals(0x80334455, l.backgroundColor());
+        bg.size = 0;
+        l.resize(200, 60);
+        assertEquals(0, l.backgroundRadius());
+        CustomOverlayHistory h = new CustomOverlayHistory(l, CustomOverlayLayout.BACKGROUND);
+        l.removeElement(CustomOverlayLayout.BACKGROUND);
+        assertEquals(0, l.backgroundColor());
+        assertEquals(mask, l.maskBits());
+        h.record(l, CustomOverlayLayout.FPS);
+        assertEquals(0x80334455, h.undo().layout.backgroundColor());
+        l.addElement(CustomOverlayLayout.BACKGROUND);
+        assertEquals(200, bg.width);
+        assertEquals(mask, l.maskBits());
+    }
 }

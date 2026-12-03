@@ -269,7 +269,7 @@ final class CustomOverlayEditor {
         colorRow.setFocusable(true);
         colorRow.setContentDescription("Change element color");
         add(appearanceCard, colorRow);
-        thermalNote = text("Warning colors are automatic: orange for light and red for moderate or higher.", 11, MUTED);
+        thermalNote = text("Preview shows normal status. Warning colors are automatic: orange for light and red for moderate or higher.", 11, MUTED);
         add(appearanceCard, thermalNote);
         backgroundControls = column();
         backgroundOpacityValue = text("", 12, Color.WHITE);
@@ -689,7 +689,7 @@ final class CustomOverlayEditor {
         new DialogStyleManager(activity).show(activity.darkDialogBuilder()
                 .setTitle("Element color").setItems(options, (d, which) -> {
                     if (which == 0) {
-                        activity.showCustomColorPicker("Element color", elementColor(), color -> {
+                        activity.showCustomColorPicker("Element color", background ? elementColor() | 0xff000000 : elementColor(), color -> {
                             history.end();
                             target.customColor = background ? color | 0xff000000 : color;
                             syncControls();

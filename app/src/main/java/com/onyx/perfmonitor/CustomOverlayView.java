@@ -178,6 +178,14 @@ final class CustomOverlayView extends View {
             paint.setColor(layout.backgroundColor());
             float radius = layout.backgroundRadius();
             c.drawRoundRect(0, 0, layout.width, layout.height, radius, radius, paint);
+            if (layout.elements[CustomOverlayLayout.BACKGROUND].enabled) {
+                paint.setColor(0x64ffffff);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(1f);
+                c.drawRoundRect(.5f, .5f, layout.width - .5f, layout.height - .5f,
+                        Math.max(0, radius - .5f), Math.max(0, radius - .5f), paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
             if (grid) {
                 paint.setColor(0x22ffffff); paint.setStrokeWidth(0.5f);
                 for (int x = 0; x < layout.width; x += 5) c.drawLine(x, 0, x, layout.height, paint);

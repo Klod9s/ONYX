@@ -158,6 +158,8 @@ public class MainActivity extends Activity {
     LinearLayout sessionsActions;
 
     LinearLayout overlaySettingsCard;
+    TextView overlayOpacityLabel;
+    android.widget.SeekBar overlayOpacitySlider;
     TextView sessionsCancel;
 
     CheckBox showFps, showTemperature;

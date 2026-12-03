@@ -157,4 +157,58 @@ public class CustomOverlayStoreInstrumentedTest {
             p.edit().clear().commit();
         }
     }
+    @Test public void appearanceMigratesAndPersistsIndependently() throws Exception {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences p = c.getSharedPreferences("custom_appearance_migration", Context.MODE_PRIVATE);
+        p.edit().clear().commit();
+        try {
+            int style = CustomOverlayLayout.FIRST_STYLE;
+            p.edit().putInt("overlay_accent_color", 0xff112233)
+                    .putInt("overlay_text_color", 0xffeeeeee)
+                    .putInt("overlay_background_color", 0xff334455)
+                    .putInt("overlay_opacity", 40)
+                    .putString("builder_layout_0", "{\"name\":\"Legacy\"}").commit();
+            CustomOverlayLayout l = CustomOverlayStore.load(p, style);
+            assertEquals("Legacy", l.name);
+            assertEquals(0xff112233, l.accentColor);
+            assertEquals(0x66334455, l.backgroundColor());
+            p.edit().putInt("overlay_accent_color", 0xffabcdef).putInt("overlay_opacity", 90).commit();
+            assertEquals(0xff112233, CustomOverlayStore.load(p, style).accentColor);
+            l = l.copy();
+            l.elements[CustomOverlayLayout.BACKGROUND].size = 0;
+            l.removeElement(CustomOverlayLayout.BACKGROUND);
+            CustomOverlayStore.save(p, style, l);
+            assertEquals(0, CustomOverlayStore.load(p, style).backgroundColor());
+            assertEquals(0, CustomOverlayStore.load(p, style).backgroundRadius());
+        } finally {
+            p.edit().clear().commit();
+        }
+    }
+
+    @Test public void deletingLayoutResetsAssignmentsButPreservesProfileSettings() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences p = c.getSharedPreferences("custom_delete_test", Context.MODE_PRIVATE);
+        String pkg = "com.onyx.test.deletion";
+        p.edit().clear().commit();
+        try {
+            int style = CustomOverlayLayout.FIRST_STYLE;
+            CustomOverlayStore.save(p, style, new CustomOverlayLayout(0));
+            p.edit().putInt("overlay_style", style).commit();
+            java.util.Map<String, Object> settings = OverlayProfileStore.global(c).copySettings();
+            settings.put("overlay_style", style);
+            settings.put("overlay_scale", 125);
+            OverlayProfileStore.save(c, pkg, true, settings);
+            CustomOverlayStore.delete(c, p, style);
+            assertFalse(CustomOverlayStore.isSaved(p, style));
+            assertEquals(0, p.getInt("overlay_style", -1));
+            OverlayProfileStore.Config profile = OverlayProfileStore.resolve(c, pkg);
+            assertTrue(profile.hidden);
+            assertEquals(0, profile.getInt("overlay_style", -1));
+            assertEquals(125, profile.getInt("overlay_scale", -1));
+            assertEquals(style, CustomOverlayStore.firstFreeStyle(p));
+        } finally {
+            OverlayProfileStore.remove(c, pkg);
+            p.edit().clear().commit();
+        }
+    }
 }
