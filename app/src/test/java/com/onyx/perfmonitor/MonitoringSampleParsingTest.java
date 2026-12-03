@@ -43,8 +43,8 @@ public class MonitoringSampleParsingTest {
     }
 
     @Test
-    public void preservesLegacyConversionForUnknownGpuFrequencySources() {
-        assertEquals(0.587,
+    public void rejectsUnknownGpuFrequencySourcesInsteadOfReportingImplausibleValues() {
+        assertEquals(-1.0,
                 MonitoringEngine.parseGpuFrequencyMHz("587", "/sys/vendor/gpu/clock"),
                 0.0001);
     }
@@ -84,11 +84,21 @@ public class MonitoringSampleParsingTest {
     }
 
     @Test
-    public void doesNotTreatNonDevfreqPathsAsHertz() {
-        assertEquals(587.0,
+    public void doesNotAssumeHertzForUnidentifiedClockPaths() {
+        assertEquals(-1.0,
                 MonitoringEngine.parseGpuFrequencyMHz(
                         "587000000", "/sys/vendor/gpu/clock"),
                 0.0001);
+    }
+
+    @Test
+    public void explicitlyIdentifiedNonDevfreqPathsUseTheirOwnUnits() {
+        assertEquals(587.0, MonitoringEngine.parseGpuFrequencyMHz(
+                "587000000", GpuFrequency.MALI), 0.0001);
+        assertEquals(587.0, MonitoringEngine.parseGpuFrequencyMHz(
+                "587000", GpuFrequency.POWERVR), 0.0001);
+        assertEquals(587.0, MonitoringEngine.parseGpuFrequencyMHz(
+                "587", StockSensorExtras.EXYNOS_CLOCK), 0.0001);
     }
 
     @Test

@@ -305,6 +305,29 @@ public class ProfiledMetricsReaderTest {
     }
 
     @Test
+    public void vendorFormatReaderIsOnlyIncludedWhenProfileRequiresIt() {
+        ProfiledReadSpec.Spec scalar = new ProfiledReadSpec.Spec();
+        scalar.gpuFreq.add(StockSensorExtras.KGSL_GPUCLK);
+        String scalarScript = ProfiledMetricsScript.build(scalar, 0);
+        assertFalse(scalarScript.contains("awk "));
+        assertFalse(scalarScript.contains("gf_read"));
+        assertFalse(scalarScript.contains(GpuFrequency.MTK_STATUS));
+
+        ProfiledReadSpec.Spec structured = new ProfiledReadSpec.Spec();
+        structured.gpuFreq.add(GpuFrequency.MTK_STATUS);
+        String vendorScript = ProfiledMetricsScript.build(structured, 0);
+        assertTrue(vendorScript.contains("gf_read '" + GpuFrequency.MTK_STATUS + "'"));
+        assertTrue(vendorScript.contains("OutFreq:"));
+        assertTrue(vendorScript.contains("awk "));
+        assertFalse(vendorScript.contains("find "));
+        assertFalse(vendorScript.contains("cat "));
+        for (String forbidden : new String[]{"rm ", "mv ", "cp ", "dd ", "tee ", "chmod",
+                "chown", "setprop", "settings ", "mount", "sysctl", "reboot", "su ", "`"}) {
+            assertFalse(forbidden, vendorScript.contains(forbidden));
+        }
+    }
+
+    @Test
     public void scriptReadsExactlyTheProfilesPaths() {
         String script = ProfiledMetricsScript.build(profile(fullMetrics()));
         assertTrue(script.contains("'/sys/class/kgsl/kgsl-3d0/gpubusy'"));

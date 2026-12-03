@@ -20,6 +20,7 @@ public class GpuDevfreqMatcherTest {
         assertTrue(GpuDevfreqMatcher.matches("g3d"));
         assertTrue(GpuDevfreqMatcher.matches("sgpu"));
         assertTrue(GpuDevfreqMatcher.matches("panfrost"));
+        assertTrue(GpuDevfreqMatcher.matches("dfrgx"));
     }
 
     @Test
@@ -56,7 +57,7 @@ public class GpuDevfreqMatcherTest {
     @Test
     public void generatesExpectedShellPatterns() {
         assertEquals(
-                "*gpu*|*mali*|*kgsl*|*pvr*|*powervr*|*rgx*|*xclipse*|*g3d*|*sgpu*|*panfrost*",
+                "*gpu*|*mali*|*kgsl*|*pvr*|*powervr*|*rgx*|*xclipse*|*g3d*|*sgpu*|*panfrost*|*dfrgx*",
                 GpuDevfreqMatcher.shellCasePatterns()
         );
     }

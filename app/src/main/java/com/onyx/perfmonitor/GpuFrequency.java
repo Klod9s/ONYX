@@ -39,6 +39,10 @@ final class GpuFrequency {
         return StockSensorExtras.MTK_FREQ.equals(path) || GED_PROC.equals(path) || GED_PROC_ALT.equals(path);
     }
 
+    static boolean needsFormatReader(String path) {
+        return structured(path) || MTK_THERMAL.equals(path) || ged(path);
+    }
+
     private static String field(Pattern pattern, String raw) {
         Matcher match = pattern.matcher(raw);
         return match.find() ? match.group(1) : "";

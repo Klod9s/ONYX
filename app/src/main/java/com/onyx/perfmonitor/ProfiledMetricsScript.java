@@ -43,11 +43,20 @@ final class ProfiledMetricsScript {
             s.append("echo \"$V\"; ");
         }
 
-        if (!spec.gpuFreq.isEmpty()) s.append(GpuFrequency.shellReader());
+        // Keep scalar-only profiles on the original builtin-only read path.
+        for (String path : spec.gpuFreq) {
+            if (GpuFrequency.needsFormatReader(path)) {
+                s.append(GpuFrequency.shellReader());
+                break;
+            }
+        }
         s.append("GV=-1; GP=none; ");
         for (String path : spec.gpuFreq) {
-            s.append("if [ \"$GV\" = -1 ] || [ \"$GV\" = 0 ]; then gf_read '").append(path).append("'; ")
-                    .append("[ -n \"$R\" ] && { GV=$R; GP='").append(path).append("'; }; fi; ");
+            s.append("if [ \"$GV\" = -1 ] || [ \"$GV\" = 0 ]; then ")
+                    .append(GpuFrequency.needsFormatReader(path) ? "gf_read '" : "rd '")
+                    .append(path).append("'; ")
+                    .append("case \"$R\" in ''|*[!0-9.]*) ;; *) GV=$R; GP='")
+                    .append(path).append("';; esac; fi; ");
         }
         s.append("echo __GPU_FREQ_BLOCK__; echo \"$GV\"; echo \"$GP\"; ");
 
