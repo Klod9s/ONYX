@@ -3,9 +3,11 @@ package com.onyx.perfmonitor;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
-/** Verify the experimental transport against the existing command before using it. */
+/** Verify the direct transport against the existing command before using it. */
 final class ExperimentalLatencyTransport {
     static final String PREF = "experimental_binder_fps";
+    // All promoted transports default on; preserve explicitly saved compatibility overrides.
+    static final boolean DEFAULT_ENABLED = true;
     static final String ERROR_PREFIX = "__ONYX_BINDER_ERROR__:";
     private static final int MAX_FAILURES = 3;
     private static final long RETRY_MS = 30_000;
