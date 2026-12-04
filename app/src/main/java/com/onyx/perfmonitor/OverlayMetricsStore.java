@@ -80,6 +80,12 @@ public final class OverlayMetricsStore {
     public static String[] read() {
         return latestSnapshot.clone();
     }
+
+    /** Internal rendering only: published arrays are immutable after publication.
+     * Never mutate or expose this reference to a caller that expects a mutable copy. */
+    static String[] renderSnapshot() {
+        return latestSnapshot;
+    }
     static int nextSampleGeneration() {
         synchronized (SAMPLE_LOCK) {
             int next = ++activeSampleGeneration;

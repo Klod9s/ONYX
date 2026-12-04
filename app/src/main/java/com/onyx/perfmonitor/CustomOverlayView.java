@@ -18,6 +18,7 @@ final class CustomOverlayView extends View {
         default void endDrag() {}
     }
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final OverlayTextCache[] textCaches = new OverlayTextCache[CustomOverlayLayout.COUNT];
     private final Path graph = new Path();
     private final Path graphFill = new Path();
     private final GraphPathCache graphCache = new GraphPathCache(60);
@@ -392,22 +393,31 @@ final class CustomOverlayView extends View {
                         : editor ? CustomOverlayLayout.previewValue(i)
                         : readingAt(readings, CustomOverlayLayout.readingIndex(i));
                 if (value != null) {
-                    paint.setTypeface(fonts[(e.bold ? 1 : 0) + (e.italic ? 2 : 0)]);
-                    paint.setTextSize(e.size);
+                    Typeface font = fonts[(e.bold ? 1 : 0) + (e.italic ? 2 : 0)];
+                    paint.setTypeface(font);
                     paint.setStyle(Paint.Style.FILL);
                     paint.setTextAlign(e.align == 1 ? Paint.Align.CENTER
                             : e.align == 2 ? Paint.Align.RIGHT : Paint.Align.LEFT);
                     float x = e.x + (e.align == 1 ? e.width / 2f : e.align == 2 ? e.width : 0);
-                    float y = e.y + (e.height - paint.descent() - paint.ascent()) / 2f;
-                    String display = e.prefix.isEmpty() ? value : e.prefix + value;
-                    float measured = paint.measureText(display);
-                    float fontHeight = paint.descent() - paint.ascent();
-                    float fit = Math.min(1f, Math.min(e.width / Math.max(1f, measured + 1f),
-                            e.height / Math.max(1f, fontHeight)));
-                    if (fit < 1f) {
-                        paint.setTextSize(e.size * fit);
-                        y = e.y + (e.height - paint.descent() - paint.ascent()) / 2f;
+                    OverlayTextCache cache = textCaches[i];
+                    if (cache == null) textCaches[i] = cache = new OverlayTextCache();
+                    String display = cache.display(e.prefix, value);
+                    // Geometry and font are part of the key, including editor
+                    // changes. Position, color and alignment do not affect fit.
+                    if (cache.needsFit(display, font, e.size, e.width, e.height)) {
+                        paint.setTextSize(e.size);
+                        float measured = paint.measureText(display);
+                        float fontHeight = paint.descent() - paint.ascent();
+                        float fit = Math.min(1f, Math.min(e.width / Math.max(1f, measured + 1f),
+                                e.height / Math.max(1f, fontHeight)));
+                        if (fit < 1f) paint.setTextSize(e.size * fit);
+                        cache.fitApplied(display, font, e.size, e.width, e.height,
+                                paint.getTextSize(), paint.descent(), paint.ascent());
+                    } else {
+                        paint.setTextSize(cache.fittedSize());
                     }
+                    // Keep the original floating-point evaluation order.
+                    float y = e.y + (e.height - cache.descent() - cache.ascent()) / 2f;
                     c.drawText(display, x, y, paint);
                 }
             }

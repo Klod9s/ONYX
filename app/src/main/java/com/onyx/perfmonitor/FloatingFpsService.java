@@ -384,6 +384,10 @@ public class FloatingFpsService extends Service {
     private boolean moved;
     private boolean recording = false;
     private final OverlayRenderState renderState = new OverlayRenderState();
+    private final OverlayReadingCache readingCache = new OverlayReadingCache();
+    private final OverlayTextCache[] metricLabels = new OverlayTextCache[5];
+    private String graphReadingText;
+    private float graphReadingValue = -1f;
     private int currentLayoutMode = -1;
     private int currentLayoutConfig = -1;
     private int currentOpacity = -1;
@@ -516,7 +520,6 @@ public class FloatingFpsService extends Service {
         String cpu = readings[3];
         String gpu = readings[4];
         String ram = readings[5];
-        String fpsSource = readings.length > 11 ? readings[11] : "";
         String cpuFreq = readings.length > 12 ? readings[12] : "-- GHz";
         String gpuFreq = readings.length > 13 ? readings[13] : "-- MHz";
         int thermalStatus;
@@ -664,11 +667,11 @@ public class FloatingFpsService extends Service {
             }
         }
         setTextIfChanged(frameTimeView, frameTime);
-        setTextIfChanged(cpuView, showCpu ? "CPU " + cpu : "CPU");
-        setTextIfChanged(cpuFreqView, "@ " + cpuFreq);
-        setTextIfChanged(gpuView, showGpu ? "GPU " + gpu : "GPU");
-        setTextIfChanged(gpuFreqView, "@ " + gpuFreq);
-        setTextIfChanged(ramView, "RAM " + ram);
+        setMetricLabel(0, cpuView, showCpu ? "CPU " : "", showCpu ? cpu : "CPU");
+        setMetricLabel(1, cpuFreqView, "@ ", cpuFreq);
+        setMetricLabel(2, gpuView, showGpu ? "GPU " : "", showGpu ? gpu : "GPU");
+        setMetricLabel(3, gpuFreqView, "@ ", gpuFreq);
+        setMetricLabel(4, ramView, "RAM ", ram);
         restoreInteractionPosition();
 
         restoreOverlayVisibility();
@@ -1797,6 +1800,13 @@ public class FloatingFpsService extends Service {
         return bg;
     }
 
+    private void setMetricLabel(int index, TextView view, String prefix, String value) {
+        if (view == null || view.getVisibility() == View.GONE) return;
+        OverlayTextCache cache = metricLabels[index];
+        if (cache == null) metricLabels[index] = cache = new OverlayTextCache();
+        setTextIfChanged(view, cache.display(prefix, value));
+    }
+
     private static void setTextIfChanged(TextView view, String value) {
         if (view != null && !value.contentEquals(view.getText())) {
             view.setText(value);
@@ -2050,20 +2060,12 @@ public class FloatingFpsService extends Service {
     }
 
     private String[] readOverlayValues() {
-        String[] values = OverlayMetricsStore.read();
+        String[] values = OverlayMetricsStore.renderSnapshot();
 
         FpsDetector.Result live = backgroundSamplingEnabled && monitoringEngine != null
                 && OverlayMetricsStore.isCurrentGeneration(tickGeneration)
                 ? monitoringEngine.getLatestFps() : null;
-        if (live != null) {
-            values[0] = String.valueOf(Math.round(live.fps));
-            values[11] = live.source;
-            if (live.averageFrameTimeMs > 0) {
-                values[2] = String.format(java.util.Locale.US,
-                        "%.1f ms", live.averageFrameTimeMs);
-            }
-        }
-        return values;
+        return readingCache.resolve(values, live);
     }
 
     private class FrameTimeGraphView extends View {
@@ -2261,12 +2263,14 @@ public class FloatingFpsService extends Service {
     }
 
     private float parseReading(String value) {
+        if (java.util.Objects.equals(graphReadingText, value)) return graphReadingValue;
+        graphReadingText = value;
         try {
-            return Float.parseFloat(
-                    value.replaceAll("[^0-9.\\-]", ""));
+            graphReadingValue = Float.parseFloat(value.replaceAll("[^0-9.\\-]", ""));
         } catch (Exception e) {
-            return -1f;
+            graphReadingValue = -1f;
         }
+        return graphReadingValue;
     }
 
     private int dp(int value) {
