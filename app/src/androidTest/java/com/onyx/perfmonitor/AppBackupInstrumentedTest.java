@@ -122,4 +122,59 @@ public class AppBackupInstrumentedTest {
         }
     }
 
+
+    @Test public void experimentalAndUpdatePreferencesArePortableAndIndependentlyRestorable() throws Exception {
+        try (Isolated source = new Isolated(); Isolated target = new Isolated()) {
+            String[] keys = {ExperimentalLatencyTransport.PREF, ExperimentalForegroundTransport.PREF,
+                    StructuredForegroundQuery.PREF, StructuredForegroundQuery.EVENT_PREF, StructuredForegroundQuery.EAGER_PREF};
+            SharedPreferences src = source.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+            SharedPreferences dst = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+            SharedPreferences su = source.getSharedPreferences(AboutUpdateCard.PREFS, Context.MODE_PRIVATE);
+            SharedPreferences du = target.getSharedPreferences(AboutUpdateCard.PREFS, Context.MODE_PRIVATE);
+            SharedPreferences.Editor se = src.edit(), de = dst.edit();
+            for (int j = 0; j < keys.length; j++) {
+                se.putBoolean(keys[j], j % 2 == 0);
+                de.putBoolean(keys[j], j % 2 != 0);
+            }
+            se.putBoolean(PerformanceTimings.PREF, true).commit();
+            de.putBoolean(PerformanceTimings.PREF, false).commit();
+            su.edit().putBoolean(AboutUpdateCard.AUTO, false).putLong("stable_success", 123).commit();
+            du.edit().putBoolean(AboutUpdateCard.AUTO, true).putLong("stable_success", 456).commit();
+            boolean[] flags = new boolean[AppBackup.KEYS.length];
+            flags[AppBackup.EXPERIMENTAL] = flags[AppBackup.UPDATES] = true;
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            AppBackup.export(source, bytes, flags, Collections.emptyList());
+            try (AppBackup.Staged staged = AppBackup.read(target, new ByteArrayInputStream(bytes.toByteArray()))) {
+                assertEquals(keys.length, staged.manifest.getJSONObject("experimental").length());
+                assertEquals(1, staged.manifest.getJSONObject("updates").length());
+                assertEquals(0, AppBackup.restore(target, staged, true, false));
+                for (int j = 0; j < keys.length; j++) assertEquals(j % 2 == 0, dst.getBoolean(keys[j], false));
+                assertTrue(du.getBoolean(AboutUpdateCard.AUTO, false));
+                dst.edit().putBoolean(keys[0], false).commit();
+                assertEquals(0, AppBackup.restore(target, staged, false, true));
+                assertFalse(dst.getBoolean(keys[0], true));
+                assertFalse(du.getBoolean(AboutUpdateCard.AUTO, true));
+                assertFalse(dst.getBoolean(PerformanceTimings.PREF, true));
+                assertEquals(456L, du.getLong("stable_success", 0));
+            }
+        }
+    }
+
+    @Test public void legacySelectionDoesNotRestoreNewPreferenceCategories() throws Exception {
+        try (Isolated source = new Isolated(); Isolated target = new Isolated()) {
+            SharedPreferences dst = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+            SharedPreferences du = target.getSharedPreferences(AboutUpdateCard.PREFS, Context.MODE_PRIVATE);
+            dst.edit().putBoolean(StructuredForegroundQuery.EAGER_PREF, true).commit();
+            du.edit().putBoolean(AboutUpdateCard.AUTO, false).commit();
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            AppBackup.export(source, bytes, new boolean[]{false,false,false,false,true,false}, Collections.emptyList());
+            try (AppBackup.Staged staged = AppBackup.read(target, new ByteArrayInputStream(bytes.toByteArray()))) {
+                assertFalse(staged.manifest.has("experimental"));
+                assertFalse(staged.manifest.has("updates"));
+                AppBackup.restore(target, staged);
+            }
+            assertTrue(dst.getBoolean(StructuredForegroundQuery.EAGER_PREF, false));
+            assertFalse(du.getBoolean(AboutUpdateCard.AUTO, true));
+        }
+    }
 }
