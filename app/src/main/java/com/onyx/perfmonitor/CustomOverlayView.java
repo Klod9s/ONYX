@@ -35,6 +35,10 @@ final class CustomOverlayView extends View {
     private final String[] importedData = new String[imported.length];
     private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF imageRect = new android.graphics.RectF();
+    private android.graphics.Bitmap frameBitmap;
+    private String frameData;
+    private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final android.graphics.RectF frameRect = new android.graphics.RectF();
     private android.graphics.Bitmap backgroundBitmap;
     private String backgroundData;
     private boolean builtInBackground, extendBackground;
@@ -172,8 +176,9 @@ final class CustomOverlayView extends View {
         backgroundImageRect.set(backgroundBounds[0], backgroundBounds[1], backgroundBounds[2], backgroundBounds[3]);
         backgroundImageClip.reset();
         // Keep the existing outer one-dp border visible.
-        float radius = Math.max(0f, layout.backgroundRadius() - 1f);
-        backgroundImageClip.addRoundRect(1f, 1f, layout.width - 1f, layout.height - 1f,
+        float inset = layout.showDefaultOutline ? 1f : 0f;
+        float radius = Math.max(0f, layout.backgroundRadius() - inset);
+        backgroundImageClip.addRoundRect(inset, inset, layout.width - inset, layout.height - inset,
                 radius, radius, Path.Direction.CW);
         int alpha = OverlayInteractionPolicy.compensateAlpha(e.opacity, windowOpacity);
         backgroundImagePaint.setAlpha(alpha);
@@ -226,6 +231,12 @@ final class CustomOverlayView extends View {
             backgroundBitmap = OverlayIconImporter.decodeBackground(getContext(), image);
         }
         updateBackgroundGeometry();
+        CustomOverlayLayout.Element frame = model.elements[CustomOverlayLayout.CUSTOM_FRAME];
+        String nextFrame = frame.enabled ? frame.imageData : "";
+        if (!java.util.Objects.equals(frameData, nextFrame)) {
+            frameData = nextFrame;
+            frameBitmap = OverlayIconImporter.decodeBackground(nextFrame);
+        }
         for (int i = 0; i < imported.length; i++) {
             CustomOverlayLayout.Element e = model.elements[CustomOverlayLayout.IMPORT_START + i];
             String data = e.enabled ? e.imageData : "";
@@ -321,14 +332,22 @@ final class CustomOverlayView extends View {
             float radius = layout.backgroundRadius();
             c.drawRoundRect(0, 0, layout.width, layout.height, radius, radius, paint);
         }
+        drawImportedFrame(c);
         if (editor) {
             float radius = layout.backgroundRadius();
-            if (layout.elements[CustomOverlayLayout.BACKGROUND].enabled) {
+            if (layout.showDefaultOutline) {
                 paint.setColor(0x64ffffff);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(1f);
                 c.drawRoundRect(.5f, .5f, layout.width - .5f, layout.height - .5f,
                         Math.max(0, radius - .5f), Math.max(0, radius - .5f), paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            if (!layout.showDefaultOutline) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(.5f);
+                paint.setColor(0x5599aabb);
+                c.drawRect(.5f, .5f, layout.width - .5f, layout.height - .5f, paint);
                 paint.setStyle(Paint.Style.FILL);
             }
             if (grid && !cropping) {
@@ -341,7 +360,7 @@ final class CustomOverlayView extends View {
             int i = order == 0 ? CustomOverlayLayout.GRAPH
                     : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
             CustomOverlayLayout.Element e = layout.elements[i];
-            if (!e.enabled || i == CustomOverlayLayout.BACKGROUND) continue;
+            if (!e.enabled || i == CustomOverlayLayout.BACKGROUND || i == CustomOverlayLayout.CUSTOM_FRAME) continue;
             c.save();
             // Transform the whole element, including glyphs, icons, graph stroke and bounds.
             c.translate(e.x, e.y);
@@ -580,6 +599,27 @@ final class CustomOverlayView extends View {
         c.drawPath(graph, graphPaint);
     }
 
+    private void drawImportedFrame(Canvas canvas) {
+        CustomOverlayLayout.Element frame = layout.elements[CustomOverlayLayout.CUSTOM_FRAME];
+        if (!frame.enabled || frameBitmap == null || frame.opacity == 0) return;
+        float w = frame.scaledWidth(), h = frame.scaledHeight();
+        float drawW = w, drawH = h;
+        if (frame.imageFit != CustomOverlayLayout.IMAGE_STRETCH) {
+            float sx = w / frameBitmap.getWidth(), sy = h / frameBitmap.getHeight();
+            float scale = frame.imageFit == CustomOverlayLayout.IMAGE_FILL
+                    ? Math.max(sx, sy) : Math.min(sx, sy);
+            drawW = frameBitmap.getWidth() * scale;
+            drawH = frameBitmap.getHeight() * scale;
+        }
+        float left = frame.x + (w - drawW) / 2f, top = frame.y + (h - drawH) / 2f;
+        frameRect.set(left, top, left + drawW, top + drawH);
+        framePaint.setAlpha(OverlayInteractionPolicy.compensateAlpha(frame.opacity, windowOpacity));
+        canvas.save();
+        canvas.clipRect(frame.x, frame.y, frame.x + w, frame.y + h);
+        canvas.drawBitmap(frameBitmap, null, frameRect, framePaint);
+        canvas.restore();
+    }
+
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (!editor || layout == null) return false;
         if (listener == null) return super.onTouchEvent(event);
@@ -618,9 +658,11 @@ final class CustomOverlayView extends View {
                     else for (int order = layout.elements.length - 1; order >= 0; order--) {
                         int i = order == 0 ? CustomOverlayLayout.GRAPH
                                 : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
-                        if (i != CustomOverlayLayout.BACKGROUND
+                        if (i != CustomOverlayLayout.BACKGROUND && i != CustomOverlayLayout.CUSTOM_FRAME
                                 && contains(layout.elements[i], x, y)) { hit = i; break; }
                     }
+                    if (hit < 0 && contains(layout.elements[CustomOverlayLayout.CUSTOM_FRAME], x, y))
+                        hit = CustomOverlayLayout.CUSTOM_FRAME;
                     if (hit < 0) {
                         if (previewZoom <= 1f && contains(layout.elements[CustomOverlayLayout.BACKGROUND], x, y)) {
                             listener.changed(CustomOverlayLayout.BACKGROUND);
