@@ -302,6 +302,8 @@ final class MonitoringEngine {
     private ScreenSamplingState.Snapshot screenBaseline = screenSampling.snapshot();
     // Accessed only while holding foregroundLookupLock.
     private ScreenSamplingState.Snapshot foregroundScreen = screenSampling.snapshot();
+    private volatile long wakeForegroundUntilMs;
+    private volatile long lastWakeForegroundAttemptMs = -1;
 
     ScreenSamplingState.Snapshot screenSampleToken() { return screenSampling.snapshot(); }
     boolean acceptsScreenSample(ScreenSamplingState.Snapshot token) {
@@ -318,6 +320,10 @@ final class MonitoringEngine {
         if (suspended) {
             latestFps = null;
             latestFpsAtMs = 0;
+            wakeForegroundUntilMs = 0;
+        } else {
+            wakeForegroundUntilMs = android.os.SystemClock.elapsedRealtime() + 10_000;
+            lastWakeForegroundAttemptMs = -1;
         }
         if (context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
                 .getBoolean(PerformanceTimings.PREF, false))
@@ -1767,10 +1773,13 @@ final class MonitoringEngine {
                 return sample;
             }
             if (foregroundPackage.isEmpty()) {
+                // A missing foreground is not a reason to suppress the worker
+                // that obtains it. Keep retrying even when the task never changes.
+                synchronized (this) {
+                    setFpsPackage(cachedForegroundPackage);
+                    ensureFpsLoop();
+                }
                 clearFps(sample);
-                fpsDetector.reset();
-                setFpsPackage("");
-                latestFps = null;
                 return sample;
             }
 
@@ -1946,7 +1955,9 @@ final class MonitoringEngine {
     private boolean foregroundDue(long now, long interval) {
         // An eager publication must never postpone the independent verification loop.
         long checked = eagerEnabled() ? lastRegularForegroundCheckMs : lastForegroundCheckMs;
-        return ForegroundLookupPolicy.due(cachedForegroundPackage, checked, now, interval);
+        return ForegroundLookupPolicy.wakeRecoveryDue(cachedForegroundPackage,
+                wakeForegroundUntilMs, lastWakeForegroundAttemptMs, now)
+                || ForegroundLookupPolicy.due(cachedForegroundPackage, checked, now, interval);
     }
 
     private boolean eagerEnabled() {
@@ -2046,6 +2057,8 @@ final class MonitoringEngine {
                 foregroundScreen = screen;
                 rootStructuredForeground.invalidate();
                 shizukuStructuredForeground.invalidate();
+                rootForegroundTransport.invalidate();
+                shizukuForegroundTransport.invalidate();
                 lastForegroundAttemptMs = 0;
             }
             if (mode.equals(lastForegroundAttemptMode) && lastForegroundAttemptMs > 0
@@ -2061,6 +2074,9 @@ final class MonitoringEngine {
                     && preferences.getBoolean(StructuredForegroundQuery.EVENT_PREF, false);
             boolean pushEnabled = eventsEnabled && preferences.getBoolean(StructuredForegroundQuery.EAGER_PREF, false)
                     && OverlayMetricsStore.isCurrentGeneration(eagerOwnerGeneration);
+            boolean wakeRecovery = !eager && ForegroundLookupPolicy.wakeRecoveryDue(
+                    cachedForegroundPackage, wakeForegroundUntilMs, lastWakeForegroundAttemptMs, now);
+            if (wakeRecovery) lastWakeForegroundAttemptMs = now;
             String pkg;
             if (hiddenRecovery) {
                 lastHiddenRecoveryMs = now;
@@ -2111,6 +2127,27 @@ final class MonitoringEngine {
                                 () -> timedRead("OnyxFgPerf", "SHIZUKU/dumpsys",
                                         () -> lookupForegroundShizuku(service))));
             }
+            // Keyguard/SystemUI can temporarily win focus at SCREEN_ON. Ask
+            // the resumed task directly on the existing worker, not the UI
+            // thread, and never substitute a cached pre-sleep package.
+            if (wakeRecovery && !ForegroundLookupPolicy.realApp(pkg)
+                    && screenSampling.accepts(screen)) {
+                try {
+                    String fresh = "ROOT".equals(mode)
+                            ? (rootHelperReady && rootHelperShell != null
+                                ? rootHelperShell.execForeground("T") : "")
+                            : (service == null ? "" : service.getForegroundPackageStructured());
+                    if (ForegroundLookupPolicy.realApp(fresh)) pkg = fresh;
+                    else {
+                        String fallback = "ROOT".equals(mode)
+                                ? lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime())
+                                : (service == null ? "" : lookupForegroundShizuku(service));
+                        if (ForegroundLookupPolicy.realApp(fallback)) pkg = fallback;
+                    }
+                } catch (Exception | LinkageError ignored) {
+                    // The normal lookup loop will retry.
+                }
+            }
             boolean changed;
             synchronized (this) {
                 if (!screenSampling.accepts(screen) || !mode.equals(lastSamplingMode)
@@ -2120,10 +2157,14 @@ final class MonitoringEngine {
                         || (eager && !eagerCurrent(mode, epoch, owner))
                         || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)))
                     return true;
+                if (wakeRecovery && timingEnabled)
+                    android.util.Log.d("OnyxScreenSampling", mode + " wake foreground=" + pkg);
+                if (wakeRecovery && ForegroundLookupPolicy.realApp(pkg))
+                    wakeForegroundUntilMs = 0;
                 changed = !pkg.equals(cachedForegroundPackage);
                 cachedForegroundPackage = pkg;
                 lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
-                if (generation >= 0 || (eager && fpsRunning)) setFpsPackage(pkg);
+                if (generation >= 0 || (fpsRunning && fpsDemand.snapshot().needed)) setFpsPackage(pkg);
             }
             // Only actual foreground queries publish; late metric delivery
             // must never re-date a cached package or overwrite a newer result.
@@ -2241,11 +2282,8 @@ final class MonitoringEngine {
                 sample.app = cachedForegroundPackage;
             unknown = "Unknown".equals(sample.app);
             setFpsPackage(unknown ? "" : sample.app);
-            if (!unknown) ensureFpsLoop();
-        }
-        if (unknown) {
-            fpsDetector.reset();
-            latestFps = null;
+            // Also start when the first foreground query after wake is empty.
+            ensureFpsLoop();
         }
         FpsDetector.Result r = getLatestFps();
 
