@@ -337,6 +337,11 @@ public class FloatingFpsService extends Service {
     private FrameTimeGraphView frameTimeGraph;
     private CustomOverlayView customOverlayView;
     private CustomOverlayLayout currentCustomLayout;
+    private CustomOverlayLayout.Bounds customVisualBounds;
+    private boolean separateTouch;
+    private View interactionWindow;
+    private WindowManager.LayoutParams interactionParams;
+    private View.OnTouchListener overlayTouchListener;
     private LinearLayout leftColumn;
     private LinearLayout rightColumn;
     private LinearLayout cpuGpuRow;
@@ -799,15 +804,70 @@ public class FloatingFpsService extends Service {
         return .8f;
     }
 
+    /** Separate input surface only when the visual rectangle exceeds the configured touch area.
+     * The visual surface stays NOT_TOUCHABLE at Android's permitted obscuring opacity.
+     * All input operations run on the service UI thread, never the sampling worker. */
+    private void syncInteractionWindow() {
+        if (!separateTouch || overlayLocked || profileWindowHidden || !attached || serviceDestroyed
+                || currentCustomLayout == null || customVisualBounds == null || overlayRoot == null
+                || !overlayRoot.isAttachedToWindow() || overlayTouchListener == null) {
+            removeInteractionWindow();
+            return;
+        }
+        float scale = overlay.getScaleX();
+        int offsetX = Math.round(dp(currentCustomLayout.touchX - customVisualBounds.left) * scale);
+        int offsetY = Math.round(dp(currentCustomLayout.touchY - customVisualBounds.top) * scale);
+        int right = Math.round(dp(currentCustomLayout.touchX - customVisualBounds.left + currentCustomLayout.width) * scale);
+        int bottom = Math.round(dp(currentCustomLayout.touchY - customVisualBounds.top + currentCustomLayout.height) * scale);
+        int w = Math.max(1, right - offsetX), h = Math.max(1, bottom - offsetY);
+        int tx = overlayParams.x + offsetX, ty = overlayParams.y + offsetY;
+        try {
+            if (interactionWindow == null) {
+                View view = new View(this);
+                view.setBackgroundColor(Color.TRANSPARENT);
+                view.setOnTouchListener(overlayTouchListener);
+                WindowManager.LayoutParams params = new WindowManager.LayoutParams(w, h,
+                        overlayParams.type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
+                params.gravity = overlayParams.gravity;
+                params.x = tx; params.y = ty;
+                params.setTitle("ONYX interaction area");
+                windowManager.addView(view, params);
+                interactionWindow = view;
+                interactionParams = params;
+            } else if (interactionParams.x != tx || interactionParams.y != ty
+                    || interactionParams.width != w || interactionParams.height != h) {
+                interactionParams.x = tx; interactionParams.y = ty;
+                interactionParams.width = w; interactionParams.height = h;
+                windowManager.updateViewLayout(interactionWindow, interactionParams);
+            }
+        } catch (RuntimeException error) {
+            removeInteractionWindow();
+            android.util.Log.w("FloatingFpsService", "Could not attach interaction area", error);
+        }
+    }
+
+    private void removeInteractionWindow() {
+        View view = interactionWindow;
+        interactionWindow = null;
+        interactionParams = null;
+        if (view != null && windowManager != null) {
+            try { windowManager.removeViewImmediate(view); }
+            catch (RuntimeException ignored) {}
+        }
+    }
+
     private void configureOverlayLock(boolean locked) {
-        overlayParams.flags = OverlayInteractionPolicy.flags(overlayParams.flags, locked, profileWindowHidden);
-        overlayParams.alpha = OverlayInteractionPolicy.alpha(locked, profileWindowHidden, maximumTouchThroughOpacity());
+        // A split visual window must pass through touches outside the input window.
+        overlayParams.flags = OverlayInteractionPolicy.flags(overlayParams.flags, locked || separateTouch, profileWindowHidden);
+        overlayParams.alpha = OverlayInteractionPolicy.alpha(locked || separateTouch, profileWindowHidden, maximumTouchThroughOpacity());
     }
 
     private float renderWindowAlpha() {
         if (overlayParams == null) return 1f;
         return profileWindowHidden
-                ? OverlayInteractionPolicy.alpha(overlayLocked, maximumTouchThroughOpacity())
+                ? OverlayInteractionPolicy.alpha(overlayLocked || separateTouch, maximumTouchThroughOpacity())
                 : overlayParams.alpha;
     }
 
@@ -820,6 +880,7 @@ public class FloatingFpsService extends Service {
         try {
             if (attached && overlayRoot != null) windowManager.updateViewLayout(overlayRoot, overlayParams);
             overlayLocked = wanted;
+            syncInteractionWindow();
             currentOpacity = -1;
             if (customOverlayView != null) {
                 customOverlayView.setWindowOpacity(renderWindowAlpha());
@@ -903,6 +964,7 @@ public class FloatingFpsService extends Service {
             overlayParams.y = y;
             if (attached) windowManager.updateViewLayout(overlayRoot, overlayParams);
         }
+        syncInteractionWindow();
         restoredPosition = saved;
         positionDirty = false;
     }
@@ -1011,6 +1073,8 @@ public class FloatingFpsService extends Service {
         }
         customOverlayView = null;
         currentCustomLayout = null;
+        customVisualBounds = null;
+        separateTouch = false;
 
         if (currentStyle == STYLE_STRIP) {
             buildStripLayout(showFps, showTemperature, showGraph, showCpu, showGpu, showRam);
@@ -1022,6 +1086,8 @@ public class FloatingFpsService extends Service {
     private void buildCustomLayout(CustomOverlayLayout layout) {
         updateOverlayFont();
         currentCustomLayout = layout;
+        customVisualBounds = layout.visualBounds();
+        separateTouch = layout.needsSeparateTouch(customVisualBounds);
         currentStyle = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         currentLayoutConfig = -1;
         currentLayoutMode = -1;
@@ -1038,13 +1104,19 @@ public class FloatingFpsService extends Service {
         customOverlayView.setOverlayFont(overlayFont);
         customOverlayView.setWindowOpacity(renderWindowAlpha());
         customOverlayView.configure(layout, overlayAccentColor, overlayTextColor, overlayBackgroundColor);
-        overlay.addView(customOverlayView, new LinearLayout.LayoutParams(dp(layout.width), dp(layout.height)));
+        overlay.addView(customOverlayView, new LinearLayout.LayoutParams(dp(customVisualBounds.width()), dp(customVisualBounds.height())));
         // Image opacity is applied once by the shared canvas renderer. Do not
         // draw the saved solid color behind an image or its transparent margins.
-        overlayBackground = background(layout.hasBackgroundImage() ? Color.TRANSPARENT : compensatedColor(overlayBackgroundColor));
-        overlayBackground.setCornerRadius(dp(layout.backgroundRadius()));
-        updateRecordingBorder(false);
-        overlay.setBackground(overlayBackground);
+        if (layout.independentInteraction) {
+            overlayBackground = null;
+            overlay.setBackground(null);
+            customOverlayView.setRecordingOutline(recording);
+        } else {
+            overlayBackground = background(layout.hasBackgroundImage() ? Color.TRANSPARENT : compensatedColor(overlayBackgroundColor));
+            overlayBackground.setCornerRadius(dp(layout.backgroundRadius()));
+            updateRecordingBorder(false);
+            overlay.setBackground(overlayBackground);
+        }
         // GradientDrawable must not impose internal padding.
         overlay.setPadding(0, 0, 0, 0);
     }
@@ -1078,6 +1150,7 @@ public class FloatingFpsService extends Service {
     private boolean setProfileWindowHidden(boolean hidden) {
         if (overlayRoot == null || overlay == null || overlayParams == null) return false;
         if (hidden) {
+            removeInteractionWindow();
             // Retain the attached root and its measured size; suppress all
             // rendered content, touches, and drag state while auto-hidden.
             overlay.setVisibility(View.INVISIBLE);
@@ -1108,6 +1181,7 @@ public class FloatingFpsService extends Service {
             overlay.setVisibility(View.VISIBLE);
             overlayRoot.requestLayout();
         }
+        syncInteractionWindow();
         return true;
     }
 
@@ -1781,6 +1855,10 @@ public class FloatingFpsService extends Service {
     }
 
     private void updateRecordingBorder(boolean transparentWhenIdle) {
+        if (currentCustomLayout != null && currentCustomLayout.independentInteraction) {
+            if (customOverlayView != null) customOverlayView.setRecordingOutline(recording);
+            return;
+        }
         if (overlayBackground == null) return;
         int color = currentCustomLayout != null ? currentCustomLayout.outlineColor(recording)
                 : recording ? Color.rgb(128, 0, 32)
@@ -1829,6 +1907,7 @@ public class FloatingFpsService extends Service {
         try {
             if (attached && overlayRoot.isAttachedToWindow()) {
                 windowManager.updateViewLayout(overlayRoot, overlayParams);
+                syncInteractionWindow();
                 reattachAttempts = 0;
                 return;
             }
@@ -1837,8 +1916,10 @@ public class FloatingFpsService extends Service {
                 // detached view throws and prevents the recovery addView.
                 setAttached(false);
             }
+            removeInteractionWindow();
             windowManager.addView(overlayRoot, overlayParams);
             setAttached(true);
+            syncInteractionWindow();
             reattachAttempts = 0;
             handler.removeCallbacks(updater);
             handler.post(updater);
@@ -1952,7 +2033,7 @@ public class FloatingFpsService extends Service {
         configureOverlayLock(overlayLocked);
         if (customOverlayView != null) {
             customOverlayView.setWindowOpacity(overlayParams.alpha);
-            if (currentCustomLayout != null && !currentCustomLayout.hasBackgroundImage())
+            if (currentCustomLayout != null && !currentCustomLayout.hasBackgroundImage() && overlayBackground != null)
                 overlayBackground.setColor(compensatedColor(overlayBackgroundColor));
         } else if (overlayBackground != null) {
             updateLegacyBackgroundOpacity(effectiveOverlay.getInt("overlay_opacity", 85));
@@ -1965,7 +2046,7 @@ public class FloatingFpsService extends Service {
         x = overlayParams.x;
         y = overlayParams.y;
 
-        overlay.setOnTouchListener((view, event) -> {
+        overlayTouchListener = (view, event) -> {
             if (overlayLocked) return false;
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN:
@@ -1996,6 +2077,7 @@ public class FloatingFpsService extends Service {
                         overlayParams.x = x;
                         overlayParams.y = y;
                         windowManager.updateViewLayout(overlayRoot, overlayParams);
+                        syncInteractionWindow();
                     }
                     return true;
 
@@ -2017,7 +2099,8 @@ public class FloatingFpsService extends Service {
             }
 
             return true;
-        });
+        };
+        overlay.setOnTouchListener(overlayTouchListener);
 
         try {
             overlayRoot = new ScaleFrame(this);
@@ -2041,6 +2124,7 @@ public class FloatingFpsService extends Service {
             if (effectiveOverlay.hidden) setProfileWindowHidden(true);
             windowManager.addView(overlayRoot, overlayParams);
             setAttached(true);
+            syncInteractionWindow();
             overlay.post(() -> {
                 if (!attached) return;
 
@@ -2247,6 +2331,14 @@ public class FloatingFpsService extends Service {
         overlay.setScaleX(s);
         overlay.setScaleY(s);
         overlayRoot.setContentScale(s);
+        configureOverlayLock(overlayLocked);
+        if (customOverlayView != null) {
+            customOverlayView.setWindowOpacity(renderWindowAlpha());
+            if (overlayBackground != null && !currentCustomLayout.hasBackgroundImage())
+                overlayBackground.setColor(compensatedColor(overlayBackgroundColor));
+        } else if (overlayBackground != null) {
+            updateLegacyBackgroundOpacity(effectiveOverlay.getInt("overlay_opacity", 85));
+        }
 
         // Keep the complete scaled overlay inside the display bounds.
         if (naturalW > 0 && naturalH > 0) {
@@ -2261,6 +2353,7 @@ public class FloatingFpsService extends Service {
 
         if (attached) {
             windowManager.updateViewLayout(overlayRoot, overlayParams);
+            syncInteractionWindow();
         }
     }
 
@@ -2697,6 +2790,7 @@ public class FloatingFpsService extends Service {
             sessionPrefs.unregisterOnSharedPreferenceChangeListener(prefListener);
         }
 
+        removeInteractionWindow();
         if (overlayRoot != null && windowManager != null) {
             try {
                 windowManager.removeView(overlayRoot);
