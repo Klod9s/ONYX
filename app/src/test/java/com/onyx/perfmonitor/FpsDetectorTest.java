@@ -345,6 +345,33 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void idleResumeEstablishesFreshCounterBaseline() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong frames = new AtomicLong(100);
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() { return "unrelated layer"; }
+            @Override public String surfaceFlingerLatency(String layer) { return ""; }
+            @Override public String surfaceFlingerDump() {
+                return "SurfaceView com.example.game\nframe=" + frames.get() + "\n";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertFalse(detector.detect(shell, "com.example.game").valid());
+        clock.addAndGet(300_000_000L);
+        frames.addAndGet(30);
+        assertTrue(detector.detect(shell, "com.example.game").valid());
+        detector.resetAfterIdle();
+        clock.addAndGet(8_000_000_000L);
+        frames.addAndGet(1000);
+        assertFalse(detector.detect(shell, "com.example.game").valid());
+        clock.addAndGet(300_000_000L);
+        frames.addAndGet(30);
+        assertEquals(100.0, detector.detect(shell, "com.example.game").fps, 0.001);
+    }
+
+    @Test
     public void sparseWarmLayerIsNotReadTwiceInSameDiscoveryPass() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);
         AtomicLong reads = new AtomicLong();

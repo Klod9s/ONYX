@@ -296,6 +296,75 @@ final class MonitoringEngine {
     private volatile long fpsGeneration = 0;
     private volatile long lastEnsureMs = 0;
     private Thread fpsThread;
+    private final FpsDemandState fpsDemand = new FpsDemandState();
+    // Written/read under the engine monitor. The base excludes overlay metrics,
+    // so an auto-hidden overlay cannot suspend a Monitor or recording consumer.
+    private MetricMask fpsBaseMask = MetricMask.NONE;
+    private int fpsDemandOwner;
+    private String fpsDemandMode = "";
+    private boolean fpsDemandProfiles;
+    private long lastFpsDemandSampleMs;
+
+    private void setFpsDemandLocked(boolean needed, long now) {
+        if (!fpsDemand.update(needed, now)) return;
+        if (needed && fpsRunning) lastEnsureMs = now;
+        if (!needed) {
+            latestFps = null;
+            latestFpsAtMs = 0;
+            synchronized (pendingFrames) { pendingFrames.clear(); }
+        }
+        if (timingEnabled) android.util.Log.d("OnyxFpsDemand", lastSamplingMode
+                + (needed ? " resume" : " suspend")
+                + " workerAlive=" + fpsRunning);
+        notifyAll();
+    }
+
+    private synchronized void updateFpsDemandForSample(MetricMask base, MetricMask effective,
+            boolean profiles, String resolvedPackage, String observedPackage, String mode, int owner) {
+        if (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner)) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        fpsBaseMask = base;
+        fpsDemandProfiles = profiles;
+        fpsDemandMode = mode;
+        fpsDemandOwner = owner;
+        lastFpsDemandSampleMs = now;
+        // A foreground callback may have published a newer package while the
+        // sampling worker was resolving the original profile.
+        String latest = profiles ? OverlayProfileStore.lastConfirmedPackage() : "";
+        MetricMask current = profiles && owner != 0
+                && !latest.equals(observedPackage) && !latest.equals(resolvedPackage)
+                ? base.or(MetricMask.fromOverlaySettings(OverlayProfileStore.resolve(context, latest)))
+                : effective;
+        fpsDetector.setLivePacingMode(current.has(MetricMask.FRAME_PACING) ? 2
+                : current.has(MetricMask.FRAME_TIME_AVERAGE) ? 1 : 0);
+        boolean privileged = "ROOT".equals(mode) || "SHIZUKU".equals(mode);
+        setFpsDemandLocked(privileged && current.needsFrameData(), now);
+    }
+
+    private synchronized void updateFpsDemandForForeground(String mode, int owner) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!fpsDemandProfiles || owner == 0 || owner != fpsDemandOwner
+                || !mode.equals(fpsDemandMode) || !mode.equals(lastSamplingMode)
+                || !OverlayMetricsStore.isCurrentGeneration(owner)
+                || now - lastFpsDemandSampleMs > FpsDemandState.SAMPLE_LEASE_MS) return;
+        MetricMask current = fpsBaseMask.or(MetricMask.fromOverlaySettings(
+                OverlayProfileStore.resolve(context, OverlayProfileStore.lastConfirmedPackage())));
+        fpsDetector.setLivePacingMode(current.has(MetricMask.FRAME_PACING) ? 2
+                : current.has(MetricMask.FRAME_TIME_AVERAGE) ? 1 : 0);
+        setFpsDemandLocked(current.needsFrameData(), now);
+        if (current.needsFrameData()) {
+            // Do not start a worker from a foreground callback. A parked
+            // worker wakes now; if retired, the next sample starts it.
+            if (fpsRunning && !cachedForegroundPackage.isEmpty())
+                setFpsPackage(cachedForegroundPackage);
+        }
+    }
+
+    private synchronized void waitForFpsPoll(long generation, FpsDemandState.Snapshot demand,
+            long delay) throws InterruptedException {
+        if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
+                && fpsDemand.accepts(demand)) wait(delay);
+    }
 
 
     static final class PendingFrameBuffer {
@@ -358,6 +427,8 @@ final class MonitoringEngine {
 
 
     private synchronized void ensureFpsLoop() {
+        if (!fpsDemand.snapshot().needed || (fpsDemandOwner != 0
+                && !OverlayMetricsStore.isCurrentGeneration(fpsDemandOwner))) return;
         lastEnsureMs = android.os.SystemClock.elapsedRealtime();
         if (fpsRunning && fpsThread != null && fpsThread.isAlive()) return;
         fpsRunning = true;
@@ -367,16 +438,42 @@ final class MonitoringEngine {
             FpsDetector.Shell rootShellAdapter = rootFpsShell(fpsRootShell, generation);
             FpsDetector.Shell shizukuShellAdapter = null;
             IOnyxUserService adapterService = null;
+            FpsDemandState.Snapshot previousProbeDemand = null;
+            FpsDemandState.Snapshot parkedDemand = null;
             while (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) {
+                FpsDemandState.Snapshot probeDemand = fpsDemand.snapshot();
+                int probeOwner = 0;
                 try {
-                    // Self-stop if sample() hasn't called ensureFpsLoop() for 3 s
                     synchronized (MonitoringEngine.this) {
                         if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
-                        if (android.os.SystemClock.elapsedRealtime() - lastEnsureMs > 3000) {
+                        probeDemand = fpsDemand.snapshot();
+                        probeOwner = fpsDemandOwner;
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        long lease = probeDemand.needed ? lastEnsureMs : lastFpsDemandSampleMs;
+                        if ((fpsDemandOwner != 0 && !OverlayMetricsStore.isCurrentGeneration(fpsDemandOwner))
+                                || FpsDemandState.expired(probeDemand, lease, now)) {
                             fpsRunning = false;
                             latestFps = null;
                             latestFpsAtMs = 0;
+                            if (timingEnabled && !probeDemand.needed)
+                                android.util.Log.d("OnyxFpsDemand", lastSamplingMode + " idle worker retired");
                             return;
+                        }
+                        if (!probeDemand.needed) {
+                            // No SF or foreground I/O in this lane while parked.
+                            // The sampling worker and eager task listener still
+                            // own foreground detection and hidden recovery.
+                            if (parkedDemand != probeDemand) {
+                                parkedDemand = probeDemand;
+                                if (timingEnabled) android.util.Log.d("OnyxFpsDemand",
+                                        lastSamplingMode + " worker parked generation=" + generation);
+                            }
+                            MonitoringEngine.this.wait(1000);
+                            continue;
+                        }
+                        if (frameCaptureRequested) {
+                            MonitoringEngine.this.wait(50);
+                            continue;
                         }
                     }
 
@@ -392,6 +489,7 @@ final class MonitoringEngine {
                         if (svc != null) refreshForegroundShizukuIfDue(svc, generation, loopMode);
                     }
                     if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
+                    if (!fpsDemand.accepts(probeDemand)) continue;
                     String pkg = fpsPackage;
                     FpsDetector.Shell loopShell = null;
                     if (!pkg.isEmpty()) {
@@ -410,6 +508,10 @@ final class MonitoringEngine {
                         FpsDetector.Result r;
                         synchronized (fpsDetector) {
                             if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
+                            if (!fpsDemand.accepts(probeDemand) || frameCaptureRequested) continue;
+                            if (previousProbeDemand != null && previousProbeDemand != probeDemand)
+                                fpsDetector.resetAfterIdle();
+                            previousProbeDemand = probeDemand;
                             long fpsStart = perfStart();
                             FpsProbeStats probeStats = loopShell.probeStats();
                             if (probeStats != null) probeStats.begin(timingEnabled);
@@ -426,6 +528,10 @@ final class MonitoringEngine {
                         long now = android.os.SystemClock.elapsedRealtime();
                         synchronized (MonitoringEngine.this) {
                             if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
+                                    && fpsDemand.accepts(probeDemand)
+                                    && probeOwner == fpsDemandOwner
+                                    && (probeOwner == 0
+                                        || OverlayMetricsStore.isCurrentGeneration(probeOwner))
                                     && isFpsProbeCurrent(
                                     pkg, fpsPackage, loopMode, lastSamplingMode)) {
                                 if (r.valid()) {
@@ -450,14 +556,14 @@ final class MonitoringEngine {
                     // Static screen (0 FPS): poll half as often. 450 ms stays well within the 127-frame buffer even at 144 Hz.
                     FpsDetector.Result last = latestFps;
                     long sleepMs = (last != null && last.fps == 0) ? 900 : 450;
-                    Thread.sleep(sleepMs);
+                    waitForFpsPoll(generation, probeDemand, sleepMs);
                 } catch (InterruptedException e) {
                     return;
                 } catch (Exception ignored) {
                     consecutiveErrors++;
                     long backoffMs = Math.min(3000L, 300L * consecutiveErrors);
                     try {
-                        Thread.sleep(backoffMs);
+                        waitForFpsPoll(generation, probeDemand, backoffMs);
                     } catch (InterruptedException ie) {
                         return;
                     }
@@ -477,6 +583,10 @@ final class MonitoringEngine {
         eagerForeground.reset();
         fpsRunning = false;
         ++fpsGeneration;
+        fpsDemandOwner = 0;
+        fpsDemandProfiles = false;
+        fpsDemand.update(false, android.os.SystemClock.elapsedRealtime());
+        notifyAll();
         latestFps = null;
         latestFpsAtMs = 0;
         if (fpsThread != null) fpsThread.interrupt();
@@ -574,15 +684,22 @@ final class MonitoringEngine {
             }
         }
 
+        MetricMask baseMask = mask;
         profileLookupRequired = overlayActive && OverlayProfileStore.hasProfiles(context);
         eagerOwnerGeneration = ownerGeneration;
         eagerLastSampleMs = android.os.SystemClock.elapsedRealtime();
         eagerOverlayActive = overlayActive;
         eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
         profileForeground = profileLookupRequired ? foregroundForOverlayProfiles(mode) : "";
+        String observedPackage = profileLookupRequired
+                ? OverlayProfileStore.lastConfirmedPackage() : "";
+        String resolvedPackage = observedPackage;
+        if (profileLookupRequired && OverlayProfileStore.validPackage(profileForeground)
+                && !"com.android.systemui".equals(profileForeground))
+            resolvedPackage = profileForeground;
         if (overlayActive) {
             OverlayProfileStore.Config config = profileLookupRequired
-                    ? OverlayProfileStore.resolveForeground(context, profileForeground)
+                    ? OverlayProfileStore.resolve(context, resolvedPackage)
                     : OverlayProfileStore.global(context);
             mask = mask.or(MetricMask.fromOverlaySettings(config));
         }
@@ -591,9 +708,9 @@ final class MonitoringEngine {
             lastCoolingReadMs = 0;
         }
         activeMask = mask;
+        updateFpsDemandForSample(baseMask, mask, profileLookupRequired,
+                resolvedPackage, observedPackage, mode, ownerGeneration);
         eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
-        fpsDetector.setLivePacingMode(mask.has(MetricMask.FRAME_PACING) ? 2
-                : mask.has(MetricMask.FRAME_TIME_AVERAGE) ? 1 : 0);
         if (frameCaptureStopRequested) {
             fpsDetector.endFrameCapture();
             frameCaptureStopRequested = false;
@@ -601,6 +718,7 @@ final class MonitoringEngine {
         if (frameCaptureRequested) {
             fpsDetector.beginFrameCapture(frameCaptureStartNs);
             frameCaptureRequested = false;
+            synchronized (this) { notifyAll(); }
         }
         if (!recording && frameCaptureActive) {
             fpsDetector.endFrameCapture();
@@ -1939,6 +2057,7 @@ final class MonitoringEngine {
             // must never re-date a cached package or overwrite a newer result.
             if (eagerOverlayActive && queryOwner != 0) {
                 OverlayMetricsStore.publishOwnedForeground(queryOwner, pkg);
+                if (changed) updateFpsDemandForForeground(mode, queryOwner);
             }
             if (eager && changed) {
                 android.util.Log.i("OnyxTaskEvents", mode + " eager foreground refreshed in "
@@ -2038,8 +2157,8 @@ final class MonitoringEngine {
      */
     private void applyCachedRootFps(Sample sample) {
         if (!activeMask.needsFrameData()) {
-            // Nobody needs FPS: do not start or keep the polling loop. It stops
-            // itself ~3 s after the last ensureFpsLoop() call.
+            // No frame consumer in this sample; demand gating parks the FPS
+            // worker immediately without retiring its short-lived adapters.
             clearFps(sample);
             return;
         }

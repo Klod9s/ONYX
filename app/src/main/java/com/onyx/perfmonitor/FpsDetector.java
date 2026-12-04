@@ -285,6 +285,11 @@ public class FpsDetector {
         resetDetection();
     }
 
+    /** Idle gaps must not contribute counter deltas or captured intervals. */
+    synchronized void resetAfterIdle() {
+        resetDetection();
+    }
+
     private void resetDetection() {
         captureLayer = "";
         boolean sessionBaselineNotYetEstablished =
