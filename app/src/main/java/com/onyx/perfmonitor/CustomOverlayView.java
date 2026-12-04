@@ -50,6 +50,11 @@ final class CustomOverlayView extends View {
     private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF frameRect = new android.graphics.RectF();
     private final android.graphics.RectF frameClip = new android.graphics.RectF();
+    private android.graphics.Bitmap fittedMaskSource;
+    private Path sourceFrameMask;
+    private Path fittedFrameMask;
+    private android.graphics.Matrix fittedMaskMatrix;
+    private boolean frameMaskActive;
     private android.graphics.Bitmap backgroundBitmap;
     private String backgroundData;
     private boolean builtInBackground, extendBackground;
@@ -458,8 +463,8 @@ final class CustomOverlayView extends View {
                 e.x + backgroundBounds[2], e.y + backgroundBounds[3]);
         backgroundImageClip.reset();
         // Keep the existing outer one-dp border visible.
-        float inset = layout.showDefaultOutline ? 1f : 0f;
-        float radius = Math.max(0f, layout.backgroundRadius() - inset);
+        float inset = layout.showDefaultOutline && !layout.backgroundFollowsFrame() ? 1f : 0f;
+        float radius = layout.backgroundFollowsFrame() ? 0f : Math.max(0f, layout.backgroundRadius() - inset);
         backgroundImageClip.addRoundRect(e.x + inset, e.y + inset, e.x + bw - inset, e.y + bh - inset,
                 radius, radius, Path.Direction.CW);
         int alpha = OverlayInteractionPolicy.compensateAlpha(e.opacity, windowOpacity);
@@ -637,6 +642,12 @@ final class CustomOverlayView extends View {
         if (!layout.independentInteraction) c.clipRect(0, 0, layout.width, layout.height);
         else if (!editor || listener == null) c.clipRect(visualBounds.left, visualBounds.top, visualBounds.right, visualBounds.bottom);
         boolean hasErase = !erasedBackground.isEmpty() || (erasing && !pendingErasePath.isEmpty());
+        boolean fitted = frameMaskActive && layout.backgroundFollowsFrame();
+        if (fitted) {
+            c.save();
+            c.clipRect(frameClip);
+            c.clipPath(fittedFrameMask);
+        }
         if (hasErase) {
             c.save();
             if (!erasedBackground.isEmpty()) c.clipOutPath(erasedBackground);
@@ -654,11 +665,12 @@ final class CustomOverlayView extends View {
             int color = layout.backgroundColor();
             if (!editor) color = (color & 0xffffff) | (OverlayInteractionPolicy.compensateAlpha(color >>> 24, windowOpacity) << 24);
             paint.setColor(color);
-            float radius = layout.backgroundRadius();
+            float radius = fitted ? 0f : layout.backgroundRadius();
             CustomOverlayLayout.Element back = layout.elements[CustomOverlayLayout.BACKGROUND];
             c.drawRoundRect(back.x, back.y, back.x + back.scaledWidth(), back.y + back.scaledHeight(), radius, radius, paint);
         }
         if (hasErase) c.restore();
+        if (fitted) c.restore();
         drawImportedFrame(c);
         if (editor || layout.independentInteraction) {
             int outline = editor ? layout.outlineColor(false) : liveOutlineColor;
@@ -1027,7 +1039,12 @@ final class CustomOverlayView extends View {
 
     private void updateFrameGeometry() {
         CustomOverlayLayout.Element frame = layout.elements[CustomOverlayLayout.CUSTOM_FRAME];
-        if (!frame.enabled || frameBitmap == null) return;
+        if (!frame.enabled || frameBitmap == null) {
+            frameMaskActive = false;
+            fittedMaskSource = null;
+            sourceFrameMask = null;
+            return;
+        }
         float w = frame.scaledWidth(), h = frame.scaledHeight();
         float drawW = w, drawH = h;
         if (frame.imageFit != CustomOverlayLayout.IMAGE_STRETCH && frame.imageFit != CustomOverlayLayout.IMAGE_FREE) {
@@ -1041,6 +1058,29 @@ final class CustomOverlayView extends View {
         frameRect.set(left, top, left + drawW, top + drawH);
         frameClip.set(frame.x, frame.y, frame.x + w, frame.y + h);
         framePaint.setAlpha(OverlayInteractionPolicy.compensateAlpha(frame.opacity, windowOpacity));
+        updateFittedFrameMask();
+    }
+
+    private void updateFittedFrameMask() {
+        frameMaskActive = false;
+        if (!layout.backgroundFollowsFrame() || frameBitmap == null) {
+            fittedMaskSource = null;
+            sourceFrameMask = null;
+            return;
+        }
+        if (fittedMaskSource != frameBitmap) {
+            fittedMaskSource = frameBitmap;
+            sourceFrameMask = FrameInteriorMask.build(frameBitmap);
+        }
+        if (sourceFrameMask == null || sourceFrameMask.isEmpty()) return;
+        if (fittedFrameMask == null) fittedFrameMask = new Path();
+        if (fittedMaskMatrix == null) fittedMaskMatrix = new android.graphics.Matrix();
+        fittedMaskMatrix.setScale(frameRect.width() / frameBitmap.getWidth(), frameRect.height() / frameBitmap.getHeight());
+        fittedMaskMatrix.postTranslate(frameRect.left, frameRect.top);
+        sourceFrameMask.transform(fittedMaskMatrix, fittedFrameMask);
+        frameMaskActive = true;
+        updateBackgroundGeometry();
+        updateEraseGeometry();
     }
 
     private void drawImportedFrame(Canvas canvas) {
