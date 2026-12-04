@@ -54,6 +54,37 @@ public class OverlaySessionRecorderTest {
     }
 
     @Test
+    public void recoveryStopsAtLastCompleteCsvRecord() throws Exception {
+        File filesDir = temp.newFolder("truncated");
+        File rows = writeTempRows(filesDir);
+        long complete = rows.length();
+        try (FileOutputStream out = new FileOutputStream(rows, true)) {
+            out.write("00:02,2000,\"Incomplete\nname".getBytes(StandardCharsets.UTF_8));
+        }
+        assertEquals(complete, OverlaySessionRecorder.completeRowsLength(rows));
+        String meta = "SESSION INFO\nDevice,\"Test\"\n\nPERFORMANCE READINGS\n";
+        assertTrue(OverlaySessionRecorder.finalizeRowsFile(rows, filesDir,
+                "session_2026-12-01_00-00-00", meta, true));
+        File saved = new File(filesDir, "session_2026-12-01_00-00-00.csv");
+        assertEquals(complete + meta.getBytes(StandardCharsets.UTF_8).length, saved.length());
+        assertFalse(rows.exists());
+    }
+
+    @Test
+    public void recoveryRejectsHeaderWithoutCompleteDataRow() throws Exception {
+        File filesDir = temp.newFolder("header_only");
+        File rows = new File(filesDir, "overlay_session_rows.tmp");
+        try (FileOutputStream out = new FileOutputStream(rows)) {
+            out.write((SessionCsvFormatter.headerLine() + "00:01,1000,\"Truncated")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        assertEquals(-1L, OverlaySessionRecorder.completeRowsLength(rows));
+        assertFalse(OverlaySessionRecorder.finalizeRowsFile(rows, filesDir,
+                "session_2026-12-01_00-00-00", "SESSION INFO\n", true));
+        assertTrue(rows.exists());
+    }
+
+    @Test
     public void failedSavePreservesTemporaryRowsFileForRecovery() throws Exception {
         File filesDir = temp.newFolder("files");
         File rows = writeTempRows(filesDir);
