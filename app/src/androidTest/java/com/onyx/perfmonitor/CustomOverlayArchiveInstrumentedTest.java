@@ -80,6 +80,7 @@ public class CustomOverlayArchiveInstrumentedTest {
         data.remove("showDefaultOutline");
         data.remove("recordingStatusBorder");
         org.json.JSONArray array = data.getJSONArray("elements");
+        array.remove(CustomOverlayLayout.RECORDING_STATUS);
         array.remove(CustomOverlayLayout.CUSTOM_FRAME);
         CustomOverlayLayout restored = CustomOverlayArchive.validateLayout(data);
         assertTrue(restored.showDefaultOutline);
@@ -189,5 +190,31 @@ public class CustomOverlayArchiveInstrumentedTest {
         assertTrue(restored.needsSeparateTouch(restored.visualBounds()));
         assertEquals(320, restored.visualBounds().width());
         assertEquals(40, restored.width);
+    }
+
+    @Test public void recordingStatusIconAndColorsSurviveArchive() throws Exception {
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        source.enableIndependentInteraction();
+        source.addElement(CustomOverlayLayout.RECORDING_STATUS);
+        CustomOverlayLayout.Element status = source.elements[CustomOverlayLayout.RECORDING_STATUS];
+        status.imageData = image();
+        status.recordingColor = 0xff00aaff;
+        status.idleColor = 0xff777777;
+        status.hideWhenIdle = true;
+        status.opacity = 170;
+        byte[] archive = CustomOverlayArchive.exportLayout(context(), source, "default", false);
+        CustomOverlayLayout restored = CustomOverlayArchive.read(context(), new ByteArrayInputStream(archive)).layout;
+        assertTrue(source.sameContent(restored));
+        assertTrue(restored.elements[CustomOverlayLayout.RECORDING_STATUS].statusVisible(true));
+        assertFalse(restored.elements[CustomOverlayLayout.RECORDING_STATUS].statusVisible(false));
+    }
+
+    @Test public void preStatusArchiveDefaultsToDisabledIndicator() throws Exception {
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        org.json.JSONObject data = CustomOverlayStore.encode(source);
+        data.getJSONArray("elements").remove(CustomOverlayLayout.RECORDING_STATUS);
+        CustomOverlayLayout restored = CustomOverlayArchive.validateLayout(data);
+        assertFalse(restored.elements[CustomOverlayLayout.RECORDING_STATUS].enabled);
+        assertTrue(source.sameContent(restored));
     }
 }
