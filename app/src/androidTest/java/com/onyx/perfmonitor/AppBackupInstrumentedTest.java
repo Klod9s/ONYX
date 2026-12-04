@@ -58,6 +58,13 @@ public class AppBackupInstrumentedTest {
             layout.showDefaultOutline = false;
             layout.recordingStatusBorder = false;
             layout.elements[CustomOverlayLayout.CUSTOM_FRAME].opacity = 160;
+            layout.addElement(CustomOverlayLayout.RECORDING_STATUS);
+            CustomOverlayLayout.Element indicator = layout.elements[CustomOverlayLayout.RECORDING_STATUS];
+            indicator.imageData = android.util.Base64.encodeToString(frameBytes.toByteArray(), android.util.Base64.NO_WRAP);
+            indicator.recordingColor = 0xff33bbff;
+            indicator.idleColor = 0xff888888;
+            indicator.hideWhenIdle = true;
+            indicator.opacity = 180;
             CustomOverlayStore.save(sp, style, layout);
             sp.edit().putInt("overlay_style", style).putString(OverlayProfileStore.FONT, "serif")
                     .putBoolean("overlay_engine_active", true).commit();
@@ -88,6 +95,13 @@ public class AppBackupInstrumentedTest {
             assertEquals(160, restoredLayout.elements[CustomOverlayLayout.CUSTOM_FRAME].opacity);
             assertFalse(restoredLayout.showDefaultOutline);
             assertFalse(restoredLayout.recordingStatusBorder);
+            CustomOverlayLayout.Element restoredIndicator = restoredLayout.elements[CustomOverlayLayout.RECORDING_STATUS];
+            assertTrue(restoredIndicator.enabled);
+            assertEquals(indicator.imageData, restoredIndicator.imageData);
+            assertEquals(indicator.recordingColor, restoredIndicator.recordingColor);
+            assertEquals(indicator.idleColor, restoredIndicator.idleColor);
+            assertEquals(180, restoredIndicator.opacity);
+            assertTrue(restoredIndicator.hideWhenIdle);
             assertTrue(OverlayProfileStore.resolve(target, "example.game").hidden);
             assertEquals("monospace", OverlayProfileStore.resolve(target, "example.game").getString(OverlayProfileStore.FONT, ""));
             SharedPreferences app = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
