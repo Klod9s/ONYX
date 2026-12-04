@@ -406,8 +406,11 @@ final class CustomOverlayLayout {
         e.enabled = enabled; e.accent = accent; e.bold = id == FPS;
     }
 
+    // Copy construction fills every slot directly, without allocating a discarded default layout.
+    private CustomOverlayLayout() {}
+
     CustomOverlayLayout copy() {
-        CustomOverlayLayout copy = new CustomOverlayLayout(0);
+        CustomOverlayLayout copy = new CustomOverlayLayout();
         copy.name = name; copy.width = width; copy.height = height;
         copy.independentInteraction = independentInteraction; copy.touchX = touchX; copy.touchY = touchY;
         copy.accentColor = accentColor; copy.textColor = textColor;
