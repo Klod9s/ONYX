@@ -226,7 +226,7 @@ final class CustomOverlayEditor {
             syncControls();
         });
         LinearLayout frames = canvasPanel("Custom frame");
-        add(frames, text("Import a transparent frame without changing the canvas touch area.", 12, MUTED));
+        add(frames, text("Import a transparent frame independently of the interaction area.", 12, MUTED));
         canvasFrameAction = illustratedAction("Import frame", R.drawable.ic_builder_image, MUTED);
         add(frames, canvasFrameAction);
         canvasFrameAction.setOnClickListener(v -> {
@@ -1460,7 +1460,7 @@ final class CustomOverlayEditor {
             }
             @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
                 if (!updating && fromUser) {
-                    // Avoid permanently shrinking elements while the thumb travels through small sizes.
+                    // Preserve the gesture's starting interaction position while resizing.
                     history.end(label);
                     history.end(prefix);
                     if (original != null) draft = original.copy();
