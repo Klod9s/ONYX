@@ -139,7 +139,7 @@ final class CustomOverlayStore {
             } else if (i == CustomOverlayLayout.CUSTOM_FRAME) {
                 String image = o.optString("imageData", "");
                 e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
-                e.imageFit = o.optInt("imageFit", CustomOverlayLayout.IMAGE_STRETCH);
+                e.imageFit = o.optInt("imageFit", CustomOverlayLayout.IMAGE_FREE);
             } else if (i == CustomOverlayLayout.BACKGROUND) {
                 String image = o.optString("imageData", "");
                 e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
