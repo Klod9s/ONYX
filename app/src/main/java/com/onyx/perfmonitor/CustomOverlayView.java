@@ -526,7 +526,7 @@ final class CustomOverlayView extends View {
         if (!java.util.Objects.equals(backgroundData, image)) {
             backgroundData = image;
             builtInBackground = OverlayIconImporter.isBuiltInBackground(getContext(), image);
-            backgroundBitmap = OverlayIconImporter.decodeBackground(getContext(), image);
+            backgroundBitmap = OverlayIconImporter.renderImage(getContext(), image, true);
         }
         android.graphics.ColorFilter backgroundFilter = backgroundHueFilter.get(
                 model.elements[CustomOverlayLayout.BACKGROUND].imageHue, false, 0);
@@ -537,7 +537,7 @@ final class CustomOverlayView extends View {
         String nextFrame = frame.enabled ? frame.imageData : "";
         if (!java.util.Objects.equals(frameData, nextFrame)) {
             frameData = nextFrame;
-            frameBitmap = OverlayIconImporter.decodeBackground(nextFrame);
+            frameBitmap = OverlayIconImporter.renderImage(nextFrame, true);
         }
         framePaint.setColorFilter(frameHueFilter.get(frame.imageHue, false, 0));
         updateFrameGeometry();
@@ -545,7 +545,7 @@ final class CustomOverlayView extends View {
         String nextStatusImage = status.enabled ? status.imageData : "";
         if (!java.util.Objects.equals(statusImageData, nextStatusImage)) {
             statusImageData = nextStatusImage;
-            statusBitmap = OverlayIconImporter.decode(nextStatusImage);
+            statusBitmap = OverlayIconImporter.renderImage(nextStatusImage, false);
         }
         statusRecordingTint = statusBitmap == null ? null : statusRecordingFilter.get(
                 status.recordingHue, status.colorizeRecording, status.recordingColor);
@@ -556,7 +556,7 @@ final class CustomOverlayView extends View {
             String data = e.enabled ? e.imageData : "";
             if (!java.util.Objects.equals(importedData[i], data)) {
                 importedData[i] = data;
-                imported[i] = OverlayIconImporter.decode(data);
+                imported[i] = OverlayIconImporter.renderImage(data, false);
             }
             if (!java.util.Objects.equals(tintColors[i], e.customColor)) {
                 tintColors[i] = e.customColor;
@@ -1046,6 +1046,20 @@ final class CustomOverlayView extends View {
         c.drawPath(graph, graphPaint);
     }
 
+    /** Only called on permanently dismissed preview views, never on live detach. */
+    void releasePreviewResources() {
+        listener = null;
+        layout = null;
+        backgroundBitmap = frameBitmap = statusBitmap = null;
+        fittedMaskSource = null;
+        sourceFrameMask = null;
+        fittedFrameMask = null;
+        java.util.Arrays.fill(imported, null);
+        java.util.Arrays.fill(importedData, null);
+        backgroundData = frameData = statusImageData = null;
+        invalidate();
+    }
+
     private void updateFrameGeometry() {
         CustomOverlayLayout.Element frame = layout.elements[CustomOverlayLayout.CUSTOM_FRAME];
         if (!frame.enabled || frameBitmap == null) {
@@ -1079,7 +1093,7 @@ final class CustomOverlayView extends View {
         }
         if (fittedMaskSource != frameBitmap) {
             fittedMaskSource = frameBitmap;
-            sourceFrameMask = FrameInteriorMask.build(frameBitmap);
+            sourceFrameMask = FrameInteriorMask.shared(frameBitmap);
         }
         if (sourceFrameMask == null || sourceFrameMask.isEmpty()) return;
         if (fittedFrameMask == null) fittedFrameMask = new Path();
