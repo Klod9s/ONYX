@@ -181,6 +181,10 @@ public class FpsDetector {
     private String pkg = "";
     private boolean discoveryPending = true;
     private long quietUntil = 0;
+    // A cheap but persistently empty latency source must not starve a
+    // counter/TimeStats source that becomes available later in the same app.
+    private static final long RECOVERY_DISCOVERY_MS = 2_000;
+    private long nextRecoveryDiscoveryAt;
     private static final long WARM_LAYER_MS = 15_000;
     private static final long PENDING_REVISIT_MS = 750;
     private static final long WARM_NON_BLAST_RECHECK_MS = 1_000;
@@ -324,6 +328,7 @@ public class FpsDetector {
         java.util.Arrays.fill(retryAt, 0);
         discoveryPending = true;
         quietUntil = 0;
+        nextRecoveryDiscoveryAt = 0;
     }
 
     /** Starts collecting unique frame intervals for the next recorded session. */
@@ -344,6 +349,16 @@ public class FpsDetector {
 
 
     public synchronized Result detect(Shell shell, String packageName) {
+        Result result = detectInternal(shell, packageName);
+        if (result.valid()) {
+            // Zero is a genuine idle reading too. Do not increase polling
+            // or run heavy fallback probes while a source remains healthy.
+            nextRecoveryDiscoveryAt = elapsedRealtime.getAsLong() + RECOVERY_DISCOVERY_MS;
+        }
+        return result;
+    }
+
+    private Result detectInternal(Shell shell, String packageName) {
         boolean havePackage = packageName != null
                 && !"Unknown".equals(packageName)
                 && PKG_RE.matcher(packageName).matches();
@@ -388,6 +403,14 @@ public class FpsDetector {
             discovery = true;
             quietUntil = 0;
         }
+        if (!discovery && nextRecoveryDiscoveryAt > 0 && now >= nextRecoveryDiscoveryAt) {
+            // Revisit all eligible methods without clearing their backoff
+            // or a pending counter baseline. This also works after wake-up
+            // when there is no task change to trigger normal discovery.
+            discovery = true;
+            count(shell, FpsProbeStats.Event.RECOVERY_DISCOVERY);
+        }
+        if (discovery) nextRecoveryDiscoveryAt = now + RECOVERY_DISCOVERY_MS;
 
         int[] methods = {M_BLAST, M_LATENCY, M_COUNTER, M_TIMESTATS};
         Result idleResult = null;
