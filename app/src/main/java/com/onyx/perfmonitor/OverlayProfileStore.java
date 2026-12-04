@@ -67,6 +67,11 @@ final class OverlayProfileStore {
             return defaults.getBoolean(key, fallback);
         }
 
+        Boolean fullOpacityOverride() {
+            Object value = overrides == null ? null : overrides.get(OverlayInteractionPolicy.FULL_OPACITY);
+            return value instanceof Boolean ? (Boolean) value : null;
+        }
+
         int getInt(String key, int fallback) {
             Object value = overrides == null ? null : overrides.get(key);
             return value instanceof Number ? ((Number) value).intValue() : defaults.getInt(key, fallback);
@@ -88,6 +93,8 @@ final class OverlayProfileStore {
                 result.put(INT_KEYS[i], getInt(INT_KEYS[i], INT_DEFAULTS[i]));
             }
             result.put(FONT, getString(FONT, OverlayFonts.DEFAULT));
+            Boolean opacityOverride = fullOpacityOverride();
+            if (opacityOverride != null) result.put(OverlayInteractionPolicy.FULL_OPACITY, opacityOverride);
             return result;
         }
     }
@@ -171,6 +178,8 @@ final class OverlayProfileStore {
             }
             if (json.has(FONT)) values.put(FONT, json.getString(FONT));
             if (json.has(LOCKED)) values.put(LOCKED, json.getBoolean(LOCKED));
+            if (json.has(OverlayInteractionPolicy.FULL_OPACITY))
+                values.put(OverlayInteractionPolicy.FULL_OPACITY, json.getBoolean(OverlayInteractionPolicy.FULL_OPACITY));
             for (String key : new String[]{PORTRAIT_POSITION, LANDSCAPE_POSITION}) {
                 if (json.has(key)) values.put(key, json.getInt(key));
             }
@@ -208,6 +217,11 @@ final class OverlayProfileStore {
             if (settings.get(FONT) instanceof String) json.put(FONT, settings.get(FONT));
             if (settings.get(LOCKED) instanceof Boolean) json.put(LOCKED, settings.get(LOCKED));
             else if (!json.has(LOCKED)) json.put(LOCKED, false);
+            if (settings.containsKey(OverlayInteractionPolicy.FULL_OPACITY)) {
+                Object mode = settings.get(OverlayInteractionPolicy.FULL_OPACITY);
+                if (mode instanceof Boolean) json.put(OverlayInteractionPolicy.FULL_OPACITY, mode);
+                else json.remove(OverlayInteractionPolicy.FULL_OPACITY);
+            }
             if (Boolean.TRUE.equals(settings.get(RESET_POSITION))) {
                 json.remove(PORTRAIT_POSITION);
                 json.remove(LANDSCAPE_POSITION);
