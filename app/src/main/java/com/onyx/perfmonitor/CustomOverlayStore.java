@@ -80,9 +80,9 @@ final class CustomOverlayStore {
             if (e.opacity != 255) o.put("opacity", e.opacity);
             if (e.decoration != 0) o.put("decoration", e.decoration);
             if (e.customColor != null) o.put("customColor", e.customColor);
+            if (e == l.elements[CustomOverlayLayout.CUSTOM_FRAME]) o.put("imageFit", e.imageFit);
             if (!e.imageData.isEmpty()) {
                 o.put("imageData", e.imageData);
-                if (e == l.elements[CustomOverlayLayout.CUSTOM_FRAME]) o.put("imageFit", e.imageFit);
                 if (e == l.elements[CustomOverlayLayout.BACKGROUND]) {
                     o.put("imageFit", e.imageFit);
                     o.put("imageScale", e.imageScale);
