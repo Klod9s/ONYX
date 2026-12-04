@@ -16,7 +16,6 @@ import android.widget.Toast;
 final class SettingsContentBuilder {
     private final MainActivity activity;
     private LinearLayout overlayColors;
-    private TextView customColorHint;
 
     SettingsContentBuilder(MainActivity activity) {
         this.activity = activity;
@@ -246,10 +245,7 @@ final class SettingsContentBuilder {
         experimentDivider.topMargin = activity.dp(14);
         experimentDivider.bottomMargin = activity.dp(12);
         checkCard.addView(rowDivider(), experimentDivider);
-        addInfoSectionHeader(checkCard, "EXPERIMENTAL FPS TRANSPORT",
-                "Try direct read-only SurfaceFlinger Binder dumps instead of launching dumpsys "
-                        + "for each latency poll. ONYX validates timestamps and automatically falls back "
-                        + "if unavailable. Disable if FPS becomes unreliable.", false);
+        activity.add(checkCard, plainSection("EXPERIMENTAL FPS TRANSPORT"), 0, 8);
         AppBackup.logExperimental(activity, "settings initialized");
         android.widget.CheckBox binderFps = new android.widget.CheckBox(activity);
         binderFps.setText("Use direct Binder latency (experimental)");
@@ -264,7 +260,10 @@ final class SettingsContentBuilder {
         binderFps.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(ExperimentalLatencyTransport.PREF, enabled).apply());
-        activity.add(checkCard, binderFps, 0, 0);
+        addInfoRow(activity, checkCard, binderFps, "Direct Binder latency",
+                "Try direct read-only SurfaceFlinger Binder dumps instead of launching dumpsys "
+                        + "for each latency poll. ONYX validates timestamps and automatically falls back "
+                        + "if unavailable. Disable if FPS becomes unreliable.", 0);
 
         android.widget.CheckBox binderForeground = new android.widget.CheckBox(activity);
         binderForeground.setText("Use direct Binder foreground lookup (experimental)");
@@ -279,9 +278,9 @@ final class SettingsContentBuilder {
         binderForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(ExperimentalForegroundTransport.PREF, enabled).apply());
-        activity.add(checkCard, binderForeground, 0, 0);
-        activity.add(checkCard, activity.text("Avoid subprocesses for foreground app checks. "
-                + "Verifies against the existing lookup on app changes and periodically.", 11, false, 0xff919eaf), 0, 0);
+        addInfoRow(activity, checkCard, binderForeground, "Direct Binder foreground lookup",
+                "Avoid subprocesses for foreground app checks. "
+                + "Verifies against the existing lookup on app changes and periodically.", 0);
 
         android.widget.CheckBox structuredForeground = new android.widget.CheckBox(activity);
         structuredForeground.setText("Use structured Binder foreground lookup (experimental)");
@@ -296,11 +295,10 @@ final class SettingsContentBuilder {
         structuredForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.PREF, enabled).apply());
-        activity.add(checkCard, structuredForeground, 0, 0);
-        activity.add(checkCard, activity.text("Query focused task information directly without a text dump. "
+        addInfoRow(activity, checkCard, structuredForeground, "Structured Binder foreground lookup",
+                "Query focused task information directly without a text dump. "
                 + "Checks the previous foreground method on app changes and regularly. "
-                + "Task focus may differ from window focus; disable if app switching becomes inaccurate.",
-                11, false, 0xff919eaf), 0, 0);
+                + "Task focus may differ from window focus; disable if app switching becomes inaccurate.", 0);
 
         android.widget.CheckBox taskListener = new android.widget.CheckBox(activity);
         taskListener.setText("Use task change listener (experimental)");
@@ -315,10 +313,10 @@ final class SettingsContentBuilder {
         taskListener.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.EVENT_PREF, enabled).apply());
-        activity.add(checkCard, taskListener, 0, 0);
-        activity.add(checkCard, activity.text("Android 12+. Requires structured Binder foreground lookup. "
+        addInfoRow(activity, checkCard, taskListener, "Task change listener",
+                "Android 12+. Requires structured Binder foreground lookup. "
                 + "Task callbacks invalidate the cache; periodic queries and the original foreground checks "
-                + "remain as safety nets.", 11, false, 0xff919eaf), 0, 0);
+                + "remain as safety nets.", 0);
 
         android.widget.CheckBox eagerForeground = new android.widget.CheckBox(activity);
         eagerForeground.setText("Use eager task change refresh (experimental)");
@@ -333,10 +331,10 @@ final class SettingsContentBuilder {
         eagerForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.EAGER_PREF, enabled).apply());
-        activity.add(checkCard, eagerForeground, 0, 0);
-        activity.add(checkCard, activity.text("Requires the structured Binder and task listener experiments. "
+        addInfoRow(activity, checkCard, eagerForeground, "Eager task change refresh",
+                "Requires the structured Binder and task listener experiments. "
                 + "Debounces task changes for 120 ms (350 ms max wait) and wakes a background foreground lookup. "
-                + "Periodic checks remain enabled.", 11, false, 0xff919eaf), 0, 0);
+                + "Periodic checks remain enabled.", 0);
 
         android.widget.CheckBox performanceTiming = new android.widget.CheckBox(activity);
         performanceTiming.setText("Performance timing logs (diagnostics)");
@@ -351,9 +349,9 @@ final class SettingsContentBuilder {
         performanceTiming.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(PerformanceTimings.PREF, enabled).apply());
-        activity.add(checkCard, performanceTiming, 0, 0);
-        activity.add(checkCard, activity.text("Log aggregate FPS and foreground round-trip times, plus Root helper waiting "
-                + "and execution times. Disable for ordinary monitoring.", 11, false, 0xff919eaf), 0, 0);
+        addInfoRow(activity, checkCard, performanceTiming, "Performance timing logs",
+                "Log aggregate FPS and foreground round-trip times, plus Root helper waiting "
+                + "and execution times. Disable for ordinary monitoring.", 0);
 
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
@@ -514,12 +512,10 @@ final class SettingsContentBuilder {
         }
         overlayColors = new LinearLayout(activity);
         overlayColors.setOrientation(LinearLayout.VERTICAL);
+        addInfoRow(activity, overlayAppearanceCard, plainSection("OVERLAY ACCENT COLOR"),
+                "Overlay accent color", "Custom layout colors and background opacity are edited in Overlay Builder. "
+                        + "These color presets apply to Classic and Strip.", 8);
         overlayAppearanceCard.addView(overlayColors);
-        customColorHint = activity.text("Custom layout colors and background opacity are edited in Overlay Builder.",
-                11, false, 0xff919eaf);
-        activity.add(overlayAppearanceCard, customColorHint, 0, 0);
-
-        activity.add(overlayColors, plainSection("OVERLAY ACCENT COLOR"), 0, 8);
         activity.addOverlayColorRow(overlayColors, "overlay_accent_color",
                 Color.rgb(69, 168, 245), "Custom Accent Color", 8);
         activity.addOverlayDivider(overlayColors);
@@ -949,6 +945,26 @@ final class SettingsContentBuilder {
         header.addView(sectionTitle, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
+        header.addView(createInfoIcon(activity, title, message), infoIconParams(activity));
+        activity.add(parent, header, 0, 8);
+    }
+
+    // Use the existing section info glyph and dialog for individual settings too.
+    static void addInfoRow(MainActivity activity, LinearLayout parent, View control,
+                           String title, String message, int bottomMargin) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(control, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(createInfoIcon(activity, title, message), infoIconParams(activity));
+        activity.add(parent, row, 0, bottomMargin);
+    }
+
+    private static LinearLayout.LayoutParams infoIconParams(MainActivity activity) {
+        return new LinearLayout.LayoutParams(activity.dp(32), activity.dp(24));
+    }
+
+    private static TextView createInfoIcon(MainActivity activity, String title, String message) {
         TextView info = new TextView(activity);
         info.setText("ⓘ");
         info.setTextSize(20);
@@ -984,9 +1000,7 @@ final class SettingsContentBuilder {
             }
         });
 
-        header.addView(info, new LinearLayout.LayoutParams(
-                activity.dp(32), activity.dp(24)));
-        activity.add(parent, header, 0, 8);
+        return info;
     }
 
     private void addDataCollectionCategory(
@@ -1223,7 +1237,6 @@ final class SettingsContentBuilder {
     private void refreshOverlayMetricAvailability() {
         boolean custom = CustomOverlayLayout.isCustom(activity.getPrefs().getInt("overlay_style", 0));
         if (overlayColors != null) setControlsEnabled(overlayColors, !custom);
-        if (customColorHint != null) customColorHint.setVisibility(custom ? View.VISIBLE : View.GONE);
         if (activity.overlayOpacityLabel != null) activity.overlayOpacityLabel.setAlpha(custom ? .45f : 1f);
         if (activity.overlayOpacitySlider != null) {
             activity.overlayOpacitySlider.setEnabled(!custom);
