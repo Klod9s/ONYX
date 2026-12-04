@@ -116,15 +116,31 @@ final class MonitorPageBuilder {
         
                 activity.add(overlaySettings, activity.section("FLOATING OVERLAY SETTINGS"), 0, 8);
 
+                activity.overlayFullOpacityBox = new CheckBox(activity);
+                activity.overlayFullOpacityBox.setText("Full opacity mode");
+                activity.styleCheckBox(activity.overlayFullOpacityBox);
+                activity.overlayFullOpacityBox.setChecked(activity.getPrefs().getBoolean(
+                        OverlayInteractionPolicy.FULL_OPACITY, false));
+                activity.add(overlaySettings, activity.overlayFullOpacityBox, 0, 4);
+                activity.add(overlaySettings, activity.text(
+                        "Entire overlay receives touches at full window opacity. Locking and custom touch areas are unavailable in this mode.",
+                        11, false, 0xff919eaf), 0, 8);
                 activity.overlayLockBox = new CheckBox(activity);
                 activity.overlayLockBox.setText("Lock default overlay (touch-through)");
                 activity.styleCheckBox(activity.overlayLockBox);
                 activity.overlayLockBox.setChecked(activity.getPrefs().getBoolean(
                         FloatingFpsService.PREF_OVERLAY_LOCKED, false));
                 activity.overlayLockBox.setOnCheckedChangeListener((button, checked) -> {
-                    if (activity.getPrefs().getBoolean(FloatingFpsService.PREF_OVERLAY_LOCKED, false) != checked)
+                    if (!activity.getPrefs().getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false)
+                            && activity.getPrefs().getBoolean(FloatingFpsService.PREF_OVERLAY_LOCKED, false) != checked)
                         activity.getPrefs().edit().putBoolean(FloatingFpsService.PREF_OVERLAY_LOCKED, checked).apply();
                 });
+                activity.overlayFullOpacityBox.setOnCheckedChangeListener((button, checked) -> {
+                    if (activity.getPrefs().getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false) != checked)
+                        activity.getPrefs().edit().putBoolean(OverlayInteractionPolicy.FULL_OPACITY, checked).apply();
+                    activity.refreshOverlayLockBox();
+                });
+                activity.refreshOverlayLockBox();
                 activity.add(overlaySettings, activity.overlayLockBox, 0, 4);
                 activity.add(overlaySettings, activity.text(
                         "Default for apps without a profile. Use the notification or an individual app profile to change its lock state.",
