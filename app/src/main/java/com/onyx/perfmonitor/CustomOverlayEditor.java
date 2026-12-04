@@ -67,7 +67,9 @@ final class CustomOverlayEditor {
     private boolean grid = true, snap;
     private TextView name;
     private EditText label, prefix;
-    private LinearLayout elementTab, canvasTab;
+    private LinearLayout elementTab, canvasTab, addElementActions;
+    private LinearLayout backgroundGeometry, backgroundTypeRow;
+    private TextView appearanceHeading;
     private TextView elementSegment, canvasSegment;
     private ScrollView controlsScroll;
     private android.widget.SeekBar widthSlider, heightSlider, lineLength, lineThickness;
@@ -184,18 +186,18 @@ final class CustomOverlayEditor {
         add(shell, tools);
 
         LinearLayout addRow = row();
-        Button addElement = subtleAction("+\u2002Element");
-        Button addIcon = subtleAction("+\u2002Icon");
+        addElementActions = addRow;
+        Button addElement = subtleAction("+\u2002Add element");
+        Button addIcon = subtleAction("+\u2002Add icon");
         addElement.setBackground(ripple(0xff141b25, 0xff4a5565, 22));
         addIcon.setBackground(ripple(0xff141b25, 0xff4a5565, 22));
         addElement.setTextColor(Color.WHITE);
         addIcon.setTextColor(Color.WHITE);
         for (Button button : new Button[]{addElement, addIcon}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
-            lp.setMargins(dp(3), dp(8), dp(3), dp(8));
+            lp.setMargins(dp(3), dp(4), dp(3), dp(4));
             addRow.addView(button, lp);
         }
-        add(shell, addRow);
         addElement.setOnClickListener(view -> chooseElement(false, true));
         addIcon.setOnClickListener(view -> chooseElement(true, true));
 
@@ -203,10 +205,11 @@ final class CustomOverlayEditor {
         tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
         tabs.setBackground(surface(0xff17212c, 0, 24));
         elementSegment = segment("Element");
-        canvasSegment = segment("Interaction");
+        canvasSegment = segment("Canvas");
         tabs.addView(elementSegment, new LinearLayout.LayoutParams(0, dp(34), 1f));
         tabs.addView(canvasSegment, new LinearLayout.LayoutParams(0, dp(34), 1f));
         add(shell, tabs);
+        add(shell, addRow);
 
         LinearLayout body = column();
         body.setFocusableInTouchMode(true);
@@ -218,7 +221,8 @@ final class CustomOverlayEditor {
         canvasSegment.setOnClickListener(view -> showTab(false));
 
         LinearLayout dimensions = canvasPanel("Interaction area (dp)");
-        add(dimensions, text("Only this area receives taps and drags. Visual elements can extend beyond it.", 12, MUTED));
+        SettingsContentBuilder.addInfoRow(activity, dimensions, text("Touch area", 12, Color.WHITE),
+                "Interaction area", "Only this area receives taps and drags. Visual elements can extend beyond it.", 4);
         canvasW = dimension(dimensions, "Width", true);
         canvasH = dimension(dimensions, "Height", false);
         touchXSlider = independentDimension(dimensions, "Position X", 0, 0);
@@ -237,7 +241,8 @@ final class CustomOverlayEditor {
             syncControls();
         });
         LinearLayout frames = canvasPanel("Custom frame");
-        add(frames, text("Import a transparent frame independently of the interaction area.", 12, MUTED));
+        SettingsContentBuilder.addInfoRow(activity, frames, text("Frame image", 12, Color.WHITE),
+                "Custom frame", "Import a transparent frame independently of the interaction area.", 4);
         canvasFrameAction = illustratedAction("Import frame", R.drawable.ic_builder_image, MUTED);
         add(frames, canvasFrameAction);
         canvasFrameAction.setOnClickListener(v -> {
@@ -260,16 +265,13 @@ final class CustomOverlayEditor {
         elementPicker.setSingleLine(true);
         elementPicker.setEllipsize(android.text.TextUtils.TruncateAt.END);
         elementPicker.setPadding(dp(9), 0, dp(9), 0);
-        // Wrap the selector to its label, but let the slot constrain long
-        // custom names so the trailing Remove action always fits.
-        android.widget.FrameLayout pickerSlot = new android.widget.FrameLayout(activity);
-        pickerSlot.addView(elementPicker, new android.widget.FrameLayout.LayoutParams(
-                -2, dp(34), Gravity.START | Gravity.CENTER_VERTICAL));
-        selectRow.addView(pickerSlot, new LinearLayout.LayoutParams(0, -2, 1f));
-        LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(-2, dp(34));
+        // The selection fills the available width; long labels leave Remove accessible.
+        elementPicker.setGravity(Gravity.CENTER);
+        selectRow.addView(elementPicker, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(-2, dp(38));
         removeParams.setMarginStart(dp(8));
         selectRow.addView(remove, removeParams);
-        LinearLayout selectionCard = panel(elementTab, null);
+        LinearLayout selectionCard = panel(elementTab, "Selected element");
         add(selectionCard, selectRow);
         elementPicker.setOnClickListener(v -> chooseElement(false, false));
         remove.setOnClickListener(v -> {
@@ -280,11 +282,12 @@ final class CustomOverlayEditor {
             syncControls();
         });
         elementControls = column();
-        LinearLayout positionCard = panel(elementControls, "Position");
+        LinearLayout positionCard = panel(elementControls, "Position & size");
         positionControls = positionCard;
         LinearLayout nudge = row();
         arrow(nudge, "↑", 0, -1); arrow(nudge, "↓", 0, 1);
         arrow(nudge, "←", -1, 0); arrow(nudge, "→", 1, 0);
+        add(positionCard, text("Move element", 12, MUTED));
         add(positionCard, nudge);
         scaleValue = stepper(positionCard, "Scale", delta -> {
             history.end(label);
@@ -321,7 +324,10 @@ final class CustomOverlayEditor {
         graphWidthSlider = graphDimension(graphSizeControls, "Width", true);
         graphHeightSlider = graphDimension(graphSizeControls, "Height", false);
         add(positionCard, graphSizeControls);
-        LinearLayout appearanceCard = panel(elementControls, "Appearance");
+        backgroundGeometry = panel(elementControls, "Background geometry");
+        LinearLayout appearanceCard = panel(elementControls, null);
+        appearanceHeading = sectionLabel("Appearance");
+        add(appearanceCard, appearanceHeading);
         LinearLayout colorRow = row();
         elementColorRow = colorRow;
         colorRow.addView(text("Color", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -343,7 +349,7 @@ final class CustomOverlayEditor {
         thermalNote = text("Preview shows normal status. Warning colors are automatic: orange for light and red for moderate or higher.", 11, MUTED);
         add(appearanceCard, thermalNote);
         backgroundControls = column();
-        fitBackgroundToFrame = guide(backgroundControls, "Fit background to frame", false, checked -> {
+        fitBackgroundToFrame = guide(backgroundGeometry, "Fit background to frame", false, checked -> {
             if (updating || selected != CustomOverlayLayout.BACKGROUND || !draft.hasImportedFrame()) return;
             history.end();
             current().fitToFrame = checked;
@@ -354,18 +360,27 @@ final class CustomOverlayEditor {
             syncControls();
         });
         frameFitHint = text("Follows the imported frame and fills its enclosed interior. Closed transparent borders work best.", 11, MUTED);
-        add(backgroundControls, frameFitHint);
+        add(backgroundGeometry, frameFitHint);
         backgroundDimensions = column();
         backgroundWSlider = independentDimension(backgroundDimensions, "Background width", 1, 2);
         backgroundHSlider = independentDimension(backgroundDimensions, "Background height", 1, 3);
-        add(backgroundControls, backgroundDimensions);
+        add(backgroundGeometry, backgroundDimensions);
         LinearLayout typeRow = row();
+        backgroundTypeRow = typeRow;
         typeRow.addView(text("Background type", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
         backgroundType = subtleAction("Solid color");
         typeRow.addView(backgroundType, new LinearLayout.LayoutParams(-2, dp(36)));
         backgroundType.setOnClickListener(view -> chooseBackgroundType());
-        add(backgroundControls, typeRow);
+        // Put the source selector before the color/image-specific appearance options.
+        LinearLayout.LayoutParams typeParams = new LinearLayout.LayoutParams(-1, -2);
+        typeParams.bottomMargin = dp(4);
+        appearanceCard.addView(typeRow, 1, typeParams);
+        backgroundOpacityValue = text("", 12, Color.WHITE);
+        backgroundRadiusValue = text("", 12, Color.WHITE);
+        backgroundOpacity = backgroundSlider(backgroundControls, "Opacity", 100, true, backgroundOpacityValue);
+        backgroundRadius = backgroundSlider(backgroundControls, "Corner radius", 32, false, backgroundRadiusValue);
         backgroundImageControls = column();
+        add(backgroundImageControls, sectionLabel("Image adjustments"));
         LinearLayout imageActions = row();
         backgroundReplace = illustratedAction("Replace image", R.drawable.ic_builder_image, MUTED);
         backgroundMove = illustratedAction("Crop & resize", R.drawable.ic_builder_crop, MUTED);
@@ -404,6 +419,7 @@ final class CustomOverlayEditor {
         resetCrop.setMinimumHeight(dp(36));
         backgroundHue = new HueControl(backgroundImageControls, "Hue", CustomOverlayLayout.BACKGROUND, 0);
         add(backgroundControls, backgroundImageControls);
+        add(backgroundControls, sectionLabel("Background cutouts"));
         eraseButton = illustratedAction("Erase background", R.drawable.ic_builder_crop, MUTED);
         eraseButton.setOnClickListener(v -> {
             eraseBackground = !eraseBackground;
@@ -455,10 +471,6 @@ final class CustomOverlayEditor {
         });
         add(eraseTools, resetErase);
         add(backgroundControls, eraseTools);
-        backgroundOpacityValue = text("", 12, Color.WHITE);
-        backgroundRadiusValue = text("", 12, Color.WHITE);
-        backgroundOpacity = backgroundSlider(backgroundControls, "Opacity", 100, true, backgroundOpacityValue);
-        backgroundRadius = backgroundSlider(backgroundControls, "Corner radius", 32, false, backgroundRadiusValue);
         add(appearanceCard, backgroundControls);
         frameControls = column();
         Button replaceFrame = illustratedAction("Replace frame", R.drawable.ic_builder_image, MUTED);
@@ -485,6 +497,7 @@ final class CustomOverlayEditor {
         recordingIcon = illustratedAction("Change icon", R.drawable.ic_builder_dot, MUTED);
         recordingIcon.setOnClickListener(v -> chooseRecordingIcon());
         add(recordingControls, recordingIcon);
+        add(recordingControls, sectionLabel("Recording appearance"));
         colorizeRecording = guide(recordingControls, "Colorize recording icon", false, value -> {
             changeStatusColorize(true, value);
         });
@@ -492,6 +505,7 @@ final class CustomOverlayEditor {
         recordingColorButton = illustratedAction("Recording color", R.drawable.ic_builder_palette, Color.WHITE);
         recordingColorButton.setOnClickListener(v -> chooseRecordingColor(true));
         add(recordingControls, recordingColorButton);
+        add(recordingControls, sectionLabel("Idle appearance"));
         colorizeIdle = guide(recordingControls, "Colorize idle icon", false, value -> {
             changeStatusColorize(false, value);
         });
@@ -499,6 +513,7 @@ final class CustomOverlayEditor {
         idleColorButton = illustratedAction("Idle color", R.drawable.ic_builder_palette, Color.WHITE);
         idleColorButton.setOnClickListener(v -> chooseRecordingColor(false));
         add(recordingControls, idleColorButton);
+        add(recordingControls, sectionLabel("Visibility & preview"));
         hideIdle = guide(recordingControls, "Hide when idle", false, value -> {
             if (updating || selected != CustomOverlayLayout.RECORDING_STATUS) return;
             history.end();
@@ -510,6 +525,7 @@ final class CustomOverlayEditor {
             previewRecording = value;
             preview.setRecordingStatus(value);
         });
+        add(recordingControls, sectionLabel("Icon opacity"));
         recordingOpacityValue = stepper(recordingControls, "Opacity", delta ->
                 changeRecordingOpacity(Math.round(current().opacity * 100f / 255f) + delta));
         recordingOpacity = new android.widget.SeekBar(activity);
@@ -751,12 +767,12 @@ final class CustomOverlayEditor {
     private void refreshBackgroundMove() {
         if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) moveBackground = false;
         if (selected != CustomOverlayLayout.BACKGROUND || !current().enabled || moveBackground) eraseBackground = false;
-        setIllustratedLabel(eraseButton, eraseBackground ? "Done" : "Erase background",
+        setIllustratedLabel(eraseButton, eraseBackground ? "Done erasing" : "Erase background",
                 eraseBackground ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
                 eraseBackground ? activity.getAppAccentColor() : MUTED);
         eraseTools.setVisibility(eraseBackground ? View.VISIBLE : View.GONE);
         refreshEraseShape();
-        setIllustratedLabel(backgroundMove, moveBackground ? "Done" : "Crop & resize",
+        setIllustratedLabel(backgroundMove, moveBackground ? "Done cropping" : "Crop & resize",
                 moveBackground ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
                 moveBackground ? activity.getAppAccentColor() : MUTED);
         cropHint.setText(current().imageFit == CustomOverlayLayout.IMAGE_FREE
@@ -766,7 +782,7 @@ final class CustomOverlayEditor {
         preview.setMoveBackground(moveBackground);
         if (selected != CustomOverlayLayout.CUSTOM_FRAME || !current().enabled
                 || current().imageFit != CustomOverlayLayout.IMAGE_FREE) moveFrame = false;
-        setIllustratedLabel(frameMove, moveFrame ? "Done" : "Move & resize",
+        setIllustratedLabel(frameMove, moveFrame ? "Done resizing" : "Move & resize",
                 moveFrame ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
                 moveFrame ? activity.getAppAccentColor() : MUTED);
         frameResizeHint.setVisibility(moveFrame ? View.VISIBLE : View.GONE);
@@ -808,11 +824,17 @@ final class CustomOverlayEditor {
                 surface(fill, stroke, radius), null);
     }
 
+    private TextView sectionLabel(String title) {
+        TextView heading = activity.text(title, 12, true, MUTED);
+        heading.setPadding(0, dp(4), 0, dp(2));
+        return heading;
+    }
+
     private LinearLayout panel(LinearLayout parent, String title) {
         LinearLayout card = column();
         card.setPadding(dp(12), dp(10), dp(12), dp(8));
         card.setBackground(surface(0xff17212c, 0xff374658, 12));
-        if (title != null) add(card, activity.text(title, 13, true, MUTED));
+        if (title != null) add(card, sectionLabel(title));
         add(parent, card);
         return card;
     }
@@ -820,7 +842,7 @@ final class CustomOverlayEditor {
     private LinearLayout canvasPanel(String title) {
         LinearLayout card = column();
         card.setPadding(dp(12), dp(9), dp(12), dp(6));
-        card.setBackground(surface(0xff141e27, 0xff303c46, 12));
+        card.setBackground(surface(0xff17212c, 0xff374658, 12));
         TextView heading = activity.text(title, 12, true, MUTED);
         heading.setIncludeFontPadding(false);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
@@ -843,6 +865,7 @@ final class CustomOverlayEditor {
     private void showTab(boolean element) {
         boolean changed = element != (elementTab.getVisibility() == View.VISIBLE);
         elementTab.setVisibility(element ? View.VISIBLE : View.GONE);
+        addElementActions.setVisibility(element ? View.VISIBLE : View.GONE);
         canvasTab.setVisibility(element ? View.GONE : View.VISIBLE);
         elementSegment.setSelected(element);
         canvasSegment.setSelected(!element);
@@ -1366,6 +1389,10 @@ final class CustomOverlayEditor {
             frameOpacity.setProgress(percent); frameOpacityValue.setText(percent + "%");
         }
         boolean fittedBackground = background && draft.backgroundFollowsFrame();
+        backgroundGeometry.setVisibility(background ? View.VISIBLE : View.GONE);
+        backgroundTypeRow.setVisibility(background ? View.VISIBLE : View.GONE);
+        appearanceHeading.setText(background ? "Background appearance" : frame ? "Frame appearance"
+                : status ? "Recording status" : "Appearance");
         positionControls.setVisibility(fittedBackground ? View.GONE : View.VISIBLE);
         backgroundControls.setVisibility(background ? View.VISIBLE : View.GONE);
         fitBackgroundToFrame.setVisibility(draft.hasImportedFrame() ? View.VISIBLE : View.GONE);
