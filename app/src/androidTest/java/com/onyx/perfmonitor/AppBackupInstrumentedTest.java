@@ -223,6 +223,32 @@ public class AppBackupInstrumentedTest {
         }
     }
 
+    @Test public void promotedMonitoringDefaultsAndExplicitOptOutsSurviveBackup() throws Exception {
+        try (Isolated source = new Isolated(); Isolated target = new Isolated()) {
+            String[] keys = {ExperimentalLatencyTransport.PREF, ExperimentalForegroundTransport.PREF,
+                    StructuredForegroundQuery.PREF, StructuredForegroundQuery.EVENT_PREF, StructuredForegroundQuery.EAGER_PREF};
+            SharedPreferences src = source.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+            SharedPreferences dst = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+            for (String key : keys) {
+                assertFalse(src.contains(key));
+                assertTrue(AppBackup.experimental(source).getBoolean(key));
+            }
+            src.edit().putBoolean(keys[0], false).putBoolean(keys[3], false).commit();
+            boolean[] flags = new boolean[AppBackup.KEYS.length];
+            flags[AppBackup.EXPERIMENTAL] = true;
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            AppBackup.export(source, bytes, flags, Collections.emptyList());
+            try (AppBackup.Staged staged = AppBackup.read(target, new ByteArrayInputStream(bytes.toByteArray()))) {
+                assertEquals(0, AppBackup.restore(target, staged, true, false));
+                for (int i = 0; i < keys.length; i++) {
+                    assertTrue(dst.contains(keys[i]));
+                    assertEquals(i != 0 && i != 3, dst.getBoolean(keys[i], false));
+                }
+                assertFalse(dst.contains(PerformanceTimings.PREF));
+            }
+        }
+    }
+
     @Test public void legacySelectionDoesNotRestoreNewPreferenceCategories() throws Exception {
         try (Isolated source = new Isolated(); Isolated target = new Isolated()) {
             SharedPreferences dst = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
