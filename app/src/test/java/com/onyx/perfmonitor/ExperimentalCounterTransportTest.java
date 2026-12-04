@@ -148,7 +148,7 @@ public class ExperimentalCounterTransportTest {
         ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
         assertNull(t.read(true, PKG, () -> reading(100), () -> null));
         java.util.concurrent.atomic.AtomicInteger directReads = new java.util.concurrent.atomic.AtomicInteger();
-        now[0] += 249;
+        now[0] += 999;
         assertNull(t.read(true, PKG, () -> {
             directReads.incrementAndGet(); return reading(101);
         }, () -> { throw new AssertionError("early legacy retry"); }));
@@ -194,7 +194,7 @@ public class ExperimentalCounterTransportTest {
         stats.begin(true);
         java.util.List<String> logs = new java.util.ArrayList<>();
         ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], stats, logs::add);
-        for (long delay : new long[]{250, 500, 1000, 2000, 2000}) {
+        for (long delay : new long[]{1000, 2000, 4000, 4000, 4000}) {
             assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
             assertTrue(logs.get(logs.size() - 1).contains("negative retry=" + delay + "ms"));
             now[0] += delay - 1;
@@ -207,7 +207,7 @@ public class ExperimentalCounterTransportTest {
         }
         assertEquals(100, t.read(true, PKG, () -> reading(100), () -> reading(100)).frames);
         assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
-        assertTrue(logs.get(logs.size() - 1).contains("negative retry=250ms"));
+        assertTrue(logs.get(logs.size() - 1).contains("negative retry=1000ms"));
     }
 
     @Test public void recoveredDirectOrChangedIdentityBypassesNegativeLegacyWindow() throws Exception {
@@ -282,6 +282,80 @@ public class ExperimentalCounterTransportTest {
         assertTrue(report.contains("counter_direct_error=0"));
         assertTrue(report.contains("counter_legacy_unavailable=1"));
         assertTrue(report.contains("counter_negative_skip=1"));
+    }
+
+    @Test public void transitionGraceCannotSlideAndLegacyOnlySourceIsProtected() throws Exception {
+        long[] now = {1000};
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+        for (long elapsed : new long[]{0, 450, 749}) {
+            now[0] = 1000 + elapsed;
+            assertNull(t.read(true, PKG, () -> true, () -> true,
+                    ExperimentalCounterTransportTest::missingCounter,
+                    () -> { throw new AssertionError("transition legacy called"); }));
+        }
+        now[0] = 1750;
+        assertEquals(100, t.read(true, PKG, () -> true, () -> true,
+                ExperimentalCounterTransportTest::missingCounter, () -> reading(100)).frames);
+        assertEquals(101, t.read(true, PKG, () -> true, () -> true,
+                ExperimentalCounterTransportTest::missingCounter, () -> reading(101)).frames);
+    }
+
+    @Test public void stableForegroundEndsGraceAndRecordingBypassesNegativeHistory() throws Exception {
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
+        assertNull(t.read(true, PKG, () -> true, () -> true,
+                ExperimentalCounterTransportTest::missingCounter,
+                () -> { throw new AssertionError("transition legacy called"); }));
+        assertNull(t.read(true, PKG, () -> true, () -> false,
+                ExperimentalCounterTransportTest::missingCounter, () -> null));
+        assertEquals(100, t.read(true, PKG, () -> false, () -> true,
+                ExperimentalCounterTransportTest::missingCounter, () -> reading(100)).frames);
+    }
+
+    @Test public void alternatingMissingAndCandidatePreserveIndependentNegativeWindows() throws Exception {
+        long[] now = {1000};
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
+        assertNull(t.read(true, PKG, () -> reading(100), () -> null));
+        now[0] += 450;
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
+                () -> { throw new AssertionError("lost missing window"); }));
+        assertNull(t.read(true, PKG, () -> reading(101),
+                () -> { throw new AssertionError("lost verification window"); }));
+        now[0] += 550;
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
+        assertNull(t.read(true, PKG, () -> reading(102), () -> null));
+        now[0] += 1999;
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
+                () -> { throw new AssertionError("lost escalating window"); }));
+        assertNull(t.read(true, PKG, () -> reading(103),
+                () -> { throw new AssertionError("lost escalating verification window"); }));
+        now[0]++;
+        assertEquals(104, t.read(true, PKG, () -> reading(104), () -> reading(104)).frames);
+    }
+
+    @Test public void directRecoveryDuringTransitionStillRequiresIndependentVerification() throws Exception {
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
+        assertNull(t.read(true, PKG, () -> true, () -> true,
+                ExperimentalCounterTransportTest::missingCounter,
+                () -> { throw new AssertionError("transition legacy called"); }));
+        java.util.concurrent.atomic.AtomicInteger direct = new java.util.concurrent.atomic.AtomicInteger();
+        assertEquals(100, t.read(true, PKG, () -> true, () -> true,
+                () -> { direct.incrementAndGet(); return reading(100); }, () -> reading(100)).frames);
+        assertEquals(2, direct.get());
+    }
+
+    @Test public void recordingBeginningDuringDirectReadDisablesDeferral() throws Exception {
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
+        boolean[] recording = {false};
+        assertEquals(100, t.read(true, PKG, () -> !recording[0], () -> true,
+                () -> { recording[0] = true; return missingCounter(); }, () -> reading(100)).frames);
+    }
+
+    @Test public void transportFailureDuringTransitionStillFallsBackImmediately() throws Exception {
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
+        assertEquals(100, t.read(true, PKG, () -> true, () -> true,
+                () -> SfCounterReading.decodeDirect(ExperimentalLatencyTransport.ERROR_PREFIX
+                        + "direct dump pipe timeout", PKG), () -> reading(100)).frames);
     }
 
     @Test public void parserSharesSelectionAndCompactReply() {

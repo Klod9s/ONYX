@@ -1,6 +1,7 @@
 package com.onyx.perfmonitor;
 
 import java.util.function.LongSupplier;
+import java.util.function.BooleanSupplier;
 
 /** Verify counters using direct-before / legacy / direct-after on the same layer. */
 final class ExperimentalCounterTransport {
@@ -17,26 +18,39 @@ final class ExperimentalCounterTransport {
     }
     private static final long RETRY_MS = 15_000;
     private static final long TRANSIENT_VERIFY_RETRY_MS = 2_000;
-    private static final long NEGATIVE_RETRY_MS = 250;
-    private static final long MAX_NEGATIVE_RETRY_MS = 2_000;
+    private static final long NEGATIVE_RETRY_MS = 1_000;
+    private static final long MAX_NEGATIVE_RETRY_MS = 4_000;
+    static final long TRANSITION_GRACE_MS = 750;
     private static final long VERIFIED_MS = 60_000;
     private static final int MAX_PACKAGES = 16;
     private final java.util.LinkedHashMap<String, Proof> proofs =
             new java.util.LinkedHashMap<>(MAX_PACKAGES, .75f, true);
 
+    private static final class Negative {
+        long until;
+        int failures;
+        void clear() { until = 0; failures = 0; }
+    }
+
     private static final class Proof {
         String layer = "";
         long verifiedAt, retryAt;
-        // Only a recent null legacy result can defer another legacy read.
-        // Empty identity means the direct source was also unavailable.
-        String negativeLayer;
-        long negativeUntil;
-        int negativeFailures;
-        boolean directMissing;
+        final Negative missing = new Negative();
+        final Negative verification = new Negative();
+        String verificationLayer;
+        long transitionGraceUntil = -1;
+        boolean directMissing, legacyOnly;
         void clearNegative() {
-            negativeLayer = null;
-            negativeUntil = 0;
-            negativeFailures = 0;
+            missing.clear();
+            verification.clear();
+            verificationLayer = null;
+            transitionGraceUntil = -1;
+        }
+        void selectVerificationLayer(String layer) {
+            if (!layer.equals(verificationLayer)) {
+                verification.clear();
+                verificationLayer = layer;
+            }
         }
     }
     ExperimentalCounterTransport(LongSupplier clock, FpsProbeStats stats) {
@@ -58,30 +72,29 @@ final class ExperimentalCounterTransport {
     }
     private void count(FpsProbeStats.Event event) { if (stats != null) stats.add(event); }
 
-    private void noteUnavailable(Proof proof, String pkg, String layer) {
-        if (!layer.equals(proof.negativeLayer)) proof.clearNegative();
-        proof.negativeLayer = layer;
-        proof.negativeFailures = Math.min(4, proof.negativeFailures + 1);
+    private void noteUnavailable(Negative negative, String pkg) {
+        negative.failures = Math.min(3, negative.failures + 1);
         long delay = Math.min(MAX_NEGATIVE_RETRY_MS,
-                NEGATIVE_RETRY_MS << (proof.negativeFailures - 1));
-        proof.negativeUntil = clock.getAsLong() + delay;
+                NEGATIVE_RETRY_MS << (negative.failures - 1));
+        negative.until = clock.getAsLong() + delay;
         count(FpsProbeStats.Event.COUNTER_LEGACY_UNAVAILABLE);
         if (log != null && stats != null && stats.isEnabled())
             log.accept("counter legacy unavailable pkg=" + pkg
                     + "; negative retry=" + delay + "ms (direct remains eligible)");
     }
 
-    private boolean deferUnavailableLegacy(Proof proof, String layer) {
-        if (!layer.equals(proof.negativeLayer)) {
-            proof.clearNegative();
-            return false;
-        }
-        if (clock.getAsLong() >= proof.negativeUntil) return false;
+    private boolean deferUnavailableLegacy(Negative negative) {
+        if (clock.getAsLong() >= negative.until) return false;
         count(FpsProbeStats.Event.COUNTER_NEGATIVE_SKIP);
         return true;
     }
 
     SfCounterReading read(boolean enabled, String pkg, Read direct, Read legacy) throws Exception {
+        return read(enabled, pkg, () -> true, () -> false, direct, legacy);
+    }
+
+    SfCounterReading read(boolean enabled, String pkg, BooleanSupplier allowDeferral,
+                          BooleanSupplier transitioning, Read direct, Read legacy) throws Exception {
         if (!enabled) {
             proofs.clear();
             return legacy(legacy);
@@ -93,15 +106,13 @@ final class ExperimentalCounterTransport {
             proofs.put(pkg, proof);
             if (proofs.size() > MAX_PACKAGES) proofs.remove(proofs.keySet().iterator().next());
         }
+        if (!allowDeferral.getAsBoolean()) proof.clearNegative();
         if (now < proof.retryAt) return legacy(legacy);
         long start = now;
         SfCounterReading a = direct(direct, proof, pkg, "direct-before");
-        if (a != null && proof.negativeLayer != null
-                && !a.layer.equals(proof.negativeLayer)) {
-            // A newly available or different layer gets an independent
-            // comparison immediately, even during a negative retry window.
-            proof.clearNegative();
-        }
+        // Recording may start while IPC is in flight.
+        boolean defer = allowDeferral.getAsBoolean();
+        if (!defer) proof.clearNegative();
         if (a != null && a.layer.equals(proof.layer)
                 && now >= proof.verifiedAt && now - proof.verifiedAt < VERIFIED_MS) {
             return a;
@@ -109,19 +120,39 @@ final class ExperimentalCounterTransport {
         proof.layer = "";
         if (a == null) {
             if (!proof.directMissing) return legacy(legacy);
-            // A missing layer is not a broken transport. Only suppress
-            // repeated legacy work after an actual negative legacy result.
-            if (deferUnavailableLegacy(proof, "")) return null;
+            // A non-sliding grace per package, only during a foreground
+            // transition. Never defer a demonstrated legacy-only source.
+            if (defer && !proof.legacyOnly) {
+                long checkedAt = clock.getAsLong();
+                boolean transition = transitioning.getAsBoolean();
+                if (proof.transitionGraceUntil < 0 && transition)
+                    proof.transitionGraceUntil = checkedAt + TRANSITION_GRACE_MS;
+                if (transition && checkedAt < proof.transitionGraceUntil) {
+                    count(FpsProbeStats.Event.COUNTER_TRANSITION_SKIP);
+                    return null;
+                }
+                if (deferUnavailableLegacy(proof.missing)) return null;
+            }
             SfCounterReading fallback = legacy(legacy);
-            if (fallback == null) noteUnavailable(proof, pkg, "");
-            else proof.clearNegative();
+            if (fallback == null) {
+                proof.legacyOnly = false;
+                if (defer) noteUnavailable(proof.missing, pkg);
+                else count(FpsProbeStats.Event.COUNTER_LEGACY_UNAVAILABLE);
+            } else {
+                proof.clearNegative();
+                proof.legacyOnly = true;
+            }
             return fallback;
         }
-        if (deferUnavailableLegacy(proof, a.layer)) return null;
+        // Do not erase missing history merely because a candidate appeared.
+        // A changed verification identity always receives a fresh audit.
+        proof.selectVerificationLayer(a.layer);
+        if (defer && deferUnavailableLegacy(proof.verification)) return null;
         count(FpsProbeStats.Event.COUNTER_VERIFY);
         SfCounterReading middle = legacy(legacy);
         if (middle == null) {
-            noteUnavailable(proof, pkg, a.layer);
+            if (defer) noteUnavailable(proof.verification, pkg);
+            else count(FpsProbeStats.Event.COUNTER_LEGACY_UNAVAILABLE);
             return null;
         }
         proof.clearNegative();
@@ -141,6 +172,7 @@ final class ExperimentalCounterTransport {
             proof.layer = a.layer;
             proof.verifiedAt = finished;
             proof.retryAt = 0;
+            proof.legacyOnly = false;
             proof.clearNegative();
             count(FpsProbeStats.Event.COUNTER_VERIFIED);
             // Most recent read, avoiding a stale baseline after verification.
@@ -157,6 +189,7 @@ final class ExperimentalCounterTransport {
         }
         // A missing direct-after is transient; return only the independent
         // legacy reading. Other null results already entered hard cooldown.
+        if (proof.directMissing) proof.legacyOnly = true;
         return middle;
     }
 

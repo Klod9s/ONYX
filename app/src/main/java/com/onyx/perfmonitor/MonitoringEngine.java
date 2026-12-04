@@ -292,6 +292,7 @@ final class MonitoringEngine {
     private volatile FpsDetector.Result latestFps = null;
     private volatile long latestFpsAtMs = 0;
     private volatile String fpsPackage = "";
+    private volatile long fpsPackageChangedAtMs = -1;
     private volatile boolean fpsRunning = false;
     private volatile long fpsGeneration = 0;
     private volatile long lastEnsureMs = 0;
@@ -469,6 +470,7 @@ final class MonitoringEngine {
     private synchronized void setFpsPackage(String packageName) {
         String next = packageName == null ? "" : packageName;
         if (!fpsPackage.equals(next)) {
+            fpsPackageChangedAtMs = android.os.SystemClock.elapsedRealtime();
             fpsPackage = next;
             latestFps = null;
             latestFpsAtMs = 0;
@@ -476,6 +478,14 @@ final class MonitoringEngine {
                 pendingFrames.clear();
             }
         }
+    }
+
+    private boolean counterForegroundTransition(String pkg) {
+        long changedAt = fpsPackageChangedAtMs;
+        long now = android.os.SystemClock.elapsedRealtime();
+        return !pkg.equals(fpsPackage)
+                || (changedAt >= 0 && now >= changedAt
+                    && now - changedAt < ExperimentalCounterTransport.TRANSITION_GRACE_MS);
     }
 
     static boolean isFpsProbeCurrent(
@@ -2695,6 +2705,8 @@ final class MonitoringEngine {
                 RootForegroundReplies lane = helper == null ? null : helper.heavyFpsReplies;
                 counterTransport.setConnection(lane);
                 return counterTransport.read(experimentalBinderFpsEnabled() && lane != null, pkg,
+                        () -> !frameCaptureActive && !frameCaptureRequested,
+                        () -> counterForegroundTransition(pkg),
                         () -> SfCounterReading.decodeDirect(timedRead("OnyxFpsPerf", "ROOT/binder-counter",
                                 () -> helper.execHeavyFps("C\t" + pkg, lane)), pkg),
                         () -> SfCounterReading.parse(surfaceFlingerDump(), pkg));
@@ -2773,6 +2785,8 @@ final class MonitoringEngine {
             }
             @Override public SfCounterReading surfaceFlingerCounter(String pkg) throws Exception {
                 return counterTransport.read(experimentalBinderFpsEnabled(), pkg,
+                        () -> !frameCaptureActive && !frameCaptureRequested,
+                        () -> counterForegroundTransition(pkg),
                         () -> SfCounterReading.decodeDirect(timedRead("OnyxFpsPerf", "SHIZUKU/binder-counter",
                                 () -> service.getSurfaceFlingerCounterDirect(pkg)), pkg),
                         () -> SfCounterReading.parse(surfaceFlingerDump(), pkg));
