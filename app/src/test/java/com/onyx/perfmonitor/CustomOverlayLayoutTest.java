@@ -86,4 +86,43 @@ public class CustomOverlayLayoutTest {
         assertEquals(24f, e.scaledHeight(), 0.001f);
         assertEquals(24f, e.size * e.scale(), 0.001f);
     }
+
+    @Test public void graphWidthAndHeightCanChangeIndependentlyAtCurrentScale() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        l.resize(240, 120);
+        CustomOverlayLayout.Element e = l.elements[CustomOverlayLayout.GRAPH];
+        l.scaleElement(CustomOverlayLayout.GRAPH, 125);
+        int originalHeight = e.height;
+        int mask = l.maskBits();
+        l.resizeGraph(true, 80);
+        assertEquals(80, e.width);
+        assertEquals(originalHeight, e.height);
+        assertEquals(125, e.scalePercent);
+        l.resizeGraph(false, 36);
+        assertEquals(80, e.width);
+        assertEquals(36, e.height);
+        assertEquals(125, e.scalePercent);
+        assertEquals(100f, e.scaledWidth(), .001f);
+        assertEquals(45f, e.scaledHeight(), .001f);
+        assertEquals(mask, l.maskBits());
+        assertTrue(l.sameContent(l.copy()));
+    }
+
+    @Test public void graphDimensionsFitCanvasWithoutReducingScale() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        l.resize(240, 120);
+        l.scaleElement(CustomOverlayLayout.GRAPH, 125);
+        CustomOverlayLayout.Element e = l.elements[CustomOverlayLayout.GRAPH];
+        l.resizeGraph(true, 1000);
+        assertEquals(192, e.width);
+        l.resizeGraph(false, 1000);
+        assertEquals(96, e.height);
+        assertEquals(125, e.scalePercent);
+        assertTrue(e.x + e.scaledWidth() <= l.width);
+        assertTrue(e.y + e.scaledHeight() <= l.height);
+        l.resizeGraph(true, -5);
+        assertEquals(1, e.width);
+        assertEquals(96, e.height);
+        assertEquals(125, e.scalePercent);
+    }
 }
