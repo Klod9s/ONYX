@@ -159,6 +159,9 @@ final class CustomOverlayLayout {
         int decoration, graphRange = 50, opacity = 255;
         int recordingColor = DEFAULT_RECORDING_COLOR, idleColor = DEFAULT_IDLE_COLOR;
         boolean hideWhenIdle;
+        // Hue is a non-destructive rotation; imported status images default to original colors.
+        int imageHue, recordingHue, idleHue;
+        boolean colorizeRecording, colorizeIdle;
 
         boolean statusVisible(boolean recording) { return enabled && (recording || !hideWhenIdle); }
         int statusColor(boolean recording) { return recording ? recordingColor : idleColor; }
@@ -183,6 +186,8 @@ final class CustomOverlayLayout {
             e.align = align; e.label = label; e.scalePercent = scalePercent;
             e.customColor = customColor; e.imageData = imageData;
             e.recordingColor = recordingColor; e.idleColor = idleColor; e.hideWhenIdle = hideWhenIdle;
+            e.imageHue = imageHue; e.recordingHue = recordingHue; e.idleHue = idleHue;
+            e.colorizeRecording = colorizeRecording; e.colorizeIdle = colorizeIdle;
             e.imageFit = imageFit; e.imageScale = imageScale; e.imageX = imageX; e.imageY = imageY;
             e.imageWidthScale = imageWidthScale; e.imageHeightScale = imageHeightScale;
             e.decoration = decoration; e.graphRange = graphRange; e.opacity = opacity; e.prefix = prefix;
@@ -403,6 +408,8 @@ final class CustomOverlayLayout {
                     || a.align != b.align || a.scalePercent != b.scalePercent
                     || a.decoration != b.decoration || a.graphRange != b.graphRange || a.opacity != b.opacity
                     || a.recordingColor != b.recordingColor || a.idleColor != b.idleColor || a.hideWhenIdle != b.hideWhenIdle
+                    || a.imageHue != b.imageHue || a.recordingHue != b.recordingHue || a.idleHue != b.idleHue
+                    || a.colorizeRecording != b.colorizeRecording || a.colorizeIdle != b.colorizeIdle
                     || a.imageFit != b.imageFit || a.imageScale != b.imageScale
                     || a.imageX != b.imageX || a.imageY != b.imageY
                     || a.imageWidthScale != b.imageWidthScale || a.imageHeightScale != b.imageHeightScale
@@ -438,6 +445,9 @@ final class CustomOverlayLayout {
         e.prefix = clean(e.prefix, 12);
         e.graphRange = e.graphRange == 20 ? 20 : 50;
         e.opacity = clamp(e.opacity, 0, 255);
+        e.imageHue = clamp(e.imageHue, -180, 180);
+        e.recordingHue = clamp(e.recordingHue, -180, 180);
+        e.idleHue = clamp(e.idleHue, -180, 180);
         if (e == elements[RECORDING_STATUS]) {
             if (e.imageData == null || e.imageData.length() > MAX_ICON_DATA) e.imageData = "";
             e.recordingColor |= 0xff000000;
