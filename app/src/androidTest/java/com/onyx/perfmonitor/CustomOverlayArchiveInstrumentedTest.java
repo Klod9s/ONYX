@@ -249,4 +249,32 @@ public class CustomOverlayArchiveInstrumentedTest {
         assertTrue(region.contains(0,0));
         assertTrue(region.contains(99,99));
     }
+
+    @Test public void overlappingCutsNeverRestoreEarlierPixels() {
+        android.graphics.Path path = new android.graphics.Path();
+        android.graphics.Region region = new android.graphics.Region();
+        android.graphics.Region bounds = new android.graphics.Region(0,0,100,100);
+        String first = BackgroundEraseMask.shape(BackgroundEraseMask.SQUARE, 0,0,6000,6000);
+        String polygon = BackgroundEraseMask.polygon(new int[]{3000,3000,9000,3000,9000,9000,3000,9000},4);
+        String circle = BackgroundEraseMask.shape(BackgroundEraseMask.CIRCLE, 2000,2000,8000,8000);
+        BackgroundEraseMask.build(path, first + polygon, 0,0,100,100);
+        BackgroundEraseMask.build(path, first + polygon + circle + first, 0,0,100,100);
+        region.setPath(path,bounds);
+        assertTrue(region.contains(10,10));
+        assertTrue(region.contains(45,45));
+        assertTrue(region.contains(85,85));
+        assertFalse(region.contains(95,5));
+    }
+
+    @Test public void frameSilhouetteFillsClosedInteriorAndExcludesExterior() {
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(9,9,android.graphics.Bitmap.Config.ARGB_8888);
+        for (int y = 2; y <= 6; y++) for (int x = 2; x <= 6; x++)
+            if (x == 2 || x == 6 || y == 2 || y == 6) bitmap.setPixel(x,y,0xffffffff);
+        android.graphics.Region region = new android.graphics.Region();
+        region.setPath(FrameInteriorMask.build(bitmap), new android.graphics.Region(0,0,9,9));
+        assertTrue(region.contains(4,4));
+        assertTrue(region.contains(2,4));
+        assertFalse(region.contains(0,0));
+        bitmap.recycle();
+    }
 }
