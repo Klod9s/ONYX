@@ -37,7 +37,7 @@ final class OverlayStylePickerBuilder {
         row.addView(label, compact ? new LinearLayout.LayoutParams(-1, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1f));
         TextView picker = activity.text("", 13, true, activity.getAppAccentColor());
-        picker.setGravity(Gravity.CENTER_VERTICAL | (compact ? Gravity.START : Gravity.END));
+        picker.setGravity(Gravity.CENTER);
         picker.setSingleLine(true);
         picker.setEllipsize(android.text.TextUtils.TruncateAt.END);
         picker.setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8));
