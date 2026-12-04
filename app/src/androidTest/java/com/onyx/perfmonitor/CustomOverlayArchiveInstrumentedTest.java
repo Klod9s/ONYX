@@ -169,4 +169,25 @@ public class CustomOverlayArchiveInstrumentedTest {
             if (!before.contains(id)) OverlayFonts.delete(c, id);
         }
     }
+
+    @Test public void independentInteractionAndVisualGeometrySurviveArchive() throws Exception {
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        source.enableIndependentInteraction();
+        assertTrue(source.importFrame(image()));
+        assertTrue(source.importBackground(image()));
+        CustomOverlayLayout.Element background = source.elements[CustomOverlayLayout.BACKGROUND];
+        background.x = 15; background.y = 20; background.width = 280; background.height = 140;
+        background.imageFit = CustomOverlayLayout.IMAGE_FREE;
+        CustomOverlayLayout.Element frame = source.elements[CustomOverlayLayout.CUSTOM_FRAME];
+        frame.width = 320; frame.height = 180;
+        source.constrain(background); source.constrain(frame);
+        source.resize(40, 30);
+        source.moveInteraction(100, 60);
+        byte[] archive = CustomOverlayArchive.exportLayout(context(), source, "default", false);
+        CustomOverlayLayout restored = CustomOverlayArchive.read(context(), new ByteArrayInputStream(archive)).layout;
+        assertTrue(source.sameContent(restored));
+        assertTrue(restored.needsSeparateTouch(restored.visualBounds()));
+        assertEquals(320, restored.visualBounds().width());
+        assertEquals(40, restored.width);
+    }
 }
