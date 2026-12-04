@@ -48,6 +48,8 @@ final class CustomOverlayEditor {
     private Button eraseButton;
     private LinearLayout eraseTools;
     private Button eraseShapeButton;
+    private TextView eraseHint;
+    private LinearLayout polygonTools;
     private android.widget.SeekBar backgroundOpacity, backgroundRadius;
     private TextView backgroundOpacityValue, backgroundRadiusValue;
     private CustomOverlayHistory history;
@@ -396,18 +398,36 @@ final class CustomOverlayEditor {
         });
         add(backgroundControls, eraseButton);
         eraseTools = column();
-        add(eraseTools, text("Drag to size a cutout. Release to erase only the background. Use Pan to move the preview without erasing.", 11, MUTED));
+        eraseHint = text("", 11, MUTED);
+        add(eraseTools, eraseHint);
         eraseShapeButton = subtleAction("Square  ›");
         eraseShapeButton.setOnClickListener(v -> BuilderDetailDialog.choose(activity, "Erase shape",
                 java.util.Arrays.asList(
                         backgroundChoice(BackgroundEraseMask.SQUARE, "Square", "Rectangular cutout", R.drawable.ic_builder_crop),
                         backgroundChoice(BackgroundEraseMask.CIRCLE, "Circle", "Circular or oval cutout", R.drawable.ic_builder_dot),
-                        backgroundChoice(BackgroundEraseMask.DIAMOND, "Diamond", "Diamond-shaped cutout", R.drawable.ic_builder_crop)),
+                        backgroundChoice(BackgroundEraseMask.DIAMOND, "Diamond", "Diamond-shaped cutout", R.drawable.ic_builder_crop),
+                        backgroundChoice(BackgroundEraseMask.POLYGON, "Polygonal lasso", "Tap points around any shape, then close to erase", R.drawable.ic_builder_crop)),
                 false, which -> {
                     eraseShape = which;
                     refreshEraseShape();
                 }));
         add(eraseTools, eraseShapeButton);
+        guide(eraseTools, "Precision magnifier", true, enabled -> preview.setEraseMagnifier(enabled));
+        polygonTools = column();
+        LinearLayout polygonActions = row();
+        Button undoPoint = subtleAction("Undo point");
+        Button cancelPolygon = subtleAction("Cancel selection");
+        undoPoint.setOnClickListener(v -> preview.undoPolygonPoint());
+        cancelPolygon.setOnClickListener(v -> preview.cancelPolygon());
+        polygonActions.addView(undoPoint, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        cancelParams.setMarginStart(dp(8));
+        polygonActions.addView(cancelPolygon, cancelParams);
+        add(polygonTools, polygonActions);
+        Button closePolygon = illustratedAction("Close & erase", R.drawable.ic_builder_done, activity.getAppAccentColor());
+        closePolygon.setOnClickListener(v -> preview.closePolygon());
+        add(polygonTools, closePolygon);
+        add(eraseTools, polygonTools);
         Button resetErase = illustratedAction("Restore erased areas", R.drawable.ic_builder_reset, MUTED);
         resetErase.setOnClickListener(v -> {
             if (selected != CustomOverlayLayout.BACKGROUND) return;
@@ -700,9 +720,14 @@ final class CustomOverlayEditor {
     }
 
     private void refreshEraseShape() {
-        String name = eraseShape == BackgroundEraseMask.CIRCLE ? "Circle"
+        boolean polygon = eraseShape == BackgroundEraseMask.POLYGON;
+        String name = polygon ? "Polygonal lasso" : eraseShape == BackgroundEraseMask.CIRCLE ? "Circle"
                 : eraseShape == BackgroundEraseMask.DIAMOND ? "Diamond" : "Square";
         eraseShapeButton.setText(name + "  ›");
+        polygonTools.setVisibility(polygon ? View.VISIBLE : View.GONE);
+        eraseHint.setText(polygon
+                ? "Tap to place points. Hold and move to position precisely. Tap the first point or Close & erase to finish. Pan keeps your selection."
+                : "Drag to size a cutout. Release to erase only the background. Use Pan to move the preview without erasing.");
         preview.setBackgroundEraser(eraseBackground, eraseShape);
     }
 
