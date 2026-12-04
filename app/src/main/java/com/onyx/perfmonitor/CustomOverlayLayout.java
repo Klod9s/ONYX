@@ -252,6 +252,21 @@ final class CustomOverlayLayout {
         constrain(e);
     }
 
+    int maxGraphDimension(boolean horizontal) {
+        Element graph = elements[GRAPH];
+        return Math.max(1, Math.min(MAX_SIDE,
+                (horizontal ? width : height) * 100 / Math.max(1, graph.scalePercent)));
+    }
+
+    /** Resize one axis without changing the other axis or proportional scale. */
+    void resizeGraph(boolean horizontal, int dp) {
+        Element graph = elements[GRAPH];
+        int size = clamp(dp, 1, maxGraphDimension(horizontal));
+        if (horizontal) graph.width = size;
+        else graph.height = size;
+        constrain(graph);
+    }
+
     /** Enable one of the fixed element slots, preferring a vacant position. */
     void addElement(int id) {
         Element e = elements[id];
