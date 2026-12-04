@@ -5,7 +5,7 @@ final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
-            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, COUNT = 47;
+            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, RECORDING_STATUS = 47, COUNT = 48;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -22,7 +22,7 @@ final class CustomOverlayLayout {
             "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5",
             "Thermal status (automatic)",
             "Separator", "Separator", "Separator", "Separator", "Separator", "Separator",
-            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background", "Battery level", "Power consumption", "Imported frame"};
+            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background", "Battery level", "Power consumption", "Imported frame", "Recording status"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
@@ -149,6 +149,7 @@ final class CustomOverlayLayout {
         e.x = touchX; e.y = touchY;
         e.width = width; e.height = height; e.scalePercent = 100;
     }
+    static final int DEFAULT_RECORDING_COLOR = 0xffef4444, DEFAULT_IDLE_COLOR = 0xff9ca3af;
     final Element[] elements = new Element[COUNT];
 
     static final class Element {
@@ -156,6 +157,11 @@ final class CustomOverlayLayout {
         int x, y, width = 50, height = 16, size = 10, align;
         int scalePercent = 100;
         int decoration, graphRange = 50, opacity = 255;
+        int recordingColor = DEFAULT_RECORDING_COLOR, idleColor = DEFAULT_IDLE_COLOR;
+        boolean hideWhenIdle;
+
+        boolean statusVisible(boolean recording) { return enabled && (recording || !hideWhenIdle); }
+        int statusColor(boolean recording) { return recording ? recordingColor : idleColor; }
         String prefix = "";
         float scale() { return scalePercent / 100f; }
         float scaledWidth() { return width * scale(); }
@@ -176,6 +182,7 @@ final class CustomOverlayLayout {
             e.x = x; e.y = y; e.width = width; e.height = height; e.size = size;
             e.align = align; e.label = label; e.scalePercent = scalePercent;
             e.customColor = customColor; e.imageData = imageData;
+            e.recordingColor = recordingColor; e.idleColor = idleColor; e.hideWhenIdle = hideWhenIdle;
             e.imageFit = imageFit; e.imageScale = imageScale; e.imageX = imageX; e.imageY = imageY;
             e.imageWidthScale = imageWidthScale; e.imageHeightScale = imageHeightScale;
             e.decoration = decoration; e.graphRange = graphRange; e.opacity = opacity; e.prefix = prefix;
@@ -262,7 +269,7 @@ final class CustomOverlayLayout {
 
     void removeElement(int id) {
         elements[id].enabled = false;
-        if (isImportedIcon(id) || id == BACKGROUND || id == CUSTOM_FRAME) elements[id].imageData = "";
+        if (isImportedIcon(id) || id == BACKGROUND || id == CUSTOM_FRAME || id == RECORDING_STATUS) elements[id].imageData = "";
         if (id == BACKGROUND) resetBackgroundCrop();
     }
 
@@ -350,6 +357,7 @@ final class CustomOverlayLayout {
             if (isLabel(i)) e.label = DEFAULT_LABELS[i - LABEL_START];
             if (isIcon(i)) { e.width = 12; e.height = 12; e.size = 12; }
             if (i == CUSTOM_FRAME) e.imageFit = IMAGE_FREE;
+            if (i == RECORDING_STATUS) { e.width = e.height = 10; e.size = 10; }
         }
         place(FPS, 0, 0, 50, 29, 24, true, true);
         place(LABEL_START, 0, 29, 50, 12, 9, true, false);
@@ -394,6 +402,7 @@ final class CustomOverlayLayout {
                     || a.width != b.width || a.height != b.height || a.size != b.size
                     || a.align != b.align || a.scalePercent != b.scalePercent
                     || a.decoration != b.decoration || a.graphRange != b.graphRange || a.opacity != b.opacity
+                    || a.recordingColor != b.recordingColor || a.idleColor != b.idleColor || a.hideWhenIdle != b.hideWhenIdle
                     || a.imageFit != b.imageFit || a.imageScale != b.imageScale
                     || a.imageX != b.imageX || a.imageY != b.imageY
                     || a.imageWidthScale != b.imageWidthScale || a.imageHeightScale != b.imageHeightScale
@@ -429,6 +438,11 @@ final class CustomOverlayLayout {
         e.prefix = clean(e.prefix, 12);
         e.graphRange = e.graphRange == 20 ? 20 : 50;
         e.opacity = clamp(e.opacity, 0, 255);
+        if (e == elements[RECORDING_STATUS]) {
+            if (e.imageData == null || e.imageData.length() > MAX_ICON_DATA) e.imageData = "";
+            e.recordingColor |= 0xff000000;
+            e.idleColor |= 0xff000000;
+        }
         if (e == elements[CUSTOM_FRAME]) {
             e.imageFit = clamp(e.imageFit, IMAGE_FILL, IMAGE_FREE);
             if (e.imageData == null || e.imageData.length() > MAX_BACKGROUND_DATA) e.imageData = "";
