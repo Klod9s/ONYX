@@ -67,6 +67,8 @@ public class CustomOverlayArchiveInstrumentedTest {
         frame.width = 180; frame.height = 70; frame.x = 12; frame.y = 5;
         frame.imageFit = CustomOverlayLayout.IMAGE_FIT;
         frame.opacity = 170;
+        frame.imageHue = -65;
+        source.elements[CustomOverlayLayout.BACKGROUND].imageHue = 120;
         source.showDefaultOutline = false;
         source.recordingStatusBorder = false;
         byte[] archive = CustomOverlayArchive.exportLayout(context(), source, "default", false);
@@ -202,6 +204,9 @@ public class CustomOverlayArchiveInstrumentedTest {
         status.idleColor = 0xff777777;
         status.hideWhenIdle = true;
         status.opacity = 170;
+        status.recordingHue = 90;
+        status.idleHue = -45;
+        status.colorizeIdle = true;
         byte[] archive = CustomOverlayArchive.exportLayout(context(), source, "default", false);
         CustomOverlayLayout restored = CustomOverlayArchive.read(context(), new ByteArrayInputStream(archive)).layout;
         assertTrue(source.sameContent(restored));
