@@ -29,6 +29,11 @@ final class CustomOverlayEditor {
     private boolean creating;
     private LinearLayout backgroundControls, positionControls, backgroundImageControls, elementColorRow;
     private Button backgroundType, backgroundReplace, backgroundFit, backgroundMove;
+    private LinearLayout frameControls;
+    private Button frameFit, canvasFrameAction;
+    private CheckBox defaultOutline, statusOutline;
+    private android.widget.SeekBar frameWidth, frameHeight, frameOpacity;
+    private TextView frameWidthValue, frameHeightValue, frameOpacityValue;
     private TextView cropHint;
     private boolean moveBackground;
     private android.widget.SeekBar backgroundOpacity, backgroundRadius;
@@ -197,6 +202,30 @@ final class CustomOverlayEditor {
         LinearLayout dimensions = canvasPanel("Canvas Size (dp)");
         canvasW = dimension(dimensions, "Width", true);
         canvasH = dimension(dimensions, "Height", false);
+        LinearLayout outlines = canvasPanel("Outline");
+        defaultOutline = guide(outlines, "Show default outline", draft.showDefaultOutline, value -> {
+            if (updating) return;
+            history.end();
+            draft.showDefaultOutline = value;
+            syncControls();
+        });
+        statusOutline = guide(outlines, "Recording status border", draft.recordingStatusBorder, value -> {
+            if (updating) return;
+            history.end();
+            draft.recordingStatusBorder = value;
+            syncControls();
+        });
+        LinearLayout frames = canvasPanel("Custom frame");
+        add(frames, text("Import a transparent frame without changing the canvas touch area.", 12, MUTED));
+        canvasFrameAction = illustratedAction("Import frame", R.drawable.ic_builder_image, MUTED);
+        add(frames, canvasFrameAction);
+        canvasFrameAction.setOnClickListener(v -> {
+            if (draft.elements[CustomOverlayLayout.CUSTOM_FRAME].enabled) {
+                selected = CustomOverlayLayout.CUSTOM_FRAME;
+                showTab(true);
+                syncControls();
+            } else importFrame();
+        });
         LinearLayout guides = canvasPanel("Guides");
         guide(guides, "Show grid", grid, value -> { grid = value; redraw(); });
         guide(guides, "Snap to 5 dp", snap, value -> { snap = value; redraw(); });
@@ -338,6 +367,23 @@ final class CustomOverlayEditor {
         backgroundOpacity = backgroundSlider(backgroundControls, "Opacity", 100, true, backgroundOpacityValue);
         backgroundRadius = backgroundSlider(backgroundControls, "Corner radius", 32, false, backgroundRadiusValue);
         add(appearanceCard, backgroundControls);
+        frameControls = column();
+        Button replaceFrame = illustratedAction("Replace frame", R.drawable.ic_builder_image, MUTED);
+        replaceFrame.setOnClickListener(v -> importFrame());
+        add(frameControls, replaceFrame);
+        LinearLayout frameFitRow = row();
+        frameFitRow.addView(text("Image fit", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        frameFit = subtleAction("Stretch");
+        frameFitRow.addView(frameFit, new LinearLayout.LayoutParams(-2, dp(36)));
+        frameFit.setOnClickListener(v -> chooseFrameFit());
+        add(frameControls, frameFitRow);
+        frameWidthValue = text("", 12, Color.WHITE);
+        frameHeightValue = text("", 12, Color.WHITE);
+        frameOpacityValue = text("", 12, Color.WHITE);
+        frameWidth = frameSlider("Width", 1, CustomOverlayLayout.MAX_SIDE, 0, frameWidthValue);
+        frameHeight = frameSlider("Height", 1, CustomOverlayLayout.MAX_SIDE, 1, frameHeightValue);
+        frameOpacity = frameSlider("Opacity", 0, 100, 2, frameOpacityValue);
+        add(appearanceCard, frameControls);
 
         textControls = column();
         font = row();
@@ -660,7 +706,7 @@ final class CustomOverlayEditor {
         box.setTextColor(Color.WHITE);
     }
 
-    private void guide(LinearLayout card, String title, boolean checked, java.util.function.Consumer<Boolean> change) {
+    private CheckBox guide(LinearLayout card, String title, boolean checked, java.util.function.Consumer<Boolean> change) {
         // CompoundButton keeps native click, keyboard and checked-state accessibility.
         // Draw the entire indicator as one unit, so platform Switch thumb offsets
         // cannot push the circle outside the track.
@@ -689,6 +735,7 @@ final class CustomOverlayEditor {
         toggle.setChecked(checked);
         toggle.setOnCheckedChangeListener((button, value) -> change.accept(value));
         card.addView(toggle, new LinearLayout.LayoutParams(-1, dp(34)));
+        return toggle;
     }
 
     private android.graphics.drawable.Drawable guideIndicator(boolean checked) {
@@ -781,6 +828,7 @@ final class CustomOverlayEditor {
                 choices, true, id -> {
                     history.end();
                     if (id == -1) { importImage(); return; }
+                    if (adding && id == CustomOverlayLayout.CUSTOM_FRAME) { importFrame(); return; }
                     showTab(true);
                     if (id <= -3) {
                         int decoration = draft.addDecoration(-id - 2);
@@ -852,6 +900,9 @@ final class CustomOverlayEditor {
         if (id == CustomOverlayLayout.THERMAL_ICON)
             return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title,
                     "Automatic thermal warning", "", R.drawable.ic_metric_temp, blue, false);
+        if (id == CustomOverlayLayout.CUSTOM_FRAME)
+            return new BuilderDetailDialog.Item(id, "Text & background", "System", title,
+                    "Independent transparent frame image", "", R.drawable.ic_builder_image, blue, false);
         if (id == CustomOverlayLayout.BACKGROUND)
             return new BuilderDetailDialog.Item(id, "Text & background", "System", title,
                     "Solid color or custom image", "", R.drawable.ic_builder_image, blue, false);
@@ -876,6 +927,59 @@ final class CustomOverlayEditor {
                     descriptions[index], "", icons[index], colors[index], false);
         return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title, "", "",
                 R.drawable.ic_builder_image, blue, false);
+    }
+
+    private void importFrame() {
+        CustomOverlayLayout target = draft;
+        activity.pickOverlayBackground(data -> {
+            if (!editorOpen || draft != target) return;
+            history.end();
+            if (!target.importFrame(data)) return;
+            selected = CustomOverlayLayout.CUSTOM_FRAME;
+            moveBackground = false;
+            showTab(true);
+            syncControls();
+        });
+    }
+
+    private void chooseFrameFit() {
+        BuilderDetailDialog.choose(activity, "Frame image fit", java.util.Arrays.asList(
+                backgroundChoice(0, IMAGE_FITS[0], "Fill the frame area and crop excess", R.drawable.ic_builder_crop),
+                backgroundChoice(1, IMAGE_FITS[1], "Preserve the entire frame image", R.drawable.ic_builder_image),
+                backgroundChoice(2, IMAGE_FITS[2], "Stretch to the frame dimensions", R.drawable.ic_builder_image)),
+                false, which -> {
+                    if (selected != CustomOverlayLayout.CUSTOM_FRAME) return;
+                    history.end();
+                    current().imageFit = which;
+                    syncControls();
+                });
+    }
+
+    private android.widget.SeekBar frameSlider(String title, int min, int max, int property, TextView value) {
+        LinearLayout row = row();
+        row.addView(text(title, 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(value);
+        add(frameControls, row);
+        android.widget.SeekBar bar = new android.widget.SeekBar(activity);
+        bar.setMin(min);
+        bar.setMax(max);
+        styleCanvasSlider(bar);
+        bar.setContentDescription("Frame " + title);
+        frameControls.addView(bar, new LinearLayout.LayoutParams(-1, dp(34)));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int progress, boolean fromUser) {
+                if (updating || !fromUser || selected != CustomOverlayLayout.CUSTOM_FRAME) return;
+                CustomOverlayLayout.Element e = current();
+                if (property == 0) e.width = progress;
+                else if (property == 1) e.height = progress;
+                else e.opacity = Math.round(progress * 255f / 100f);
+                draft.constrain(e);
+                syncControls();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { history.begin(seek); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { history.end(seek); }
+        });
+        return bar;
     }
 
     private void importImage() {
@@ -983,13 +1087,27 @@ final class CustomOverlayEditor {
         canvasW.setText(String.valueOf(draft.width)); canvasH.setText(String.valueOf(draft.height));
         widthSlider.setProgress(draft.width);
         heightSlider.setProgress(draft.height);
+        defaultOutline.setChecked(draft.showDefaultOutline);
+        statusOutline.setChecked(draft.recordingStatusBorder);
+        statusOutline.setEnabled(draft.showDefaultOutline);
+        statusOutline.setAlpha(draft.showDefaultOutline ? 1f : .45f);
+        canvasFrameAction.setText(draft.elements[CustomOverlayLayout.CUSTOM_FRAME].enabled ? "Edit frame" : "Import frame");
         CustomOverlayLayout.Element e = current();
         boolean visible = e.enabled;
         boolean background = selected == CustomOverlayLayout.BACKGROUND;
+        boolean frame = selected == CustomOverlayLayout.CUSTOM_FRAME;
+        frameControls.setVisibility(frame ? View.VISIBLE : View.GONE);
+        if (frame) {
+            frameFit.setText(IMAGE_FITS[e.imageFit] + "  ›");
+            frameWidth.setProgress(e.width); frameWidthValue.setText(e.width + " dp");
+            frameHeight.setProgress(e.height); frameHeightValue.setText(e.height + " dp");
+            int percent = Math.round(e.opacity * 100f / 255f);
+            frameOpacity.setProgress(percent); frameOpacityValue.setText(percent + "%");
+        }
         positionControls.setVisibility(background ? View.GONE : View.VISIBLE);
         backgroundControls.setVisibility(background ? View.VISIBLE : View.GONE);
         boolean imageBackground = background && draft.hasBackgroundImage();
-        elementColorRow.setVisibility(imageBackground ? View.GONE : View.VISIBLE);
+        elementColorRow.setVisibility(imageBackground || frame ? View.GONE : View.VISIBLE);
         backgroundImageControls.setVisibility(imageBackground ? View.VISIBLE : View.GONE);
         backgroundType.setText(imageBackground ? "Image  ›" : "Solid color  ›");
         if (imageBackground) {
@@ -1028,7 +1146,7 @@ final class CustomOverlayEditor {
         label.setVisibility(isLabel && !isIcon ? View.VISIBLE : View.GONE);
         font.setVisibility(isIcon ? View.GONE : View.VISIBLE);
         thermalNote.setVisibility(selected == CustomOverlayLayout.THERMAL_ICON ? View.VISIBLE : View.GONE);
-        textControls.setVisibility(background || selected == CustomOverlayLayout.GRAPH
+        textControls.setVisibility(background || frame || selected == CustomOverlayLayout.GRAPH
                 || CustomOverlayLayout.isDecoration(selected)
                 || CustomOverlayLayout.isImportedIcon(selected)
                 || selected == CustomOverlayLayout.THERMAL_ICON ? View.GONE : View.VISIBLE);
