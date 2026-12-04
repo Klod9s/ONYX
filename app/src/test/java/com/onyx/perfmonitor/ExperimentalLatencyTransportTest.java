@@ -198,6 +198,111 @@ public class ExperimentalLatencyTransportTest {
         assertEquals(B, t.read(true, "new-live", () -> A, () -> B));
     }
 
+    private static void earnExactSparse(ExperimentalLatencyTransport t, long[] now, String layer)
+            throws Exception {
+        for (int i = 0; i < 3; i++) {
+            assertEquals(IDLE, t.read(true, layer, () -> IDLE, () -> IDLE));
+            if (i < 2) now[0] += 2000;
+        }
+    }
+
+    @Test public void threeSparseAgreementsEarnOnlyExactLayerShortcut() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        earnExactSparse(t, now, "launcher");
+        now[0] += 2000;
+        assertEquals(IDLE, t.read(true, "launcher", () -> IDLE,
+                () -> { throw new AssertionError("legacy called during exact proof"); }));
+        java.util.concurrent.atomic.AtomicInteger comparisons = new java.util.concurrent.atomic.AtomicInteger();
+        t.read(true, "other", () -> IDLE, () -> { comparisons.incrementAndGet(); return IDLE; });
+        assertEquals(1, comparisons.get());
+        assertEquals(B, t.read(true, "launcher", () -> A, () -> B));
+    }
+
+    @Test public void exactSparseShortcutHasTimeAndCountAuditBounds() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        earnExactSparse(t, now, "launcher");
+        for (int i = 0; i < 4; i++)
+            assertEquals(IDLE, t.read(true, "launcher", () -> IDLE, () -> { throw new AssertionError(); }));
+        java.util.concurrent.atomic.AtomicInteger comparisons = new java.util.concurrent.atomic.AtomicInteger();
+        t.read(true, "launcher", () -> IDLE, () -> { comparisons.incrementAndGet(); return IDLE; });
+        now[0] += 5000;
+        t.read(true, "launcher", () -> IDLE, () -> { comparisons.incrementAndGet(); return IDLE; });
+        assertEquals(2, comparisons.get());
+    }
+
+    @Test public void exactSparseAuditMismatchRevokesAndRequiresFullVerification() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        earnExactSparse(t, now, "launcher");
+        now[0] += 5000;
+        assertEquals(B, t.read(true, "launcher", () -> IDLE, () -> B));
+        assertEquals(B, t.read(true, "launcher", () -> A, () -> B));
+        assertEquals(A, t.read(true, "launcher", () -> A, () -> { throw new AssertionError(); }));
+    }
+
+    @Test public void exactSparseProofCannotSurviveRecordingOrReconnect() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        t.setConnection(new Object());
+        earnExactSparse(t, now, "launcher");
+        assertEquals(B, t.read(true, false, "launcher", () -> IDLE, () -> B));
+        now[0] += 2000;
+        earnExactSparse(t, now, "launcher");
+        t.setConnection(new Object());
+        assertEquals(B, t.read(true, "launcher", () -> IDLE, () -> B));
+    }
+
+    @Test public void exactSparseHeaderChangeAndMalformedReplyDoNotReuseConfidence() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        earnExactSparse(t, now, "launcher");
+        String changed = IDLE.replace("8333333", "16666666");
+        java.util.concurrent.atomic.AtomicInteger comparisons = new java.util.concurrent.atomic.AtomicInteger();
+        t.read(true, "launcher", () -> changed, () -> { comparisons.incrementAndGet(); return changed; });
+        now[0] += 2000;
+        earnExactSparse(t, now, "launcher");
+        assertEquals(B, t.read(true, "launcher", () -> "8333333\ninvalid\n", () -> B));
+        assertEquals(1, comparisons.get());
+    }
+
+    @Test public void sessionAuditsWidenAfterThreeAndSixAgreementsButStillAudit() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        t.read(true, "active", () -> A, () -> B);
+        java.util.concurrent.atomic.AtomicInteger comparisons = new java.util.concurrent.atomic.AtomicInteger();
+        for (int i = 0; i < 6; i++) {
+            if (i != 0) now[0] += i < 3 ? 2000 : 5000;
+            t.read(true, "audit" + i, () -> IDLE, () -> { comparisons.incrementAndGet(); return IDLE; });
+            now[0] += 1000;
+            assertEquals(IDLE, t.read(true, "skip" + i, () -> IDLE,
+                    () -> { throw new AssertionError("unexpected audit"); }));
+        }
+        assertEquals(6, comparisons.get());
+        now[0] += 8000;
+        assertEquals(IDLE, t.read(true, "wide-skip", () -> IDLE, () -> { throw new AssertionError(); }));
+        now[0] += 1000;
+        assertEquals(B, t.read(true, "wide-audit", () -> IDLE, () -> B));
+        t.read(true, "after-revoke", () -> IDLE, () -> { comparisons.incrementAndGet(); return IDLE; });
+        assertEquals(7, comparisons.get());
+    }
+
+    @Test public void adaptiveSessionAuditsStillEnforceExpandedCountBudget() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        t.read(true, "active", () -> A, () -> B);
+        for (int i = 0; i < 6; i++) {
+            if (i != 0) now[0] += i < 3 ? 2000 : 5000;
+            t.read(true, "audit" + i, () -> IDLE, () -> IDLE);
+        }
+        for (int i = 0; i < 20; i++)
+            assertEquals(IDLE, t.read(true, "skip" + i, () -> IDLE,
+                    () -> { throw new AssertionError("premature audit"); }));
+        assertEquals(B, t.read(true, "budget-exhausted", () -> IDLE, () -> B));
+        assertEquals(B, t.read(true, "after-mismatch", () -> IDLE, () -> B));
+    }
+
     @Test public void switchingLayerOrTogglingResetsCooldown() throws Exception {
         ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
         for (int i = 0; i < 3; i++) t.read(true, "old", () -> null, () -> B);

@@ -17,6 +17,31 @@ final class ExperimentalLatencyTransport {
     private static final long SESSION_PROOF_MS = 60_000;
     private static final long SPARSE_AUDIT_MS = 2_000;
     private static final int SPARSE_AUDIT_BUDGET = 4;
+    private static final long EXACT_SPARSE_PROOF_MS = 15_000;
+    private static final int EXACT_SPARSE_REQUIRED = 3;
+    // Sparse-only evidence never establishes cross-layer or populated FPS trust.
+    private static final long EXACT_SPARSE_AUDIT_MS = 5_000;
+    private static final int EXACT_SPARSE_BUDGET = 4;
+    private int sparseAuditAgreements;
+    private final java.util.LinkedHashMap<String, ExactSparseProof> exactSparseProofs =
+            new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
+
+    private static final class ExactSparseProof {
+        final long header;
+        long at;
+        int agreements, skips;
+        ExactSparseProof(long header, long at) {
+            this.header = header;
+            this.at = at;
+        }
+        boolean matches(long now, long nextHeader) {
+            return header == nextHeader && now >= at && now - at < EXACT_SPARSE_PROOF_MS;
+        }
+        boolean canSkip(long now) {
+            return agreements >= EXACT_SPARSE_REQUIRED && now - at < EXACT_SPARSE_AUDIT_MS
+                    && skips < EXACT_SPARSE_BUDGET;
+        }
+    }
     private long sessionVerifiedAt = -1;
     private long sparseAuditAt = -1;
     private int sparseAuditSkips;
@@ -24,8 +49,9 @@ final class ExperimentalLatencyTransport {
 
     private void clearSparseConfidence() {
         sessionVerifiedAt = sparseAuditAt = sparseAuditHeader = -1;
-        sparseAuditSkips = 0;
+        sparseAuditSkips = sparseAuditAgreements = 0;
         sparseProofs.clear();
+        exactSparseProofs.clear();
     }
 
     private boolean sessionProven(long now) {
@@ -35,8 +61,11 @@ final class ExperimentalLatencyTransport {
 
     private boolean canSkipSparse(long now, long header) {
         return sessionProven(now) && sparseAuditAt >= 0 && now >= sparseAuditAt
-                && now - sparseAuditAt < SPARSE_AUDIT_MS
-                && sparseAuditSkips < SPARSE_AUDIT_BUDGET && sparseAuditHeader == header;
+                && now - sparseAuditAt < (sparseAuditAgreements >= 6 ? 10_000
+                        : sparseAuditAgreements >= 3 ? 5_000 : SPARSE_AUDIT_MS)
+                && sparseAuditSkips < (sparseAuditAgreements >= 6 ? 20
+                        : sparseAuditAgreements >= 3 ? 10 : SPARSE_AUDIT_BUDGET)
+                && sparseAuditHeader == header;
     }
     private static final java.util.regex.Pattern SPARSE_HEADER =
             java.util.regex.Pattern.compile("[0-9]+");
@@ -110,6 +139,9 @@ final class ExperimentalLatencyTransport {
             return readLegacy(legacy);
         }
         enabledLast = true;
+        // Clear the extended proof even if this recording read takes the
+        // legacy cooldown path before any direct query.
+        if (!allowSessionSparse) exactSparseProofs.clear();
         long now = clock.getAsLong();
         if (!layer.equals(currentLayer)) switchLayer(layer, now);
         if (now < retryAt) return readLegacy(legacy);
@@ -118,21 +150,37 @@ final class ExperimentalLatencyTransport {
         String raw;
         count(FpsProbeStats.Event.DIRECT);
         try { raw = direct.get(); }
-        catch (InterruptedException interrupted) { throw interrupted; }
+        catch (InterruptedException interrupted) {
+            exactSparseProofs.remove(layer);
+            throw interrupted;
+        }
         catch (Exception | LinkageError error) { raw = ERROR_PREFIX + error.getClass().getSimpleName(); }
-        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        if (Thread.currentThread().isInterrupted()) {
+            exactSparseProofs.remove(layer);
+            throw new InterruptedException();
+        }
         String directError = error(raw);
         boolean directFrames = directError == null && valid(raw, candidate);
         SparseProof sparse = sparseProofs.get(layer);
         long checkedAt = clock.getAsLong();
         boolean hadSessionProof = sessionProven(checkedAt);
-        long emptyHeader = !directFrames && directError == null && hadSessionProof
+        long emptyHeader = !directFrames && directError == null
+                && (hadSessionProof || allowSessionSparse)
                 ? zeroPresentationHeader(raw, candidate) : -1;
+        // Keep the pre-existing one-second parsed-shape reuse unchanged.
+        ExactSparseProof exact = exactSparseProofs.get(layer);
+        if (exact != null && (hadSessionProof || !exact.matches(checkedAt, emptyHeader))) {
+            exactSparseProofs.remove(layer);
+            if (!hadSessionProof && exact.agreements >= EXACT_SPARSE_REQUIRED)
+                count(FpsProbeStats.Event.EXACT_SPARSE_REVOKED);
+            exact = null;
+        }
         boolean invalidSparse = hadSessionProof && !directFrames && emptyHeader < 0
                 && (directError != null || !sparseShape(raw, candidate));
         if (invalidSparse) {
             clearSparseConfidence();
             sparse = null;
+            exact = null;
             count(FpsProbeStats.Event.SESSION_SPARSE_REVOKED);
         }
         if (allowSessionSparse && emptyHeader >= 0 && canSkipSparse(checkedAt, emptyHeader)) {
@@ -145,8 +193,18 @@ final class ExperimentalLatencyTransport {
             count(FpsProbeStats.Event.SESSION_SPARSE_SKIP);
             return raw;
         }
-        boolean auditDue = allowSessionSparse && emptyHeader >= 0;
-        if (!auditDue && !directFrames && directError == null && sparse != null
+        if (allowSessionSparse && !hadSessionProof && exact != null && exact.canSkip(checkedAt)) {
+            verified = false;
+            recentVerified.remove(layer);
+            sparseProofs.remove(layer);
+            exact.skips++;
+            count(FpsProbeStats.Event.EXACT_SPARSE_SKIP);
+            return raw;
+        }
+        boolean auditDue = allowSessionSparse && hadSessionProof && emptyHeader >= 0;
+        boolean exactAuditDue = allowSessionSparse && !hadSessionProof && emptyHeader >= 0
+                && exact != null && exact.agreements >= EXACT_SPARSE_REQUIRED;
+        if (!auditDue && !exactAuditDue && !directFrames && directError == null && sparse != null
                 && sparseShape(raw, candidate) && sparse.matches(now, candidate)) {
             count(FpsProbeStats.Event.SPARSE_REUSE);
             return raw;
@@ -167,22 +225,29 @@ final class ExperimentalLatencyTransport {
         // New, removed and idle layers often lack usable timestamps on BOTH paths.
         count(FpsProbeStats.Event.VERIFY);
         if (auditDue) count(FpsProbeStats.Event.SESSION_SPARSE_AUDIT);
+        if (exactAuditDue) count(FpsProbeStats.Event.EXACT_SPARSE_AUDIT);
         String baseline;
         try {
             baseline = readLegacy(legacy);
         } catch (Exception | LinkageError error) {
             if (auditDue) clearSparseConfidence();
+            exactSparseProofs.remove(layer);
             throw error;
         }
         if (Thread.currentThread().isInterrupted()) {
             if (auditDue) clearSparseConfidence();
+            exactSparseProofs.remove(layer);
             throw new InterruptedException();
         }
         boolean baselineFrames = valid(baseline, reference);
-        long baselineHeader = auditDue && !baselineFrames
+        long baselineHeader = allowSessionSparse && emptyHeader >= 0 && !baselineFrames
                 ? zeroPresentationHeader(baseline, reference) : -1;
         if (auditDue && baselineHeader == emptyHeader) {
-            sparseAuditAt = clock.getAsLong();
+            long auditedAt = clock.getAsLong();
+            sparseAuditAgreements = sparseAuditHeader == emptyHeader && sparseAuditAt >= 0
+                    && auditedAt >= sparseAuditAt && auditedAt - sparseAuditAt < SESSION_PROOF_MS
+                    ? Math.min(6, sparseAuditAgreements + 1) : 1;
+            sparseAuditAt = auditedAt;
             sparseAuditHeader = emptyHeader;
             sparseAuditSkips = 0;
             count(FpsProbeStats.Event.SESSION_SPARSE_PROVEN);
@@ -191,6 +256,31 @@ final class ExperimentalLatencyTransport {
             retryAt = 0;
             count(FpsProbeStats.Event.VERIFY_SPARSE_BOTH);
             return baseline;
+        }
+        if (allowSessionSparse && !hadSessionProof && emptyHeader >= 0
+                && baselineHeader == emptyHeader) {
+            long auditedAt = clock.getAsLong();
+            if (exact == null || !exact.matches(auditedAt, emptyHeader)) {
+                exact = new ExactSparseProof(emptyHeader, auditedAt);
+                exactSparseProofs.put(layer, exact);
+                if (exactSparseProofs.size() > MAX_VERIFIED_LAYERS)
+                    exactSparseProofs.remove(exactSparseProofs.keySet().iterator().next());
+            }
+            exact.at = auditedAt;
+            exact.skips = 0;
+            exact.agreements = Math.min(EXACT_SPARSE_REQUIRED, exact.agreements + 1);
+            if (exact.agreements >= EXACT_SPARSE_REQUIRED) {
+                count(FpsProbeStats.Event.EXACT_SPARSE_PROVEN);
+                failures = 0;
+                retryAt = 0;
+                count(FpsProbeStats.Event.VERIFY_SPARSE_BOTH);
+                return baseline;
+            }
+            // Before the third independent agreement retain the old short
+            // reuse policy, including its strict parsed-shape comparison.
+        } else if (exactSparseProofs.remove(layer) != null && exact != null
+                && exact.agreements >= EXACT_SPARSE_REQUIRED) {
+            count(FpsProbeStats.Event.EXACT_SPARSE_REVOKED);
         }
         if (!invalidSparse && (auditDue || directError != null)) {
             clearSparseConfidence();
@@ -224,7 +314,12 @@ final class ExperimentalLatencyTransport {
                 && Math.abs(candidate.refreshPeriodMs - reference.refreshPeriodMs) < 0.001) {
             verified = true;
             lastVerifiedReadAt = now;
-            sessionVerifiedAt = clock.getAsLong();
+            long verifiedAt = clock.getAsLong();
+            if (!sessionProven(verifiedAt)) {
+                sparseAuditAt = sparseAuditHeader = -1;
+                sparseAuditSkips = sparseAuditAgreements = 0;
+            }
+            sessionVerifiedAt = verifiedAt;
             failures = 0;
             retryAt = 0;
             count(FpsProbeStats.Event.VERIFIED);
