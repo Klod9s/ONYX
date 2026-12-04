@@ -217,6 +217,7 @@ public class FpsDetector {
         blastLookupFailMs = otherLookupFailMs = now - LOOKUP_RETRY_MS;
     }
     private static final long WARM_LAYER_MS = 15_000;
+    private static final long WARM_SPARSE_HINT_MS = 3_000;
     private static final long PENDING_REVISIT_MS = 750;
     private static final long WARM_NON_BLAST_RECHECK_MS = 1_000;
     private long counterPendingUntil, statsPendingUntil;
@@ -237,6 +238,7 @@ public class FpsDetector {
         boolean blast;
         long seenAt;
         long latest;
+        long sparseHintUntil;
         long counterRetryAt, statsRetryAt;
         long counterPreferredAt = -1;
         int counterMisses, statsMisses;
@@ -516,30 +518,44 @@ public class FpsDetector {
         }
         if (switched && recent != null && !recent.layer.isEmpty()
                 && now >= recent.seenAt && now - recent.seenAt < WARM_LAYER_MS) {
-            Result warm = tryWarmLayer(shell, pass, recent, now);
-            if (warm != NONE && warm.valid() && warm.fps > 0) {
-                count(shell, FpsProbeStats.Event.WARM_HIT);
-                // A known working non-BLAST source should get a short chance
-                // to keep producing before the next higher-priority search.
-                if (!recent.blast) retryAt[M_BLAST] = now + WARM_NON_BLAST_RECHECK_MS;
-                quietUntil = 0;
-                return warm;
+            boolean sparseHint = !frameCaptureActive && now < recent.sparseHintUntil;
+            if (sparseHint) {
+                // A recently empty layer is a hint, not a measurement. Avoid
+                // its speculative warm read; normal ranked discovery can find
+                // a replacement, or read this layer once if it is still best.
+                pass.rememberSparseHint(recent);
+                count(shell, FpsProbeStats.Event.WARM_SPARSE_DEFER);
+            } else {
+                Result warm = tryWarmLayer(shell, pass, recent, now);
+                if (warm != NONE && warm.valid() && warm.fps > 0) {
+                    count(shell, FpsProbeStats.Event.WARM_HIT);
+                    if (!recent.blast) retryAt[M_BLAST] = now + WARM_NON_BLAST_RECHECK_MS;
+                    quietUntil = 0;
+                    return warm;
+                }
+                count(shell, FpsProbeStats.Event.WARM_REJECT);
+                if (pass.strictWarmSparse && !frameCaptureActive) {
+                    recent.sparseHintUntil = now + WARM_SPARSE_HINT_MS;
+                    pass.rememberSparseHint(recent);
+                    count(shell, FpsProbeStats.Event.WARM_SPARSE_RETAIN);
+                } else {
+                    recent.layer = "";
+                    recent.sparseHintUntil = 0;
+                }
+                blastLayerName = otherLayerName = "";
+                blastLayerCheckMs = otherLayerCheckMs = 0;
+                blastLookupFailMs = otherLookupFailMs = 0;
+                retryAt[M_BLAST] = retryAt[M_LATENCY] = 0;
+                misses[M_BLAST] = misses[M_LATENCY] = 0;
             }
-            count(shell, FpsProbeStats.Event.WARM_REJECT);
-            // Missing, idle, stale or unchanged cached layer: rediscover now.
-            recent.layer = "";
-            blastLayerName = otherLayerName = "";
-            blastLayerCheckMs = otherLayerCheckMs = 0;
-            blastLookupFailMs = otherLookupFailMs = 0;
-            retryAt[M_BLAST] = retryAt[M_LATENCY] = 0;
-            misses[M_BLAST] = misses[M_LATENCY] = 0;
         } else if (switched) {
             count(shell, FpsProbeStats.Event.WARM_MISS);
         }
         // A previously successful counter source gets one fresh baseline on
         // a warm return. Never carry its old counter or rate across packages.
         // Recording keeps latency-first discovery for actual frametimes.
-        if (switched && recent != null && !frameCaptureActive && recent.layer.isEmpty()
+        if (switched && recent != null && !frameCaptureActive
+                && (recent.layer.isEmpty() || pass.sparseHint != null)
                 && recent.counterPreferredAt >= 0 && now >= recent.counterPreferredAt
                 && now - recent.counterPreferredAt < WARM_LAYER_MS
                 && now >= retryAt[M_COUNTER]) {
@@ -551,6 +567,7 @@ public class FpsDetector {
                 return preferred;
             }
             recent.counterPreferredAt = -1;
+            counterAlreadyRead = true;
         }
         if (discovery) count(shell, FpsProbeStats.Event.DISCOVERY);
 
@@ -628,6 +645,8 @@ public class FpsDetector {
             if (latencyBuffer.size < 2 || latencyBuffer.refreshPeriodMs <= 0) {
                 count(shell, FpsProbeStats.Event.WARM_SPARSE);
                 pass.rejectedLayer = recent.layer;
+                pass.strictWarmSparse = !frameCaptureActive && latencyBuffer.size == 0
+                        && ExperimentalLatencyTransport.zeroPresentationHeader(raw, latencyBuffer) >= 0;
                 return NONE;
             }
             long latest = latencyBuffer.values[latencyBuffer.size - 1];
@@ -870,6 +889,11 @@ public class FpsDetector {
             source = "SF latency";
         }
 
+        if (pass.sparseHint != null && pass.sparseHintBlast == blastOnly
+                && refreshedLayer && !selectedLayer.equals(pass.sparseHintLayer)) {
+            // Only an actual fresh, usable list can disprove the cached name.
+            if (pass.hasUsableList()) pass.invalidateSparseHint();
+        }
         if (selectedLayer.isEmpty()) {
             return NONE;
         }
@@ -886,8 +910,10 @@ public class FpsDetector {
 
         if (out == null || out.isEmpty()
                 || out.contains("permission")
-                || out.contains("does not exist")) {
+                || out.contains("does not exist")
+                || out.contains(ExperimentalLatencyTransport.ERROR_PREFIX)) {
 
+            if (selectedLayer.equals(pass.sparseHintLayer)) pass.invalidateSparseHint();
             if (blastOnly) {
                 blastLayerName = "";
             } else {
@@ -902,13 +928,24 @@ public class FpsDetector {
         long[] presents = latencyBuffer.values;
         int presentCount = latencyBuffer.size;
         if (presentCount < 2) {
-            if (pass.idleCounterRecheck && presentCount == 0
-                    && ExperimentalLatencyTransport.zeroPresentationHeader(out, latencyBuffer) >= 0)
-                pass.sparseLatencySeen = true;
+            boolean hinted = selectedLayer.equals(pass.sparseHintLayer);
+            boolean strictSparse = (pass.idleCounterRecheck || hinted) && presentCount == 0
+                    && ExperimentalLatencyTransport.zeroPresentationHeader(out, latencyBuffer) >= 0;
+            if (pass.idleCounterRecheck && strictSparse) pass.sparseLatencySeen = true;
+            if (hinted && !strictSparse) pass.invalidateSparseHint();
             if (shell.preferSharedLayerDiscovery()) pass.rejectedLayer = selectedLayer;
             return refreshedLayer ? NONE : dropLayer(blastOnly);
         }
         long latest = presents[presentCount - 1];
+        if (selectedLayer.equals(pass.sparseHintLayer)) {
+            long age = nanoTime.getAsLong() - latest;
+            if (refreshPeriodMs <= 0 || age < 0 || age > 1_000_000_000L
+                    || latest <= pass.sparseHintLatest) {
+                pass.invalidateSparseHint();
+                pass.rejectedLayer = selectedLayer;
+                return dropLayer(blastOnly);
+            }
+        }
 
         // Ignore stale timestamps.
         if (nanoTime.getAsLong() - latest > 1_000_000_000L) {
@@ -957,6 +994,7 @@ public class FpsDetector {
             recent.blast = blastOnly;
             recent.seenAt = now;
             recent.latest = latest;
+            recent.sparseHintUntil = 0;
         }
 
         // Faster-reacting FPS: only the newest 500 ms, if there are enough frames.
@@ -1180,8 +1218,36 @@ public class FpsDetector {
         final Shell shell;
         String warmLayer, warmDump, rejectedLayer;
         private boolean loaded;
-        boolean idleCounterRecheck, sparseLatencySeen;
+        boolean idleCounterRecheck, sparseLatencySeen, strictWarmSparse;
+        RecentPackage sparseHint;
+        String sparseHintLayer;
+        boolean sparseHintBlast;
+        long sparseHintLatest;
         private String layers;
+
+        void rememberSparseHint(RecentPackage recent) {
+            sparseHint = recent;
+            sparseHintLayer = recent.layer;
+            sparseHintBlast = recent.blast;
+            sparseHintLatest = recent.latest;
+        }
+
+        void invalidateSparseHint() {
+            if (sparseHint != null && sparseHintLayer.equals(sparseHint.layer)) {
+                sparseHint.layer = "";
+                sparseHint.sparseHintUntil = 0;
+                count(shell, FpsProbeStats.Event.WARM_SPARSE_INVALIDATE);
+            }
+            sparseHint = null;
+            // Retain the pass-local identity and timestamp watermark so a
+            // second method cannot publish an already rejected old sample.
+        }
+
+        boolean hasUsableList() {
+            return loaded && layers != null && !layers.trim().isEmpty()
+                    && !layers.contains(ExperimentalLatencyTransport.ERROR_PREFIX)
+                    && !layers.toLowerCase(java.util.Locale.ROOT).contains("permission denial");
+        }
         DiscoveryPass(Shell shell) { this.shell = shell; }
         String layers() throws Exception {
             if (!loaded) {
