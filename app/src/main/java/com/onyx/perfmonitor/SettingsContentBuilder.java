@@ -337,6 +337,23 @@ final class SettingsContentBuilder {
                 + "Debounces task changes for 120 ms (350 ms max wait) and wakes a background foreground lookup. "
                 + "Periodic checks remain enabled.", 11, false, 0xff919eaf), 0, 0);
 
+        android.widget.CheckBox performanceTiming = new android.widget.CheckBox(activity);
+        performanceTiming.setText("Performance timing logs (diagnostics)");
+        performanceTiming.setTextColor(Color.WHITE);
+        performanceTiming.setTextSize(12);
+        performanceTiming.setGravity(Gravity.CENTER_VERTICAL);
+        performanceTiming.setPadding(0, activity.dp(3), 0, activity.dp(3));
+        performanceTiming.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+        activity.appAccentCheckBoxes.add(performanceTiming);
+        performanceTiming.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                .getBoolean(PerformanceTimings.PREF, false));
+        performanceTiming.setOnCheckedChangeListener((button, enabled) ->
+                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean(PerformanceTimings.PREF, enabled).apply());
+        activity.add(checkCard, performanceTiming, 0, 0);
+        activity.add(checkCard, activity.text("Log aggregate FPS and foreground round-trip times, plus Root helper waiting "
+                + "and execution times. Disable for ordinary monitoring.", 11, false, 0xff919eaf), 0, 0);
+
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
         appAppearanceCard.setPadding(

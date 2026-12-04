@@ -36,6 +36,24 @@ final class MonitoringEngine {
     private volatile String cachedForegroundPackage = "";
     private volatile long lastForegroundCheckMs = 0;
     private volatile long lastRegularForegroundCheckMs = 0;
+    private volatile boolean timingEnabled;
+    private final PerformanceTimings timings = new PerformanceTimings();
+
+    private long perfStart() {
+        return timingEnabled ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
+    }
+
+    private void perfEnd(String tag, String stage, long start) {
+        if (start != 0 && timingEnabled)
+            timings.record(tag, stage, android.os.SystemClock.elapsedRealtimeNanos() - start);
+    }
+
+    private String timedRead(String tag, String stage, ExperimentalForegroundTransport.Read read)
+            throws Exception {
+        long start = perfStart();
+        try { return read.get(); }
+        finally { perfEnd(tag, stage, start); }
+    }
     private final java.util.concurrent.locks.ReentrantLock foregroundLookupLock =
             new java.util.concurrent.locks.ReentrantLock();
     private long lastForegroundAttemptMs;
@@ -368,7 +386,9 @@ final class MonitoringEngine {
                         FpsDetector.Result r;
                         synchronized (fpsDetector) {
                             if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
-                            r = fpsDetector.detect(loopShell, pkg);
+                            long fpsStart = perfStart();
+                            try { r = fpsDetector.detect(loopShell, pkg); }
+                            finally { perfEnd("OnyxFpsPerf", loopMode + "/detect", fpsStart); }
                         }
                         long now = android.os.SystemClock.elapsedRealtime();
                         synchronized (MonitoringEngine.this) {
@@ -481,6 +501,12 @@ final class MonitoringEngine {
     }
 
     Sample sample(boolean recording, MetricMask mask, boolean overlayActive, int ownerGeneration) {
+        boolean diagnostic = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .getBoolean(PerformanceTimings.PREF, false);
+        if (timingEnabled != diagnostic) {
+            timings.clear();
+            timingEnabled = diagnostic;
+        }
         if (mask == null) mask = MetricMask.ALL;
         String mode = detectMonitoringMode();
         // CPU counters and FPS frame baselines are source-dependent. Do not
@@ -1033,6 +1059,8 @@ final class MonitoringEngine {
                                 + RootMetricsHelper.class.getName()}, 4_000);
                 final RootShell candidate = h;
                 h.taskChanged = () -> requestEagerRefresh("ROOT", candidate, null);
+                h.timingEnabled = () -> timingEnabled;
+                h.timings = timings;
                 synchronized (rootHelperLifecycle) {
                     if (epoch != rootHelperEpoch || !rootStartAllowed(owner)) return;
                     rootHelperShell = h;
@@ -1752,6 +1780,7 @@ final class MonitoringEngine {
         long now = android.os.SystemClock.elapsedRealtime();
         if (!eager && !foregroundDue(now, interval)) return true;
         if (!foregroundLookupLock.tryLock()) return false;
+        long perf = perfStart();
         try {
             now = android.os.SystemClock.elapsedRealtime();
             if (!mode.equals(lastSamplingMode)
@@ -1776,29 +1805,36 @@ final class MonitoringEngine {
             if ("ROOT".equals(mode)) {
                 RootShell helper = rootHelperReady ? rootHelperShell : null;
                 ExperimentalForegroundTransport.Read direct =
-                        () -> helper.exec(pushEnabled ? "Q" : eventsEnabled ? "E" : "T");
+                        () -> timedRead("OnyxFgPerf", "ROOT/structured-roundtrip",
+                                () -> helper.exec(pushEnabled ? "Q" : eventsEnabled ? "E" : "T"));
                 pkg = eager ? rootStructuredForeground.readEager(pushEnabled, helper, now, direct)
                         : rootStructuredForeground.read(structuredEnabled, helper, now, direct,
-                        () -> helper.exec(pushEnabled ? "W" : eventsEnabled ? "V" : "T"),
+                        () -> timedRead("OnyxFgPerf", "ROOT/forced-task-roundtrip",
+                                () -> helper.exec(pushEnabled ? "W" : eventsEnabled ? "V" : "T")),
                         () -> rootForegroundTransport.read(directEnabled, helper,
                                 android.os.SystemClock.elapsedRealtime(),
-                                () -> helper.exec("F"),
-                                () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime())));
+                                () -> timedRead("OnyxFgPerf", "ROOT/binder-dump", () -> helper.exec("F")),
+                                () -> timedRead("OnyxFgPerf", "ROOT/dumpsys",
+                                        () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime()))));
             } else {
                 ExperimentalForegroundTransport.Read direct =
-                        () -> pushEnabled ? service.getForegroundPackageEager(false, eagerCallbackFor(service))
+                        () -> timedRead("OnyxFgPerf", "SHIZUKU/structured-roundtrip",
+                                () -> pushEnabled ? service.getForegroundPackageEager(false, eagerCallbackFor(service))
                                 : eventsEnabled ? service.getForegroundPackageEventDriven(false)
-                                : service.getForegroundPackageStructured();
+                                : service.getForegroundPackageStructured());
                 pkg = service == null ? "" : eager
                         ? shizukuStructuredForeground.readEager(pushEnabled, service, now, direct)
                         : shizukuStructuredForeground.read(structuredEnabled, service, now, direct,
-                        () -> eventsEnabled ? service.getForegroundPackageEventChecked(false,
+                        () -> timedRead("OnyxFgPerf", "SHIZUKU/forced-task-roundtrip",
+                                () -> eventsEnabled ? service.getForegroundPackageEventChecked(false,
                                 pushEnabled ? eagerCallbackFor(service) : null, true)
-                                : service.getForegroundPackageStructured(),
+                                : service.getForegroundPackageStructured()),
                         () -> shizukuForegroundTransport.read(directEnabled, service,
                                 android.os.SystemClock.elapsedRealtime(),
-                                () -> service.getForegroundPackageDirect(false),
-                                () -> lookupForegroundShizuku(service)));
+                                () -> timedRead("OnyxFgPerf", "SHIZUKU/binder-dump",
+                                        () -> service.getForegroundPackageDirect(false)),
+                                () -> timedRead("OnyxFgPerf", "SHIZUKU/dumpsys",
+                                        () -> lookupForegroundShizuku(service))));
             }
             boolean changed;
             synchronized (this) {
@@ -1821,6 +1857,7 @@ final class MonitoringEngine {
             return true;
         } finally {
             foregroundLookupLock.unlock();
+            if (perf != 0) perfEnd("OnyxFgPerf", mode + (eager ? "/eager" : "/regular"), perf);
         }
     }
 
@@ -2295,12 +2332,15 @@ final class MonitoringEngine {
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
                 RootShell helper = rootHelperShell;
                 return transport.read(experimentalBinderFpsEnabled() && rootHelperReady && helper != null,
-                        layerName, () -> SurfaceFlingerBinderDump.safeLayer(layerName)
+                        layerName, () -> timedRead("OnyxFpsPerf", "ROOT/binder-latency",
+                                () -> SurfaceFlingerBinderDump.safeLayer(layerName)
                                 ? helper.exec("L\t" + layerName)
-                                : ExperimentalLatencyTransport.ERROR_PREFIX + "unsupported layer name",
+                                : ExperimentalLatencyTransport.ERROR_PREFIX + "unsupported layer name"),
                         () -> {
-                            String out = sh.exec("dumpsys SurfaceFlinger --latency " + shellQuote(layerName));
-                            return out == null ? "" : out;
+                            return timedRead("OnyxFpsPerf", "ROOT/dumpsys-latency", () -> {
+                                String out = sh.exec("dumpsys SurfaceFlinger --latency " + shellQuote(layerName));
+                                return out == null ? "" : out;
+                            });
                         });
             }
             @Override public String surfaceFlingerLayerLatencySnapshot(
@@ -2338,8 +2378,10 @@ final class MonitoringEngine {
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
                 return transport.read(experimentalBinderFpsEnabled(), layerName,
-                        () -> service.getSurfaceFlingerLatencyDirect(layerName),
-                        () -> service.getSurfaceFlingerLatency(layerName));
+                        () -> timedRead("OnyxFpsPerf", "SHIZUKU/binder-latency",
+                                () -> service.getSurfaceFlingerLatencyDirect(layerName)),
+                        () -> timedRead("OnyxFpsPerf", "SHIZUKU/dumpsys-latency",
+                                () -> service.getSurfaceFlingerLatency(layerName)));
             }
             @Override public String surfaceFlingerLayerLatencySnapshot(
                     String packageName, boolean blastOnly) throws Exception {
@@ -2407,6 +2449,8 @@ final class MonitoringEngine {
         private long commandId;
         private volatile Runnable taskChanged;
         private volatile boolean retired;
+        private java.util.function.BooleanSupplier timingEnabled;
+        private PerformanceTimings timings;
 
         private final String[] launchCommand;   // null = plain interactive "su"
         private final long timeoutMs;
@@ -2424,8 +2468,11 @@ final class MonitoringEngine {
         String exec(String command) {
             if (command == null || command.isEmpty()) return null;
 
+            boolean measure = timingEnabled != null && timingEnabled.getAsBoolean();
+            long waiting = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
             synchronized (lock) {
                 if (retired) return null;
+                long started = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
                 try {
                     ensureLocked();
 
@@ -2453,6 +2500,15 @@ final class MonitoringEngine {
                 } catch (Exception ignored) {
                     destroyLocked();
                     return null;
+                } finally {
+                    if (measure && timingEnabled.getAsBoolean()) {
+                        long finished = android.os.SystemClock.elapsedRealtimeNanos();
+                        String kind = command.startsWith("L\t") ? "fps"
+                                : command.startsWith("M\t") || command.startsWith("P\t") ? "metrics"
+                                : command.equals("PING") ? "startup" : "foreground";
+                        timings.record("OnyxHelperPerf", kind + "/wait", started - waiting);
+                        timings.record("OnyxHelperPerf", kind + "/exec", finished - started);
+                    }
                 }
             }
         }
