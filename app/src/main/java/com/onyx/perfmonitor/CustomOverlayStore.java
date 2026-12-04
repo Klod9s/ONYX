@@ -89,7 +89,13 @@ final class CustomOverlayStore {
                 o.put("recordingColor", e.recordingColor);
                 o.put("idleColor", e.idleColor);
                 o.put("hideWhenIdle", e.hideWhenIdle);
+                if (e.recordingHue != 0) o.put("recordingHue", e.recordingHue);
+                if (e.idleHue != 0) o.put("idleHue", e.idleHue);
+                if (e.colorizeRecording) o.put("colorizeRecording", true);
+                if (e.colorizeIdle) o.put("colorizeIdle", true);
             }
+            if (e.imageHue != 0 && (e == l.elements[CustomOverlayLayout.CUSTOM_FRAME]
+                    || e == l.elements[CustomOverlayLayout.BACKGROUND])) o.put("imageHue", e.imageHue);
             if (!e.imageData.isEmpty()) {
                 o.put("imageData", e.imageData);
                 if (e == l.elements[CustomOverlayLayout.BACKGROUND]) {
@@ -153,6 +159,10 @@ final class CustomOverlayStore {
                 e.recordingColor = o.optInt("recordingColor", CustomOverlayLayout.DEFAULT_RECORDING_COLOR);
                 e.idleColor = o.optInt("idleColor", CustomOverlayLayout.DEFAULT_IDLE_COLOR);
                 e.hideWhenIdle = o.optBoolean("hideWhenIdle", false);
+                e.recordingHue = o.optInt("recordingHue", 0);
+                e.idleHue = o.optInt("idleHue", 0);
+                e.colorizeRecording = o.optBoolean("colorizeRecording", false);
+                e.colorizeIdle = o.optBoolean("colorizeIdle", false);
             } else if (i == CustomOverlayLayout.CUSTOM_FRAME) {
                 String image = o.optString("imageData", "");
                 e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
@@ -167,6 +177,8 @@ final class CustomOverlayStore {
                 e.imageX = o.optInt("imageX", 500);
                 e.imageY = o.optInt("imageY", 500);
             }
+            if (i == CustomOverlayLayout.CUSTOM_FRAME || i == CustomOverlayLayout.BACKGROUND)
+                e.imageHue = o.optInt("imageHue", 0);
             l.constrain(e);
         }
         l.resize(l.width, l.height);
