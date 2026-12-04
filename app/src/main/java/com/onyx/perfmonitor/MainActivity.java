@@ -335,6 +335,7 @@ public class MainActivity extends Activity {
                     .apply();
         }
 
+        samplingController.registerScreenReceiver();
         IntentFilter filter =
                 new IntentFilter(FloatingFpsService.ACTION_TOGGLE);
         filter.addAction(FloatingFpsService.ACTION_RECORDING_STATE_CHANGED);
@@ -759,6 +760,7 @@ public class MainActivity extends Activity {
         refreshOverlayLockBox();
 
         isAppForeground = true;
+        samplingController.refreshScreenState();
         if (brand != null) {
             brand.startShine();
         }
@@ -1628,6 +1630,7 @@ public class MainActivity extends Activity {
         }
 
         running = false;
+        samplingController.unregisterScreenReceiver();
         samplingController.stop();
         if (!overlayHandedOff) handoffOverlaySampling(true);
         worker.shutdownNow();

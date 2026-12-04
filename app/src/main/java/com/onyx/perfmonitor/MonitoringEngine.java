@@ -297,6 +297,58 @@ final class MonitoringEngine {
     private volatile long lastEnsureMs = 0;
     private Thread fpsThread;
     private final FpsDemandState fpsDemand = new FpsDemandState();
+    private final ScreenSamplingState screenSampling = new ScreenSamplingState();
+    // Only the serialized sampling worker advances this baseline marker.
+    private ScreenSamplingState.Snapshot screenBaseline = screenSampling.snapshot();
+    // Accessed only while holding foregroundLookupLock.
+    private ScreenSamplingState.Snapshot foregroundScreen = screenSampling.snapshot();
+
+    ScreenSamplingState.Snapshot screenSampleToken() { return screenSampling.snapshot(); }
+    boolean acceptsScreenSample(ScreenSamplingState.Snapshot token) {
+        return screenSampling.accepts(token);
+    }
+
+    synchronized void setScreenSuspended(boolean suspended) {
+        if (!screenSampling.update(suspended)) return;
+        ++eagerModeGeneration;
+        eagerForeground.reset();
+        eagerNeedsForeground = false;
+        eagerLastSampleMs = 0;
+        setFpsDemandLocked(false, android.os.SystemClock.elapsedRealtime());
+        if (suspended) {
+            latestFps = null;
+            latestFpsAtMs = 0;
+        }
+        if (context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .getBoolean(PerformanceTimings.PREF, false))
+            android.util.Log.d("OnyxScreenSampling", lastSamplingMode
+                    + (suspended ? " engine suspended" : " engine resumed"));
+    }
+
+    boolean isScreenSuspended() { return screenSampling.snapshot().suspended; }
+
+    private void resetAfterScreenIdle(ScreenSamplingState.Snapshot screen) {
+        if (screenBaseline == screen) return;
+        // Called on the sampling executor, never from the screen receiver.
+        resetCpuBaseline();
+        fpsDetector.resetAfterIdle();
+        synchronized (this) {
+            setFpsPackage("");
+            cachedForegroundPackage = "";
+            lastForegroundCheckMs = 0;
+            lastRegularForegroundCheckMs = 0;
+            latestFps = null;
+            latestFpsAtMs = 0;
+            synchronized (pendingFrames) { pendingFrames.clear(); }
+        }
+        lastProfileLookupAttemptMs = 0;
+        lastHiddenRecoveryMs = -1;
+        lastCoolingReading = null;
+        lastCoolingReadMs = 0;
+        lastBatteryManagerReadMs = 0;
+        currentCacheValid = false;
+        screenBaseline = screen;
+    }
     // Written/read under the engine monitor. The base excludes overlay metrics,
     // so an auto-hidden overlay cannot suspend a Monitor or recording consumer.
     private MetricMask fpsBaseMask = MetricMask.NONE;
@@ -320,7 +372,9 @@ final class MonitoringEngine {
     }
 
     private synchronized void updateFpsDemandForSample(MetricMask base, MetricMask effective,
-            boolean profiles, String resolvedPackage, String observedPackage, String mode, int owner) {
+            boolean profiles, String resolvedPackage, String observedPackage, String mode, int owner,
+            ScreenSamplingState.Snapshot screen) {
+        if (!screenSampling.accepts(screen)) return;
         if (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner)) return;
         long now = android.os.SystemClock.elapsedRealtime();
         fpsBaseMask = base;
@@ -343,7 +397,7 @@ final class MonitoringEngine {
 
     private synchronized void updateFpsDemandForForeground(String mode, int owner) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (!fpsDemandProfiles || owner == 0 || owner != fpsDemandOwner
+        if (isScreenSuspended() || !fpsDemandProfiles || owner == 0 || owner != fpsDemandOwner
                 || !mode.equals(fpsDemandMode) || !mode.equals(lastSamplingMode)
                 || !OverlayMetricsStore.isCurrentGeneration(owner)
                 || now - lastFpsDemandSampleMs > FpsDemandState.SAMPLE_LEASE_MS) return;
@@ -427,7 +481,7 @@ final class MonitoringEngine {
 
 
     private synchronized void ensureFpsLoop() {
-        if (!fpsDemand.snapshot().needed || (fpsDemandOwner != 0
+        if (isScreenSuspended() || !fpsDemand.snapshot().needed || (fpsDemandOwner != 0
                 && !OverlayMetricsStore.isCurrentGeneration(fpsDemandOwner))) return;
         lastEnsureMs = android.os.SystemClock.elapsedRealtime();
         if (fpsRunning && fpsThread != null && fpsThread.isAlive()) return;
@@ -644,6 +698,10 @@ final class MonitoringEngine {
     }
 
     Sample sample(boolean recording, MetricMask mask, boolean overlayActive, int ownerGeneration) {
+        ScreenSamplingState.Snapshot screen = screenSampling.snapshot();
+        if (screen.suspended) return null;
+        resetAfterScreenIdle(screen);
+        if (!screenSampling.accepts(screen)) return null;
         boolean diagnostic = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
                 .getBoolean(PerformanceTimings.PREF, false);
         if (timingEnabled != diagnostic) {
@@ -684,6 +742,7 @@ final class MonitoringEngine {
             }
         }
 
+        if (!screenSampling.accepts(screen)) return null;
         MetricMask baseMask = mask;
         profileLookupRequired = overlayActive && OverlayProfileStore.hasProfiles(context);
         eagerOwnerGeneration = ownerGeneration;
@@ -709,7 +768,7 @@ final class MonitoringEngine {
         }
         activeMask = mask;
         updateFpsDemandForSample(baseMask, mask, profileLookupRequired,
-                resolvedPackage, observedPackage, mode, ownerGeneration);
+                resolvedPackage, observedPackage, mode, ownerGeneration, screen);
         eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
         if (frameCaptureStopRequested) {
             fpsDetector.endFrameCapture();
@@ -725,6 +784,7 @@ final class MonitoringEngine {
             frameCaptureActive = false;
         }
 
+        if (!screenSampling.accepts(screen)) return null;
         Sample sample;
 
         if ("ROOT".equals(mode)) {
@@ -753,7 +813,7 @@ final class MonitoringEngine {
             applyMask(sample, mask);
         }
 
-        return sample;
+        return screenSampling.accepts(screen) ? sample : null;
     }
 
     /**
@@ -1184,7 +1244,7 @@ final class MonitoringEngine {
     }
 
     private boolean rootStartAllowed(int owner) {
-        return "ROOT".equals(lastSamplingMode) && "ROOT".equals(cachedMonitoringMode)
+        return !isScreenSuspended() && "ROOT".equals(lastSamplingMode) && "ROOT".equals(cachedMonitoringMode)
                 && (owner == 0 || OverlayMetricsStore.isCurrentGeneration(owner));
     }
 
@@ -1897,7 +1957,7 @@ final class MonitoringEngine {
     }
 
     private boolean eagerCurrent(String mode, long epoch, int owner) {
-        return mode.equals(lastSamplingMode) && epoch == eagerModeGeneration
+        return !isScreenSuspended() && mode.equals(lastSamplingMode) && epoch == eagerModeGeneration
                 && owner == eagerOwnerGeneration && OverlayMetricsStore.isCurrentGeneration(owner)
                 && eagerNeedsForeground && eagerEnabled()
                 && android.os.SystemClock.elapsedRealtime() - eagerLastSampleMs <= 3000;
@@ -1961,6 +2021,7 @@ final class MonitoringEngine {
                                        long interval, long generation, boolean eager, long epoch, int owner,
                                        boolean hiddenRecovery) {
         long now = android.os.SystemClock.elapsedRealtime();
+        if (isScreenSuspended()) return true;
         if (!eager && !hiddenRecovery && !foregroundDue(now, interval)) return true;
         if (!foregroundLookupLock.tryLock()) return false;
         long perf = perfStart();
@@ -1968,7 +2029,7 @@ final class MonitoringEngine {
             now = android.os.SystemClock.elapsedRealtime();
             final int queryOwner = eagerOwnerGeneration;
             final long queryEpoch = eagerModeGeneration;
-            if (!mode.equals(lastSamplingMode)
+            if (isScreenSuspended() || !mode.equals(lastSamplingMode)
                     || (queryOwner != 0 && !OverlayMetricsStore.isCurrentGeneration(queryOwner))
                     || (eager ? !eagerCurrent(mode, epoch, owner)
                     : !hiddenRecovery && !foregroundDue(now, interval)))
@@ -1977,6 +2038,16 @@ final class MonitoringEngine {
                     OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden,
                     lastHiddenRecoveryMs, now)) return true;
             if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return true;
+            ScreenSamplingState.Snapshot screen = screenSampling.snapshot();
+            if (screen.suspended) return true;
+            if (screen != foregroundScreen) {
+                // A cached task may predate the sleep interval. Force the first
+                // post-wake verification instead of trusting a stale task cache.
+                foregroundScreen = screen;
+                rootStructuredForeground.invalidate();
+                shizukuStructuredForeground.invalidate();
+                lastForegroundAttemptMs = 0;
+            }
             if (mode.equals(lastForegroundAttemptMode) && lastForegroundAttemptMs > 0
                     && now - lastForegroundAttemptMs < (eager ? 75 : 400)) return !eager;
             lastForegroundAttemptMode = mode;
@@ -2042,7 +2113,8 @@ final class MonitoringEngine {
             }
             boolean changed;
             synchronized (this) {
-                if (!mode.equals(lastSamplingMode) || !OverlayProfileStore.validPackage(pkg)
+                if (!screenSampling.accepts(screen) || !mode.equals(lastSamplingMode)
+                        || !OverlayProfileStore.validPackage(pkg)
                         || queryEpoch != eagerModeGeneration || queryOwner != eagerOwnerGeneration
                         || (queryOwner != 0 && !OverlayMetricsStore.isCurrentGeneration(queryOwner))
                         || (eager && !eagerCurrent(mode, epoch, owner))
@@ -2055,7 +2127,8 @@ final class MonitoringEngine {
             }
             // Only actual foreground queries publish; late metric delivery
             // must never re-date a cached package or overwrite a newer result.
-            if (eagerOverlayActive && queryOwner != 0) {
+            if (screenSampling.accepts(screen) && queryEpoch == eagerModeGeneration
+                    && eagerOverlayActive && queryOwner != 0) {
                 OverlayMetricsStore.publishOwnedForeground(queryOwner, pkg);
                 if (changed) updateFpsDemandForForeground(mode, queryOwner);
             }

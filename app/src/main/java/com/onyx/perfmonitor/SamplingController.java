@@ -9,11 +9,56 @@ import android.os.Handler;
 final class SamplingController {
     private final MainActivity activity;
     private boolean busy;
+    private boolean screenInteractive = true;
+    private boolean screenReceiverRegistered;
+    private final android.content.BroadcastReceiver screenReceiver = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context context, android.content.Intent intent) {
+            boolean previous = screenInteractive;
+            refreshScreenState();
+            if (previous != screenInteractive && activity.getSharedPreferences("app_settings",
+                    android.content.Context.MODE_PRIVATE).getBoolean(PerformanceTimings.PREF, false)) {
+                android.util.Log.d("OnyxScreenSampling", "app interactive=" + screenInteractive
+                        + " recording=" + (activity.running && !activity.isOverlaySession())
+                        + " suspended=" + activity.monitoringEngine.isScreenSuspended());
+            }
+            if (activity.isAppForeground) activity.syncSamplingOwner();
+            else if (isNeeded()) wake();
+        }
+    };
+
+    void registerScreenReceiver() {
+        android.content.IntentFilter filter =
+                new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF);
+        filter.addAction(android.content.Intent.ACTION_SCREEN_ON);
+        androidx.core.content.ContextCompat.registerReceiver(activity, screenReceiver, filter,
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
+        screenReceiverRegistered = true;
+        screenInteractive = ScreenSamplingState.interactive(activity);
+        syncScreenGate();
+    }
+
+    void unregisterScreenReceiver() {
+        if (screenReceiverRegistered) {
+            activity.unregisterReceiver(screenReceiver);
+            screenReceiverRegistered = false;
+        }
+    }
+
+    void refreshScreenState() {
+        screenInteractive = ScreenSamplingState.interactive(activity);
+        syncScreenGate();
+    }
+
+    private void syncScreenGate() {
+        activity.monitoringEngine.setScreenSuspended(ScreenSamplingState.shouldSuspend(
+                screenInteractive, activity.running && !activity.isOverlaySession()));
+    }
 
     private final Runnable sampler = new Runnable() {
         @Override
         public void run() {
             if (busy || !isNeeded()) return;
+            syncScreenGate();
             OverlayMetricsStore.setAppSamplingNeeded(true);
             final int generation = OverlayMetricsStore.appSampleGeneration();
             busy = true;
@@ -21,10 +66,11 @@ final class SamplingController {
             final int currentSessionId = activity.sessionId;
             final boolean recording = activity.running
                     && !activity.isOverlaySession();
-            final boolean overlayActive = MetricMask.overlayActive(activity);
+            final boolean overlayActive = screenInteractive && MetricMask.overlayActive(activity);
+            final ScreenSamplingState.Snapshot screen = activity.monitoringEngine.screenSampleToken();
             final MetricMask mask = MetricMask.resolve(
                     activity,
-                    activity.isAppForeground && activity.selectedTab == 0,
+                    screenInteractive && activity.isAppForeground && activity.selectedTab == 0,
                     recording,
                     false);
 
@@ -34,7 +80,8 @@ final class SamplingController {
                 final long sampleStartMs = android.os.SystemClock.elapsedRealtime();
 
                 try {
-                    if (OverlayMetricsStore.isCurrentGeneration(generation)) {
+                    if (OverlayMetricsStore.isCurrentGeneration(generation)
+                            && activity.monitoringEngine.acceptsScreenSample(screen)) {
                         taken = activity.monitoringEngine.sample(recording, mask, overlayActive, generation);
                     }
                     detected = activity.monitoringEngine.getMonitoringMode();
@@ -63,11 +110,12 @@ final class SamplingController {
                     busy = false;
 
                     if (currentSessionId != activity.sessionId || !isNeeded()
+                            || !activity.monitoringEngine.acceptsScreenSample(screen)
                             || !OverlayMetricsStore.isCurrentGeneration(generation)) {
                         scheduleAt(sampleStartMs + 500L);
                         return;
                     }
-                    if (activity.isAppForeground && activity.selectedTab == 0) {
+                    if (screenInteractive && activity.isAppForeground && activity.selectedTab == 0) {
                         activity.setStatus(mode
                                 + (activity.running ? " · RECORDING" : " · READY"), false);
                     }
@@ -102,7 +150,7 @@ final class SamplingController {
                             SessionCsvFormatter.appendSample(activity.csv, sessionSample);
                         }
 
-                        if (activity.isAppForeground && activity.selectedTab == 0) {
+                        if (screenInteractive && activity.isAppForeground && activity.selectedTab == 0) {
                             activity.render(sample);
                         }
                     }
@@ -138,13 +186,13 @@ final class SamplingController {
     };
 
     private boolean shouldMirrorOverlay() {
-        return activity.isOverlaySession()
+        return screenInteractive && activity.isOverlaySession()
                 && activity.isAppForeground
                 && activity.selectedTab == 0;
     }
 
     private void syncMonitorMirror() {
-        boolean visible = activity.isAppForeground && activity.selectedTab == 0;
+        boolean visible = screenInteractive && activity.isAppForeground && activity.selectedTab == 0;
         OverlayMetricsStore.setMonitorVisible(visible);
         OverlayMetricsStore.setAppSamplingNeeded(isNeeded());
         activity.handler.removeCallbacks(overlayMirror);
@@ -167,7 +215,7 @@ final class SamplingController {
     boolean isNeeded() {
         if (activity.isOverlaySession()) return false;   // service owns it
         if (activity.running) return true;               // app-owned session
-        return activity.isAppForeground && activity.selectedTab == 0;
+        return screenInteractive && activity.isAppForeground && activity.selectedTab == 0;
     }
 
     private void resetCpuBaselineAsync() {
@@ -178,6 +226,7 @@ final class SamplingController {
     }
 
     void onMonitorTabChanged() {
+        syncScreenGate();
         syncMonitorMirror();
         activity.handler.removeCallbacks(sampler);
         if (isNeeded()) {
@@ -189,6 +238,7 @@ final class SamplingController {
     }
 
     void schedule() {
+        syncScreenGate();
         if (isNeeded()) {
             activity.handler.postDelayed(sampler, 500);
         } else {
@@ -197,6 +247,7 @@ final class SamplingController {
     }
 
     private void scheduleAt(long targetTimeMs) {
+        syncScreenGate();
         if (isNeeded()) {
             long delayMs = Math.max(
                     0L,
@@ -209,6 +260,7 @@ final class SamplingController {
     }
 
     void wake() {
+        syncScreenGate();
         syncMonitorMirror();
         activity.handler.removeCallbacks(sampler);
         if (isNeeded()) {

@@ -111,6 +111,72 @@ public class FloatingFpsService extends Service {
     private OverlayMetricsStore overlayMetricsStore;
     private OverlaySessionRecorder sessionRecorder;
     private volatile boolean backgroundSamplingEnabled = false;
+    private volatile boolean screenInteractive = true;
+    private boolean screenReceiverRegistered;
+    private boolean backgroundSampleInFlight;
+    private boolean resumeTickPending;
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            syncScreenState();
+        }
+    };
+
+    private boolean overlayRecordingActive() {
+        return sessionPrefs != null && sessionPrefs.getBoolean("recording", false)
+                && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE));
+    }
+
+    private boolean screenAllowsSampling() {
+        return !ScreenSamplingState.shouldSuspend(screenInteractive, overlayRecordingActive());
+    }
+
+    private void scheduleBackgroundTick(long delayMs) {
+        handler.removeCallbacks(backgroundSampleTick);
+        if (!serviceDestroyed && backgroundSamplingEnabled && !backgroundSampleInFlight
+                && OverlayMetricsStore.isCurrentGeneration(tickGeneration)
+                && (attached || overlayPrefs.getBoolean("overlay_enabled", false))
+                && screenAllowsSampling()) {
+            handler.postDelayed(backgroundSampleTick, resumeTickPending ? 0L : delayMs);
+            resumeTickPending = false;
+        }
+    }
+
+    private void syncScreenState() {
+        if (serviceDestroyed || monitoringEngine == null) return;
+        boolean wasInteractive = screenInteractive;
+        boolean wasSuspended = monitoringEngine.isScreenSuspended();
+        screenInteractive = ScreenSamplingState.interactive(this);
+        boolean suspended = !screenAllowsSampling();
+        monitoringEngine.setScreenSuspended(suspended);
+        if ((wasInteractive != screenInteractive || wasSuspended != suspended)
+                && getSharedPreferences("app_settings", MODE_PRIVATE)
+                        .getBoolean(PerformanceTimings.PREF, false)) {
+            android.util.Log.d("OnyxScreenSampling", "overlay interactive=" + screenInteractive
+                    + " recording=" + overlayRecordingActive() + " suspended=" + suspended
+                    + " generation=" + tickGeneration);
+        }
+        if (suspended) handler.removeCallbacks(backgroundSampleTick);
+        else if (wasSuspended) {
+            resumeTickPending = true;
+            if (!backgroundSamplingEnabled || !OverlayMetricsStore.isCurrentGeneration(tickGeneration))
+                startBackgroundSampling();
+            scheduleBackgroundTick(0);
+        }
+        if (!screenInteractive) {
+            handler.removeCallbacks(updater);
+            handler.removeCallbacks(prefRefresh);
+            prefRefreshPending = false;
+        } else if (!wasInteractive && attached) {
+            if (wasSuspended) {
+                frameHistory.clear();
+                graphTick = 0;
+                if (frameTimeGraph != null) frameTimeGraph.invalidate();
+                if (customOverlayView != null) customOverlayView.invalidate();
+            }
+            handler.removeCallbacks(updater);
+            handler.post(updater);
+        }
+    }
     private boolean backgroundShizukuBindRequested = false;
     private boolean holdsShizukuClient = false;
     private long backgroundShizukuBindAtMs = 0;
@@ -142,26 +208,32 @@ public class FloatingFpsService extends Service {
         public void run() {
             if (serviceDestroyed || !backgroundSamplingEnabled
                     || !OverlayMetricsStore.isCurrentGeneration(tickGeneration)
-                    || (!attached && !overlayPrefs.getBoolean("overlay_enabled", false))) {
+                    || backgroundSampleInFlight
+                    || (!attached && !overlayPrefs.getBoolean("overlay_enabled", false))
+                    || !screenAllowsSampling()) {
                 return;
             }
             final int generation = tickGeneration;
+            backgroundSampleInFlight = true;
 
             try {
                 samplingExecutor.execute(() -> {
                     final long sampleStartMs = android.os.SystemClock.elapsedRealtime();
                     lastBackgroundSampleStartMs = sampleStartMs;
                     try {
-                        if (!OverlayMetricsStore.isCurrentGeneration(generation)) return;
+                        if (!OverlayMetricsStore.isCurrentGeneration(generation)
+                                || monitoringEngine.isScreenSuspended()) return;
                         boolean recording =
                                 sessionPrefs.getBoolean("recording", false)
                                 && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE));
+                        boolean interactive = screenInteractive;
+                        ScreenSamplingState.Snapshot screen = monitoringEngine.screenSampleToken();
                         MetricMask mask = MetricMask.resolve(
                                 FloatingFpsService.this,
-                                OverlayMetricsStore.isMonitorVisible(),
+                                interactive && OverlayMetricsStore.isMonitorVisible(),
                                 recording,
                                 false);
-                        Sample sample = monitoringEngine.sample(recording, mask, true, generation);
+                        Sample sample = monitoringEngine.sample(recording, mask, interactive, generation);
                         if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())) {
                             handler.post(() -> {
                                 if (!serviceDestroyed && backgroundSamplingEnabled) {
@@ -172,7 +244,8 @@ public class FloatingFpsService extends Service {
                                 }
                             });
                         }
-                        boolean accepted = overlayMetricsStore.publishOwnedSample(
+                        boolean accepted = sample != null && monitoringEngine.acceptsScreenSample(screen)
+                                && overlayMetricsStore.publishOwnedSample(
                                 sample, monitoringEngine.getMonitoringMode(), generation);
                         if (accepted && sample != null
                                 && OverlayMetricsStore.isCurrentGeneration(generation)
@@ -189,20 +262,16 @@ public class FloatingFpsService extends Service {
                             monitoringEngine.stopOwnedSampling();
                         }
                         handler.post(() -> {
-                            if (generation != tickGeneration || !OverlayMetricsStore.isCurrentGeneration(generation)) return;
-                            if (!serviceDestroyed
-                                    && backgroundSamplingEnabled
-                                    && (attached || overlayPrefs.getBoolean(
-                                    "overlay_enabled", false))) {
-                                long delayMs = Math.max(0L,
-                                        (sampleStartMs + 1000L)
-                                                - android.os.SystemClock.elapsedRealtime());
-                                handler.postDelayed(backgroundSampleTick, delayMs);
-                            }
+                            backgroundSampleInFlight = false;
+                            long delayMs = generation == tickGeneration
+                                    ? Math.max(0L, sampleStartMs + 1000L
+                                            - android.os.SystemClock.elapsedRealtime()) : 0L;
+                            scheduleBackgroundTick(delayMs);
                         });
                     }
                 });
             } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                backgroundSampleInFlight = false;
                 // The executor may be shutting down as the service is destroyed.
             }
         }
@@ -330,7 +399,7 @@ public class FloatingFpsService extends Service {
     private final Runnable foregroundRefreshListener = foregroundRefresh::request;
 
     private void refreshForegroundProfile() {
-        if (!attached || serviceDestroyed || overlayRoot == null || overlay == null) return;
+        if (!attached || serviceDestroyed || !screenInteractive || overlayRoot == null || overlay == null) return;
         ForegroundProfileState.Snapshot target = OverlayProfileStore.foregroundSnapshot();
         long start = android.os.SystemClock.elapsedRealtime();
         try {
@@ -354,7 +423,7 @@ public class FloatingFpsService extends Service {
     private final Runnable updater = new Runnable() {
         @Override
         public void run() {
-            if (!attached || serviceDestroyed) return;
+            if (!attached || serviceDestroyed || !screenInteractive) return;
             try {
                 boolean addPoint = (++graphTick % 4 == 0);
                 refreshOverlay(readOverlayValues(), addPoint);
@@ -362,7 +431,7 @@ public class FloatingFpsService extends Service {
             } catch (RuntimeException error) {
                 android.util.Log.w("OnyxOverlayVisibility", "Overlay refresh failed; retrying", error);
             } finally {
-                if (attached && !serviceDestroyed) handler.postDelayed(this, 500);
+                if (attached && !serviceDestroyed && screenInteractive) handler.postDelayed(this, 500);
             }
         }
     };
@@ -386,7 +455,7 @@ public class FloatingFpsService extends Service {
     // Instant refresh when a setting changes (no graph point added)
     private final Runnable prefRefresh = () -> {
         prefRefreshPending = false;
-        if (attached) refreshOverlay(readOverlayValues(), false);
+        if (attached && screenInteractive && !serviceDestroyed) refreshOverlay(readOverlayValues(), false);
     };
 
     // Field (not a local) on purpose: SharedPreferences holds listeners weakly
@@ -394,7 +463,9 @@ public class FloatingFpsService extends Service {
             (prefs, key) -> {
                 if (prefs == sessionPrefs && ("recording".equals(key) || "owner".equals(key))) {
                     refreshNotification();
+                    syncScreenState();
                 }
+                if (!screenInteractive || serviceDestroyed) return;
                 // Throttle: at most one refresh per ~16 ms, even during a fast drag
                 if (!prefRefreshPending) {
                     prefRefreshPending = true;
@@ -631,6 +702,13 @@ public class FloatingFpsService extends Service {
         monitoringEngine = new MonitoringEngine(getApplicationContext());
         overlayMetricsStore = new OverlayMetricsStore(getApplicationContext());
         sessionRecorder = new OverlaySessionRecorder(getApplicationContext());
+        android.content.IntentFilter screenFilter = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screenFilter.addAction(Intent.ACTION_SCREEN_ON);
+        androidx.core.content.ContextCompat.registerReceiver(this, screenReceiver, screenFilter,
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
+        screenReceiverRegistered = true;
+        screenInteractive = ScreenSamplingState.interactive(this);
+        monitoringEngine.setScreenSuspended(!screenAllowsSampling());
         Shizuku.addBinderDeadListener(backgroundBinderDeadListener);
 
         overlayPrefs.registerOnSharedPreferenceChangeListener(prefListener);
@@ -2464,8 +2542,8 @@ public class FloatingFpsService extends Service {
         backgroundSamplingEnabled = true;
         tickGeneration = generation;
         overlayPrefs.edit().putBoolean("overlay_engine_active", true).apply();
-        handler.removeCallbacks(backgroundSampleTick);
-        handler.post(backgroundSampleTick);
+        monitoringEngine.setScreenSuspended(!screenAllowsSampling());
+        scheduleBackgroundTick(0);
     }
 
     private void stopBackgroundSampling() {
@@ -2580,6 +2658,10 @@ public class FloatingFpsService extends Service {
         recordingRequestGeneration++;
         completeRecordingStart(pendingRecordingStart);
         serviceDestroyed = true;
+        if (screenReceiverRegistered) {
+            unregisterReceiver(screenReceiver);
+            screenReceiverRegistered = false;
+        }
         setAttached(false);
         OverlayProfileStore.removeForegroundListener(foregroundRefreshListener);
         foregroundRefresh.close();
