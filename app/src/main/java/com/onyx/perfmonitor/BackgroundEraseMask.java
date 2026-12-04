@@ -7,7 +7,8 @@ import android.graphics.Path;
 final class BackgroundEraseMask {
     static final int UNIT = 10000;
     static final int MAX_SEGMENTS = 1024;
-    static final int SQUARE = 1, CIRCLE = 2, DIAMOND = 3;
+    static final int SQUARE = 1, CIRCLE = 2, DIAMOND = 3, POLYGON = 4;
+    static final int MAX_VERTICES = 128;
     static final int MAX_DATA = 45056;
     private BackgroundEraseMask() {}
 
@@ -24,6 +25,35 @@ final class BackgroundEraseMask {
                 + Math.max(x1, x2) + "," + Math.max(y1, y2) + ";";
     }
 
+    static String polygon(int[] points, int count) {
+        if (count < 3 || count > MAX_VERTICES || points.length < count * 2) return "";
+        StringBuilder out = new StringBuilder("P");
+        for (int i = 0; i < count * 2; i++) out.append(',').append(points[i]);
+        out.append(';');
+        String result = out.toString();
+        return valid(result) ? result : "";
+    }
+
+    private static boolean validPolygon(String[] parts) {
+        int count = (parts.length - 1) / 2;
+        if (parts.length % 2 != 1 || count < 3 || count > MAX_VERTICES) return false;
+        long area = 0;
+        int firstX = Integer.parseInt(parts[1]), firstY = Integer.parseInt(parts[2]);
+        int lastX = firstX, lastY = firstY;
+        for (int i = 1; i <= count; i++) {
+            int x = Integer.parseInt(parts[2*i-1]), y = Integer.parseInt(parts[2*i]);
+            if (x < 0 || y < 0 || x > UNIT || y > UNIT) return false;
+            if (i > 1) {
+                if (x == lastX && y == lastY) return false;
+                area += (long) lastX * y - (long) x * lastY;
+            }
+            lastX = x; lastY = y;
+        }
+        if (lastX == firstX && lastY == firstY) return false;
+        area += (long) lastX * firstY - (long) firstX * lastY;
+        return area != 0;
+    }
+
     static boolean valid(String data) {
         if (data == null || data.length() > MAX_DATA) return false;
         if (data.isEmpty()) return true;
@@ -33,6 +63,10 @@ final class BackgroundEraseMask {
         try {
             for (String segment : segments) {
                 String[] parts = segment.split(",", -1);
+                if ("P".equals(parts[0])) {
+                    if (!validPolygon(parts)) return false;
+                    continue;
+                }
                 if (parts.length == 5) {
                     int type = Integer.parseInt(parts[0]);
                     if (type < SQUARE || type > DIAMOND) return false;
@@ -62,6 +96,19 @@ final class BackgroundEraseMask {
         if (data == null || data.isEmpty() || !valid(data)) return;
         for (String segment : data.split(";")) {
             String[] p = segment.split(",");
+            if ("P".equals(p[0])) {
+                Path polygon = new Path();
+                polygon.setFillType(Path.FillType.EVEN_ODD);
+                polygon.moveTo(left + Integer.parseInt(p[1]) * w / UNIT,
+                        top + Integer.parseInt(p[2]) * h / UNIT);
+                for (int i = 3; i < p.length; i += 2)
+                    polygon.lineTo(left + Integer.parseInt(p[i]) * w / UNIT,
+                            top + Integer.parseInt(p[i+1]) * h / UNIT);
+                polygon.close();
+                // Union avoids reversed winding or overlapping polygon holes.
+                path.op(polygon, Path.Op.UNION);
+                continue;
+            }
             if (p.length == 5) {
                 addShape(path, Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]),
                         Integer.parseInt(p[3]), Integer.parseInt(p[4]), left, top, w, h);
