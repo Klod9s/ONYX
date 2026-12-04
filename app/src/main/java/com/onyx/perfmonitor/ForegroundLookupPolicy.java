@@ -2,7 +2,22 @@ package com.onyx.perfmonitor;
 
 final class ForegroundLookupPolicy {
     static final long HIDDEN_RECOVERY_MS = 3_000;
+    // Structured and direct Binder operations have their own 500/750 ms budgets.
+    // Allow transport headroom, but do not hold foreground recovery for the
+    // telemetry helper's much longer command timeout.
+    static final long ROOT_FOREGROUND_REPLY_MS = 1_500;
+
     private ForegroundLookupPolicy() {}
+
+    /** Force a fresh task read without dropping a live Root event listener. */
+    static String rootFreshCommand(boolean eventsEnabled, boolean pushEnabled) {
+        return eventsEnabled ? (pushEnabled ? "W" : "V") : "T";
+    }
+
+    /** Only actual helper failures use this bounded retry schedule. */
+    static long rootHelperRetryDelayMs(int failures) {
+        return failures <= 1 ? 2_000 : failures == 2 ? 10_000 : 60_000;
+    }
 
     static boolean realApp(String pkg) {
         return OverlayProfileStore.validPackage(pkg) && !"com.android.systemui".equals(pkg);
