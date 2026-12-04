@@ -17,7 +17,8 @@ final class AboutUpdateCard {
     private static final long CACHE_MS = 6L * 60 * 60 * 1000;
     private static final long RETRY_MS = 15L * 60 * 1000;
     private static final int MUTED = 0xff919eaf;
-    private static final String AUTO = "automatic";
+    static final String PREFS = "release_updates";
+    static final String AUTO = "automatic";
     private final MainActivity activity;
     private final SharedPreferences prefs;
     private final String installed, prefix;
@@ -36,7 +37,7 @@ final class AboutUpdateCard {
         this.installed = installed;
         installedVersion = ReleaseVersion.parse(installed);
         prefix = installedVersion != null && installedVersion.isPrerelease() ? "beta_" : "stable_";
-        prefs = activity.getSharedPreferences("release_updates", MainActivity.MODE_PRIVATE);
+        prefs = activity.getSharedPreferences(PREFS, MainActivity.MODE_PRIVATE);
         card = column();
         card.setPadding(activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(14));
         card.setBackground(activity.cardBg(16));
