@@ -499,16 +499,19 @@ public class FpsDetector {
             latencyBuffer.parse(raw);
             if (latencyBuffer.size < 2 || latencyBuffer.refreshPeriodMs <= 0) {
                 count(shell, FpsProbeStats.Event.WARM_SPARSE);
+                pass.rejectedLayer = recent.layer;
                 return NONE;
             }
             long latest = latencyBuffer.values[latencyBuffer.size - 1];
             long age = nanoTime.getAsLong() - latest;
             if (age < 0 || age > 1_000_000_000L) {
                 count(shell, FpsProbeStats.Event.WARM_STALE);
+                pass.rejectedLayer = recent.layer;
                 return NONE;
             }
             if (latest <= recent.latest) {
                 count(shell, FpsProbeStats.Event.WARM_UNCHANGED);
+                pass.rejectedLayer = recent.layer;
                 return NONE;
             }
             pass.warmLayer = recent.layer;
@@ -741,6 +744,11 @@ public class FpsDetector {
             return NONE;
         }
 
+        if (out == null && !frameCaptureActive && shell.preferSharedLayerDiscovery()
+                && selectedLayer.equals(pass.rejectedLayer)) {
+            count(shell, FpsProbeStats.Event.SAME_PASS_LAYER_SKIP);
+            return NONE;
+        }
         if (out == null) {
             out = selectedLayer.equals(pass.warmLayer)
                     ? pass.warmDump : shell.surfaceFlingerLatency(selectedLayer);
@@ -764,6 +772,7 @@ public class FpsDetector {
         long[] presents = latencyBuffer.values;
         int presentCount = latencyBuffer.size;
         if (presentCount < 2) {
+            if (shell.preferSharedLayerDiscovery()) pass.rejectedLayer = selectedLayer;
             return refreshedLayer ? NONE : dropLayer(blastOnly);
         }
         long latest = presents[presentCount - 1];
@@ -1036,7 +1045,7 @@ public class FpsDetector {
     // raw layer list across polls, packages or worker/transport lifetimes.
     private static final class DiscoveryPass {
         final Shell shell;
-        String warmLayer, warmDump;
+        String warmLayer, warmDump, rejectedLayer;
         private boolean loaded;
         private String layers;
         DiscoveryPass(Shell shell) { this.shell = shell; }

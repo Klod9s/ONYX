@@ -119,6 +119,85 @@ public class ExperimentalLatencyTransportTest {
         assertEquals(B, t.read(true, "layer", () -> IDLE, () -> B));
     }
 
+    @Test public void sessionSparseRequiresLiveProofAndPairedEmptyAudit() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        t.read(true, "idle-first", () -> IDLE, () -> IDLE);
+        t.read(true, "idle-second", () -> IDLE, () -> IDLE);
+        t.read(true, "active", () -> A, () -> B);
+        assertEquals(IDLE, t.read(true, "audit", () -> IDLE, () -> IDLE));
+        for (int i = 0; i < 4; i++) {
+            assertEquals(IDLE, t.read(true, "idle-" + i, () -> IDLE,
+                    () -> { throw new AssertionError("legacy called during sparse budget"); }));
+        }
+        assertEquals(IDLE, t.read(true, "budget-audit", () -> IDLE, () -> IDLE));
+        assertEquals(B, t.read(true, "new-live", () -> A, () -> B));
+    }
+
+    @Test public void sparseAuditExpiresAndMismatchRevokesConfidence() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        t.read(true, "active", () -> A, () -> B);
+        t.read(true, "audit", () -> IDLE, () -> IDLE);
+        now[0] += 2000;
+        assertEquals(B, t.read(true, "mismatch", () -> IDLE, () -> B));
+        java.util.concurrent.atomic.AtomicInteger comparisons = new java.util.concurrent.atomic.AtomicInteger();
+        t.read(true, "next", () -> IDLE, () -> { comparisons.incrementAndGet(); return IDLE; });
+        assertEquals(1, comparisons.get());
+    }
+
+    @Test public void malformedSparseRevokesSessionConfidence() throws Exception {
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
+        t.read(true, "active", () -> A, () -> B);
+        t.read(true, "audit", () -> IDLE, () -> IDLE);
+        assertEquals(IDLE, t.read(true, "malformed", () -> "8333333\ninvalid\n", () -> IDLE));
+        java.util.concurrent.atomic.AtomicInteger comparisons = new java.util.concurrent.atomic.AtomicInteger();
+        t.read(true, "next", () -> IDLE, () -> { comparisons.incrementAndGet(); return IDLE; });
+        assertEquals(1, comparisons.get());
+    }
+
+    @Test public void zeroHeaderRequiresExplicitRowsAndMatchingAudit() throws Exception {
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
+        String zero = "0\n0 0 0\n";
+        t.read(true, "active", () -> A, () -> B);
+        assertEquals(zero, t.read(true, "zero-audit", () -> zero, () -> zero));
+        assertEquals(zero, t.read(true, "zero-return", () -> zero,
+                () -> { throw new AssertionError(); }));
+        assertEquals(B, t.read(true, "header-only", () -> "0\n", () -> B));
+    }
+
+    @Test public void sparseShortcutDoesNotApplyDuringFrameCaptureOrAfterReconnect() throws Exception {
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
+        t.setConnection(new Object());
+        t.read(true, "active", () -> A, () -> B);
+        t.read(true, "audit", () -> IDLE, () -> IDLE);
+        assertEquals(B, t.read(true, false, "recording", () -> IDLE, () -> B));
+        t.read(true, "active2", () -> A, () -> B);
+        t.read(true, "audit2", () -> IDLE, () -> IDLE);
+        t.setConnection(new Object());
+        assertEquals(B, t.read(true, "reconnected", () -> IDLE, () -> B));
+    }
+
+    @Test public void expiredSessionMustEarnConfidenceAgain() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        t.read(true, "active", () -> A, () -> B);
+        t.read(true, "audit", () -> IDLE, () -> IDLE);
+        now[0] += 60_000;
+        java.util.concurrent.atomic.AtomicInteger comparisons = new java.util.concurrent.atomic.AtomicInteger();
+        t.read(true, "after-expiry", () -> IDLE, () -> { comparisons.incrementAndGet(); return IDLE; });
+        t.read(true, "another-layer", () -> IDLE, () -> { comparisons.incrementAndGet(); return IDLE; });
+        assertEquals(2, comparisons.get());
+    }
+
+    @Test public void sparseShortcutNeverAcceptsNewPositiveTimestampDataWithoutLayerProof() throws Exception {
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
+        t.read(true, "active", () -> A, () -> B);
+        t.read(true, "audit", () -> IDLE, () -> IDLE);
+        assertEquals(B, t.read(true, "one-frame", () -> "8333333\n0 100 0\n", () -> B));
+        assertEquals(B, t.read(true, "new-live", () -> A, () -> B));
+    }
+
     @Test public void switchingLayerOrTogglingResetsCooldown() throws Exception {
         ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
         for (int i = 0; i < 3; i++) t.read(true, "old", () -> null, () -> B);

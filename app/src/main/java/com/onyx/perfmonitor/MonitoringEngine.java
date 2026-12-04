@@ -2469,7 +2469,7 @@ final class MonitoringEngine {
                 RootShell helper = rootHelperShell;
                 transport.setConnection(helper);
                 return transport.read(experimentalBinderFpsEnabled() && rootHelperReady && helper != null,
-                        layerName, () -> timedRead("OnyxFpsPerf", "ROOT/binder-latency",
+                        !frameCaptureActive && !frameCaptureRequested, layerName, () -> timedRead("OnyxFpsPerf", "ROOT/binder-latency",
                                 () -> SurfaceFlingerBinderDump.safeLayer(layerName)
                                 ? helper.exec("L\t" + layerName)
                                 : ExperimentalLatencyTransport.ERROR_PREFIX + "unsupported layer name"),
@@ -2571,7 +2571,8 @@ final class MonitoringEngine {
                 return experimentalBinderFpsEnabled();
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
-                return transport.read(experimentalBinderFpsEnabled(), layerName,
+                return transport.read(experimentalBinderFpsEnabled(),
+                        !frameCaptureActive && !frameCaptureRequested, layerName,
                         () -> timedRead("OnyxFpsPerf", "SHIZUKU/binder-latency",
                                 () -> service.getSurfaceFlingerLatencyDirect(layerName)),
                         () -> timedRead("OnyxFpsPerf", "SHIZUKU/dumpsys-latency",

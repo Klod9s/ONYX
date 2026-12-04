@@ -13,6 +13,31 @@ final class ExperimentalLatencyTransport {
     private static final long VERIFIED_REUSE_MS = 30_000;
     private static final int MAX_VERIFIED_LAYERS = 16;
     private static final long SPARSE_REUSE_MS = 1_000;
+    // Cross-layer confidence applies only to zero-presentation replies, never FPS.
+    private static final long SESSION_PROOF_MS = 60_000;
+    private static final long SPARSE_AUDIT_MS = 2_000;
+    private static final int SPARSE_AUDIT_BUDGET = 4;
+    private long sessionVerifiedAt = -1;
+    private long sparseAuditAt = -1;
+    private int sparseAuditSkips;
+    private long sparseAuditHeader = -1;
+
+    private void clearSparseConfidence() {
+        sessionVerifiedAt = sparseAuditAt = sparseAuditHeader = -1;
+        sparseAuditSkips = 0;
+        sparseProofs.clear();
+    }
+
+    private boolean sessionProven(long now) {
+        return sessionVerifiedAt >= 0 && now >= sessionVerifiedAt
+                && now - sessionVerifiedAt < SESSION_PROOF_MS;
+    }
+
+    private boolean canSkipSparse(long now, long header) {
+        return sessionProven(now) && sparseAuditAt >= 0 && now >= sparseAuditAt
+                && now - sparseAuditAt < SPARSE_AUDIT_MS
+                && sparseAuditSkips < SPARSE_AUDIT_BUDGET && sparseAuditHeader == header;
+    }
     private static final java.util.regex.Pattern SPARSE_HEADER =
             java.util.regex.Pattern.compile("[0-9]+");
     private static final java.util.regex.Pattern SPARSE_ROW =
@@ -74,6 +99,11 @@ final class ExperimentalLatencyTransport {
     }
 
     String read(boolean enabled, String layer, Read direct, Read legacy) throws Exception {
+        return read(enabled, true, layer, direct, legacy);
+    }
+
+    String read(boolean enabled, boolean allowSessionSparse, String layer, Read direct, Read legacy)
+            throws Exception {
         if (!enabled) {
             if (enabledLast) clearVerification();
             enabledLast = false;
@@ -88,12 +118,35 @@ final class ExperimentalLatencyTransport {
         String raw;
         count(FpsProbeStats.Event.DIRECT);
         try { raw = direct.get(); }
+        catch (InterruptedException interrupted) { throw interrupted; }
         catch (Exception | LinkageError error) { raw = ERROR_PREFIX + error.getClass().getSimpleName(); }
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         String directError = error(raw);
         boolean directFrames = directError == null && valid(raw, candidate);
         SparseProof sparse = sparseProofs.get(layer);
-        if (!directFrames && directError == null && sparse != null
+        long checkedAt = clock.getAsLong();
+        boolean hadSessionProof = sessionProven(checkedAt);
+        long emptyHeader = !directFrames && directError == null && hadSessionProof
+                ? zeroPresentationHeader(raw, candidate) : -1;
+        boolean invalidSparse = hadSessionProof && !directFrames && emptyHeader < 0
+                && (directError != null || !sparseShape(raw, candidate));
+        if (invalidSparse) {
+            clearSparseConfidence();
+            sparse = null;
+            count(FpsProbeStats.Event.SESSION_SPARSE_REVOKED);
+        }
+        if (allowSessionSparse && emptyHeader >= 0 && canSkipSparse(checkedAt, emptyHeader)) {
+            // A fresh empty reply produces no FPS. Keep the expensive comparison
+            // bounded by both a time window and a count, across all layers.
+            verified = false;
+            recentVerified.remove(layer);
+            sparseProofs.remove(layer);
+            sparseAuditSkips++;
+            count(FpsProbeStats.Event.SESSION_SPARSE_SKIP);
+            return raw;
+        }
+        boolean auditDue = allowSessionSparse && emptyHeader >= 0;
+        if (!auditDue && !directFrames && directError == null && sparse != null
                 && sparseShape(raw, candidate) && sparse.matches(now, candidate)) {
             count(FpsProbeStats.Event.SPARSE_REUSE);
             return raw;
@@ -113,9 +166,37 @@ final class ExperimentalLatencyTransport {
         // Only diagnose a latency-data mismatch if dumpsys itself has enough data.
         // New, removed and idle layers often lack usable timestamps on BOTH paths.
         count(FpsProbeStats.Event.VERIFY);
-        String baseline = readLegacy(legacy);
-        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-        if (!valid(baseline, reference)) {
+        if (auditDue) count(FpsProbeStats.Event.SESSION_SPARSE_AUDIT);
+        String baseline;
+        try {
+            baseline = readLegacy(legacy);
+        } catch (Exception | LinkageError error) {
+            if (auditDue) clearSparseConfidence();
+            throw error;
+        }
+        if (Thread.currentThread().isInterrupted()) {
+            if (auditDue) clearSparseConfidence();
+            throw new InterruptedException();
+        }
+        boolean baselineFrames = valid(baseline, reference);
+        long baselineHeader = auditDue && !baselineFrames
+                ? zeroPresentationHeader(baseline, reference) : -1;
+        if (auditDue && baselineHeader == emptyHeader) {
+            sparseAuditAt = clock.getAsLong();
+            sparseAuditHeader = emptyHeader;
+            sparseAuditSkips = 0;
+            count(FpsProbeStats.Event.SESSION_SPARSE_PROVEN);
+            // Do not turn a successful sparse audit into a legacy-only cooldown.
+            failures = 0;
+            retryAt = 0;
+            count(FpsProbeStats.Event.VERIFY_SPARSE_BOTH);
+            return baseline;
+        }
+        if (!invalidSparse && (auditDue || directError != null)) {
+            clearSparseConfidence();
+            if (hadSessionProof) count(FpsProbeStats.Event.SESSION_SPARSE_REVOKED);
+        }
+        if (!baselineFrames) {
             if (directError != null) count(FpsProbeStats.Event.VERIFY_DIRECT_ERROR);
             else if (!directFrames) count(FpsProbeStats.Event.VERIFY_SPARSE_BOTH);
             else count(FpsProbeStats.Event.VERIFY_MISMATCH);
@@ -143,11 +224,13 @@ final class ExperimentalLatencyTransport {
                 && Math.abs(candidate.refreshPeriodMs - reference.refreshPeriodMs) < 0.001) {
             verified = true;
             lastVerifiedReadAt = now;
+            sessionVerifiedAt = clock.getAsLong();
             failures = 0;
             retryAt = 0;
             count(FpsProbeStats.Event.VERIFIED);
             log.accept("Verified direct Binder latency; using it for this layer");
         } else {
+            clearSparseConfidence();
             count(directError != null ? FpsProbeStats.Event.VERIFY_DIRECT_ERROR
                     : FpsProbeStats.Event.VERIFY_MISMATCH);
             failed(directError != null ? directError
@@ -166,7 +249,7 @@ final class ExperimentalLatencyTransport {
 
     private void clearVerification() {
         recentVerified.clear();
-        sparseProofs.clear();
+        clearSparseConfidence();
         reset("");
     }
 
@@ -208,6 +291,34 @@ final class ExperimentalLatencyTransport {
         if (raw.trim().startsWith(ERROR_PREFIX)) return raw.trim().substring(ERROR_PREFIX.length());
         if (raw.contains("permission")) return "direct dump permission denied";
         return null;
+    }
+
+    // Strict zero-presentation wire shape. A zero refresh header is accepted
+    // only with explicit numeric rows and an exact paired legacy header audit.
+    // Missing/malformed output, positive timestamps and overflow never qualify.
+    private static long zeroPresentationHeader(String raw, LatencyTimestampBuffer buffer) {
+        if (raw == null || raw.isEmpty() || raw.length() > 64 * 1024) return -1;
+        String[] lines = raw.trim().split("\\r?\\n");
+        if (lines.length == 0 || !SPARSE_HEADER.matcher(lines[0].trim()).matches()) return -1;
+        try {
+            long header = Long.parseLong(lines[0].trim());
+            if (header != 0 && (header < 1_000_000 || header > 100_000_000)) return -1;
+            boolean rowSeen = false;
+            for (int i = 1; i < lines.length; i++) {
+                String line = lines[i].trim();
+                if (line.isEmpty()) continue;
+                if (!SPARSE_ROW.matcher(line).matches()) return -1;
+                String[] columns = line.split("\\s+");
+                Long.parseLong(columns[0]);
+                long present = Long.parseLong(columns[1]);
+                Long.parseLong(columns[2]);
+                if (present != 0 && present != Long.MAX_VALUE) return -1;
+                rowSeen = true;
+            }
+            if (header == 0 && !rowSeen) return -1;
+            buffer.parse(raw);
+            return buffer.size == 0 ? header : -1;
+        } catch (NumberFormatException ignored) { return -1; }
     }
 
     private static boolean sparseShape(String raw, LatencyTimestampBuffer buffer) {
