@@ -111,6 +111,7 @@ final class CustomOverlayLayout {
         e.eraseMask = "";
         resetBackgroundCrop();
         if (!independentInteraction || !wasEnabled) fitBackground();
+        syncBackgroundToFrame();
         return true;
     }
 
@@ -145,6 +146,23 @@ final class CustomOverlayLayout {
         e.imageX = e.imageY = 500;
     }
 
+    boolean hasImportedFrame() {
+        Element frame = elements[CUSTOM_FRAME];
+        return frame.enabled && !frame.imageData.isEmpty();
+    }
+
+    boolean backgroundFollowsFrame() {
+        return elements[BACKGROUND].fitToFrame && hasImportedFrame();
+    }
+
+    void syncBackgroundToFrame() {
+        if (!backgroundFollowsFrame()) return;
+        Element frame = elements[CUSTOM_FRAME], back = elements[BACKGROUND];
+        back.x = frame.x; back.y = frame.y;
+        back.width = frame.width; back.height = frame.height;
+        back.scalePercent = frame.scalePercent;
+    }
+
     private void fitBackground() {
         Element e = elements[BACKGROUND];
         e.x = touchX; e.y = touchY;
@@ -174,6 +192,7 @@ final class CustomOverlayLayout {
         Integer customColor;
         String imageData = "";
         String eraseMask = "";
+        boolean fitToFrame;
         int imageFit = IMAGE_FILL, imageScale = 100, imageX = 500, imageY = 500;
         int imageWidthScale = 100, imageHeightScale = 100;
 
@@ -186,7 +205,7 @@ final class CustomOverlayLayout {
             e.enabled = enabled; e.bold = bold; e.italic = italic; e.accent = accent; e.icon = icon;
             e.x = x; e.y = y; e.width = width; e.height = height; e.size = size;
             e.align = align; e.label = label; e.scalePercent = scalePercent;
-            e.customColor = customColor; e.imageData = imageData; e.eraseMask = eraseMask;
+            e.customColor = customColor; e.imageData = imageData; e.eraseMask = eraseMask; e.fitToFrame = fitToFrame;
             e.recordingColor = recordingColor; e.idleColor = idleColor; e.hideWhenIdle = hideWhenIdle;
             e.imageHue = imageHue; e.recordingHue = recordingHue; e.idleHue = idleHue;
             e.colorizeRecording = colorizeRecording; e.colorizeIdle = colorizeIdle;
@@ -277,7 +296,8 @@ final class CustomOverlayLayout {
     void removeElement(int id) {
         elements[id].enabled = false;
         if (isImportedIcon(id) || id == BACKGROUND || id == CUSTOM_FRAME || id == RECORDING_STATUS) elements[id].imageData = "";
-        if (id == BACKGROUND) { elements[id].eraseMask = ""; resetBackgroundCrop(); }
+        if (id == BACKGROUND) { elements[id].eraseMask = ""; elements[id].fitToFrame = false; resetBackgroundCrop(); }
+        if (id == CUSTOM_FRAME) elements[BACKGROUND].fitToFrame = false;
     }
 
     boolean usesIcon(int id) {
@@ -419,7 +439,7 @@ final class CustomOverlayLayout {
                     || !java.util.Objects.equals(a.prefix, b.prefix)
                     || !java.util.Objects.equals(a.customColor, b.customColor)
                     || !java.util.Objects.equals(a.imageData, b.imageData)
-                    || !java.util.Objects.equals(a.eraseMask, b.eraseMask)) return false;
+                    || a.fitToFrame != b.fitToFrame || !java.util.Objects.equals(a.eraseMask, b.eraseMask)) return false;
         }
         return true;
     }
@@ -460,6 +480,7 @@ final class CustomOverlayLayout {
             e.imageFit = clamp(e.imageFit, IMAGE_FILL, IMAGE_FREE);
             if (e.imageData == null || e.imageData.length() > MAX_BACKGROUND_DATA) e.imageData = "";
             if (e.imageData.isEmpty()) e.enabled = false;
+            syncBackgroundToFrame();
         }
         if (e == elements[BACKGROUND]) {
             e.imageFit = clamp(e.imageFit, IMAGE_FILL, IMAGE_FREE);
@@ -469,6 +490,7 @@ final class CustomOverlayLayout {
             e.imageX = clamp(e.imageX, 0, 1000);
             e.imageY = clamp(e.imageY, 0, 1000);
             if (e.imageData == null || e.imageData.length() > MAX_BACKGROUND_DATA) e.imageData = "";
+            syncBackgroundToFrame();
         }
     }
 
