@@ -29,7 +29,7 @@ final class OverlayFontPicker {
                 compact ? new LinearLayout.LayoutParams(-1, -2)
                         : new LinearLayout.LayoutParams(0, -2, 1f));
         TextView button = activity.text("", 13, true, 0xffd2dce8);
-        button.setGravity(Gravity.CENTER_VERTICAL | (compact ? Gravity.START : Gravity.END));
+        button.setGravity(Gravity.CENTER);
         button.setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8));
         button.setMinHeight(activity.dp(40));
         button.setSingleLine(true);
