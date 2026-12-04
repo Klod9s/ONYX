@@ -825,12 +825,28 @@ public class FloatingFpsService extends Service {
     /** Separate input surface only when the visual rectangle exceeds the configured touch area.
      * The visual surface stays NOT_TOUCHABLE at Android's permitted obscuring opacity.
      * All input operations run on the service UI thread, never the sampling worker. */
+    private int interactionRetryAttempts;
+    private long interactionAttachDeadline;
+    private final Runnable retryInteractionWindow = this::syncInteractionWindow;
+
+    private void scheduleInteractionRetry() {
+        if (serviceDestroyed || interactionRetryAttempts >= 5) return;
+        handler.removeCallbacks(retryInteractionWindow);
+        handler.postDelayed(retryInteractionWindow, 250L << interactionRetryAttempts++);
+    }
+
     private void syncInteractionWindow() {
         if (!separateTouch || overlayLocked || profileWindowHidden || !attached || serviceDestroyed
                 || currentCustomLayout == null || customVisualBounds == null || overlayRoot == null
                 || !overlayRoot.isAttachedToWindow() || overlayTouchListener == null) {
             removeInteractionWindow();
+            interactionRetryAttempts = 0;
             return;
+        }
+        if (interactionWindow != null && !interactionWindow.isAttachedToWindow()) {
+            // addView is asynchronous; allow the first traversal to attach the view.
+            if (android.os.SystemClock.uptimeMillis() < interactionAttachDeadline) return;
+            removeInteractionWindow();
         }
         float scale = overlay.getScaleX();
         int offsetX = Math.round(dp(currentCustomLayout.touchX - customVisualBounds.left) * scale);
@@ -851,9 +867,29 @@ public class FloatingFpsService extends Service {
                 params.gravity = overlayParams.gravity;
                 params.x = tx; params.y = ty;
                 params.setTitle("ONYX interaction area");
-                windowManager.addView(view, params);
+                view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View v) {
+                        if (interactionWindow != v) return;
+                        interactionRetryAttempts = 0;
+                        handler.removeCallbacks(retryInteractionWindow);
+                        // A profile or drag may have changed geometry while attaching.
+                        handler.post(retryInteractionWindow);
+                    }
+                    @Override public void onViewDetachedFromWindow(View v) {
+                        if (interactionWindow != v) return;
+                        interactionWindow = null;
+                        interactionParams = null;
+                        scheduleInteractionRetry();
+                    }
+                });
                 interactionWindow = view;
                 interactionParams = params;
+                interactionAttachDeadline = android.os.SystemClock.uptimeMillis() + 1000;
+                windowManager.addView(view, params);
+                if (!view.isAttachedToWindow()) {
+                    handler.removeCallbacks(retryInteractionWindow);
+                    handler.postDelayed(retryInteractionWindow, 1000);
+                }
             } else if (interactionParams.x != tx || interactionParams.y != ty
                     || interactionParams.width != w || interactionParams.height != h) {
                 interactionParams.x = tx; interactionParams.y = ty;
@@ -863,10 +899,12 @@ public class FloatingFpsService extends Service {
         } catch (RuntimeException error) {
             removeInteractionWindow();
             android.util.Log.w("FloatingFpsService", "Could not attach interaction area", error);
+            scheduleInteractionRetry();
         }
     }
 
     private void removeInteractionWindow() {
+        handler.removeCallbacks(retryInteractionWindow);
         View view = interactionWindow;
         interactionWindow = null;
         interactionParams = null;
@@ -898,6 +936,7 @@ public class FloatingFpsService extends Service {
         wanted = OverlayInteractionPolicy.effectiveLock(nextFullOpacity, wanted);
         if (wanted == overlayLocked && nextFullOpacity == fullOpacity && nextSeparateTouch == separateTouch) return true;
         boolean previousFullOpacity = fullOpacity, previousSeparateTouch = separateTouch;
+        boolean previousLocked = overlayLocked;
         int previousFlags = overlayParams.flags;
         float previousAlpha = overlayParams.alpha;
         fullOpacity = nextFullOpacity;
@@ -926,6 +965,16 @@ public class FloatingFpsService extends Service {
             overlayParams.alpha = previousAlpha;
             fullOpacity = previousFullOpacity;
             separateTouch = previousSeparateTouch;
+            overlayLocked = previousLocked;
+            try {
+                if (attached && overlayRoot != null) windowManager.updateViewLayout(overlayRoot, overlayParams);
+                syncInteractionWindow();
+                if (customOverlayView != null) customOverlayView.setWindowOpacity(renderWindowAlpha());
+                currentOpacity = -1;
+            } catch (RuntimeException rollbackError) {
+                handler.removeCallbacks(reattachOverlayRunnable);
+                handler.post(reattachOverlayRunnable);
+            }
             android.util.Log.w("FloatingFpsService", "Could not change overlay touch mode", error);
             return false;
         }
