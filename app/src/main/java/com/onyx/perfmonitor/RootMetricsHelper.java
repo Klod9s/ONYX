@@ -17,6 +17,9 @@ import java.nio.charset.StandardCharsets;
  *   M\t<gpuFreq>\t<gpuLoad>\t<mali>\t<0|1> -> same marker text as readMetrics()
  *   P\t<profile spec>                  -> same marker text, reading only the nodes
  *                                         of a saved hardware path profile
+ *   F                                  -> foreground window package via Binder dump
+ *   T                                  -> foreground task package via structured Binder
+ *   L\t<layer>                         -> SurfaceFlinger latency via Binder dump
  * Every reply is followed by a line holding {@link #END_MARKER}. The process
  * exits on EOF (the app closed the pipe or died) or on "exit".
  */
@@ -52,6 +55,7 @@ public final class RootMetricsHelper {
         try {
             if (line.equals("PING")) return "OK";
             if (line.equals("F")) return service.getForegroundPackageDirect(true);
+            if (line.equals("T")) return service.getForegroundPackageStructured();
             if (line.startsWith("L\t")) {
                 return service.getSurfaceFlingerLatencyDirect(line.substring(2));
             }

@@ -282,6 +282,25 @@ final class SettingsContentBuilder {
         activity.add(checkCard, activity.text("Avoid subprocesses for foreground app checks. "
                 + "Verifies against the existing lookup on app changes and periodically.", 11, false, 0xff919eaf), 0, 0);
 
+        android.widget.CheckBox structuredForeground = new android.widget.CheckBox(activity);
+        structuredForeground.setText("Use structured Binder foreground lookup (experimental)");
+        structuredForeground.setTextColor(Color.WHITE);
+        structuredForeground.setTextSize(12);
+        structuredForeground.setGravity(Gravity.CENTER_VERTICAL);
+        structuredForeground.setPadding(0, activity.dp(3), 0, activity.dp(3));
+        structuredForeground.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+        activity.appAccentCheckBoxes.add(structuredForeground);
+        structuredForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                .getBoolean(StructuredForegroundQuery.PREF, false));
+        structuredForeground.setOnCheckedChangeListener((button, enabled) ->
+                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean(StructuredForegroundQuery.PREF, enabled).apply());
+        activity.add(checkCard, structuredForeground, 0, 0);
+        activity.add(checkCard, activity.text("Query focused task information directly without a text dump. "
+                + "Checks the previous foreground method on app changes and regularly. "
+                + "Task focus may differ from window focus; disable if app switching becomes inaccurate.",
+                11, false, 0xff919eaf), 0, 0);
+
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
         appAppearanceCard.setPadding(

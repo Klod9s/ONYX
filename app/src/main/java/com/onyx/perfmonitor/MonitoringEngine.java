@@ -44,6 +44,12 @@ final class MonitoringEngine {
             new ExperimentalForegroundTransport(message -> logBinderForeground("ROOT", message));
     private final ExperimentalForegroundTransport shizukuForegroundTransport =
             new ExperimentalForegroundTransport(message -> logBinderForeground("SHIZUKU", message));
+    private final ExperimentalForegroundTransport rootStructuredForeground =
+            new ExperimentalForegroundTransport(message -> logBinderForeground("ROOT", message),
+                    ExperimentalForegroundTransport.ROOT_TASK_RECHECK_MS, "structured Binder", "previous lookup");
+    private final ExperimentalForegroundTransport shizukuStructuredForeground =
+            new ExperimentalForegroundTransport(message -> logBinderForeground("SHIZUKU", message),
+                    ExperimentalForegroundTransport.SHIZUKU_TASK_RECHECK_MS, "structured Binder", "previous lookup");
     private long lastProfileLookupAttemptMs;
     private String profileLookupMode = "";
     private String profileForeground = "";
@@ -1609,18 +1615,27 @@ final class MonitoringEngine {
                     && now - lastForegroundAttemptMs < 400) return;
             lastForegroundAttemptMode = mode;
             lastForegroundAttemptMs = now;
-            boolean directEnabled = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-                    .getBoolean(ExperimentalForegroundTransport.PREF, false);
+            android.content.SharedPreferences preferences =
+                    context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+            boolean directEnabled = preferences.getBoolean(ExperimentalForegroundTransport.PREF, false);
+            boolean structuredEnabled = preferences.getBoolean(StructuredForegroundQuery.PREF, false);
             String pkg;
             if ("ROOT".equals(mode)) {
                 RootShell helper = rootHelperReady ? rootHelperShell : null;
-                pkg = rootForegroundTransport.read(directEnabled, helper, now,
-                        () -> helper.exec("F"), () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime()));
+                pkg = rootStructuredForeground.read(structuredEnabled, helper, now,
+                        () -> helper.exec("T"),
+                        () -> rootForegroundTransport.read(directEnabled, helper,
+                                android.os.SystemClock.elapsedRealtime(),
+                                () -> helper.exec("F"),
+                                () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime())));
             } else {
-                pkg = service == null ? "" : shizukuForegroundTransport.read(
-                        directEnabled, service, now,
-                        () -> service.getForegroundPackageDirect(false),
-                        () -> lookupForegroundShizuku(service));
+                pkg = service == null ? "" : shizukuStructuredForeground.read(
+                        structuredEnabled, service, now,
+                        () -> service.getForegroundPackageStructured(),
+                        () -> shizukuForegroundTransport.read(directEnabled, service,
+                                android.os.SystemClock.elapsedRealtime(),
+                                () -> service.getForegroundPackageDirect(false),
+                                () -> lookupForegroundShizuku(service)));
             }
             synchronized (this) {
                 if (!mode.equals(lastSamplingMode) || !OverlayProfileStore.validPackage(pkg)

@@ -6,36 +6,52 @@ import java.util.regex.Pattern;
 /** One gate per access mode, used under the foreground lookup lock. */
 final class ExperimentalForegroundTransport {
     static final String PREF = "experimental_binder_foreground";
-    private static final long RECHECK_MS = 60_000;
+    private static final long DEFAULT_RECHECK_MS = 60_000;
+    // Task focus can differ from actual window focus (e.g. notification shade).
+    static final long ROOT_TASK_RECHECK_MS = 5_000;
+    static final long SHIZUKU_TASK_RECHECK_MS = 10_000;
     private static final long RETRY_MS = 30_000;
     private static final long TRANSITION_RETRY_MS = 2_000;
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
     interface Read { String get() throws Exception; }
 
     private final Consumer<String> log;
+    private final long recheckMs;
+    private final String transportName;
+    private final String fallbackName;
     private Object source;
     private String verified = "";
     private long verifiedAt;
     private long retryAt;
     private int failures;
 
-    ExperimentalForegroundTransport(Consumer<String> log) { this.log = log; }
+    ExperimentalForegroundTransport(Consumer<String> log) {
+        this(log, DEFAULT_RECHECK_MS, "direct Binder", "dumpsys");
+    }
+
+    ExperimentalForegroundTransport(Consumer<String> log, long recheckMs,
+                                    String transportName, String fallbackName) {
+        this.log = log;
+        this.recheckMs = recheckMs;
+        this.transportName = transportName;
+        this.fallbackName = fallbackName;
+    }
 
     String read(boolean enabled, Object connection, long now, Read direct, Read legacy) {
         if (!enabled || connection == null) {
             reset(null);
-            return readSafely(legacy);
+            return legacyPackage(legacy);
         }
         if (source != connection) reset(connection);
-        if (now < retryAt) return readSafely(legacy);
+        if (now < retryAt) return legacyPackage(legacy);
 
         String candidate = readSafely(direct);
         if (Thread.currentThread().isInterrupted()) return "";
         boolean valid = valid(candidate);
         if (valid && candidate.equals(verified)
-                && now >= verifiedAt && now - verifiedAt < RECHECK_MS) return candidate;
+                && now >= verifiedAt && now - verifiedAt < recheckMs) return candidate;
 
-        String baseline = readSafely(legacy);
+        String baseline = legacyPackage(legacy);
         if (Thread.currentThread().isInterrupted()) return "";
         if (valid && candidate.equals(baseline)) {
             boolean first = verified.isEmpty();
@@ -43,7 +59,7 @@ final class ExperimentalForegroundTransport {
             verifiedAt = now;
             failures = 0;
             retryAt = 0;
-            if (first) log.accept("Verified direct Binder foreground lookup; using it");
+            if (first) log.accept("Verified " + transportName + " foreground lookup; using it");
             return baseline;
         }
 
@@ -54,14 +70,15 @@ final class ExperimentalForegroundTransport {
                 && candidate.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) {
             failures++;
             log.accept(candidate.substring(ExperimentalLatencyTransport.ERROR_PREFIX.length())
-                    + "; using dumpsys (" + failures + "/3)");
+                    + "; using " + fallbackName + " (" + failures + "/3)");
             retryAt = now + (failures >= 3 ? RETRY_MS : TRANSITION_RETRY_MS);
             if (failures >= 3) failures = 0;
         } else {
             failures++;
             retryAt = now + (failures >= 3 ? RETRY_MS : TRANSITION_RETRY_MS);
             if (failures >= 3) {
-                log.accept("Foreground results unavailable or different; using dumpsys for 30s");
+                log.accept(transportName + " foreground results unavailable or different; using "
+                        + fallbackName + " for 30s");
                 failures = 0;
             }
         }
@@ -80,12 +97,20 @@ final class ExperimentalForegroundTransport {
         return value != null && PACKAGE.matcher(value).matches();
     }
 
+    private static String legacyPackage(Read read) {
+        String result = readSafely(read);
+        return valid(result) ? result : "";
+    }
+
     private static String readSafely(Read read) {
         try {
             String out = read.get();
             return out == null ? "" : out.trim();
-        } catch (Exception | LinkageError e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return "";
+        } catch (Exception | LinkageError e) {
+            return ExperimentalLatencyTransport.ERROR_PREFIX + e.getClass().getSimpleName();
         }
     }
 }

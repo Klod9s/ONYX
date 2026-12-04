@@ -603,6 +603,12 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private final ForegroundBinderDump windowForeground = new ForegroundBinderDump(true);
     private final ForegroundBinderDump activityForeground = new ForegroundBinderDump(false);
+    private final StructuredForegroundQuery structuredForeground = new StructuredForegroundQuery();
+
+    @Override
+    public String getForegroundPackageStructured() throws RemoteException {
+        return structuredForeground.readPackage();
+    }
 
     @Override
     public String getForegroundPackageDirect(boolean rootFocus) throws RemoteException {
