@@ -2446,21 +2446,40 @@ final class MonitoringEngine {
                 message -> logBinderFps("ROOT", generation, message));
         FpsProbeStats stats = new FpsProbeStats();
         transport.setStats(stats);
+        ExperimentalCounterTransport counterTransport = new ExperimentalCounterTransport(
+                android.os.SystemClock::elapsedRealtime, stats);
+        ExperimentalRootLayerListTransport listTransport = new ExperimentalRootLayerListTransport(
+                android.os.SystemClock::elapsedRealtime, stats,
+                message -> logBinderFps("ROOT", generation, message));
         return new FpsDetector.Shell() {
             @Override public FpsProbeStats probeStats() { return stats; }
             @Override public String surfaceFlingerDump() throws Exception {
-                stats.add(FpsProbeStats.Event.COUNTER_LEGACY);
                 return timedRead("OnyxFpsPerf", "ROOT/counter-dump", () -> {
                     String out = sh.exec("dumpsys SurfaceFlinger 2>/dev/null");
                     return out == null ? "" : out;
                 });
             }
+            @Override public SfCounterReading surfaceFlingerCounter(String pkg) throws Exception {
+                RootShell helper = rootHelperReady ? rootHelperShell : null;
+                RootForegroundReplies lane = helper == null ? null : helper.heavyFpsReplies;
+                counterTransport.setConnection(lane);
+                return counterTransport.read(experimentalBinderFpsEnabled() && lane != null, pkg,
+                        () -> SfCounterReading.decode(timedRead("OnyxFpsPerf", "ROOT/binder-counter",
+                                () -> helper.execHeavyFps("C\t" + pkg, lane)), pkg),
+                        () -> SfCounterReading.parse(surfaceFlingerDump(), pkg));
+            }
+
             @Override public String surfaceFlingerLayers() throws Exception {
-                stats.add(FpsProbeStats.Event.LEGACY_LIST);
-                return timedRead("OnyxFpsPerf", "ROOT/layer-list", () -> {
-                    String out = sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null | grep -iE 'SurfaceView|VRI-|/'");
-                    return out == null ? "" : out;
-                });
+                RootShell helper = rootHelperReady ? rootHelperShell : null;
+                RootForegroundReplies lane = helper == null ? null : helper.heavyFpsReplies;
+                listTransport.setConnection(lane);
+                return listTransport.read(experimentalBinderFpsEnabled() && lane != null,
+                        () -> timedRead("OnyxFpsPerf", "ROOT/binder-layer-list",
+                                () -> helper.execHeavyFps("S", lane)),
+                        () -> timedRead("OnyxFpsPerf", "ROOT/layer-list", () -> {
+                            String out = sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null | grep -iE 'SurfaceView|VRI-|/'");
+                            return out == null ? "" : out;
+                        }));
             }
             @Override public boolean preferSharedLayerDiscovery() {
                 return experimentalBinderFpsEnabled() && rootHelperReady && rootHelperShell != null;
@@ -2640,6 +2659,8 @@ final class MonitoringEngine {
         private final Object pipeLock = new Object();
         private final Object foregroundLock = new Object();
         private RootForegroundReplies foregroundReplies;
+        private final Object heavyFpsLock = new Object();
+        private volatile RootForegroundReplies heavyFpsReplies;
         private Process process;
         private java.io.BufferedWriter writer;
         private java.util.concurrent.BlockingQueue<ShellReplyCollector.Reply> replies;
@@ -2752,6 +2773,43 @@ final class MonitoringEngine {
             }
         }
 
+        String execHeavyFps(String command, RootForegroundReplies expected) throws InterruptedException {
+            if (launchCommand == null || expected == null || !RootFpsReplyCodec.validCommand(command))
+                return null;
+            boolean measure = timingEnabled != null && timingEnabled.getAsBoolean();
+            long waiting = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
+            synchronized (heavyFpsLock) {
+                long started = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
+                RootForegroundReplies.Pending pending = null;
+                try {
+                    synchronized (pipeLock) {
+                        // Optional lane never starts, destroys or restarts the metrics helper.
+                        if (retired || heavyFpsReplies != expected || process == null
+                                || writer == null || reader == null || !reader.isAlive()) return null;
+                        pending = expected.begin(++commandId);
+                        writer.write("H\t" + pending.id + "\t" + command);
+                        writer.newLine();
+                        writer.flush();
+                    }
+                    String encoded = pending.await(1_500);
+                    if (retired || heavyFpsReplies != expected) return null;
+                    return RootFpsReplyCodec.decode(encoded);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw interrupted;
+                } catch (Exception ignored) {
+                    return null;
+                } finally {
+                    if (pending != null) expected.end(pending);
+                    if (measure && timingEnabled.getAsBoolean()) {
+                        long finished = android.os.SystemClock.elapsedRealtimeNanos();
+                        timings.record("OnyxHelperPerf", "heavy-fps/wait", started - waiting);
+                        timings.record("OnyxHelperPerf", "heavy-fps/exec", finished - started);
+                    }
+                }
+            }
+        }
+
         void retire() {
             retired = true;
             taskChanged = null;
@@ -2781,6 +2839,8 @@ final class MonitoringEngine {
             final ShellReplyCollector activeCollector = new ShellReplyCollector(ROOT_OUTPUT_LIMIT);
             final RootForegroundReplies activeForeground = launchCommand == null
                     ? null : new RootForegroundReplies();
+            final RootForegroundReplies activeHeavyFps = launchCommand == null
+                    ? null : new RootForegroundReplies(RootFpsReplyCodec.PREFIX);
             final java.io.BufferedReader r = new java.io.BufferedReader(
                     new InputStreamReader(p.getInputStream(),
                             StandardCharsets.UTF_8));
@@ -2797,6 +2857,7 @@ final class MonitoringEngine {
                             continue;
                         }
                         if (activeForeground != null && activeForeground.accept(line)) continue;
+                        if (activeHeavyFps != null && activeHeavyFps.accept(line)) continue;
                         ShellReplyCollector.Reply reply = activeCollector.acceptLine(line);
                         if (reply != null) q.put(reply);
                     }
@@ -2805,6 +2866,7 @@ final class MonitoringEngine {
                 } catch (Exception ignored) {
                 } finally {
                     if (activeForeground != null) activeForeground.close();
+                    if (activeHeavyFps != null) activeHeavyFps.close();
                     q.offer(ShellReplyCollector.EOF);
                 }
             }, readerName);
@@ -2818,12 +2880,15 @@ final class MonitoringEngine {
             replies = q;
             collector = activeCollector;
             foregroundReplies = activeForeground;
+            heavyFpsReplies = activeHeavyFps;
             reader = readerThread;
         }
 
         private void destroyLocked() {
             if (foregroundReplies != null) foregroundReplies.close();
             foregroundReplies = null;
+            if (heavyFpsReplies != null) heavyFpsReplies.close();
+            heavyFpsReplies = null;
             if (writer != null) {
                 try {
                     writer.write("exit");

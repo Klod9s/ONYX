@@ -58,9 +58,44 @@ public final class RootMetricsHelper {
                         worker.setDaemon(true);
                         return worker;
                     });
+            // Full SF dumps and lists have their own bounded worker and Binder
+            // dump instance, so neither metrics nor normal latency holds their lock.
+            SurfaceFlingerBinderDump heavyDump = new SurfaceFlingerBinderDump();
+            java.util.concurrent.ThreadPoolExecutor heavyFps = new java.util.concurrent.ThreadPoolExecutor(
+                    0, 1, 15, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.SynchronousQueue<>(), task -> {
+                        Thread worker = new Thread(task, "OnyxRootHeavyFps");
+                        worker.setDaemon(true);
+                        return worker;
+                    });
             String line;
             while ((line = in.readLine()) != null) {
                 if (line.equalsIgnoreCase("exit")) break;
+                if (line.startsWith("H\t")) {
+                    String[] request = line.split("\\t", 3);
+                    if (request.length != 3 || !request[1].matches("[0-9]{1,19}")) continue;
+                    final String id = request[1], command = request[2];
+                    if (!RootFpsReplyCodec.validCommand(command)) {
+                        writeHeavyFps(out, id, ExperimentalLatencyTransport.ERROR_PREFIX + "invalid command");
+                        continue;
+                    }
+                    try {
+                        heavyFps.execute(() -> {
+                            String reply;
+                            try {
+                                reply = command.equals("S") ? heavyDump.layers()
+                                        : heavyDump.counter(command.substring(2));
+                            } catch (Exception | LinkageError error) {
+                                reply = ExperimentalLatencyTransport.ERROR_PREFIX + error.getClass().getSimpleName();
+                            }
+                            writeHeavyFps(out, id, reply);
+                        });
+                    } catch (java.util.concurrent.RejectedExecutionException busy) {
+                        writeHeavyFps(out, id, ExperimentalLatencyTransport.ERROR_PREFIX
+                                + "previous heavy FPS query still busy");
+                    }
+                    continue;
+                }
                 if (line.startsWith("G\t")) {
                     String[] request = line.split("\\t", 3);
                     if (request.length != 3 || !request[1].matches("[0-9]+")) continue;
@@ -90,6 +125,16 @@ public final class RootMetricsHelper {
             // Falls through to exit; the app falls back to its shell reader.
         }
         System.exit(0);
+    }
+
+    private static void writeHeavyFps(PrintStream out, String id, String reply) {
+        // Encode outside the output lock. Only the bounded framed reply is
+        // serialized with normal telemetry; the actual SF dump never is.
+        String record = RootFpsReplyCodec.PREFIX + id + "\t" + RootFpsReplyCodec.encode(reply);
+        synchronized (out) {
+            out.println(record);
+            out.flush();
+        }
     }
 
     private static void writeForeground(PrintStream out, String id, String reply) {

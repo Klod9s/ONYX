@@ -7,6 +7,11 @@ import java.util.concurrent.TimeUnit;
 final class RootForegroundReplies {
     private Pending current;
     private boolean closed;
+    private final String prefix;
+
+    RootForegroundReplies() { this(RootMetricsHelper.FOREGROUND_REPLY); }
+
+    RootForegroundReplies(String prefix) { this.prefix = prefix; }
 
     static final class Pending {
         final long id;
@@ -23,8 +28,8 @@ final class RootForegroundReplies {
     }
 
     synchronized boolean accept(String line) {
-        if (!line.startsWith(RootMetricsHelper.FOREGROUND_REPLY)) return false;
-        int start = RootMetricsHelper.FOREGROUND_REPLY.length();
+        if (!line.startsWith(prefix)) return false;
+        int start = prefix.length();
         int end = line.indexOf('\t', start);
         if (end >= 0 && current != null
                 && Long.toString(current.id).equals(line.substring(start, end))) {

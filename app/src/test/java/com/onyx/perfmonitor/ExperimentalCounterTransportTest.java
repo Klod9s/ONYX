@@ -44,6 +44,21 @@ public class ExperimentalCounterTransportTest {
         assertEquals(102, t.read(true, PKG, () -> reading(102), () -> reading(102)).frames);
     }
 
+    @Test public void newConnectionMustReverifyCounter() throws Exception {
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
+        Object first = new Object();
+        t.setConnection(first);
+        t.read(true, PKG, () -> reading(100), () -> reading(100));
+        t.setConnection(first);
+        assertEquals(101, t.read(true, PKG, () -> reading(101),
+                () -> { throw new AssertionError("same connection lost proof"); }).frames);
+        t.setConnection(new Object());
+        java.util.concurrent.atomic.AtomicInteger legacy = new java.util.concurrent.atomic.AtomicInteger();
+        assertEquals(102, t.read(true, PKG, () -> reading(102),
+                () -> { legacy.incrementAndGet(); return reading(102); }).frames);
+        assertEquals(1, legacy.get());
+    }
+
     @Test public void failedDirectFallsBack() throws Exception {
         ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
         assertEquals(100, t.read(true, PKG, () -> null, () -> reading(100)).frames);

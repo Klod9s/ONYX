@@ -7,6 +7,13 @@ final class ExperimentalCounterTransport {
     interface Read { SfCounterReading get() throws Exception; }
     private final LongSupplier clock;
     private final FpsProbeStats stats;
+    private Object connection;
+
+    void setConnection(Object next) {
+        if (connection == next) return;
+        connection = next;
+        proofs.clear();
+    }
     private static final long RETRY_MS = 15_000;
     private static final long VERIFIED_MS = 60_000;
     private static final int MAX_PACKAGES = 16;
