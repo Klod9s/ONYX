@@ -18,6 +18,22 @@ final class CustomOverlayChooser {
     private AlertDialog dialog;
     private static final int MUTED = 0xff919eaf;
 
+    private static final class PreviewEntry {
+        final CustomOverlayView view;
+        final CustomOverlayLayout model;
+        boolean ready;
+        PreviewEntry(CustomOverlayView view, CustomOverlayLayout model) {
+            this.view = view;
+            this.model = model;
+        }
+        void renderIfVisible(android.graphics.Rect visible) {
+            if (ready || !view.isShown() || !view.getLocalVisibleRect(visible)) return;
+            view.configure(model, model.accentColor, model.textColor, model.backgroundColor());
+            view.edit(false, false, -1, null);
+            ready = true;
+        }
+    }
+
     CustomOverlayChooser(MainActivity activity, Runnable saved) {
         this.activity = activity;
         this.saved = saved;
@@ -27,8 +43,9 @@ final class CustomOverlayChooser {
         CustomOverlayStore.preserveReferencedLayouts(activity, activity.getPrefs());
         LinearLayout list = column();
         list.setPadding(dp(12), dp(6), dp(12), dp(6));
+        java.util.List<PreviewEntry> previews = new java.util.ArrayList<>();
         list.addView(activity.text("BUILT-IN STYLES", 11, true, MUTED));
-        for (int style = 0; style < 2; style++) addCard(list, style);
+        for (int style = 0; style < 2; style++) addCard(list, style, previews);
         java.util.List<Integer> layouts = CustomOverlayStore.savedStyles(activity.getPrefs());
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -65,12 +82,27 @@ final class CustomOverlayChooser {
             empty.setPadding(0, dp(10), 0, dp(10));
             list.addView(empty);
         }
-        for (int style : layouts) addCard(list, style);
+        for (int style : layouts) addCard(list, style, previews);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(list);
         dialog = activity.darkDialogBuilder().setTitle("Choose layout")
                 .setView(scroll).setNegativeButton("Close", null).create();
-        new DialogStyleManager(activity).show(dialog, false);
+        final AlertDialog gallery = dialog;
+        final android.graphics.Rect visible = new android.graphics.Rect();
+        Runnable renderVisible = () -> {
+            if (!gallery.isShowing()) return;
+            for (PreviewEntry entry : previews) entry.renderIfVisible(visible);
+        };
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> renderVisible.run());
+        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> renderVisible.run());
+        gallery.setOnDismissListener(d -> {
+            scroll.removeCallbacks(renderVisible);
+            scroll.setOnScrollChangeListener(null);
+            for (PreviewEntry entry : previews) entry.view.releasePreviewResources();
+            previews.clear();
+        });
+        new DialogStyleManager(activity).show(gallery, false);
+        scroll.post(renderVisible);
     }
 
     private CustomOverlayLayout layout(int style) {
@@ -107,7 +139,7 @@ final class CustomOverlayChooser {
         return model;
     }
 
-    private void addCard(LinearLayout list, int style) {
+    private void addCard(LinearLayout list, int style, java.util.List<PreviewEntry> previews) {
         boolean custom = CustomOverlayLayout.isCustom(style);
         CustomOverlayLayout model = layout(style);
         LinearLayout card = column();
@@ -142,8 +174,7 @@ final class CustomOverlayChooser {
         preview.setBackground(surface(0xff0d121a, 0, 8));
         preview.setOverlayFont(OverlayFonts.resolve(activity,
                 activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT)));
-        preview.configure(model, model.accentColor, model.textColor, model.backgroundColor());
-        preview.edit(false, false, -1, null);
+        previews.add(new PreviewEntry(preview, model));
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(-1, dp(65));
         previewLp.topMargin = dp(6);
         card.addView(preview, previewLp);
@@ -229,10 +260,12 @@ final class CustomOverlayChooser {
                 12, false, MUTED);
         details.setPadding(0, dp(8), 0, 0);
         content.addView(details);
-        new DialogStyleManager(activity).show(activity.darkDialogBuilder()
+        AlertDialog importDialog = activity.darkDialogBuilder()
                 .setTitle("Import " + model.name + "?").setView(content)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save layout", (d, w) -> saveImport(imported)), false);
+                .setPositiveButton("Save layout", (d, w) -> saveImport(imported)).create();
+        importDialog.setOnDismissListener(d -> preview.releasePreviewResources());
+        new DialogStyleManager(activity).show(importDialog, false);
     }
 
     private void saveImport(CustomOverlayArchive.Imported imported) {
