@@ -35,7 +35,7 @@ public class CustomOverlayStoreInstrumentedTest {
                 assertTrue(l.elements[CustomOverlayLayout.LABEL_START + CustomOverlayLayout.GPU].icon);
                 p.edit().putInt("overlay_style", style).apply();
                 assertEquals(MetricMask.GPU_USAGE, MetricMask.fromOverlaySettings(
-                        new OverlayProfileStore.Config(p, null, false)).bits);
+                        new OverlayProfileStore.Config(p, null, false, "")).bits);
             }
             assertNull(CustomOverlayStore.load(p, 1));
             assertNull(CustomOverlayStore.load(p, 7));
