@@ -10,6 +10,23 @@ final class FrameInteriorMask {
     static final int ALPHA_THRESHOLD = 32;
     private FrameInteriorMask() {}
 
+    // Bitmap keys are weak; the source path is read-only and never retains the bitmap.
+    private static final java.util.WeakHashMap<Bitmap, Path> SOURCE_MASKS = new java.util.WeakHashMap<>();
+
+    static synchronized Path shared(Bitmap bitmap) {
+        Path source = SOURCE_MASKS.get(bitmap);
+        if (source == null) {
+            source = build(bitmap);
+            if (SOURCE_MASKS.size() >= 8) SOURCE_MASKS.clear();
+            SOURCE_MASKS.put(bitmap, source);
+        }
+        return source;
+    }
+
+    static synchronized void trimCache() {
+        SOURCE_MASKS.clear();
+    }
+
     static boolean[] exterior(int[] pixels, int width, int height) {
         int size = width * height;
         boolean[] outside = new boolean[size];
