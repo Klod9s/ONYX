@@ -35,6 +35,13 @@ final class CustomOverlayView extends View {
     private final String[] importedData = new String[imported.length];
     private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF imageRect = new android.graphics.RectF();
+    private android.graphics.Bitmap statusBitmap;
+    private String statusImageData;
+    private boolean statusRecording;
+    private int statusRecordingColor, statusIdleColor;
+    private android.graphics.ColorFilter statusRecordingTint, statusIdleTint;
+    private final Paint statusImagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final android.graphics.RectF statusImageRect = new android.graphics.RectF();
     private android.graphics.Bitmap frameBitmap;
     private String frameData;
     private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -323,6 +330,26 @@ final class CustomOverlayView extends View {
             frameBitmap = OverlayIconImporter.decodeBackground(nextFrame);
         }
         updateFrameGeometry();
+        CustomOverlayLayout.Element status = model.elements[CustomOverlayLayout.RECORDING_STATUS];
+        String nextStatusImage = status.enabled ? status.imageData : "";
+        if (!java.util.Objects.equals(statusImageData, nextStatusImage)) {
+            statusImageData = nextStatusImage;
+            statusBitmap = OverlayIconImporter.decode(nextStatusImage);
+        }
+        if (statusBitmap != null) {
+            if (statusRecordingTint == null || statusRecordingColor != status.recordingColor) {
+                statusRecordingColor = status.recordingColor;
+                statusRecordingTint = new android.graphics.PorterDuffColorFilter(statusRecordingColor,
+                        android.graphics.PorterDuff.Mode.SRC_IN);
+            }
+            if (statusIdleTint == null || statusIdleColor != status.idleColor) {
+                statusIdleColor = status.idleColor;
+                statusIdleTint = new android.graphics.PorterDuffColorFilter(statusIdleColor,
+                        android.graphics.PorterDuff.Mode.SRC_IN);
+            }
+        } else {
+            statusRecordingTint = statusIdleTint = null;
+        }
         for (int i = 0; i < imported.length; i++) {
             CustomOverlayLayout.Element e = model.elements[CustomOverlayLayout.IMPORT_START + i];
             String data = e.enabled ? e.imageData : "";
@@ -457,7 +484,8 @@ final class CustomOverlayView extends View {
             int i = order == 0 ? CustomOverlayLayout.GRAPH
                     : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
             CustomOverlayLayout.Element e = layout.elements[i];
-            if (!e.enabled || i == CustomOverlayLayout.BACKGROUND || i == CustomOverlayLayout.CUSTOM_FRAME) continue;
+            if (!e.enabled || i == CustomOverlayLayout.BACKGROUND || i == CustomOverlayLayout.CUSTOM_FRAME
+                    || (i == CustomOverlayLayout.RECORDING_STATUS && !e.statusVisible(statusRecording))) continue;
             c.save();
             // Transform the whole element, including glyphs, icons, graph stroke and bounds.
             c.translate(e.x, e.y);
@@ -467,6 +495,8 @@ final class CustomOverlayView extends View {
             paint.setColor(e.color(accent, text));
             if (i == CustomOverlayLayout.GRAPH) {
                 drawGraph(c, e);
+            } else if (i == CustomOverlayLayout.RECORDING_STATUS) {
+                drawRecordingStatus(c, e);
             } else if (CustomOverlayLayout.isDecoration(i)) {
                 paint.setStyle(Paint.Style.FILL);
                 if (e.decoration == CustomOverlayLayout.DOT) {
@@ -562,6 +592,32 @@ final class CustomOverlayView extends View {
         c.restore();
         if (cropping) drawCropHandles(c);
         else if (isFrameResizing()) drawResizeHandles(c, frameClip, 8);
+    }
+
+    void setRecordingStatus(boolean recording) {
+        if (statusRecording == recording) return;
+        statusRecording = recording;
+        if (layout != null && layout.elements[CustomOverlayLayout.RECORDING_STATUS].enabled) invalidate();
+    }
+
+    private void drawRecordingStatus(Canvas canvas, CustomOverlayLayout.Element e) {
+        int alpha = OverlayInteractionPolicy.compensateAlpha(e.opacity, windowOpacity);
+        if (alpha == 0) return;
+        if (statusBitmap == null) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor((e.statusColor(statusRecording) & 0xffffff) | (alpha << 24));
+            canvas.drawCircle(e.x + e.width / 2f, e.y + e.height / 2f,
+                    Math.min(e.width, e.height) / 2f, paint);
+            return;
+        }
+        float factor = Math.min(e.width / (float) statusBitmap.getWidth(),
+                e.height / (float) statusBitmap.getHeight());
+        float w = statusBitmap.getWidth() * factor, h = statusBitmap.getHeight() * factor;
+        float left = e.x + (e.width - w) / 2f, top = e.y + (e.height - h) / 2f;
+        statusImageRect.set(left, top, left + w, top + h);
+        statusImagePaint.setAlpha(alpha);
+        statusImagePaint.setColorFilter(statusRecording ? statusRecordingTint : statusIdleTint);
+        canvas.drawBitmap(statusBitmap, null, statusImageRect, statusImagePaint);
     }
 
     void setRecordingOutline(boolean recording) {
