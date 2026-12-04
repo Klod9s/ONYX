@@ -133,10 +133,10 @@ public final class OverlayMetricsStore {
 
     boolean publishOwnedSample(Sample sample, String mode, int generation,
                                boolean overlayActive, String foreground) {
-        return publishOwnedSample(sample, mode, generation, overlayActive, () -> foreground);
+        return publishOwnedSampleResolved(sample, mode, generation, overlayActive, () -> foreground);
     }
 
-    boolean publishOwnedSample(Sample sample, String mode, int generation,
+    boolean publishOwnedSampleResolved(Sample sample, String mode, int generation,
                                boolean overlayActive, java.util.function.Supplier<String> foreground) {
         synchronized (SAMPLE_LOCK) {
             if (!isCurrentGeneration(generation)) return false;

@@ -58,7 +58,7 @@ final class SamplingController {
                 }
                 final String mode = detected;
                 final Sample sample = taken;
- 
+
                 activity.runOnUiThread(() -> {
                     busy = false;
 
@@ -71,7 +71,7 @@ final class SamplingController {
                         activity.setStatus(mode
                                 + (activity.running ? " · RECORDING" : " · READY"), false);
                     }
-                    if (!activity.overlayMetricsStore.publishOwnedSample(
+                    if (!activity.overlayMetricsStore.publishOwnedSampleResolved(
                             sample, mode, generation, overlayActive && MetricMask.overlayActive(activity),
                             () -> activity.monitoringEngine.overlayForegroundForSample(sample))) {
                         scheduleAt(sampleStartMs + 500L);

@@ -417,6 +417,8 @@ final class MonitoringEngine {
     }
 
     synchronized void stopFpsLoop() {
+        eagerOwnerGeneration = 0;
+        eagerForeground.reset();
         fpsRunning = false;
         ++fpsGeneration;
         latestFps = null;
@@ -1467,9 +1469,13 @@ final class MonitoringEngine {
                 return sample;
             }
 
-            sample.app = foregroundPackage;
-            setFpsPackage(foregroundPackage);
-            ensureFpsLoop();
+            synchronized (this) {
+                if (eagerEnabled() && !cachedForegroundPackage.isEmpty())
+                    foregroundPackage = cachedForegroundPackage;
+                sample.app = foregroundPackage;
+                setFpsPackage(foregroundPackage);
+                ensureFpsLoop();
+            }
 
             FpsDetector.Result r = getLatestFps();
             if (r != null && r.valid()) {
@@ -1801,13 +1807,17 @@ final class MonitoringEngine {
             clearFps(sample);
             return;
         }
-        if ("Unknown".equals(sample.app)) {
-            setFpsPackage("");
+        boolean unknown;
+        synchronized (this) {
+            if (eagerEnabled() && !cachedForegroundPackage.isEmpty())
+                sample.app = cachedForegroundPackage;
+            unknown = "Unknown".equals(sample.app);
+            setFpsPackage(unknown ? "" : sample.app);
+            if (!unknown) ensureFpsLoop();
+        }
+        if (unknown) {
             fpsDetector.reset();
             latestFps = null;
-        } else {
-            setFpsPackage(sample.app);
-            ensureFpsLoop();
         }
         FpsDetector.Result r = getLatestFps();
 
@@ -2300,7 +2310,8 @@ final class MonitoringEngine {
     }
 
     void closeRootShell() {
-        eagerForeground.reset();
+        // This is also called on every non-ROOT sample. Do not cancel a live
+        // Shizuku notification here; mode/owner generation guards handle handoff.
         mainRootShell.close();
         fpsRootShell.close();
         closeRootHelper();

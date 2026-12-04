@@ -171,7 +171,7 @@ public class FloatingFpsService extends Service {
                                 }
                             });
                         }
-                        boolean accepted = overlayMetricsStore.publishOwnedSample(
+                        boolean accepted = overlayMetricsStore.publishOwnedSampleResolved(
                                 sample, monitoringEngine.getMonitoringMode(), generation, true,
                                 () -> monitoringEngine.overlayForegroundForSample(sample));
                         if (accepted && sample != null
