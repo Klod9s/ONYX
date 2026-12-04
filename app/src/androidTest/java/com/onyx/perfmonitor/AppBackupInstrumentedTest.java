@@ -67,6 +67,8 @@ public class AppBackupInstrumentedTest {
             indicator.opacity = 180;
             CustomOverlayStore.save(sp, style, layout);
             sp.edit().putInt("overlay_style", style).putString(OverlayProfileStore.FONT, "serif")
+                    .putBoolean(OverlayInteractionPolicy.FULL_OPACITY, true)
+                    .putBoolean(OverlayProfileStore.LOCKED, true)
                     .putBoolean("overlay_engine_active", true).commit();
             source.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit()
                     .putInt("app_accent_color", 0xff123456).putBoolean("allow_animations", false)
@@ -85,6 +87,8 @@ public class AppBackupInstrumentedTest {
             SharedPreferences restored = target.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE);
             assertEquals(style, restored.getInt("overlay_style", 0));
             assertEquals("serif", restored.getString(OverlayProfileStore.FONT, ""));
+            assertTrue(restored.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false));
+            assertTrue(restored.getBoolean(OverlayProfileStore.LOCKED, false));
             assertFalse(restored.getBoolean("overlay_engine_active", false));
             assertEquals("Shared layout", CustomOverlayStore.load(restored, style).name);
             assertTrue(CustomOverlayStore.load(restored, style).elements[CustomOverlayLayout.BATTERY_LEVEL].enabled);
