@@ -368,10 +368,14 @@ final class OverlayProfilesSettingsBuilder {
         LinearLayout controls = column();
         section(controls, "STATUS & POSITION");
         CheckBox lock = profileCheck("Locked (touch-through)");
-        lock.setChecked(existing && original.getBoolean(OverlayProfileStore.LOCKED, false));
+        boolean fullOpacity = activity.getPrefs().getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
+        lock.setChecked(!fullOpacity && existing && original.getBoolean(OverlayProfileStore.LOCKED, false));
+        lock.setEnabled(!fullOpacity);
+        lock.setAlpha(fullOpacity ? .45f : 1f);
         lock.setOnCheckedChangeListener((v, value) -> draft.put(OverlayProfileStore.LOCKED, value));
         activity.add(controls, lock, 0, 0);
-        activity.add(controls, activity.text("Lets taps pass through the overlay. Position and lock state are remembered per app.", 11, false, MUTED), 0, 6);
+        activity.add(controls, activity.text(fullOpacity ? "Locking is unavailable in Full opacity mode. Saved lock preferences are retained."
+                : "Lets taps pass through the overlay. Position and lock state are remembered per app.", 11, false, MUTED), 0, 6);
         TextView resetPosition = activity.text("Reset position", 13, true, accent);
         resetPosition.setGravity(Gravity.CENTER);
         resetPosition.setMinHeight(activity.dp(40));
