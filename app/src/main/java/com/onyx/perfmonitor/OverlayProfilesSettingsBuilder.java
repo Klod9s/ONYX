@@ -389,7 +389,7 @@ final class OverlayProfilesSettingsBuilder {
         interaction.check(modeIds[savedMode == null ? 0 : savedMode ? 1 : 2]);
         activity.add(controls, interaction, 0, 4);
         CheckBox lock = profileCheck("Locked (touch-through)");
-        draft.put(OverlayProfileStore.LOCKED, existing && original.getBoolean(OverlayProfileStore.LOCKED, false));
+        final boolean originalLock = existing && original.getBoolean(OverlayProfileStore.LOCKED, false);
         activity.add(controls, lock, 0, 0);
         TextView lockHint = activity.text("", 11, false, MUTED);
         activity.add(controls, lockHint, 0, 6);
@@ -399,7 +399,9 @@ final class OverlayProfilesSettingsBuilder {
             boolean full = mode == modeIds[1] || (mode == modeIds[0] && globalFullOpacity);
             boolean enabled = behavior.getCheckedRadioButtonId() != hide.getId() && !full;
             updatingLock[0] = true;
-            lock.setChecked(!full && Boolean.TRUE.equals(draft.get(OverlayProfileStore.LOCKED)));
+            boolean savedLock = draft.containsKey(OverlayProfileStore.LOCKED)
+                    ? Boolean.TRUE.equals(draft.get(OverlayProfileStore.LOCKED)) : originalLock;
+            lock.setChecked(!full && savedLock);
             lock.setEnabled(enabled);
             lock.setAlpha(enabled ? 1f : .45f);
             updatingLock[0] = false;
