@@ -38,7 +38,10 @@ final class CustomOverlayView extends View {
     private android.graphics.Bitmap statusBitmap;
     private String statusImageData;
     private boolean statusRecording;
-    private int statusRecordingColor, statusIdleColor;
+    private final OverlayImageColor.Cache statusRecordingFilter = new OverlayImageColor.Cache();
+    private final OverlayImageColor.Cache statusIdleFilter = new OverlayImageColor.Cache();
+    private final OverlayImageColor.Cache backgroundHueFilter = new OverlayImageColor.Cache();
+    private final OverlayImageColor.Cache frameHueFilter = new OverlayImageColor.Cache();
     private android.graphics.ColorFilter statusRecordingTint, statusIdleTint;
     private final Paint statusImagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF statusImageRect = new android.graphics.RectF();
@@ -322,6 +325,10 @@ final class CustomOverlayView extends View {
             builtInBackground = OverlayIconImporter.isBuiltInBackground(getContext(), image);
             backgroundBitmap = OverlayIconImporter.decodeBackground(getContext(), image);
         }
+        android.graphics.ColorFilter backgroundFilter = backgroundHueFilter.get(
+                model.elements[CustomOverlayLayout.BACKGROUND].imageHue, false, 0);
+        backgroundImagePaint.setColorFilter(backgroundFilter);
+        ghostPaint.setColorFilter(backgroundFilter);
         updateBackgroundGeometry();
         CustomOverlayLayout.Element frame = model.elements[CustomOverlayLayout.CUSTOM_FRAME];
         String nextFrame = frame.enabled ? frame.imageData : "";
@@ -329,6 +336,7 @@ final class CustomOverlayView extends View {
             frameData = nextFrame;
             frameBitmap = OverlayIconImporter.decodeBackground(nextFrame);
         }
+        framePaint.setColorFilter(frameHueFilter.get(frame.imageHue, false, 0));
         updateFrameGeometry();
         CustomOverlayLayout.Element status = model.elements[CustomOverlayLayout.RECORDING_STATUS];
         String nextStatusImage = status.enabled ? status.imageData : "";
@@ -336,20 +344,10 @@ final class CustomOverlayView extends View {
             statusImageData = nextStatusImage;
             statusBitmap = OverlayIconImporter.decode(nextStatusImage);
         }
-        if (statusBitmap != null) {
-            if (statusRecordingTint == null || statusRecordingColor != status.recordingColor) {
-                statusRecordingColor = status.recordingColor;
-                statusRecordingTint = new android.graphics.PorterDuffColorFilter(statusRecordingColor,
-                        android.graphics.PorterDuff.Mode.SRC_IN);
-            }
-            if (statusIdleTint == null || statusIdleColor != status.idleColor) {
-                statusIdleColor = status.idleColor;
-                statusIdleTint = new android.graphics.PorterDuffColorFilter(statusIdleColor,
-                        android.graphics.PorterDuff.Mode.SRC_IN);
-            }
-        } else {
-            statusRecordingTint = statusIdleTint = null;
-        }
+        statusRecordingTint = statusBitmap == null ? null : statusRecordingFilter.get(
+                status.recordingHue, status.colorizeRecording, status.recordingColor);
+        statusIdleTint = statusBitmap == null ? null : statusIdleFilter.get(
+                status.idleHue, status.colorizeIdle, status.idleColor);
         for (int i = 0; i < imported.length; i++) {
             CustomOverlayLayout.Element e = model.elements[CustomOverlayLayout.IMPORT_START + i];
             String data = e.enabled ? e.imageData : "";
