@@ -380,6 +380,86 @@ public class FpsDetectorTest {
         assertTrue(reads.get() >= 3);
     }
 
+    private static FpsDetector.Shell counterWithOptionalLatency(
+            AtomicLong clock, AtomicLong latencyReads, AtomicLong counterReads,
+            java.util.concurrent.atomic.AtomicBoolean latencyReady,
+            java.util.concurrent.atomic.AtomicBoolean counterReady) {
+        return new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                return "VRI-com.example.game.Main#42\n";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                latencyReads.incrementAndGet();
+                return latencyReady.get() ? latencyDump(clock, 100_000_000L, 20)
+                        : "10000000\n0 0 0\n";
+            }
+            @Override public String surfaceFlingerDump() {
+                counterReads.incrementAndGet();
+                return counterReady.get() ? "VRI-com.example.game.Main#42\nframe="
+                        + (clock.get() / 10_000_000L) + "\n" : "";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+    }
+
+    @Test
+    public void stableCounterSkipsRedundantLatencyButRechecksSamePackage() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong latencyReads = new AtomicLong(), counterReads = new AtomicLong();
+        java.util.concurrent.atomic.AtomicBoolean latencyReady = new java.util.concurrent.atomic.AtomicBoolean();
+        FpsDetector detector = detectorAt(clock);
+        detector.setLivePacingMode(0);
+        FpsDetector.Shell shell = counterWithOptionalLatency(clock, latencyReads, counterReads,
+                latencyReady, new java.util.concurrent.atomic.AtomicBoolean(true));
+        assertEquals("SF Counter", detectUntilValid(detector, shell, clock, 450, 16).source);
+        long before = latencyReads.get();
+        for (int i = 0; i < 8; i++) {
+            clock.addAndGet(450_000_000L);
+            FpsDetector.Result result = detector.detect(shell, "com.example.game");
+            assertEquals("SF Counter", result.source);
+            assertEquals(100.0, result.fps, .001);
+        }
+        assertEquals(before, latencyReads.get());
+        latencyReady.set(true);
+        clock.addAndGet(2_000_000_000L);
+        assertEquals("SF latency", detector.detect(shell, "com.example.game").source);
+        assertTrue(latencyReads.get() > before);
+    }
+
+    @Test
+    public void unavailablePreferredCounterFallsBackToLatencyImmediately() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong latencyReads = new AtomicLong(), counterReads = new AtomicLong();
+        java.util.concurrent.atomic.AtomicBoolean latencyReady = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean counterReady = new java.util.concurrent.atomic.AtomicBoolean(true);
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = counterWithOptionalLatency(clock, latencyReads, counterReads,
+                latencyReady, counterReady);
+        assertEquals("SF Counter", detectUntilValid(detector, shell, clock, 450, 16).source);
+        latencyReady.set(true);
+        counterReady.set(false);
+        clock.addAndGet(1_100_000_000L);
+        long before = counterReads.get();
+        assertEquals("SF latency", detector.detect(shell, "com.example.game").source);
+        assertEquals(before + 1, counterReads.get());
+    }
+
+    @Test
+    public void frameCaptureCancelsCounterPreferenceAndChecksLatency() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong latencyReads = new AtomicLong(), counterReads = new AtomicLong();
+        java.util.concurrent.atomic.AtomicBoolean latencyReady = new java.util.concurrent.atomic.AtomicBoolean();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = counterWithOptionalLatency(clock, latencyReads, counterReads,
+                latencyReady, new java.util.concurrent.atomic.AtomicBoolean(true));
+        assertEquals("SF Counter", detectUntilValid(detector, shell, clock, 450, 16).source);
+        latencyReady.set(true);
+        clock.addAndGet(1_100_000_000L);
+        detector.beginFrameCapture(clock.get());
+        assertEquals("SF latency", detector.detect(shell, "com.example.game").source);
+    }
+
     @Test
     public void healthyLatencyDoesNotTriggerRecoveryCounterReads() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);

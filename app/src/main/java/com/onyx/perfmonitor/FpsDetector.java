@@ -185,6 +185,12 @@ public class FpsDetector {
     // counter/TimeStats source that becomes available later in the same app.
     private static final long RECOVERY_DISCOVERY_MS = 2_000;
     private long nextRecoveryDiscoveryAt;
+    // Once a counter has produced a valid rate, avoid paying for a known
+    // unavailable latency source every poll. Recheck periodically so a new
+    // rendering surface in the same app can still become the preferred source.
+    private static final long COUNTER_LATENCY_RECHECK_MS = 5_000;
+    private static final long COUNTER_PACING_RECHECK_MS = 2_000;
+    private long counterPriorityUntil;
     private static final long WARM_LAYER_MS = 15_000;
     private static final long PENDING_REVISIT_MS = 750;
     private static final long WARM_NON_BLAST_RECHECK_MS = 1_000;
@@ -329,10 +335,15 @@ public class FpsDetector {
         discoveryPending = true;
         quietUntil = 0;
         nextRecoveryDiscoveryAt = 0;
+        counterPriorityUntil = 0;
     }
 
     /** Starts collecting unique frame intervals for the next recorded session. */
     public synchronized void beginFrameCapture(long sessionStartNs) {
+        if (counterPriorityUntil != 0) {
+            counterPriorityUntil = 0;
+            discoveryPending = true;
+        }
         frameCaptureActive = true;
         frameCaptureBaselinePending = true;
         lastCapturedPresentationNs = 0;
@@ -353,7 +364,17 @@ public class FpsDetector {
         if (result.valid()) {
             // Zero is a genuine idle reading too. Do not increase polling
             // or run heavy fallback probes while a source remains healthy.
-            nextRecoveryDiscoveryAt = elapsedRealtime.getAsLong() + RECOVERY_DISCOVERY_MS;
+            long now = elapsedRealtime.getAsLong();
+            nextRecoveryDiscoveryAt = now + RECOVERY_DISCOVERY_MS;
+            if (shell.preferSharedLayerDiscovery() && !frameCaptureActive
+                    && "SF Counter".equals(result.source)) {
+                if (counterPriorityUntil == 0) counterPriorityUntil = now
+                        + (livePacingMode == 0 ? COUNTER_LATENCY_RECHECK_MS : COUNTER_PACING_RECHECK_MS);
+                else if (livePacingMode != 0)
+                    counterPriorityUntil = Math.min(counterPriorityUntil, now + COUNTER_PACING_RECHECK_MS);
+            } else {
+                counterPriorityUntil = 0;
+            }
         }
         return result;
     }
@@ -415,6 +436,23 @@ public class FpsDetector {
         int[] methods = {M_BLAST, M_LATENCY, M_COUNTER, M_TIMESTATS};
         Result idleResult = null;
         DiscoveryPass pass = new DiscoveryPass(shell);
+        boolean counterAlreadyRead = false;
+        if (!discovery && reuse && !frameCaptureActive && counterPriorityUntil != 0) {
+            if (now < counterPriorityUntil && now >= retryAt[M_COUNTER]) {
+                Result preferred = attempt(M_COUNTER, shell, now, pass);
+                counterAlreadyRead = true;
+                if (preferred.valid()) {
+                    count(shell, FpsProbeStats.Event.COUNTER_STEADY_REUSE);
+                    return preferred;
+                }
+                // A missing or recreated counter needs immediate normal
+                // discovery. Do not read it again in this same pass.
+            }
+            counterPriorityUntil = 0;
+            discovery = true;
+            nextRecoveryDiscoveryAt = now + RECOVERY_DISCOVERY_MS;
+            count(shell, FpsProbeStats.Event.COUNTER_LATENCY_RECHECK);
+        }
         if (switched && recent != null && !recent.layer.isEmpty()
                 && now >= recent.seenAt && now - recent.seenAt < WARM_LAYER_MS) {
             Result warm = tryWarmLayer(shell, pass, recent, now);
@@ -456,6 +494,7 @@ public class FpsDetector {
         if (discovery) count(shell, FpsProbeStats.Event.DISCOVERY);
 
         for (int method : methods) {
+            if (method == M_COUNTER && counterAlreadyRead) continue;
             if (now < retryAt[method]) {
                 if (method == M_COUNTER || method == M_TIMESTATS)
                     count(shell, FpsProbeStats.Event.HEAVY_DEFER);
