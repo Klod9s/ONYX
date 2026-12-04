@@ -85,6 +85,11 @@ final class CustomOverlayStore {
             if (e.decoration != 0) o.put("decoration", e.decoration);
             if (e.customColor != null) o.put("customColor", e.customColor);
             if (e == l.elements[CustomOverlayLayout.CUSTOM_FRAME]) o.put("imageFit", e.imageFit);
+            if (e == l.elements[CustomOverlayLayout.RECORDING_STATUS]) {
+                o.put("recordingColor", e.recordingColor);
+                o.put("idleColor", e.idleColor);
+                o.put("hideWhenIdle", e.hideWhenIdle);
+            }
             if (!e.imageData.isEmpty()) {
                 o.put("imageData", e.imageData);
                 if (e == l.elements[CustomOverlayLayout.BACKGROUND]) {
@@ -142,6 +147,12 @@ final class CustomOverlayStore {
                 String image = o.optString("imageData", "");
                 e.imageData = image.length() <= CustomOverlayLayout.MAX_ICON_DATA ? image : "";
                 if (e.imageData.isEmpty()) e.enabled = false;
+            } else if (i == CustomOverlayLayout.RECORDING_STATUS) {
+                String image = o.optString("imageData", "");
+                e.imageData = image.length() <= CustomOverlayLayout.MAX_ICON_DATA ? image : "";
+                e.recordingColor = o.optInt("recordingColor", CustomOverlayLayout.DEFAULT_RECORDING_COLOR);
+                e.idleColor = o.optInt("idleColor", CustomOverlayLayout.DEFAULT_IDLE_COLOR);
+                e.hideWhenIdle = o.optBoolean("hideWhenIdle", false);
             } else if (i == CustomOverlayLayout.CUSTOM_FRAME) {
                 String image = o.optString("imageData", "");
                 e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
