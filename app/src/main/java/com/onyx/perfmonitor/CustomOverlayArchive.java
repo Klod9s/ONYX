@@ -117,6 +117,10 @@ final class CustomOverlayArchive {
         for (int i = 0; i < elements.length(); i++) {
             JSONObject e = elements.getJSONObject(i);
             e.getBoolean("enabled");
+            if (i == CustomOverlayLayout.BACKGROUND && e.has("eraseMask")
+                    && (! (e.get("eraseMask") instanceof String)
+                    || !BackgroundEraseMask.valid(e.getString("eraseMask"))))
+                throw new IOException("Invalid background erase mask");
             String image = e.optString("imageData", "");
             if (image.isEmpty()) continue;
             if (i == CustomOverlayLayout.BACKGROUND && OverlayIconImporter.BUILTIN_BACKGROUND.equals(image))
