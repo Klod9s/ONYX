@@ -303,6 +303,98 @@ public class ExperimentalLatencyTransportTest {
         assertEquals(B, t.read(true, "after-mismatch", () -> IDLE, () -> B));
     }
 
+    private static void earnWideExactSparse(ExperimentalLatencyTransport t, long[] now,
+            String layer, boolean high) throws Exception {
+        earnExactSparse(t, now, layer);
+        for (int i = 0; i < 3; i++) {
+            now[0] += 10_000;
+            assertEquals(IDLE, t.read(true, layer, () -> IDLE, () -> IDLE));
+        }
+        if (high) {
+            for (int i = 0; i < 3; i++) {
+                now[0] += 20_000;
+                assertEquals(IDLE, t.read(true, layer, () -> IDLE, () -> IDLE));
+            }
+        }
+    }
+
+    @Test public void exactSparseAuditsWidenForAdaptiveIdleRecheckIntervals() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        earnWideExactSparse(t, now, "launcher", false);
+        for (int i = 0; i < 3; i++) {
+            now[0] += 10_000;
+            assertEquals(IDLE, t.read(true, "launcher", () -> IDLE,
+                    () -> { throw new AssertionError("unnecessary intermediate audit"); }));
+            now[0] += 10_000;
+            java.util.concurrent.atomic.AtomicInteger audits = new java.util.concurrent.atomic.AtomicInteger();
+            t.read(true, "launcher", () -> IDLE, () -> { audits.incrementAndGet(); return IDLE; });
+            assertEquals(1, audits.get());
+        }
+        now[0] += 20_000;
+        assertEquals(IDLE, t.read(true, "launcher", () -> IDLE,
+                () -> { throw new AssertionError("unnecessary high tier audit"); }));
+        now[0] += 10_000;
+        assertEquals(B, t.read(true, "launcher", () -> IDLE, () -> B));
+        assertEquals(B, t.read(true, "launcher", () -> A, () -> B));
+    }
+
+    @Test public void adaptiveExactSparseAuditsRetainBothSkipBudgets() throws Exception {
+        for (boolean high : new boolean[]{false, true}) {
+            long[] now = {1000};
+            ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+            earnWideExactSparse(t, now, "launcher", high);
+            for (int i = 0; i < (high ? 12 : 8); i++) {
+                assertEquals(IDLE, t.read(true, "launcher", () -> IDLE,
+                        () -> { throw new AssertionError("premature count audit"); }));
+            }
+            assertEquals(B, t.read(true, "launcher", () -> IDLE, () -> B));
+        }
+    }
+
+    @Test public void expiredAdaptiveExactProofMustEarnInitialConfidenceAgain() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        earnWideExactSparse(t, now, "launcher", true);
+        now[0] += 60_000;
+        java.util.concurrent.atomic.AtomicInteger audits = new java.util.concurrent.atomic.AtomicInteger();
+        t.read(true, "launcher", () -> IDLE, () -> { audits.incrementAndGet(); return IDLE; });
+        now[0] += 10_000;
+        t.read(true, "launcher", () -> IDLE, () -> { audits.incrementAndGet(); return IDLE; });
+        assertEquals(2, audits.get());
+    }
+
+    @Test public void wideExactSparseProofDoesNotTransferAcrossLayersOrRecordingOrConnections() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        t.setConnection(new Object());
+        earnWideExactSparse(t, now, "launcher", true);
+        now[0] += 10_000;
+        java.util.concurrent.atomic.AtomicInteger otherAudits = new java.util.concurrent.atomic.AtomicInteger();
+        assertEquals(IDLE, t.read(true, "another", () -> IDLE,
+                () -> { otherAudits.incrementAndGet(); return IDLE; }));
+        assertEquals(1, otherAudits.get());
+        assertEquals(IDLE, t.read(true, "launcher", () -> IDLE,
+                () -> { throw new AssertionError("lost exact-layer proof"); }));
+        assertEquals(B, t.read(true, false, "launcher", () -> IDLE, () -> B));
+        assertEquals(B, t.read(true, "launcher", () -> IDLE, () -> B));
+        now[0] += 2000;
+        earnWideExactSparse(t, now, "launcher", true);
+        t.setConnection(new Object());
+        assertEquals(B, t.read(true, "launcher", () -> IDLE, () -> B));
+    }
+
+    @Test public void adaptiveExactSparseRejectsChangedHeaderAndPositiveTimestampsImmediately() throws Exception {
+        for (String changed : new String[]{IDLE.replace("8333333", "16666666"),
+                "8333333\n0 100 0\n", "8333333\nmalformed\n", A}) {
+            long[] now = {1000};
+            ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+            earnWideExactSparse(t, now, "launcher", true);
+            now[0] += 10_000;
+            assertEquals(B, t.read(true, "launcher", () -> changed, () -> B));
+        }
+    }
+
     @Test public void switchingLayerOrTogglingResetsCooldown() throws Exception {
         ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
         for (int i = 0; i < 3; i++) t.read(true, "old", () -> null, () -> B);

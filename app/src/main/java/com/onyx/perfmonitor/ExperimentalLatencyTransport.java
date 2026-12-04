@@ -22,6 +22,10 @@ final class ExperimentalLatencyTransport {
     // Sparse-only evidence never establishes cross-layer or populated FPS trust.
     private static final long EXACT_SPARSE_AUDIT_MS = 5_000;
     private static final int EXACT_SPARSE_BUDGET = 4;
+    // Three initial paired comparisons earn the original shortcut. Three
+    // further successful audits widen it, and six earn the final tier.
+    private static final int EXACT_SPARSE_MEDIUM = EXACT_SPARSE_REQUIRED + 3;
+    private static final int EXACT_SPARSE_HIGH = EXACT_SPARSE_REQUIRED + 6;
     private int sparseAuditAgreements;
     private final java.util.LinkedHashMap<String, ExactSparseProof> exactSparseProofs =
             new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
@@ -34,12 +38,24 @@ final class ExperimentalLatencyTransport {
             this.header = header;
             this.at = at;
         }
+        long auditInterval() {
+            return agreements >= EXACT_SPARSE_HIGH ? 30_000L
+                    : agreements >= EXACT_SPARSE_MEDIUM ? 15_000L : EXACT_SPARSE_AUDIT_MS;
+        }
+        int skipBudget() {
+            return agreements >= EXACT_SPARSE_HIGH ? 12
+                    : agreements >= EXACT_SPARSE_MEDIUM ? 8 : EXACT_SPARSE_BUDGET;
+        }
+        long proofLifetime() {
+            return agreements >= EXACT_SPARSE_HIGH ? 60_000L
+                    : agreements >= EXACT_SPARSE_MEDIUM ? 30_000L : EXACT_SPARSE_PROOF_MS;
+        }
         boolean matches(long now, long nextHeader) {
-            return header == nextHeader && now >= at && now - at < EXACT_SPARSE_PROOF_MS;
+            return header == nextHeader && now >= at && now - at < proofLifetime();
         }
         boolean canSkip(long now) {
-            return agreements >= EXACT_SPARSE_REQUIRED && now - at < EXACT_SPARSE_AUDIT_MS
-                    && skips < EXACT_SPARSE_BUDGET;
+            return agreements >= EXACT_SPARSE_REQUIRED && now >= at
+                    && now - at < auditInterval() && skips < skipBudget();
         }
     }
     private long sessionVerifiedAt = -1;
@@ -199,6 +215,8 @@ final class ExperimentalLatencyTransport {
             sparseProofs.remove(layer);
             exact.skips++;
             count(FpsProbeStats.Event.EXACT_SPARSE_SKIP);
+            if (exact.agreements >= EXACT_SPARSE_MEDIUM)
+                count(FpsProbeStats.Event.EXACT_SPARSE_ADAPTIVE_SKIP);
             return raw;
         }
         boolean auditDue = allowSessionSparse && hadSessionProof && emptyHeader >= 0;
@@ -268,7 +286,11 @@ final class ExperimentalLatencyTransport {
             }
             exact.at = auditedAt;
             exact.skips = 0;
-            exact.agreements = Math.min(EXACT_SPARSE_REQUIRED, exact.agreements + 1);
+            int previousAgreements = exact.agreements;
+            exact.agreements = Math.min(EXACT_SPARSE_HIGH, exact.agreements + 1);
+            if (exact.agreements != previousAgreements
+                    && (exact.agreements == EXACT_SPARSE_MEDIUM || exact.agreements == EXACT_SPARSE_HIGH))
+                count(FpsProbeStats.Event.EXACT_SPARSE_TIER_UP);
             if (exact.agreements >= EXACT_SPARSE_REQUIRED) {
                 count(FpsProbeStats.Event.EXACT_SPARSE_PROVEN);
                 failures = 0;
