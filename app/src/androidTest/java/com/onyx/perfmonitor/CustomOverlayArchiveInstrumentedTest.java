@@ -277,4 +277,80 @@ public class CustomOverlayArchiveInstrumentedTest {
         assertFalse(region.contains(0,0));
         bitmap.recycle();
     }
+
+    @Test public void allCustomizationFieldsSurviveSaveReloadDuplicateAndArchive() throws Exception {
+        SharedPreferences prefs = context().getSharedPreferences("f6_layout_test", Context.MODE_PRIVATE);
+        prefs.edit().clear().commit();
+        try {
+            CustomOverlayLayout source = new CustomOverlayLayout(0);
+            source.name = "F6 combined layout";
+            source.enableIndependentInteraction();
+            source.resize(72, 48);
+            source.moveInteraction(110, 90);
+            source.showDefaultOutline = false;
+            source.recordingStatusBorder = false;
+            source.addElement(CustomOverlayLayout.POWER);
+            source.addElement(CustomOverlayLayout.BATTERY_LEVEL);
+            source.addElement(CustomOverlayLayout.RECORDING_STATUS);
+            source.resizeGraph(true, 210);
+            source.resizeGraph(false, 40);
+            assertTrue(source.importFrame(image()));
+            assertTrue(source.importBackground(image()));
+            assertTrue(source.importIcon(image()) >= 0);
+            CustomOverlayLayout.Element frame = source.elements[CustomOverlayLayout.CUSTOM_FRAME];
+            frame.x = 30; frame.y = 40; frame.width = 240; frame.height = 120;
+            frame.scalePercent = 125; frame.opacity = 199; frame.imageHue = -88;
+            source.constrain(frame);
+            CustomOverlayLayout.Element back = source.elements[CustomOverlayLayout.BACKGROUND];
+            back.fitToFrame = true;
+            back.imageFit = CustomOverlayLayout.IMAGE_FREE;
+            back.imageWidthScale = 156; back.imageHeightScale = 179;
+            back.imageX = 650; back.imageY = 310; back.imageHue = 93; back.opacity = 185;
+            back.eraseMask = BackgroundEraseMask.shape(BackgroundEraseMask.SQUARE,-1000,-1000,1000,2000)
+                    + BackgroundEraseMask.shape(BackgroundEraseMask.DIAMOND,2000,1000,4000,3000)
+                    + BackgroundEraseMask.shape(BackgroundEraseMask.CIRCLE,8000,8000,12000,12000)
+                    + BackgroundEraseMask.polygon(new int[]{-1000,2000,1000,2000,1000,4000,-1000,4000},4);
+            source.syncBackgroundToFrame();
+            CustomOverlayLayout.Element status = source.elements[CustomOverlayLayout.RECORDING_STATUS];
+            status.imageData = image(); status.recordingHue = 77; status.idleHue = -60;
+            status.recordingColor = 0xff0099ff; status.idleColor = 0xffabcdef;
+            status.colorizeIdle = true; status.hideWhenIdle = true; status.opacity = 123;
+            source.constrain(status);
+            int first = CustomOverlayStore.saveNew(prefs, source);
+            CustomOverlayLayout loaded = CustomOverlayStore.load(prefs, first);
+            assertTrue("Preference round trip", source.sameContent(loaded));
+            // Switch cache owner, so reloading cannot accidentally reuse the cached instance.
+            CustomOverlayStore.load(context().getSharedPreferences("f6_other_cache", Context.MODE_PRIVATE), first);
+            CustomOverlayLayout reloaded = CustomOverlayStore.load(prefs, first);
+            assertNotSame(loaded, reloaded);
+            assertTrue("Reload", source.sameContent(reloaded));
+            CustomOverlayLayout duplicate = reloaded.copy();
+            duplicate.name = "Duplicate";
+            int second = CustomOverlayStore.saveNew(prefs, duplicate);
+            assertNotEquals(first, second);
+            assertTrue(duplicate.sameContent(CustomOverlayStore.load(prefs, second)));
+            assertTrue(source.sameContent(CustomOverlayStore.load(prefs, first)));
+            byte[] archive = CustomOverlayArchive.exportLayout(context(), reloaded, "default", false);
+            CustomOverlayLayout imported = CustomOverlayArchive.read(context(), new ByteArrayInputStream(archive)).layout;
+            assertTrue("Portable archive round trip", source.sameContent(imported));
+            assertEquals(source.maskBits(), imported.maskBits());
+            assertTrue(imported.backgroundFollowsFrame());
+            assertTrue(imported.needsSeparateTouch(imported.visualBounds()));
+        } finally { prefs.edit().clear().commit(); }
+    }
+
+    @Test public void malformedEraseMaskIsRejectedInsteadOfSilentlyRestoringBackground() throws Exception {
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        JSONObject data = CustomOverlayStore.encode(source);
+        JSONObject bg = data.getJSONArray("elements").getJSONObject(CustomOverlayLayout.BACKGROUND);
+        for (String bad : new String[]{"broken;", ";", "1,0,0,100,100;;", "P,0,0,100,100;"}) {
+            bg.put("eraseMask", bad);
+            try {
+                CustomOverlayArchive.validateLayout(data);
+                fail("Invalid mask accepted: " + bad);
+            } catch (IOException expected) {
+                assertEquals("Invalid background erase mask", expected.getMessage());
+            }
+        }
+    }
 }
