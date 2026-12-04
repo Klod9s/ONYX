@@ -13,8 +13,15 @@ import java.nio.charset.StandardCharsets;
 /** Explicit portable settings only; never copies private preference files or device probe state. */
 final class AppBackup {
     static final String[] LABELS = {"Appearance preferences", "Custom overlay layouts", "Imported fonts",
-            "Per-app overlay profiles", "Data collection and analysis preferences", "Recorded sessions"};
-    static final String[] KEYS = {"appearance", "layouts", "fonts", "profiles", "data", "sessions"};
+            "Per-app overlay profiles", "Data collection and analysis preferences", "Recorded sessions",
+            "Experimental settings", "Automatic update preferences"};
+    static final int EXPERIMENTAL = 6, UPDATES = 7;
+    static final String[] KEYS = {"appearance", "layouts", "fonts", "profiles", "data", "sessions",
+            "experimental", "updates"};
+    private static final String[] EXPERIMENTAL_BOOL = {
+            ExperimentalLatencyTransport.PREF, ExperimentalForegroundTransport.PREF,
+            StructuredForegroundQuery.PREF, StructuredForegroundQuery.EVENT_PREF,
+            StructuredForegroundQuery.EAGER_PREF};
     private static final long MAX_TOTAL = 256L * 1024 * 1024;
     private static final int MAX_MANIFEST = 5 * 1024 * 1024, MAX_ENTRIES = 1500;
     private static final String[] APP_BOOL = {"allow_animations"};
@@ -74,6 +81,27 @@ final class AppBackup {
         return j;
     }
 
+    static boolean[] defaultSelection() {
+        boolean[] selected = new boolean[KEYS.length];
+        Arrays.fill(selected, true);
+        selected[5] = false; // Recorded sessions remain opt-in.
+        return selected;
+    }
+
+    private static boolean selected(boolean[] selection, int index) {
+        return index < selection.length && selection[index];
+    }
+
+    private static SharedPreferences updates(Context c) {
+        return c.getSharedPreferences(AboutUpdateCard.PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static JSONObject experimental(Context c) throws Exception {
+        JSONObject result = new JSONObject();
+        for (String key : EXPERIMENTAL_BOOL) result.put(key, app(c).getBoolean(key, false));
+        return result;
+    }
+
     static void export(Context c, OutputStream out, boolean[] requested, List<String> sessions) throws Exception {
         boolean[] b = dependencies(requested);
         JSONObject manifest = new JSONObject();
@@ -117,6 +145,9 @@ final class AppBackup {
             }
             manifest.put(KEYS[5], entries);
         }
+        if (selected(b, EXPERIMENTAL)) manifest.put(KEYS[EXPERIMENTAL], experimental(c));
+        if (selected(b, UPDATES)) manifest.put(KEYS[UPDATES], new JSONObject()
+                .put(AboutUpdateCard.AUTO, updates(c).getBoolean(AboutUpdateCard.AUTO, true)));
         byte[] json = manifest.toString().getBytes(StandardCharsets.UTF_8);
         if (json.length > MAX_MANIFEST || files.size() >= MAX_ENTRIES) throw new IOException("Backup too large");
         long total = json.length;
@@ -259,6 +290,11 @@ final class AppBackup {
             if (zoom < AnalysisContentBuilder.MIN_CHART_ZOOM || zoom > AnalysisContentBuilder.MAX_CHART_ZOOM)
                 throw new IOException("Invalid chart zoom");
         }
+        if (m.has(KEYS[EXPERIMENTAL])) {
+            JSONObject flags = m.getJSONObject(KEYS[EXPERIMENTAL]);
+            for (String key : EXPERIMENTAL_BOOL) requireBoolean(flags, key);
+        }
+        if (m.has(KEYS[UPDATES])) requireBoolean(m.getJSONObject(KEYS[UPDATES]), AboutUpdateCard.AUTO);
         JSONObject sessions = m.optJSONObject("sessions");
         if (sessions != null) for (Iterator<String> it = sessions.keys(); it.hasNext();) {
             String name = it.next(); File f = s.files.get("sessions/" + name);
@@ -270,6 +306,10 @@ final class AppBackup {
             expected.add("sessions/" + name);
         }
         if (!s.files.keySet().equals(expected)) throw new IOException("Unexpected or missing backup assets");
+    }
+
+    private static void requireBoolean(JSONObject object, String key) throws Exception {
+        if (!(object.get(key) instanceof Boolean)) throw new IOException("Invalid preference: " + key);
     }
 
     private static void validateProfile(JSONObject j, JSONObject fonts, Map<Integer,CustomOverlayLayout> layouts) throws Exception {
@@ -294,6 +334,10 @@ final class AppBackup {
     }
 
     static int restore(Context c, Staged s) throws Exception {
+        return restore(c, s, true, true);
+    }
+
+    static int restore(Context c, Staged s, boolean restoreExperimental, boolean restoreUpdates) throws Exception {
         requireIdle(c);
         JSONObject m = s.manifest;
         Map<String,String> fontIds = new HashMap<>();
@@ -372,7 +416,15 @@ final class AppBackup {
             for (String key : DATA_BOOL) ae.putBoolean(key, analysis.getBoolean(key));
             ae.putInt(AnalysisContentBuilder.PREF_CHART_ZOOM, analysis.getInt(AnalysisContentBuilder.PREF_CHART_ZOOM));
         }
+        if (restoreExperimental && m.has(KEYS[EXPERIMENTAL])) {
+            JSONObject flags = m.getJSONObject(KEYS[EXPERIMENTAL]);
+            for (String key : EXPERIMENTAL_BOOL) ae.putBoolean(key, flags.getBoolean(key));
+        }
         if (!oe.commit() || !ae.commit()) throw new IOException("Could not save preferences");
+        if (restoreUpdates && m.has(KEYS[UPDATES])
+                && !updates(c).edit().putBoolean(AboutUpdateCard.AUTO,
+                        m.getJSONObject(KEYS[UPDATES]).getBoolean(AboutUpdateCard.AUTO)).commit())
+            throw new IOException("Could not save update preferences");
         if (m.has("profiles")) {
             JSONObject profiles = m.getJSONObject("profiles");
             SharedPreferences.Editor pe = OverlayProfileStore.prefs(c).edit();
