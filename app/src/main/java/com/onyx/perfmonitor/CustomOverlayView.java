@@ -340,15 +340,16 @@ final class CustomOverlayView extends View {
         drawImportedFrame(c);
         if (editor) {
             float radius = layout.backgroundRadius();
-            if (layout.showDefaultOutline) {
-                paint.setColor(0x64ffffff);
+            int outline = layout.outlineColor(false);
+            if (outline != 0) {
+                paint.setColor(outline);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(1f);
                 c.drawRoundRect(.5f, .5f, layout.width - .5f, layout.height - .5f,
                         Math.max(0, radius - .5f), Math.max(0, radius - .5f), paint);
                 paint.setStyle(Paint.Style.FILL);
             }
-            if (!layout.showDefaultOutline) {
+            if (outline == 0 && listener != null) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(.5f);
                 paint.setColor(0x5599aabb);
