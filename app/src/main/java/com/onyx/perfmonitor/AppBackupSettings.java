@@ -184,7 +184,7 @@ final class AppBackupSettings {
                 panel.body.addView(row, new LinearLayout.LayoutParams(-1, -2));
                 addDivider(panel.body);
             }
-            TextView note = a.text("Uncheck experimental or update preferences to keep your current settings. "
+            TextView note = a.text("Uncheck monitoring compatibility or update preferences to keep your current settings. "
                     + "Included preferences, layouts and profiles replace their current categories. "
                     + "Existing profiles using replaced layout slots may change. Fonts and sessions are merged; "
                     + "existing session files are not overwritten. ONYX will refresh after restoring.",
