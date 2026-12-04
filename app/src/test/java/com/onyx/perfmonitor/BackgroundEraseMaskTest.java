@@ -37,4 +37,31 @@ public class BackgroundEraseMaskTest {
         assertTrue(layout.importBackground("replacement"));
         assertEquals("", bg.eraseMask);
     }
+
+    @Test public void shapeCutoutsValidateAndCanCoexistWithLegacyStrokes() {
+        String legacy = BackgroundEraseMask.segment(100,200,300,400,20,30);
+        String square = BackgroundEraseMask.shape(BackgroundEraseMask.SQUARE, 500,600,100,200);
+        String circle = BackgroundEraseMask.shape(BackgroundEraseMask.CIRCLE, 0,0,10000,10000);
+        String diamond = BackgroundEraseMask.shape(BackgroundEraseMask.DIAMOND, 10,20,30,40);
+        assertEquals("1,100,200,500,600;", square);
+        assertTrue(BackgroundEraseMask.valid(legacy + square + circle + diamond));
+        assertEquals(4, BackgroundEraseMask.count(legacy + square + circle + diamond));
+        assertFalse(BackgroundEraseMask.valid("4,0,0,10,10;"));
+        assertFalse(BackgroundEraseMask.valid("1,0,0,0,10;"));
+        assertFalse(BackgroundEraseMask.valid("2,0,0,10,10001;"));
+    }
+
+    @Test public void oneShapeIsOneUndoableEdit() {
+        CustomOverlayLayout layout = new CustomOverlayLayout(0);
+        int id = CustomOverlayLayout.BACKGROUND;
+        CustomOverlayHistory history = new CustomOverlayHistory(layout, id);
+        String square = BackgroundEraseMask.shape(BackgroundEraseMask.SQUARE, 10,20,300,400);
+        String circle = BackgroundEraseMask.shape(BackgroundEraseMask.CIRCLE, 500,600,700,800);
+        layout.elements[id].eraseMask = square;
+        history.record(layout, id);
+        layout.elements[id].eraseMask += circle;
+        history.record(layout, id);
+        assertEquals(square, history.undo().layout.elements[id].eraseMask);
+        assertEquals(square + circle, history.redo().layout.elements[id].eraseMask);
+    }
 }
