@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 public final class RootMetricsHelper {
     static final String END_MARKER = "__ONYX_HELPER_END__";
     static final String TASK_CHANGED_MARKER = "__ONYX_TASK_CHANGED__";
+    static final String FOREGROUND_REPLY = "__ONYX_FG_REPLY__\t";
 
     private RootMetricsHelper() {
     }
@@ -48,9 +49,35 @@ public final class RootMetricsHelper {
                 }
             };
 
+            // Foreground Binder can block for its full timeout. Keep it off the
+            // metrics/FPS command loop, without another privileged process or queue.
+            java.util.concurrent.ThreadPoolExecutor foreground = new java.util.concurrent.ThreadPoolExecutor(
+                    0, 1, 15, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.SynchronousQueue<>(), task -> {
+                        Thread worker = new Thread(task, "OnyxRootForeground");
+                        worker.setDaemon(true);
+                        return worker;
+                    });
             String line;
             while ((line = in.readLine()) != null) {
                 if (line.equalsIgnoreCase("exit")) break;
+                if (line.startsWith("G\t")) {
+                    String[] request = line.split("\\t", 3);
+                    if (request.length != 3 || !request[1].matches("[0-9]+")) continue;
+                    final String id = request[1], command = request[2];
+                    if (!command.matches("[FTEQVW]")) {
+                        writeForeground(out, id, "");
+                        continue;
+                    }
+                    try {
+                        foreground.execute(() -> writeForeground(out, id,
+                                handle(service, command, taskCallback)));
+                    } catch (java.util.concurrent.RejectedExecutionException busy) {
+                        writeForeground(out, id, ExperimentalLatencyTransport.ERROR_PREFIX
+                                + "previous foreground helper query still busy");
+                    }
+                    continue;
+                }
                 String reply = handle(service, line, taskCallback);
                 // Notification records are emitted only between complete replies.
                 synchronized (out) {
@@ -63,6 +90,15 @@ public final class RootMetricsHelper {
             // Falls through to exit; the app falls back to its shell reader.
         }
         System.exit(0);
+    }
+
+    private static void writeForeground(PrintStream out, String id, String reply) {
+        // Foreground replies are single-line package names or error reasons.
+        String value = reply == null ? "" : reply.replace('\n', ' ').replace('\r', ' ');
+        synchronized (out) {
+            out.println(FOREGROUND_REPLY + id + "\t" + value);
+            out.flush();
+        }
     }
 
     private static String handle(ShizukuShellService service, String line,

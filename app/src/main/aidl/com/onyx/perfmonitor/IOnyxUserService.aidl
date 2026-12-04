@@ -26,4 +26,5 @@ interface IOnyxUserService {
     String getForegroundPackageEventDriven(boolean rootFocus);
     String getForegroundPackageEager(boolean rootFocus, IOnyxTaskChangeCallback callback);
     String getForegroundPackageEventChecked(boolean rootFocus, IOnyxTaskChangeCallback callback, boolean forceFresh);
+    oneway void releaseForegroundEvents(long requestedAt);
 }

@@ -233,6 +233,26 @@ final class StructuredForegroundQuery {
         }
     }
 
+    // The request time is from the same device elapsed-realtime clock. A newer
+    // event read wins over an old release after a quick switch back to Shizuku.
+    void releaseEvents(long requestedAt) {
+        leaseTimer.execute(() -> releaseEventsWhenIdle(requestedAt, 0));
+    }
+
+    private void releaseEventsWhenIdle(long requestedAt, int attempt) {
+        if (lastEventRequestAt >= requestedAt) return;
+        try {
+            executor.execute(() -> {
+                if (lastEventRequestAt >= requestedAt || listener == null) return;
+                if (stopListener()) Log.i("OnyxTaskEvents", "TaskStackListener released (mode switch)");
+            });
+        } catch (RejectedExecutionException busy) {
+            if (attempt < 10) leaseTimer.schedule(
+                    () -> releaseEventsWhenIdle(requestedAt, attempt + 1), 100, TimeUnit.MILLISECONDS);
+            // The existing lease remains the fallback for stuck Binder calls.
+        }
+    }
+
     private void scheduleLeaseCheck() {
         if (leaseScheduled) return;
         leaseScheduled = true;

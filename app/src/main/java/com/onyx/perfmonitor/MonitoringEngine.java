@@ -524,7 +524,9 @@ final class MonitoringEngine {
             synchronized (this) {
                 eagerModeGeneration++;
                 eagerForeground.reset();
+                String previousMode = lastSamplingMode;
                 lastSamplingMode = mode;
+                if ("SHIZUKU".equals(previousMode)) releaseShizukuEvents(eagerModeGeneration);
                 cachedForegroundPackage = "";
                 lastForegroundCheckMs = 0;
                 lastRegularForegroundCheckMs = 0;
@@ -1747,6 +1749,26 @@ final class MonitoringEngine {
                 && android.os.SystemClock.elapsedRealtime() - eagerLastSampleMs <= 3000;
     }
 
+    private void releaseShizukuEvents(long epoch) {
+        final IOnyxUserService service = shizukuService;
+        if (service == null) return;
+        Thread release = new Thread(() -> {
+            // Wait off the sampler for any previous foreground RPC to finish.
+            foregroundLookupLock.lock();
+            try {
+                if (epoch != eagerModeGeneration || "SHIZUKU".equals(lastSamplingMode)
+                        || service != shizukuService) return;
+                service.releaseForegroundEvents(android.os.SystemClock.elapsedRealtime());
+            } catch (Exception | LinkageError ignored) {
+                // Older service processes and failed Binder calls retain the idle lease.
+            } finally {
+                foregroundLookupLock.unlock();
+            }
+        }, "OnyxShizukuEventRelease");
+        release.setDaemon(true);
+        release.start();
+    }
+
     private IOnyxTaskChangeCallback eagerCallbackFor(IOnyxUserService service) {
         // Called under the foreground lookup lock. Reuse a single Binder per engine/service.
         if (eagerCallbackService != service || eagerCallback == null) {
@@ -1806,14 +1828,14 @@ final class MonitoringEngine {
                 RootShell helper = rootHelperReady ? rootHelperShell : null;
                 ExperimentalForegroundTransport.Read direct =
                         () -> timedRead("OnyxFgPerf", "ROOT/structured-roundtrip",
-                                () -> helper.exec(pushEnabled ? "Q" : eventsEnabled ? "E" : "T"));
+                                () -> helper.execForeground(pushEnabled ? "Q" : eventsEnabled ? "E" : "T"));
                 pkg = eager ? rootStructuredForeground.readEager(pushEnabled, helper, now, direct)
                         : rootStructuredForeground.read(structuredEnabled, helper, now, direct,
                         () -> timedRead("OnyxFgPerf", "ROOT/forced-task-roundtrip",
-                                () -> helper.exec(pushEnabled ? "W" : eventsEnabled ? "V" : "T")),
+                                () -> helper.execForeground(pushEnabled ? "W" : eventsEnabled ? "V" : "T")),
                         () -> rootForegroundTransport.read(directEnabled, helper,
                                 android.os.SystemClock.elapsedRealtime(),
-                                () -> timedRead("OnyxFgPerf", "ROOT/binder-dump", () -> helper.exec("F")),
+                                () -> timedRead("OnyxFgPerf", "ROOT/binder-dump", () -> helper.execForeground("F")),
                                 () -> timedRead("OnyxFgPerf", "ROOT/dumpsys",
                                         () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime()))));
             } else {
@@ -2441,6 +2463,9 @@ final class MonitoringEngine {
     private static final class RootShell {
         private final String readerName;
         private final Object lock = new Object();
+        private final Object pipeLock = new Object();
+        private final Object foregroundLock = new Object();
+        private RootForegroundReplies foregroundReplies;
         private Process process;
         private java.io.BufferedWriter writer;
         private java.util.concurrent.BlockingQueue<ShellReplyCollector.Reply> replies;
@@ -2474,21 +2499,24 @@ final class MonitoringEngine {
                 if (retired) return null;
                 long started = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
                 try {
-                    ensureLocked();
-
-                    long id = ++commandId;
-                    String marker = launchCommand != null ? RootMetricsHelper.END_MARKER
-                            : "__ONYX_ROOT_DONE_" + id + "__";
-                    collector.expect(marker);
-                    writer.write(command);
-                    writer.newLine();
-                    if (launchCommand == null) {
-                        writer.write("printf '\\n%s\\n' '" + marker + "'");
+                    java.util.concurrent.BlockingQueue<ShellReplyCollector.Reply> commandReplies;
+                    synchronized (pipeLock) {
+                        ensureLocked();
+                        commandReplies = replies;
+                        long id = ++commandId;
+                        String marker = launchCommand != null ? RootMetricsHelper.END_MARKER
+                                : "__ONYX_ROOT_DONE_" + id + "__";
+                        collector.expect(marker);
+                        writer.write(command);
                         writer.newLine();
+                        if (launchCommand == null) {
+                            writer.write("printf '\\n%s\\n' '" + marker + "'");
+                            writer.newLine();
+                        }
+                        writer.flush();
                     }
-                    writer.flush();
 
-                    ShellReplyCollector.Reply reply = replies.poll(
+                    ShellReplyCollector.Reply reply = commandReplies.poll(
                             timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
                     if (reply == null) {
                         throw new java.util.concurrent.TimeoutException("Root command timed out");
@@ -2498,7 +2526,7 @@ final class MonitoringEngine {
                     }
                     return reply.output;
                 } catch (Exception ignored) {
-                    destroyLocked();
+                    synchronized (pipeLock) { destroyLocked(); }
                     return null;
                 } finally {
                     if (measure && timingEnabled.getAsBoolean()) {
@@ -2513,6 +2541,43 @@ final class MonitoringEngine {
             }
         }
 
+        String execForeground(String command) {
+            if (launchCommand == null || command == null || !command.matches("[FTEQVW]")) return null;
+            boolean measure = timingEnabled != null && timingEnabled.getAsBoolean();
+            long waiting = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
+            synchronized (foregroundLock) {
+                long started = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
+                RootForegroundReplies channel = null;
+                RootForegroundReplies.Pending pending = null;
+                try {
+                    synchronized (pipeLock) {
+                        // Never restart a helper from this optional lane; the normal
+                        // telemetry lane owns startup, failure and reconnection.
+                        if (retired || process == null || writer == null || reader == null
+                                || !reader.isAlive() || foregroundReplies == null) return null;
+                        channel = foregroundReplies;
+                        pending = channel.begin(++commandId);
+                        writer.write("G\t" + pending.id + "\t" + command);
+                        writer.newLine();
+                        writer.flush();
+                    }
+                    return pending.await(timeoutMs);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                } catch (Exception ignored) {
+                    return null;
+                } finally {
+                    if (channel != null && pending != null) channel.end(pending);
+                    if (measure && timingEnabled.getAsBoolean()) {
+                        long finished = android.os.SystemClock.elapsedRealtimeNanos();
+                        timings.record("OnyxHelperPerf", "foreground/wait", started - waiting);
+                        timings.record("OnyxHelperPerf", "foreground/exec", finished - started);
+                    }
+                }
+            }
+        }
+
         void retire() {
             retired = true;
             taskChanged = null;
@@ -2521,7 +2586,7 @@ final class MonitoringEngine {
 
         void close() {
             synchronized (lock) {
-                destroyLocked();
+                synchronized (pipeLock) { destroyLocked(); }
             }
         }
 
@@ -2540,6 +2605,8 @@ final class MonitoringEngine {
             final java.util.concurrent.BlockingQueue<ShellReplyCollector.Reply> q =
                     new java.util.concurrent.ArrayBlockingQueue<>(2);
             final ShellReplyCollector activeCollector = new ShellReplyCollector(ROOT_OUTPUT_LIMIT);
+            final RootForegroundReplies activeForeground = launchCommand == null
+                    ? null : new RootForegroundReplies();
             final java.io.BufferedReader r = new java.io.BufferedReader(
                     new InputStreamReader(p.getInputStream(),
                             StandardCharsets.UTF_8));
@@ -2555,6 +2622,7 @@ final class MonitoringEngine {
                             }
                             continue;
                         }
+                        if (activeForeground != null && activeForeground.accept(line)) continue;
                         ShellReplyCollector.Reply reply = activeCollector.acceptLine(line);
                         if (reply != null) q.put(reply);
                     }
@@ -2562,6 +2630,7 @@ final class MonitoringEngine {
                     Thread.currentThread().interrupt();
                 } catch (Exception ignored) {
                 } finally {
+                    if (activeForeground != null) activeForeground.close();
                     q.offer(ShellReplyCollector.EOF);
                 }
             }, readerName);
@@ -2574,10 +2643,13 @@ final class MonitoringEngine {
                             p.getOutputStream(), StandardCharsets.UTF_8));
             replies = q;
             collector = activeCollector;
+            foregroundReplies = activeForeground;
             reader = readerThread;
         }
 
         private void destroyLocked() {
+            if (foregroundReplies != null) foregroundReplies.close();
+            foregroundReplies = null;
             if (writer != null) {
                 try {
                     writer.write("exit");
