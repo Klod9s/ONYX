@@ -63,6 +63,14 @@ final class CustomOverlayView extends View {
     private boolean eraseMode, erasing;
     private int eraseShape = BackgroundEraseMask.SQUARE, eraseX, eraseY, eraseEndX, eraseEndY;
     private final Path pendingErasePath = new Path();
+    // Only allocated when the editor uses the polygon tool or magnifier.
+    private int[] polygonPoints;
+    private int polygonCount;
+    private boolean polygonPointer;
+    private float pointerX, pointerY;
+    private Path polygonGuide, lensClip;
+    private Paint lensPaint;
+    private boolean eraseMagnifier = true;
     private float eraseLeft, eraseTop, eraseWidth, eraseHeight;
     private final Path erasedBackground = new Path();
     private String cachedErase;
@@ -132,7 +140,7 @@ final class CustomOverlayView extends View {
         if (layout == null || getWidth() <= 0 || getHeight() <= 0) return;
         if (layout.independentInteraction) {
             if (editor && listener != null) {
-                if (dragging || draggingFrame || draggingBackground || erasing) return;
+                if (dragging || draggingFrame || draggingBackground || erasing || polygonPointer) return;
                 visualBounds = layout.visualBounds();
                 // Leave room beyond the design for positioning and expansion.
                 float right = Math.min(CustomOverlayLayout.MAX_SIDE, Math.max(240, visualBounds.right + 80));
@@ -221,11 +229,112 @@ final class CustomOverlayView extends View {
     }
 
     void setBackgroundEraser(boolean enabled, int shape) {
+        if (!enabled || eraseShape != shape) {
+            finishErase(false);
+            cancelPolygon();
+        }
         eraseShape = shape;
         if (eraseMode == enabled) return;
-        if (!enabled) finishErase(false);
         eraseMode = enabled;
         invalidate();
+    }
+
+    void setEraseMagnifier(boolean enabled) {
+        eraseMagnifier = enabled;
+        invalidate();
+    }
+
+    void cancelPolygon() {
+        polygonCount = 0;
+        polygonPointer = false;
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+        invalidate();
+    }
+
+    void undoPolygonPoint() {
+        polygonPointer = false;
+        if (polygonCount > 0) polygonCount--;
+        invalidate();
+    }
+
+    void closePolygon() {
+        if (!eraseMode || eraseShape != BackgroundEraseMask.POLYGON || layout == null || listener == null) return;
+        String polygon = polygonPoints == null ? "" : BackgroundEraseMask.polygon(polygonPoints, polygonCount);
+        if (polygon.isEmpty()) {
+            android.widget.Toast.makeText(getContext(), "Choose at least three non-collinear points.",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CustomOverlayLayout.Element back = layout.elements[CustomOverlayLayout.BACKGROUND];
+        if (BackgroundEraseMask.count(back.eraseMask) >= BackgroundEraseMask.MAX_SEGMENTS
+                || back.eraseMask.length() + polygon.length() > BackgroundEraseMask.MAX_DATA) {
+            android.widget.Toast.makeText(getContext(), "Erase limit reached. Undo or reset erased areas.",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        listener.beginDrag();
+        back.eraseMask += polygon;
+        cancelPolygon();
+        updateEraseGeometry();
+        listener.changed(CustomOverlayLayout.BACKGROUND);
+        listener.endDrag();
+        invalidate();
+    }
+
+    private void addPolygonPoint(float x, float y) {
+        CustomOverlayLayout.Element back = layout.elements[CustomOverlayLayout.BACKGROUND];
+        if (!back.enabled) return;
+        if (polygonPoints == null) polygonPoints = new int[2 * BackgroundEraseMask.MAX_VERTICES];
+        if (polygonCount >= 3) {
+            float firstX = back.x + polygonPoints[0] * back.scaledWidth() / BackgroundEraseMask.UNIT;
+            float firstY = back.y + polygonPoints[1] * back.scaledHeight() / BackgroundEraseMask.UNIT;
+            float hit = 12f * getResources().getDisplayMetrics().density / Math.max(.001f, drawScale);
+            if (Math.hypot(x - firstX, y - firstY) <= hit) {
+                closePolygon();
+                return;
+            }
+        }
+        if (polygonCount >= BackgroundEraseMask.MAX_VERTICES) {
+            android.widget.Toast.makeText(getContext(), "Point limit reached. Close the shape or undo a point.",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int nx = BackgroundEraseMask.quantize((x - back.x) / back.scaledWidth());
+        int ny = BackgroundEraseMask.quantize((y - back.y) / back.scaledHeight());
+        if (polygonCount > 0 && polygonPoints[2*polygonCount-2] == nx
+                && polygonPoints[2*polygonCount-1] == ny) return;
+        polygonPoints[2*polygonCount] = nx;
+        polygonPoints[2*polygonCount+1] = ny;
+        polygonCount++;
+        invalidate();
+    }
+
+    private void drawPolygonGuide(Canvas c) {
+        if (!editor || !eraseMode || eraseShape != BackgroundEraseMask.POLYGON
+                || (polygonCount == 0 && !polygonPointer)) return;
+        CustomOverlayLayout.Element back = layout.elements[CustomOverlayLayout.BACKGROUND];
+        if (polygonGuide == null) polygonGuide = new Path();
+        polygonGuide.reset();
+        float density = getResources().getDisplayMetrics().density;
+        float unit = density / Math.max(.001f, drawScale);
+        paint.setColor(accent | 0xff000000);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1.5f * unit);
+        for (int i = 0; i < polygonCount; i++) {
+            float x = back.x + polygonPoints[i*2] * back.scaledWidth() / BackgroundEraseMask.UNIT;
+            float y = back.y + polygonPoints[i*2+1] * back.scaledHeight() / BackgroundEraseMask.UNIT;
+            if (i == 0) polygonGuide.moveTo(x, y);
+            else polygonGuide.lineTo(x, y);
+        }
+        if (polygonPointer && polygonCount > 0) polygonGuide.lineTo(pointerX, pointerY);
+        c.drawPath(polygonGuide, paint);
+        for (int i = 0; i < polygonCount; i++) {
+            float x = back.x + polygonPoints[i*2] * back.scaledWidth() / BackgroundEraseMask.UNIT;
+            float y = back.y + polygonPoints[i*2+1] * back.scaledHeight() / BackgroundEraseMask.UNIT;
+            paint.setStyle(i == 0 ? Paint.Style.STROKE : Paint.Style.FILL);
+            c.drawCircle(x, y, (i == 0 ? 5f : 2.5f) * unit, paint);
+        }
+        paint.setStyle(Paint.Style.FILL);
     }
 
     private void updateEraseGeometry() {
@@ -392,7 +501,10 @@ final class CustomOverlayView extends View {
     }
 
     void configure(CustomOverlayLayout model, int accentColor, int textColor, int backgroundColor) {
-        if (layout != model && erasing) finishErase(false);
+        if (layout != model) {
+            if (erasing) finishErase(false);
+            if (polygonCount > 0 || polygonPointer) cancelPolygon();
+        }
         layout = model; visualBounds = model.visualBounds();
         updateEraseGeometry();
         accent = accentColor; text = textColor; bg = backgroundColor;
@@ -499,6 +611,14 @@ final class CustomOverlayView extends View {
         c.save();
         c.translate(originX, originY);
         c.scale(drawScale, drawScale);
+        drawScene(c);
+        c.restore();
+        if (isCropping()) drawCropHandles(c);
+        else if (isFrameResizing()) drawResizeHandles(c, frameClip, 8);
+        if (editor && eraseMode && eraseMagnifier && (erasing || polygonPointer)) drawEraseLens(c);
+    }
+
+    private void drawScene(Canvas c) {
         boolean cropping = isCropping();
         if (cropping) {
             // Show the part of the original picture outside the crop, dimmed.
@@ -680,9 +800,43 @@ final class CustomOverlayView extends View {
             c.drawPath(pendingErasePath, paint);
             paint.setStyle(Paint.Style.FILL);
         }
+        drawPolygonGuide(c);
+    }
+
+    /** Render the same cached scene at a second scale only during active erasing. */
+    private void drawEraseLens(Canvas c) {
+        float density = getResources().getDisplayMetrics().density;
+        float radius = Math.min(44f * density, Math.min(getWidth(), getHeight()) * .23f);
+        if (radius < 4f) return;
+        float fingerX = originX + pointerX * drawScale, fingerY = originY + pointerY * drawScale;
+        float margin = 4f * density;
+        float cx = Math.max(radius + margin, Math.min(getWidth() - radius - margin, fingerX));
+        float cy = fingerY - radius - 24f * density;
+        if (cy - radius < margin) cy = fingerY + radius + 24f * density;
+        cy = Math.max(radius + margin, Math.min(getHeight() - radius - margin, cy));
+        if (lensClip == null) lensClip = new Path();
+        if (lensPaint == null) lensPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        lensClip.reset();
+        lensClip.addCircle(cx, cy, radius, Path.Direction.CW);
+        c.save();
+        c.clipPath(lensClip);
+        c.drawColor(0xff0a1018);
+        c.translate(cx, cy);
+        c.scale(drawScale * 2.5f, drawScale * 2.5f);
+        c.translate(-pointerX, -pointerY);
+        drawScene(c);
         c.restore();
-        if (cropping) drawCropHandles(c);
-        else if (isFrameResizing()) drawResizeHandles(c, frameClip, 8);
+        lensPaint.setStyle(Paint.Style.STROKE);
+        lensPaint.setStrokeWidth(2f * density);
+        lensPaint.setColor(Color.WHITE);
+        c.drawCircle(cx, cy, radius, lensPaint);
+        lensPaint.setStrokeWidth(density);
+        lensPaint.setColor(Color.BLACK);
+        c.drawLine(cx - 7*density, cy, cx + 7*density, cy, lensPaint);
+        c.drawLine(cx, cy - 7*density, cx, cy + 7*density, lensPaint);
+        lensPaint.setColor(Color.WHITE);
+        c.drawLine(cx - 5*density, cy, cx + 5*density, cy, lensPaint);
+        c.drawLine(cx, cy - 5*density, cx, cy + 5*density, lensPaint);
     }
 
     void setRecordingStatus(boolean recording) {
@@ -923,7 +1077,40 @@ final class CustomOverlayView extends View {
                 default: return true;
             }
         }
+        if (eraseMode && eraseShape == BackgroundEraseMask.POLYGON) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    polygonPointer = true;
+                    pointerX = x; pointerY = y;
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    invalidate();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (polygonPointer) {
+                        pointerX = x; pointerY = y;
+                        invalidate();
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (polygonPointer) {
+                        polygonPointer = false;
+                        addPolygonPoint(x, y);
+                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                        performClick();
+                        invalidate();
+                    }
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    polygonPointer = false;
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                    invalidate();
+                    return true;
+                default: return true;
+            }
+        }
         if (eraseMode) {
+            pointerX = x; pointerY = y;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: return beginErase(x, y);
                 case MotionEvent.ACTION_MOVE:
