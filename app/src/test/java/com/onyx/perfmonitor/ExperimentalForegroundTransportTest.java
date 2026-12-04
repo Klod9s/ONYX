@@ -58,6 +58,55 @@ public class ExperimentalForegroundTransportTest {
         assertEquals(B, t.readEager(true, this, 4, () -> B));
     }
 
+    @Test public void busyRejectionsDoNotEscalateOrPublishUnverifiedFocus() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
+        String busy = ExperimentalLatencyTransport.ERROR_PREFIX + "previous structured query still busy";
+        assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
+        for (int i = 0; i < 5; i++) {
+            long now = 1000 + i * 500;
+            assertEquals(B, t.read(true, this, now, () -> busy, () -> B));
+            assertEquals(B, t.read(true, this, now + 499,
+                    () -> { throw new AssertionError("busy retry too early"); }, () -> B));
+        }
+        assertEquals(B, t.read(true, this, 3500,
+                () -> { throw new AssertionError("must force fresh"); }, () -> B, () -> B));
+        assertEquals(B, t.readEager(true, this, 3501, () -> B));
+    }
+
+    @Test public void eagerBusyDoesNotStartLongCooldown() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
+        assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
+        assertEquals("", t.readEager(true, this, 100,
+                () -> ExperimentalLatencyTransport.ERROR_PREFIX + "previous foreground helper query still busy"));
+        assertEquals(B, t.read(true, this, 599,
+                () -> { throw new AssertionError("early retry"); }, () -> B));
+        assertEquals(B, t.read(true, this, 600,
+                () -> { throw new AssertionError("must force fresh"); }, () -> B, () -> B));
+    }
+
+    @Test public void busyRecoveryMustVerifyEvenWhenCandidateMatchesOldProof() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
+        assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
+        assertEquals(B, t.read(true, this, 1000,
+                () -> ExperimentalLatencyTransport.ERROR_PREFIX + "previous structured query still busy",
+                () -> B));
+        assertEquals(B, t.read(true, this, 1500, () -> A, () -> B));
+        assertEquals("", t.readEager(true, this, 1501, () -> {
+            throw new AssertionError("old proof must not become eager");
+        }));
+    }
+
+    @Test public void realTimeoutStillEscalatesAfterBusyRejections() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
+        String error = ExperimentalLatencyTransport.ERROR_PREFIX;
+        assertEquals(A, t.read(true, this, 1000, () -> error + "structured query timed out", () -> A));
+        assertEquals(A, t.read(true, this, 3000, () -> error + "previous structured query still busy", () -> A));
+        assertEquals(A, t.read(true, this, 3500, () -> error + "structured query timed out", () -> A));
+        assertEquals(A, t.read(true, this, 5500, () -> error + "structured query timed out", () -> A));
+        assertEquals(A, t.read(true, this, 10000,
+                () -> { throw new AssertionError("real cooldown lost"); }, () -> A));
+    }
+
     @Test public void reconnectRequiresVerification() {
         ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
         assertEquals(A, t.read(true, this, 1, () -> A, () -> A));

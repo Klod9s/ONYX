@@ -344,122 +344,6 @@ public class FpsDetectorTest {
         assertEquals(3, lists.get());
     }
 
-    private static final class SparseWarmShell implements FpsDetector.Shell {
-        final AtomicLong clock;
-        final FpsProbeStats stats = new FpsProbeStats();
-        int lists, oldReads, newReads;
-        String layer = "BLAST SurfaceView com.example.game#1";
-        String oldRaw;
-        SparseWarmShell(AtomicLong clock) { this.clock = clock; stats.begin(true); }
-        @Override public boolean preferSharedLayerDiscovery() { return true; }
-        @Override public FpsProbeStats probeStats() { return stats; }
-        @Override public String surfaceFlingerLayers() {
-            lists++;
-            return layer + "\nBLAST SurfaceView com.example.other#2\n";
-        }
-        @Override public String surfaceFlingerLatency(String name) {
-            if (name.endsWith("#1")) {
-                oldReads++;
-                if (oldRaw != null) return oldRaw;
-            } else if (name.endsWith("#3")) newReads++;
-            return latencyDump(clock, 100_000_000L, 50);
-        }
-        @Override public String surfaceFlingerDump() { return ""; }
-        @Override public String surfaceFlingerTimeStatsDump() { return ""; }
-    }
-
-    private static void warmSwitch(FpsDetector detector, SparseWarmShell shell, String pkg) {
-        shell.clock.addAndGet(400_000_000L);
-        detector.detect(shell, pkg);
-    }
-
-    private static void establishSparseHint(FpsDetector detector, SparseWarmShell shell) {
-        assertTrue(detector.detect(shell, "com.example.game").valid());
-        warmSwitch(detector, shell, "com.example.other");
-        shell.oldRaw = "10000000\n0 0 0\n";
-        shell.clock.addAndGet(400_000_000L);
-        assertFalse(detector.detect(shell, "com.example.game").valid());
-    }
-
-    @Test public void sparseWarmHintAvoidsObsoleteProbeWhenReplacementAppears() {
-        AtomicLong clock = new AtomicLong(20_000_000_000L);
-        FpsDetector detector = detectorAt(clock);
-        SparseWarmShell shell = new SparseWarmShell(clock);
-        establishSparseHint(detector, shell);
-        warmSwitch(detector, shell, "com.example.other");
-        shell.layer = "BLAST SurfaceView com.example.game#3";
-        int oldReads = shell.oldReads;
-        clock.addAndGet(400_000_000L);
-        assertTrue(detector.detect(shell, "com.example.game").valid());
-        assertEquals(oldReads, shell.oldReads);
-        assertEquals(1, shell.newReads);
-        warmSwitch(detector, shell, "com.example.other");
-        int lists = shell.lists;
-        clock.addAndGet(400_000_000L);
-        assertTrue(detector.detect(shell, "com.example.game").valid());
-        assertEquals(lists, shell.lists);
-    }
-
-    @Test public void sparseHintStillReadsSameRankedLayerAndAcceptsFreshFrames() {
-        AtomicLong clock = new AtomicLong(20_000_000_000L);
-        FpsDetector detector = detectorAt(clock);
-        SparseWarmShell shell = new SparseWarmShell(clock);
-        establishSparseHint(detector, shell);
-        warmSwitch(detector, shell, "com.example.other");
-        int oldReads = shell.oldReads;
-        shell.oldRaw = null;
-        clock.addAndGet(400_000_000L);
-        assertTrue(detector.detect(shell, "com.example.game").valid());
-        assertEquals(oldReads + 1, shell.oldReads);
-    }
-
-    @Test public void sparseHintCannotPublishNonAdvancingPresentationHistory() {
-        AtomicLong clock = new AtomicLong(20_000_000_000L);
-        FpsDetector detector = detectorAt(clock);
-        SparseWarmShell shell = new SparseWarmShell(clock);
-        String original = latencyDump(clock, 100_000_000L, 50);
-        assertTrue(detector.detect(shell, "com.example.game").valid());
-        clock.addAndGet(50_000_000L);
-        detector.detect(shell, "com.example.other");
-        shell.oldRaw = "10000000\n0 0 0\n";
-        clock.addAndGet(50_000_000L);
-        assertFalse(detector.detect(shell, "com.example.game").valid());
-        clock.addAndGet(50_000_000L);
-        detector.detect(shell, "com.example.other");
-        shell.oldRaw = original;
-        clock.addAndGet(50_000_000L);
-        assertFalse(detector.detect(shell, "com.example.game").valid());
-    }
-
-    @Test public void sparseHintExpiresAndDoesNotRenewWithoutNewWarmEvidence() {
-        AtomicLong clock = new AtomicLong(20_000_000_000L);
-        FpsDetector detector = detectorAt(clock);
-        SparseWarmShell shell = new SparseWarmShell(clock);
-        establishSparseHint(detector, shell);
-        warmSwitch(detector, shell, "com.example.other");
-        int oldReads = shell.oldReads;
-        int lists = shell.lists;
-        shell.oldRaw = null;
-        clock.addAndGet(3_100_000_000L);
-        assertTrue(detector.detect(shell, "com.example.game").valid());
-        assertEquals(oldReads + 1, shell.oldReads);
-        assertEquals(lists, shell.lists);
-    }
-
-    @Test public void recordingDoesNotDeferWarmProbeForPreviouslySparseHint() {
-        AtomicLong clock = new AtomicLong(20_000_000_000L);
-        FpsDetector detector = detectorAt(clock);
-        SparseWarmShell shell = new SparseWarmShell(clock);
-        establishSparseHint(detector, shell);
-        warmSwitch(detector, shell, "com.example.other");
-        shell.oldRaw = null;
-        int lists = shell.lists;
-        detector.beginFrameCapture(clock.get());
-        clock.addAndGet(400_000_000L);
-        assertTrue(detector.detect(shell, "com.example.game").valid());
-        assertEquals(lists, shell.lists);
-    }
-
     @Test
     public void samePackageRecoversCounterAfterInitiallyEmptyLatencyAndCounter() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);
@@ -914,6 +798,91 @@ public class FpsDetectorTest {
         FpsDetector.Result measured = detector.detect(shell, "com.example.game");
         assertTrue(measured.valid());
         assertEquals(100.0, measured.fps, .001);
+    }
+
+    private static FpsDetector.Shell timeStatsOnlyShell(AtomicLong clock, AtomicLong reads,
+            java.util.concurrent.atomic.AtomicBoolean zeroLatency) {
+        return new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                return "BLAST SurfaceView com.example.game#1\n";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                return zeroLatency.get() ? latencyDump(clock, 2_000_000_000L, 50)
+                        : "10000000\n0 0 0\n";
+            }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() {
+                reads.incrementAndGet();
+                return "layerName = BLAST SurfaceView com.example.game#1\ntotalFrames = "
+                        + clock.get() / 10_000_000L + "\n";
+            }
+        };
+    }
+
+    @Test public void timeStatsOnlyDeviceRecoversAndContinuesSampling() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong reads = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = timeStatsOnlyShell(clock, reads,
+                new java.util.concurrent.atomic.AtomicBoolean(false));
+        FpsDetector.Result first = detectUntilValid(detector, shell, clock, 500, 20);
+        assertTrue(first.valid());
+        assertEquals("TimeStats", first.source);
+        assertEquals(100.0, first.fps, .001);
+        for (int i = 0; i < 8; i++) {
+            clock.addAndGet(500_000_000L);
+            FpsDetector.Result result = detector.detect(shell, "com.example.game");
+            assertTrue(result.valid());
+            assertEquals("TimeStats", result.source);
+            assertEquals(100.0, result.fps, .001);
+        }
+        assertTrue(reads.get() >= 9);
+    }
+
+    @Test public void knownTimeStatsSourceIsNotStarvedByZeroLatencyDuringRecording() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong reads = new AtomicLong();
+        java.util.concurrent.atomic.AtomicBoolean zero = new java.util.concurrent.atomic.AtomicBoolean(false);
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = timeStatsOnlyShell(clock, reads, zero);
+        assertEquals("TimeStats", detectUntilValid(detector, shell, clock, 500, 20).source);
+        detector.beginFrameCapture(clock.get());
+        zero.set(true);
+        for (int i = 0; i < 6; i++) {
+            clock.addAndGet(500_000_000L);
+            FpsDetector.Result result = detector.detect(shell, "com.example.game");
+            assertEquals("TimeStats", result.source);
+            assertEquals(100.0, result.fps, .001);
+            assertTrue(result.frameIntervalsMs.isEmpty());
+        }
+    }
+
+    @Test public void idleTimeStatsDeferralRequiresRecentActualMissAndExpires() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong statsReads = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() { return "BLAST SurfaceView com.example.game#1\n"; }
+            @Override public String surfaceFlingerLatency(String layer) { return "10000000\n0 0 0\n"; }
+            @Override public String surfaceFlingerDump() { return "SurfaceView com.example.game#1\nframe=100\n"; }
+            @Override public String surfaceFlingerTimeStatsDump() { statsReads.incrementAndGet(); return ""; }
+        };
+        detector.detect(shell, "com.example.game");
+        assertTrue(detectUntilValid(detector, shell, clock, 500, 20).valid());
+        long before = statsReads.get();
+        assertTrue(before > 0);
+        for (int i = 0; i < 4; i++) {
+            clock.addAndGet(500_000_000L);
+            assertTrue(detector.detect(shell, "com.example.game").valid());
+        }
+        assertEquals(before, statsReads.get());
+        for (int i = 0; i < 40; i++) {
+            clock.addAndGet(500_000_000L);
+            detector.detect(shell, "com.example.game");
+        }
+        assertTrue(statsReads.get() > before);
     }
 
     @Test

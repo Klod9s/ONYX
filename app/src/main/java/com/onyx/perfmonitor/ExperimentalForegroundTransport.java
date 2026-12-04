@@ -12,6 +12,7 @@ final class ExperimentalForegroundTransport {
     static final long SHIZUKU_TASK_RECHECK_MS = 10_000;
     private static final long RETRY_MS = 30_000;
     private static final long TRANSITION_RETRY_MS = 2_000;
+    private static final long BUSY_RETRY_MS = 500;
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
     interface Read { String get() throws Exception; }
 
@@ -51,6 +52,11 @@ final class ExperimentalForegroundTransport {
         String candidate = readSafely(direct);
         if (Thread.currentThread().isInterrupted()) return "";
         if (valid(candidate)) return candidate;
+        if (busy(candidate)) {
+            forceNext = true;
+            retryAt = now + BUSY_RETRY_MS;
+            return "";
+        }
         forceNext = true;
         verified = "";
         log.accept("Eager " + transportName + " unavailable; deferring to regular verification");
@@ -68,7 +74,7 @@ final class ExperimentalForegroundTransport {
         String candidate = readSafely(forceNext ? fresh : direct);
         if (Thread.currentThread().isInterrupted()) return "";
         boolean valid = valid(candidate);
-        if (valid && candidate.equals(verified)
+        if (!forceNext && valid && candidate.equals(verified)
                 && now >= verifiedAt && now - verifiedAt < recheckMs) return candidate;
 
         String baseline = legacyPackage(legacy);
@@ -81,6 +87,14 @@ final class ExperimentalForegroundTransport {
             failures = 0;
             retryAt = 0;
             if (first) log.accept("Verified " + transportName + " foreground lookup; using it");
+            return baseline;
+        }
+
+        if (busy(candidate)) {
+            // An outstanding query is still running. Do not count an
+            // admission rejection toward a 30-second transport cooldown.
+            forceNext = true;
+            retryAt = now + BUSY_RETRY_MS;
             return baseline;
         }
 
@@ -123,6 +137,11 @@ final class ExperimentalForegroundTransport {
         verifiedAt = 0;
         retryAt = 0;
         failures = 0;
+    }
+
+    private static boolean busy(String value) {
+        return (ExperimentalLatencyTransport.ERROR_PREFIX + "previous structured query still busy").equals(value)
+                || (ExperimentalLatencyTransport.ERROR_PREFIX + "previous foreground helper query still busy").equals(value);
     }
 
     private static boolean valid(String value) {
