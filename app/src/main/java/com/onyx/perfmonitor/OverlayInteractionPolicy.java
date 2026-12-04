@@ -4,7 +4,11 @@ import android.view.WindowManager;
 
 /** Only change the touch flag and window alpha; leave layout and sampling untouched. */
 final class OverlayInteractionPolicy {
+    static final String FULL_OPACITY = "overlay_full_opacity";
     private OverlayInteractionPolicy() {}
+
+    static boolean effectiveLock(boolean fullOpacity, boolean requested) { return !fullOpacity && requested; }
+    static boolean separateTouch(boolean fullOpacity, boolean required) { return !fullOpacity && required; }
 
     static int flags(int previous, boolean locked) {
         return locked ? previous | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
