@@ -35,7 +35,7 @@ final class SamplingController {
 
                 try {
                     if (OverlayMetricsStore.isCurrentGeneration(generation)) {
-                        taken = activity.monitoringEngine.sample(recording, mask, overlayActive);
+                        taken = activity.monitoringEngine.sample(recording, mask, overlayActive, generation);
                     }
                     detected = activity.monitoringEngine.getMonitoringMode();
                     activity.cachedMonitoringMode = detected;
@@ -58,8 +58,7 @@ final class SamplingController {
                 }
                 final String mode = detected;
                 final Sample sample = taken;
-                final String foreground = activity.monitoringEngine.overlayForegroundForSample(sample);
-
+ 
                 activity.runOnUiThread(() -> {
                     busy = false;
 
@@ -74,7 +73,7 @@ final class SamplingController {
                     }
                     if (!activity.overlayMetricsStore.publishOwnedSample(
                             sample, mode, generation, overlayActive && MetricMask.overlayActive(activity),
-                            foreground)) {
+                            () -> activity.monitoringEngine.overlayForegroundForSample(sample))) {
                         scheduleAt(sampleStartMs + 500L);
                         return;
                     }

@@ -1,5 +1,7 @@
 package com.onyx.perfmonitor;
 
+import com.onyx.perfmonitor.IOnyxTaskChangeCallback;
+
 interface IOnyxUserService {
     void destroy();
     String readMetrics(String cachedGpuFreqPath, String cachedGpuLoadPath,
@@ -22,4 +24,5 @@ interface IOnyxUserService {
     String getForegroundPackageDirect(boolean rootFocus);
     String getForegroundPackageStructured();
     String getForegroundPackageEventDriven(boolean rootFocus);
+    String getForegroundPackageEager(boolean rootFocus, IOnyxTaskChangeCallback callback);
 }

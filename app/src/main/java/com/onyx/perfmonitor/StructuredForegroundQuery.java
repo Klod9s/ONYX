@@ -22,6 +22,7 @@ import java.util.concurrent.TimeoutException;
 final class StructuredForegroundQuery {
     static final String PREF = "experimental_structured_foreground";
     static final String EVENT_PREF = "experimental_task_listener";
+    static final String EAGER_PREF = "experimental_eager_foreground";
     private static final long TIMEOUT_MS = 500;
     private static final long LISTENER_LEASE_MS = 12_000;
     private static final long LISTENER_RETRY_MS = 30_000;
@@ -40,6 +41,8 @@ final class StructuredForegroundQuery {
         thread.setDaemon(true);
         return thread;
     });
+
+    private final TaskChangeSignal taskSignal = new TaskChangeSignal(leaseTimer, SystemClock::elapsedRealtime);
 
     StructuredForegroundQuery() {
         leaseTimer.setKeepAliveTime(30, TimeUnit.SECONDS);
@@ -69,12 +72,16 @@ final class StructuredForegroundQuery {
     }
 
     String readPackage(boolean useEvents, boolean rootFocus) {
+        return readPackage(useEvents, rootFocus, null);
+    }
+
+    String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback) {
         int uid = Process.myUid();
         if (uid != 0 && uid != 2000) return error("structured query requires root or shell");
         if (useEvents) lastEventRequestAt = SystemClock.elapsedRealtime();
         Future<String> future;
         try {
-            future = executor.submit(() -> query(useEvents, rootFocus));
+            future = executor.submit(() -> query(useEvents, rootFocus, callback));
         } catch (RejectedExecutionException e) {
             return error("previous structured query still busy");
         }
@@ -92,7 +99,7 @@ final class StructuredForegroundQuery {
         }
     }
 
-    private String query(boolean useEvents, boolean rootFocus) {
+    private String query(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback) {
         try {
             if (binder == null || !binder.isBinderAlive() || manager == null) {
                 stopListener();
@@ -112,6 +119,9 @@ final class StructuredForegroundQuery {
             if (events) {
                 ensureListener(now);
                 if (listenerRegistered) {
+                    if (callback != null) taskSignal.subscribe(callback.asBinder(), () -> {
+                        try { callback.onTaskChanged(); } catch (android.os.RemoteException ignored) {}
+                    });
                     if (eventCache.hasObservedEvent() && !reportedEvent) {
                         reportedEvent = true;
                         Log.i("OnyxTaskEvents", "TaskStackListener callback received; event cache active");
@@ -169,7 +179,10 @@ final class StructuredForegroundQuery {
             eventCache.reset();
             reportedEvent = false;
             eventReads = cachedReads = 0;
-            listener = new OnyxTaskStackListener(eventCache::invalidate);
+            listener = new OnyxTaskStackListener(() -> {
+                eventCache.invalidate();
+                taskSignal.trigger();
+            });
             listenerManager = manager;
             listenerBinder = binder;
             register.invoke(listenerManager, listener);
@@ -189,6 +202,7 @@ final class StructuredForegroundQuery {
     private boolean stopListener() {
         listenerRegistered = false;
         eventCache.reset();
+        taskSignal.clear();
         if (listener == null) return true;
         try {
             if (listenerBinder != null && listenerBinder.isBinderAlive()

@@ -319,6 +319,24 @@ final class SettingsContentBuilder {
                 + "Task callbacks invalidate the cache; periodic queries and the original foreground checks "
                 + "remain as safety nets.", 11, false, 0xff919eaf), 0, 0);
 
+        android.widget.CheckBox eagerForeground = new android.widget.CheckBox(activity);
+        eagerForeground.setText("Use eager task change refresh (experimental)");
+        eagerForeground.setTextColor(Color.WHITE);
+        eagerForeground.setTextSize(12);
+        eagerForeground.setGravity(Gravity.CENTER_VERTICAL);
+        eagerForeground.setPadding(0, activity.dp(3), 0, activity.dp(3));
+        eagerForeground.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+        activity.appAccentCheckBoxes.add(eagerForeground);
+        eagerForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                .getBoolean(StructuredForegroundQuery.EAGER_PREF, false));
+        eagerForeground.setOnCheckedChangeListener((button, enabled) ->
+                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean(StructuredForegroundQuery.EAGER_PREF, enabled).apply());
+        activity.add(checkCard, eagerForeground, 0, 0);
+        activity.add(checkCard, activity.text("Requires the structured Binder and task listener experiments. "
+                + "Coalesces task changes for 75 ms and wakes a background foreground lookup. "
+                + "Periodic checks remain enabled.", 11, false, 0xff919eaf), 0, 0);
+
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
         appAppearanceCard.setPadding(

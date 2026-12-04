@@ -20,12 +20,14 @@ import java.nio.charset.StandardCharsets;
  *   F                                  -> foreground window package via Binder dump
  *   T                                  -> foreground task package via structured Binder
  *   E                                  -> task-event cache with structured refresh
+ *   Q                                  -> same cache plus asynchronous task-change notifications
  *   L\t<layer>                         -> SurfaceFlinger latency via Binder dump
  * Every reply is followed by a line holding {@link #END_MARKER}. The process
  * exits on EOF (the app closed the pipe or died) or on "exit".
  */
 public final class RootMetricsHelper {
     static final String END_MARKER = "__ONYX_HELPER_END__";
+    static final String TASK_CHANGED_MARKER = "__ONYX_TASK_CHANGED__";
 
     private RootMetricsHelper() {
     }
@@ -37,14 +39,25 @@ public final class RootMetricsHelper {
             BufferedReader in = new BufferedReader(
                     new InputStreamReader(System.in, StandardCharsets.UTF_8));
             ShizukuShellService service = new ShizukuShellService();
+            IOnyxTaskChangeCallback taskCallback = new IOnyxTaskChangeCallback.Stub() {
+                @Override public void onTaskChanged() {
+                    synchronized (out) {
+                        out.println(TASK_CHANGED_MARKER);
+                        out.flush();
+                    }
+                }
+            };
 
             String line;
             while ((line = in.readLine()) != null) {
                 if (line.equalsIgnoreCase("exit")) break;
-                String reply = handle(service, line);
-                out.print(reply == null ? "" : reply);
-                out.print("\n" + END_MARKER + "\n");
-                out.flush();
+                String reply = handle(service, line, taskCallback);
+                // Notification records are emitted only between complete replies.
+                synchronized (out) {
+                    out.print(reply == null ? "" : reply);
+                    out.print("\n" + END_MARKER + "\n");
+                    out.flush();
+                }
             }
         } catch (Throwable ignored) {
             // Falls through to exit; the app falls back to its shell reader.
@@ -52,12 +65,14 @@ public final class RootMetricsHelper {
         System.exit(0);
     }
 
-    private static String handle(ShizukuShellService service, String line) {
+    private static String handle(ShizukuShellService service, String line,
+                                 IOnyxTaskChangeCallback taskCallback) {
         try {
             if (line.equals("PING")) return "OK";
             if (line.equals("F")) return service.getForegroundPackageDirect(true);
             if (line.equals("T")) return service.getForegroundPackageStructured();
             if (line.equals("E")) return service.getForegroundPackageEventDriven(true);
+            if (line.equals("Q")) return service.getForegroundPackageEager(true, taskCallback);
             if (line.startsWith("L\t")) {
                 return service.getSurfaceFlingerLatencyDirect(line.substring(2));
             }

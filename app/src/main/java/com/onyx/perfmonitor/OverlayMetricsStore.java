@@ -125,11 +125,22 @@ public final class OverlayMetricsStore {
         return generation != 0 && generation == activeSampleGeneration;
     }
 
+    static void publishOwnedForeground(int generation, String foreground) {
+        synchronized (SAMPLE_LOCK) {
+            if (isCurrentGeneration(generation)) OverlayProfileStore.publishForeground(foreground);
+        }
+    }
+
     boolean publishOwnedSample(Sample sample, String mode, int generation,
                                boolean overlayActive, String foreground) {
+        return publishOwnedSample(sample, mode, generation, overlayActive, () -> foreground);
+    }
+
+    boolean publishOwnedSample(Sample sample, String mode, int generation,
+                               boolean overlayActive, java.util.function.Supplier<String> foreground) {
         synchronized (SAMPLE_LOCK) {
             if (!isCurrentGeneration(generation)) return false;
-            if (overlayActive) OverlayProfileStore.publishForeground(foreground);
+            if (overlayActive) OverlayProfileStore.publishForeground(foreground.get());
             if (sample == null) return true;
             publish(sample.fps, sample.fpsSource, sample.temperatureC,
                     sample.averageFrameTimeMs, sample.cpu, sample.cpuFreqMHz,

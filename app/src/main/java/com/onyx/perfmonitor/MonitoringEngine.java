@@ -40,6 +40,14 @@ final class MonitoringEngine {
     private long lastForegroundAttemptMs;
     private String lastForegroundAttemptMode = "";
     private long fullWindowFallbackUntilMs;
+    private final EagerForegroundWorker eagerForeground = new EagerForegroundWorker();
+    private volatile int eagerOwnerGeneration;
+    private volatile long eagerLastSampleMs;
+    private volatile boolean eagerOverlayActive;
+    private volatile boolean eagerNeedsForeground;
+    private volatile long eagerModeGeneration;
+    private IOnyxUserService eagerCallbackService;
+    private IOnyxTaskChangeCallback eagerCallback;
     private final ExperimentalForegroundTransport rootForegroundTransport =
             new ExperimentalForegroundTransport(message -> logBinderForeground("ROOT", message));
     private final ExperimentalForegroundTransport shizukuForegroundTransport =
@@ -464,6 +472,10 @@ final class MonitoringEngine {
 
     /** Resolve the active profile before reading metrics, using the same foreground cache. */
     Sample sample(boolean recording, MetricMask mask, boolean overlayActive) {
+        return sample(recording, mask, overlayActive, 0);
+    }
+
+    Sample sample(boolean recording, MetricMask mask, boolean overlayActive, int ownerGeneration) {
         if (mask == null) mask = MetricMask.ALL;
         String mode = detectMonitoringMode();
         // CPU counters and FPS frame baselines are source-dependent. Do not
@@ -478,8 +490,13 @@ final class MonitoringEngine {
                         + Integer.toHexString(System.identityHashCode(this))
                         + " mode " + lastSamplingMode + " -> " + mode);
             }
-            lastSamplingMode = mode;
-            cachedForegroundPackage = "";
+            synchronized (this) {
+                eagerModeGeneration++;
+                eagerForeground.reset();
+                lastSamplingMode = mode;
+                cachedForegroundPackage = "";
+                lastForegroundCheckMs = 0;
+            }
             lastForegroundCheckMs = 0;
             latestFps = null;
             latestFpsAtMs = 0;
@@ -491,6 +508,10 @@ final class MonitoringEngine {
         }
 
         profileLookupRequired = overlayActive && OverlayProfileStore.hasProfiles(context);
+        eagerOwnerGeneration = ownerGeneration;
+        eagerLastSampleMs = android.os.SystemClock.elapsedRealtime();
+        eagerOverlayActive = overlayActive;
+        eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
         profileForeground = profileLookupRequired ? foregroundForOverlayProfiles(mode) : "";
         if (overlayActive) {
             OverlayProfileStore.Config config = profileLookupRequired
@@ -503,6 +524,7 @@ final class MonitoringEngine {
             lastCoolingReadMs = 0;
         }
         activeMask = mask;
+        eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
         fpsDetector.setLivePacingMode(mask.has(MetricMask.FRAME_PACING) ? 2
                 : mask.has(MetricMask.FRAME_TIME_AVERAGE) ? 1 : 0);
         if (frameCaptureStopRequested) {
@@ -555,6 +577,9 @@ final class MonitoringEngine {
      * sampling worker at most once per 1.5 seconds. No extra lookup without profiles.
      */
     String overlayForegroundForSample(Sample sample) {
+        if (eagerEnabled() && OverlayMetricsStore.isCurrentGeneration(eagerOwnerGeneration)
+                && android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs <= 5000
+                && OverlayProfileStore.validPackage(cachedForegroundPackage)) return cachedForegroundPackage;
         if (profileLookupRequired) return profileForeground;
         return sample != null && OverlayProfileStore.validPackage(sample.app) ? sample.app : "";
     }
@@ -995,6 +1020,7 @@ final class MonitoringEngine {
                                 + " --nice-name=onyx_root_helper "
                                 + RootMetricsHelper.class.getName()},
                         4_000);
+                h.taskChanged = () -> requestEagerRefresh("ROOT", h, null);
                 rootHelperShell = h;
                 String pong = h.exec("PING");
                 if (pong != null && pong.contains("OK")) {
@@ -1603,17 +1629,66 @@ final class MonitoringEngine {
     // in-flight request. A busy reader never blocks the other worker.
     private void refreshForeground(String mode, RootShell sh, IOnyxUserService service,
                                    long interval, long generation) {
+        refreshForeground(mode, sh, service, interval, generation, false, 0, 0);
+    }
+
+    private boolean eagerEnabled() {
+        android.content.SharedPreferences prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+        return prefs.getBoolean(StructuredForegroundQuery.PREF, false)
+                && prefs.getBoolean(StructuredForegroundQuery.EVENT_PREF, false)
+                && prefs.getBoolean(StructuredForegroundQuery.EAGER_PREF, false);
+    }
+
+    private boolean eagerCurrent(String mode, long epoch, int owner) {
+        return mode.equals(lastSamplingMode) && epoch == eagerModeGeneration
+                && owner == eagerOwnerGeneration && OverlayMetricsStore.isCurrentGeneration(owner)
+                && eagerNeedsForeground && eagerEnabled()
+                && android.os.SystemClock.elapsedRealtime() - eagerLastSampleMs <= 3000;
+    }
+
+    private IOnyxTaskChangeCallback eagerCallbackFor(IOnyxUserService service) {
+        // Called under the foreground lookup lock. Reuse a single Binder per engine/service.
+        if (eagerCallbackService != service || eagerCallback == null) {
+            eagerCallbackService = service;
+            eagerCallback = new IOnyxTaskChangeCallback.Stub() {
+                @Override public void onTaskChanged() {
+                    if (shizukuService == service) requestEagerRefresh("SHIZUKU", null, service);
+                }
+            };
+        }
+        return eagerCallback;
+    }
+
+    private void requestEagerRefresh(String mode, RootShell helper, IOnyxUserService service) {
+        long epoch = eagerModeGeneration;
+        int owner = eagerOwnerGeneration;
+        if (!eagerCurrent(mode, epoch, owner)) return;
+        long requested = android.os.SystemClock.elapsedRealtime();
+        eagerForeground.signal(() -> {
+            if (!eagerCurrent(mode, epoch, owner)
+                    || android.os.SystemClock.elapsedRealtime() - requested > 3000
+                    || ("ROOT".equals(mode) && (!rootHelperReady || rootHelperShell != helper))
+                    || ("SHIZUKU".equals(mode) && shizukuService != service)) return true;
+            return refreshForeground(mode, "ROOT".equals(mode) ? mainRootShell : null,
+                    service, 0, -1, true, epoch, owner);
+        });
+    }
+
+    private boolean refreshForeground(String mode, RootShell sh, IOnyxUserService service,
+                                   long interval, long generation, boolean eager, long epoch, int owner) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (!ForegroundLookupPolicy.due(cachedForegroundPackage, lastForegroundCheckMs, now, interval)
-                || !foregroundLookupLock.tryLock()) return;
+        if (!eager && !ForegroundLookupPolicy.due(cachedForegroundPackage, lastForegroundCheckMs, now, interval))
+            return true;
+        if (!foregroundLookupLock.tryLock()) return false;
         try {
             now = android.os.SystemClock.elapsedRealtime();
             if (!mode.equals(lastSamplingMode)
-                    || !ForegroundLookupPolicy.due(cachedForegroundPackage, lastForegroundCheckMs, now, interval))
-                return;
-            if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
+                    || (eager ? !eagerCurrent(mode, epoch, owner)
+                    : !ForegroundLookupPolicy.due(cachedForegroundPackage, lastForegroundCheckMs, now, interval)))
+                return true;
+            if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return true;
             if (mode.equals(lastForegroundAttemptMode) && lastForegroundAttemptMs > 0
-                    && now - lastForegroundAttemptMs < 400) return;
+                    && now - lastForegroundAttemptMs < (eager ? 75 : 400)) return !eager;
             lastForegroundAttemptMode = mode;
             lastForegroundAttemptMs = now;
             android.content.SharedPreferences preferences =
@@ -1622,11 +1697,13 @@ final class MonitoringEngine {
             boolean structuredEnabled = preferences.getBoolean(StructuredForegroundQuery.PREF, false);
             boolean eventsEnabled = structuredEnabled
                     && preferences.getBoolean(StructuredForegroundQuery.EVENT_PREF, false);
+            boolean pushEnabled = eventsEnabled && preferences.getBoolean(StructuredForegroundQuery.EAGER_PREF, false)
+                    && OverlayMetricsStore.isCurrentGeneration(eagerOwnerGeneration);
             String pkg;
             if ("ROOT".equals(mode)) {
                 RootShell helper = rootHelperReady ? rootHelperShell : null;
                 pkg = rootStructuredForeground.read(structuredEnabled, helper, now,
-                        () -> helper.exec(eventsEnabled ? "E" : "T"),
+                        () -> helper.exec(pushEnabled ? "Q" : eventsEnabled ? "E" : "T"),
                         () -> rootForegroundTransport.read(directEnabled, helper,
                                 android.os.SystemClock.elapsedRealtime(),
                                 () -> helper.exec("F"),
@@ -1634,21 +1711,33 @@ final class MonitoringEngine {
             } else {
                 pkg = service == null ? "" : shizukuStructuredForeground.read(
                         structuredEnabled, service, now,
-                        () -> eventsEnabled ? service.getForegroundPackageEventDriven(false)
+                        () -> pushEnabled ? service.getForegroundPackageEager(false, eagerCallbackFor(service))
+                                : eventsEnabled ? service.getForegroundPackageEventDriven(false)
                                 : service.getForegroundPackageStructured(),
                         () -> shizukuForegroundTransport.read(directEnabled, service,
                                 android.os.SystemClock.elapsedRealtime(),
                                 () -> service.getForegroundPackageDirect(false),
                                 () -> lookupForegroundShizuku(service)));
             }
+            boolean changed;
             synchronized (this) {
                 if (!mode.equals(lastSamplingMode) || !OverlayProfileStore.validPackage(pkg)
+                        || (eager && !eagerCurrent(mode, epoch, owner))
                         || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)))
-                    return;
+                    return true;
+                changed = !pkg.equals(cachedForegroundPackage);
                 cachedForegroundPackage = pkg;
                 lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
-                if (generation >= 0) setFpsPackage(pkg);
+                if (generation >= 0 || (eager && fpsRunning)) setFpsPackage(pkg);
             }
+            if (eager && changed) {
+                if (eagerOverlayActive && eagerCurrent(mode, epoch, owner)) {
+                    OverlayMetricsStore.publishOwnedForeground(owner, pkg);
+                }
+                android.util.Log.i("OnyxTaskEvents", mode + " eager foreground refreshed in "
+                        + (android.os.SystemClock.elapsedRealtime() - now) + "ms");
+            }
+            return true;
         } finally {
             foregroundLookupLock.unlock();
         }
@@ -2211,6 +2300,7 @@ final class MonitoringEngine {
     }
 
     void closeRootShell() {
+        eagerForeground.reset();
         mainRootShell.close();
         fpsRootShell.close();
         closeRootHelper();
@@ -2229,6 +2319,7 @@ final class MonitoringEngine {
         private ShellReplyCollector collector;
         private Thread reader;
         private long commandId;
+        private volatile Runnable taskChanged;
 
         private final String[] launchCommand;   // null = plain interactive "su"
         private final long timeoutMs;
@@ -2307,6 +2398,13 @@ final class MonitoringEngine {
                 try {
                     String line;
                     while ((line = r.readLine()) != null) {
+                        if (launchCommand != null && RootMetricsHelper.TASK_CHANGED_MARKER.equals(line)) {
+                            Runnable notify = taskChanged;
+                            if (notify != null) {
+                                try { notify.run(); } catch (RuntimeException ignored) {}
+                            }
+                            continue;
+                        }
                         ShellReplyCollector.Reply reply = activeCollector.acceptLine(line);
                         if (reply != null) q.put(reply);
                     }

@@ -160,7 +160,7 @@ public class FloatingFpsService extends Service {
                                 OverlayMetricsStore.isMonitorVisible(),
                                 recording,
                                 false);
-                        Sample sample = monitoringEngine.sample(recording, mask, true);
+                        Sample sample = monitoringEngine.sample(recording, mask, true, generation);
                         if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())) {
                             handler.post(() -> {
                                 if (!serviceDestroyed && backgroundSamplingEnabled) {
@@ -173,7 +173,7 @@ public class FloatingFpsService extends Service {
                         }
                         boolean accepted = overlayMetricsStore.publishOwnedSample(
                                 sample, monitoringEngine.getMonitoringMode(), generation, true,
-                                monitoringEngine.overlayForegroundForSample(sample));
+                                () -> monitoringEngine.overlayForegroundForSample(sample));
                         if (accepted && sample != null
                                 && OverlayMetricsStore.isCurrentGeneration(generation)
                                 && sessionPrefs.getBoolean("recording", false)
@@ -2415,7 +2415,7 @@ public class FloatingFpsService extends Service {
                         .daemon(false)
                         .processNameSuffix("onyx")
                         .debuggable(false)
-                        .version(7);
+                        .version(8);
             }
             if (!holdsShizukuClient) {
                 holdsShizukuClient = true;
