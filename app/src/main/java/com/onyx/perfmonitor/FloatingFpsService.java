@@ -301,6 +301,8 @@ public class FloatingFpsService extends Service {
         attached = value;
         isOverlayAttached = value;
         if (changed) {
+            if (value) OverlayProfileStore.setForegroundListener(foregroundRefreshListener);
+            else OverlayProfileStore.removeForegroundListener(foregroundRefreshListener);
             OverlayTileService.requestSync(this);
             refreshNotification();
         }
@@ -320,7 +322,35 @@ public class FloatingFpsService extends Service {
     private int baseOverlayWidth = 0;
     private int baseOverlayHeight = 0;
 
-    // Regular 1-second tick: read live values, refresh, add a graph point
+    // The ownership-checked foreground publisher only enqueues this callback.
+    // Resolve the newest profile on the main thread, not the event's old package.
+    private final ForegroundRefreshCoalescer foregroundRefresh =
+            new ForegroundRefreshCoalescer(handler::post, handler::removeCallbacks,
+                    this::refreshForegroundProfile);
+    private final Runnable foregroundRefreshListener = foregroundRefresh::request;
+
+    private void refreshForegroundProfile() {
+        if (!attached || serviceDestroyed || overlayRoot == null || overlay == null) return;
+        ForegroundProfileState.Snapshot target = OverlayProfileStore.foregroundSnapshot();
+        long start = android.os.SystemClock.elapsedRealtime();
+        try {
+            refreshOverlay(readOverlayValues(), false, target.pkg);
+            if (getSharedPreferences("app_settings", MODE_PRIVATE)
+                    .getBoolean(PerformanceTimings.PREF, false)) {
+                long finished = android.os.SystemClock.elapsedRealtime();
+                android.util.Log.d("OnyxOverlayVisibility", "profile event refresh: pkg=" + target.pkg
+                        + " queueMs=" + Math.max(0, start - target.changedAt)
+                        + " applyMs=" + (finished - start)
+                        + " totalMs=" + Math.max(0, finished - target.changedAt)
+                        + " hidden=" + profileWindowHidden);
+            }
+        } catch (RuntimeException error) {
+            android.util.Log.w("OnyxOverlayVisibility",
+                    "Event profile refresh failed; periodic refresh will retry", error);
+        }
+    }
+
+    // Regular 500 ms tick: read live values and retain visibility recovery.
     private final Runnable updater = new Runnable() {
         @Override
         public void run() {
@@ -373,9 +403,13 @@ public class FloatingFpsService extends Service {
             };
 
     private void refreshOverlay(String[] readings, boolean addToGraph) {
-        effectiveOverlay = OverlayProfileStore.resolveForeground(this, OverlayProfileStore.currentPackage());
+        refreshOverlay(readings, addToGraph, OverlayProfileStore.foregroundSnapshot().pkg);
+    }
+
+    private void refreshOverlay(String[] readings, boolean addToGraph, String confirmed) {
+        // Appearance, interaction and graph reset use the same confirmed snapshot.
+        effectiveOverlay = OverlayProfileStore.resolve(this, confirmed);
         updateInteractionContext();
-        String confirmed = OverlayProfileStore.lastConfirmedPackage();
         if (!confirmed.isEmpty() && !confirmed.equals(graphPackage)) {
             graphPackage = confirmed;
             frameHistory.clear();
@@ -2547,6 +2581,8 @@ public class FloatingFpsService extends Service {
         completeRecordingStart(pendingRecordingStart);
         serviceDestroyed = true;
         setAttached(false);
+        OverlayProfileStore.removeForegroundListener(foregroundRefreshListener);
+        foregroundRefresh.close();
         OverlayTileService.requestSync(this);
         backgroundSamplingEnabled = false;
         OverlayMetricsStore.releaseServiceSampling(tickGeneration);

@@ -92,16 +92,11 @@ final class OverlayProfileStore {
         }
     }
 
-    private static final class Foreground {
-        final String pkg;
-        final long timestamp;
-        Foreground(String pkg, long timestamp) {
-            this.pkg = pkg;
-            this.timestamp = timestamp;
-        }
-    }
+    private static final ForegroundProfileState FOREGROUND = new ForegroundProfileState();
 
-    private static volatile Foreground foreground = new Foreground("", 0);
+    static void setForegroundListener(Runnable listener) { FOREGROUND.setListener(listener); }
+    static void removeForegroundListener(Runnable listener) { FOREGROUND.removeListener(listener); }
+    static ForegroundProfileState.Snapshot foregroundSnapshot() { return FOREGROUND.snapshot(); }
 
     private OverlayProfileStore() {}
 
@@ -126,29 +121,24 @@ final class OverlayProfileStore {
     }
 
     static void publishForeground(String pkg) {
-        if (isProfileForeground(pkg)) {
-            foreground = new Foreground(pkg, SystemClock.elapsedRealtime());
-        } else {
-            // An unknown result or notification shade is not confirmation of a new app.
-            Foreground previous = foreground;
-            foreground = new Foreground(previous.pkg, 0);
-        }
+        // Unknown results and SystemUI retain the last real profile target.
+        FOREGROUND.publish(pkg, isProfileForeground(pkg), SystemClock.elapsedRealtime());
     }
 
     static void clearCache() { CACHE.clear(); }
 
     static void clearForeground() {
-        foreground = new Foreground("", 0);
+        FOREGROUND.clear(SystemClock.elapsedRealtime());
     }
 
     static String currentPackage() {
-        Foreground value = foreground;
+        ForegroundProfileState.Snapshot value = FOREGROUND.snapshot();
         return value.timestamp != 0 && SystemClock.elapsedRealtime() - value.timestamp <= 5000
                 ? value.pkg : "";
     }
 
     static String lastConfirmedPackage() {
-        return foreground.pkg;
+        return FOREGROUND.snapshot().pkg;
     }
 
     static Config resolveForeground(Context context, String confirmedPackage) {
