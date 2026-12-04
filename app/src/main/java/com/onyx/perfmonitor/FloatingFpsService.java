@@ -339,6 +339,7 @@ public class FloatingFpsService extends Service {
     private CustomOverlayLayout currentCustomLayout;
     private CustomOverlayLayout.Bounds customVisualBounds;
     private boolean separateTouch;
+    private boolean fullOpacity;
     private View interactionWindow;
     private WindowManager.LayoutParams interactionParams;
     private View.OnTouchListener overlayTouchListener;
@@ -750,6 +751,7 @@ public class FloatingFpsService extends Service {
     private Notification buildOverlayNotification() {
         boolean activeRecording = sessionPrefs.getBoolean("recording", false);
         String status = !attached ? "Performance overlay starting"
+                : fullOpacity ? "Full opacity · Drag or tap to record"
                 : overlayLocked ? "Locked · Touch-through enabled" : "Unlocked · Drag or tap to record";
         if (activeRecording) status += " · Recording";
         Intent open = new Intent(this, MainActivity.class)
@@ -768,7 +770,7 @@ public class FloatingFpsService extends Service {
                 .setOnlyAlertOnce(true)
                 .setOngoing(true);
         if (attached) {
-            builder.addAction(new Notification.Action.Builder(
+            if (!fullOpacity) builder.addAction(new Notification.Action.Builder(
                     overlayLocked ? R.drawable.ic_overlay_unlock : R.drawable.ic_overlay_lock,
                     overlayLocked ? "Unlock" : "Lock",
                     notificationAction(overlayLocked ? ACTION_UNLOCK_OVERLAY : ACTION_LOCK_OVERLAY,
@@ -784,7 +786,7 @@ public class FloatingFpsService extends Service {
 
     private void refreshNotification() {
         if (serviceDestroyed || !foregroundNotificationStarted) return;
-        String state = attached + ":" + overlayLocked + ":"
+        String state = attached + ":" + fullOpacity + ":" + overlayLocked + ":"
                 + sessionPrefs.getBoolean("recording", false) + ":" + AppColors.accent(this);
         if (state.equals(notificationState)) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -876,9 +878,17 @@ public class FloatingFpsService extends Service {
 
     private boolean applyOverlayLock(boolean wanted) {
         if (serviceDestroyed || overlayParams == null) return false;
-        if (wanted == overlayLocked) return true;
+        boolean nextFullOpacity = overlayPrefs.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
+        boolean nextSeparateTouch = OverlayInteractionPolicy.separateTouch(nextFullOpacity,
+                currentCustomLayout != null && customVisualBounds != null
+                        && currentCustomLayout.needsSeparateTouch(customVisualBounds));
+        wanted = OverlayInteractionPolicy.effectiveLock(nextFullOpacity, wanted);
+        if (wanted == overlayLocked && nextFullOpacity == fullOpacity && nextSeparateTouch == separateTouch) return true;
+        boolean previousFullOpacity = fullOpacity, previousSeparateTouch = separateTouch;
         int previousFlags = overlayParams.flags;
         float previousAlpha = overlayParams.alpha;
+        fullOpacity = nextFullOpacity;
+        separateTouch = nextSeparateTouch;
         configureOverlayLock(wanted);
         try {
             if (attached && overlayRoot != null) windowManager.updateViewLayout(overlayRoot, overlayParams);
@@ -901,6 +911,8 @@ public class FloatingFpsService extends Service {
         } catch (RuntimeException error) {
             overlayParams.flags = previousFlags;
             overlayParams.alpha = previousAlpha;
+            fullOpacity = previousFullOpacity;
+            separateTouch = previousSeparateTouch;
             android.util.Log.w("FloatingFpsService", "Could not change overlay touch mode", error);
             return false;
         }
@@ -1090,7 +1102,7 @@ public class FloatingFpsService extends Service {
         updateOverlayFont();
         currentCustomLayout = layout;
         customVisualBounds = layout.visualBounds();
-        separateTouch = layout.needsSeparateTouch(customVisualBounds);
+        separateTouch = OverlayInteractionPolicy.separateTouch(fullOpacity, layout.needsSeparateTouch(customVisualBounds));
         currentStyle = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         currentLayoutConfig = -1;
         currentLayoutMode = -1;
@@ -1997,6 +2009,7 @@ public class FloatingFpsService extends Service {
         }
 
         effectiveOverlay = OverlayProfileStore.resolveForeground(this, OverlayProfileStore.currentPackage());
+        fullOpacity = overlayPrefs.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
         overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
         overlay.setGravity(Gravity.TOP | Gravity.START);
@@ -2035,7 +2048,8 @@ public class FloatingFpsService extends Service {
         activeInteractionConfig = effectiveOverlay;
         interactionPackage = effectiveOverlay.profilePackage;
         interactionPositionKey = positionKey();
-        overlayLocked = effectiveOverlay.getBoolean(PREF_OVERLAY_LOCKED, false);
+        overlayLocked = OverlayInteractionPolicy.effectiveLock(fullOpacity,
+                effectiveOverlay.getBoolean(PREF_OVERLAY_LOCKED, false));
         configureOverlayLock(overlayLocked);
         if (customOverlayView != null) {
             customOverlayView.setWindowOpacity(overlayParams.alpha);
@@ -2430,6 +2444,12 @@ public class FloatingFpsService extends Service {
                         this, OverlayProfileStore.currentPackage());
                 if (!latest.profilePackage.equals(interactionPackage)) {
                     refreshOverlay(readOverlayValues(), false);
+                }
+                // Ignore stale lock actions without changing saved profile preferences.
+                if (overlayPrefs.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false)) {
+                    applyOverlayLock(latest.getBoolean(PREF_OVERLAY_LOCKED, false));
+                    refreshNotification();
+                    return START_STICKY;
                 }
                 boolean wanted = ACTION_LOCK_OVERLAY.equals(action);
                 if (applyOverlayLock(wanted)) {
