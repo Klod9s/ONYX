@@ -121,10 +121,8 @@ final class MonitorPageBuilder {
                 activity.styleCheckBox(activity.overlayFullOpacityBox);
                 activity.overlayFullOpacityBox.setChecked(activity.getPrefs().getBoolean(
                         OverlayInteractionPolicy.FULL_OPACITY, false));
-                activity.add(overlaySettings, activity.overlayFullOpacityBox, 0, 4);
-                activity.add(overlaySettings, activity.text(
-                        "Entire overlay receives touches at full window opacity. Locking and custom touch areas are unavailable in this mode.",
-                        11, false, 0xff919eaf), 0, 8);
+                SettingsContentBuilder.addInfoRow(activity, overlaySettings, activity.overlayFullOpacityBox,
+                        "Full opacity mode", "Entire overlay receives touches at full window opacity. Locking and custom touch areas are unavailable in this mode.", 4);
                 activity.overlayLockBox = new CheckBox(activity);
                 activity.overlayLockBox.setText("Lock default overlay (touch-through)");
                 activity.styleCheckBox(activity.overlayLockBox);
@@ -141,10 +139,8 @@ final class MonitorPageBuilder {
                     activity.refreshOverlayLockBox();
                 });
                 activity.refreshOverlayLockBox();
-                activity.add(overlaySettings, activity.overlayLockBox, 0, 4);
-                activity.add(overlaySettings, activity.text(
-                        "Default for apps without a profile. Use the notification or an individual app profile to change its lock state.",
-                        11, false, 0xff919eaf), 0, 8);
+                SettingsContentBuilder.addInfoRow(activity, overlaySettings, activity.overlayLockBox,
+                        "Lock default overlay (touch-through)", "Default for apps without a profile. Use the notification or an individual app profile to change its lock state.", 8);
                 TextView resetPosition = activity.text("Reset default overlay position", 13, true, appAccentColor);
                 resetPosition.setPadding(activity.dp(8), activity.dp(10), activity.dp(8), activity.dp(10));
                 resetPosition.setOnClickListener(v -> {
