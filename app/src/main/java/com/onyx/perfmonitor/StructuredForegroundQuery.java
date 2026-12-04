@@ -63,6 +63,10 @@ final class StructuredForegroundQuery {
     private boolean leaseScheduled;
     private long listenerRetryAt;
     private volatile long lastEventRequestAt;
+    private volatile long lastLegacyEventRequestAt = -1;
+    // Owned lease state is accessed only on the existing foreground worker.
+    private final ForegroundEventOwners owners = new ForegroundEventOwners();
+    private long lastOwnedRequestAt = -1;
     private final TaskEventCache eventCache = new TaskEventCache();
     private boolean reportedEvent;
     private int eventReads, cachedReads, eventMisses, expiredMisses, initialMisses, forcedMisses;
@@ -81,12 +85,26 @@ final class StructuredForegroundQuery {
 
     String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
                        boolean forceFresh) {
+        return readPackage(useEvents, rootFocus, callback, forceFresh, null);
+    }
+
+    String readOwnedPackage(IOnyxTaskChangeCallback owner, boolean notifyChanges, boolean forceFresh) {
+        if (owner == null) return error("foreground owner unavailable");
+        return readPackage(true, false, notifyChanges ? owner : null, forceFresh, owner.asBinder());
+    }
+
+    private String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
+                               boolean forceFresh, IBinder owner) {
         int uid = Process.myUid();
         if (uid != 0 && uid != 2000) return error("structured query requires root or shell");
-        if (useEvents) lastEventRequestAt = SystemClock.elapsedRealtime();
+        if (useEvents) {
+            long now = SystemClock.elapsedRealtime();
+            lastEventRequestAt = now;
+            if (owner == null) lastLegacyEventRequestAt = now;
+        }
         Future<String> future;
         try {
-            future = executor.submit(() -> query(useEvents, rootFocus, callback, forceFresh));
+            future = executor.submit(() -> query(useEvents, rootFocus, callback, forceFresh, owner));
         } catch (RejectedExecutionException e) {
             return error("previous structured query still busy");
         }
@@ -105,7 +123,7 @@ final class StructuredForegroundQuery {
     }
 
     private String query(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
-                         boolean forceFresh) {
+                         boolean forceFresh, IBinder owner) {
         try {
             if (binder == null || !binder.isBinderAlive() || manager == null) {
                 stopListener();
@@ -125,7 +143,12 @@ final class StructuredForegroundQuery {
             if (events) {
                 ensureListener(now);
                 if (listenerRegistered) {
-                    if (callback != null) taskSignal.subscribe(callback.asBinder(), () -> {
+                    boolean accepted = owner == null || owners.renew(owner, now);
+                    if (owner != null && accepted) {
+                        lastOwnedRequestAt = now;
+                        if (callback == null) taskSignal.unsubscribe(owner);
+                    }
+                    if (accepted && callback != null) taskSignal.subscribe(callback.asBinder(), () -> {
                         try { callback.onTaskChanged(); } catch (android.os.RemoteException ignored) {}
                     });
                     if (eventCache.hasObservedEvent() && !reportedEvent) {
@@ -144,7 +167,8 @@ final class StructuredForegroundQuery {
                     else if ("expired".equals(reason)) expiredMisses++;
                     else initialMisses++;
                 }
-            } else if (listener != null) {
+            } else if (listener != null && !ownedListenerRecent(now)) {
+                // Plain/diagnostic reads must not tear down another engine's cache.
                 stopListener();
             }
 
@@ -214,6 +238,8 @@ final class StructuredForegroundQuery {
         listenerRegistered = false;
         eventCache.reset();
         taskSignal.clear();
+        owners.clear();
+        lastOwnedRequestAt = -1;
         if (listener == null) return true;
         try {
             if (listenerBinder != null && listenerBinder.isBinderAlive()
@@ -233,8 +259,43 @@ final class StructuredForegroundQuery {
         }
     }
 
-    // The request time is from the same device elapsed-realtime clock. A newer
-    // event read wins over an old release after a quick switch back to Shizuku.
+    private boolean ownedListenerRecent(long now) {
+        return owners.hasActive(now) || (lastOwnedRequestAt >= 0
+                && now - lastOwnedRequestAt < LISTENER_LEASE_MS);
+    }
+
+    void releaseOwnedEvents(IOnyxTaskChangeCallback owner, long requestedAt, boolean handoff) {
+        if (owner == null) return;
+        IBinder key = owner.asBinder();
+        leaseTimer.execute(() -> releaseOwnedWhenIdle(key, requestedAt, handoff, 0));
+    }
+
+    private void releaseOwnedWhenIdle(IBinder key, long requestedAt, boolean handoff, int attempt) {
+        try {
+            executor.execute(() -> {
+                long now = SystemClock.elapsedRealtime();
+                boolean removed = owners.remove(key, now);
+                taskSignal.unsubscribe(key);
+                // On handoff retain the warm cache for the incoming owner. The
+                // existing idle lease removes the listener if nobody takes over.
+                // A mode exit may remove the listener only if this exact owner
+                // existed and no other owned or recent legacy reader needs it.
+                if (!removed || handoff || listener == null || owners.hasActive(now)
+                        || lastLegacyEventRequestAt >= requestedAt
+                        || (lastLegacyEventRequestAt >= 0
+                        && now - lastLegacyEventRequestAt < LISTENER_LEASE_MS)) return;
+                if (stopListener()) Log.i("OnyxTaskEvents", "TaskStackListener released (mode switch)");
+            });
+        } catch (RejectedExecutionException busy) {
+            if (attempt < 10) leaseTimer.schedule(
+                    () -> releaseOwnedWhenIdle(key, requestedAt, handoff, attempt + 1),
+                    100, TimeUnit.MILLISECONDS);
+            // Stalled Binder calls still fall back to the existing idle lease.
+        }
+    }
+
+    // Legacy global release is retained for ABI compatibility but may not
+    // tear down a live owned listener or a warm handoff cache.
     void releaseEvents(long requestedAt) {
         leaseTimer.execute(() -> releaseEventsWhenIdle(requestedAt, 0));
     }
@@ -243,7 +304,8 @@ final class StructuredForegroundQuery {
         if (lastEventRequestAt >= requestedAt) return;
         try {
             executor.execute(() -> {
-                if (lastEventRequestAt >= requestedAt || listener == null) return;
+                if (lastEventRequestAt >= requestedAt || listener == null
+                        || ownedListenerRecent(SystemClock.elapsedRealtime())) return;
                 if (stopListener()) Log.i("OnyxTaskEvents", "TaskStackListener released (mode switch)");
             });
         } catch (RejectedExecutionException busy) {

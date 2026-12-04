@@ -27,4 +27,7 @@ interface IOnyxUserService {
     String getForegroundPackageEager(boolean rootFocus, IOnyxTaskChangeCallback callback);
     String getForegroundPackageEventChecked(boolean rootFocus, IOnyxTaskChangeCallback callback, boolean forceFresh);
     oneway void releaseForegroundEvents(long requestedAt);
+    // An owner Binder identifies one sampling ownership period even with eager notifications off.
+    String getOwnedForegroundPackage(IOnyxTaskChangeCallback owner, boolean notifyChanges, boolean forceFresh);
+    oneway void releaseOwnedForegroundEvents(IOnyxTaskChangeCallback owner, long requestedAt, boolean handoff);
 }

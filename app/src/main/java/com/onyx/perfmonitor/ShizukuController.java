@@ -74,7 +74,7 @@ final class ShizukuController {
                 .daemon(false)
                 .processNameSuffix("onyx")
                 .debuggable(false)
-                .version(9);
+                .version(10);
     }
 
     private static final java.util.concurrent.atomic.AtomicInteger ACTIVE_CLIENTS =

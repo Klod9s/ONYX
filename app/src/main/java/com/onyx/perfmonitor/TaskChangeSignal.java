@@ -41,6 +41,12 @@ final class TaskChangeSignal {
         clients.put(key, new Client(notify, clock.getAsLong() + LEASE_MS));
     }
 
+    synchronized void unsubscribe(Object key) {
+        clients.remove(key);
+        prune();
+        if (clients.isEmpty()) cancelPending();
+    }
+
     synchronized void clear() {
         clients.clear();
         cancelPending();

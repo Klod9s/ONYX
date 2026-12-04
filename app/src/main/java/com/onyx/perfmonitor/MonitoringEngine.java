@@ -65,8 +65,26 @@ final class MonitoringEngine {
     private volatile boolean eagerOverlayActive;
     private volatile boolean eagerNeedsForeground;
     private volatile long eagerModeGeneration;
-    private IOnyxUserService eagerCallbackService;
-    private IOnyxTaskChangeCallback eagerCallback;
+    // A fresh Binder identity for each sampling ownership period. A delayed
+    // release can never remove a replacement subscription from either engine.
+    private volatile ShizukuEventOwner shizukuEventOwner;
+    private final class ShizukuEventOwner {
+        final IOnyxUserService service;
+        final int generation;
+        final IOnyxTaskChangeCallback callback;
+        ShizukuEventOwner(IOnyxUserService service, int generation) {
+            this.service = service;
+            this.generation = generation;
+            callback = new IOnyxTaskChangeCallback.Stub() {
+                @Override public void onTaskChanged() {
+                    if (shizukuEventOwner == ShizukuEventOwner.this
+                            && shizukuService == service
+                            && OverlayMetricsStore.isCurrentGeneration(generation))
+                        requestEagerRefresh("SHIZUKU", null, service);
+                }
+            };
+        }
+    }
     private final ExperimentalForegroundTransport rootForegroundTransport =
             new ExperimentalForegroundTransport(message -> logBinderForeground("ROOT", message));
     private final ExperimentalForegroundTransport shizukuForegroundTransport =
@@ -210,8 +228,13 @@ final class MonitoringEngine {
         return (sampled == null || sampled.isEmpty()) ? detectMonitoringMode() : sampled;
     }
 
-    void setShizukuService(IOnyxUserService service) {
+    synchronized void setShizukuService(IOnyxUserService service) {
+        if (shizukuService != service) releaseShizukuEvents(true);
         this.shizukuService = service;
+    }
+
+    private synchronized void clearShizukuServiceIfCurrent(IOnyxUserService service) {
+        if (shizukuService == service) setShizukuService(null);
     }
 
     boolean hasLiveShizukuService() {
@@ -526,7 +549,7 @@ final class MonitoringEngine {
                 eagerForeground.reset();
                 String previousMode = lastSamplingMode;
                 lastSamplingMode = mode;
-                if ("SHIZUKU".equals(previousMode)) releaseShizukuEvents(eagerModeGeneration);
+                if ("SHIZUKU".equals(previousMode)) releaseShizukuEvents(false);
                 cachedForegroundPackage = "";
                 lastForegroundCheckMs = 0;
                 lastRegularForegroundCheckMs = 0;
@@ -1146,7 +1169,10 @@ final class MonitoringEngine {
     }
 
     void stopOwnedSampling() {
-        stopFpsLoop();
+        synchronized (this) {
+            stopFpsLoop();
+            releaseShizukuEvents(true);
+        }
         closeRootHelper();
     }
 
@@ -1474,7 +1500,7 @@ final class MonitoringEngine {
 
         IOnyxUserService service = shizukuService;
         if (service == null || !service.asBinder().pingBinder()) {
-            if (service != null) shizukuService = null;
+            if (service != null) clearShizukuServiceIfCurrent(service);
             clearFps(sample);
             fpsDetector.reset();
             setFpsPackage("");
@@ -1523,7 +1549,7 @@ final class MonitoringEngine {
                     applySysfsMetrics(freqOutput, sample, coolingSkipped);
                 }
             } catch (android.os.RemoteException dead) {
-                shizukuService = null;
+                clearShizukuServiceIfCurrent(service);
                 clearFps(sample);
                 fpsDetector.reset();
                 setFpsPackage("");
@@ -1749,18 +1775,19 @@ final class MonitoringEngine {
                 && android.os.SystemClock.elapsedRealtime() - eagerLastSampleMs <= 3000;
     }
 
-    private void releaseShizukuEvents(long epoch) {
-        final IOnyxUserService service = shizukuService;
-        if (service == null) return;
+    private synchronized void releaseShizukuEvents(boolean handoff) {
+        final ShizukuEventOwner retired = shizukuEventOwner;
+        if (retired == null) return;
+        shizukuEventOwner = null;
+        final long requestedAt = android.os.SystemClock.elapsedRealtime();
         Thread release = new Thread(() -> {
-            // Wait off the sampler for any previous foreground RPC to finish.
+            // Serialize with reads from this engine, but never block the sampler
+            // or hold the engine monitor during an IPC. Other engines are independent.
             foregroundLookupLock.lock();
             try {
-                if (epoch != eagerModeGeneration || "SHIZUKU".equals(lastSamplingMode)
-                        || service != shizukuService) return;
-                service.releaseForegroundEvents(android.os.SystemClock.elapsedRealtime());
+                retired.service.releaseOwnedForegroundEvents(retired.callback, requestedAt, handoff);
             } catch (Exception | LinkageError ignored) {
-                // Older service processes and failed Binder calls retain the idle lease.
+                // A dead or older service still has its bounded idle lease.
             } finally {
                 foregroundLookupLock.unlock();
             }
@@ -1769,17 +1796,17 @@ final class MonitoringEngine {
         release.start();
     }
 
-    private IOnyxTaskChangeCallback eagerCallbackFor(IOnyxUserService service) {
-        // Called under the foreground lookup lock. Reuse a single Binder per engine/service.
-        if (eagerCallbackService != service || eagerCallback == null) {
-            eagerCallbackService = service;
-            eagerCallback = new IOnyxTaskChangeCallback.Stub() {
-                @Override public void onTaskChanged() {
-                    if (shizukuService == service) requestEagerRefresh("SHIZUKU", null, service);
-                }
-            };
+    private synchronized ShizukuEventOwner shizukuOwnerFor(IOnyxUserService service) {
+        int generation = eagerOwnerGeneration;
+        if (service == null || service != shizukuService || !"SHIZUKU".equals(lastSamplingMode)
+                || !OverlayMetricsStore.isCurrentGeneration(generation)) return null;
+        ShizukuEventOwner current = shizukuEventOwner;
+        if (current == null || current.service != service || current.generation != generation) {
+            releaseShizukuEvents(true);
+            current = new ShizukuEventOwner(service, generation);
+            shizukuEventOwner = current;
         }
-        return eagerCallback;
+        return current;
     }
 
     private void requestEagerRefresh(String mode, RootShell helper, IOnyxUserService service) {
@@ -1839,17 +1866,20 @@ final class MonitoringEngine {
                                 () -> timedRead("OnyxFgPerf", "ROOT/dumpsys",
                                         () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime()))));
             } else {
+                if (!eventsEnabled) releaseShizukuEvents(false);
+                final ShizukuEventOwner eventOwner = eventsEnabled && service != null
+                        ? shizukuOwnerFor(service) : null;
                 ExperimentalForegroundTransport.Read direct =
                         () -> timedRead("OnyxFgPerf", "SHIZUKU/structured-roundtrip",
-                                () -> pushEnabled ? service.getForegroundPackageEager(false, eagerCallbackFor(service))
-                                : eventsEnabled ? service.getForegroundPackageEventDriven(false)
+                                () -> eventOwner != null
+                                ? service.getOwnedForegroundPackage(eventOwner.callback, pushEnabled, false)
                                 : service.getForegroundPackageStructured());
                 pkg = service == null ? "" : eager
-                        ? shizukuStructuredForeground.readEager(pushEnabled, service, now, direct)
+                        ? shizukuStructuredForeground.readEager(pushEnabled && eventOwner != null, service, now, direct)
                         : shizukuStructuredForeground.read(structuredEnabled, service, now, direct,
                         () -> timedRead("OnyxFgPerf", "SHIZUKU/forced-task-roundtrip",
-                                () -> eventsEnabled ? service.getForegroundPackageEventChecked(false,
-                                pushEnabled ? eagerCallbackFor(service) : null, true)
+                                () -> eventOwner != null
+                                ? service.getOwnedForegroundPackage(eventOwner.callback, pushEnabled, true)
                                 : service.getForegroundPackageStructured()),
                         () -> shizukuForegroundTransport.read(directEnabled, service,
                                 android.os.SystemClock.elapsedRealtime(),

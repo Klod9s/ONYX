@@ -90,6 +90,24 @@ public class TaskChangeSignalTest {
         timer.shutdownNow();
     }
 
+    @Test public void unsubscribePreservesOtherSubscribersDuringPendingBurst() {
+        Timer timer = new Timer();
+        AtomicInteger first = new AtomicInteger(), second = new AtomicInteger();
+        TaskChangeSignal signal = new TaskChangeSignal(timer, () -> 1);
+        signal.subscribe("activity", first::incrementAndGet);
+        signal.subscribe("overlay", second::incrementAndGet);
+        signal.trigger();
+        signal.unsubscribe("activity");
+        timer.dispatch();
+        assertEquals(0, first.get());
+        assertEquals(1, second.get());
+        signal.trigger();
+        signal.unsubscribe("overlay");
+        timer.dispatch();
+        assertEquals(1, second.get());
+        timer.shutdownNow();
+    }
+
     @Test public void clearCancelsPendingSignal() {
         Timer timer = new Timer();
         AtomicInteger calls = new AtomicInteger();
