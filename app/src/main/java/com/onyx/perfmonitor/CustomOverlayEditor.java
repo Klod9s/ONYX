@@ -56,7 +56,9 @@ final class CustomOverlayEditor {
     private TextView elementSegment, canvasSegment;
     private ScrollView controlsScroll;
     private android.widget.SeekBar widthSlider, heightSlider, lineLength, lineThickness;
-    private LinearLayout lineControls;
+    private LinearLayout lineControls, graphSizeControls;
+    private android.widget.SeekBar graphWidthSlider, graphHeightSlider;
+    private TextView graphWidthValue, graphHeightValue;
     private TextView canvasW, canvasH, scaleValue;
     private android.widget.SeekBar scaleSlider;
     private Button elementPicker, remove;
@@ -286,7 +288,7 @@ final class CustomOverlayEditor {
                     history.end(label);
                     history.end(prefix);
                     draft.scaleElement(selected, progress);
-                    scaleValue.setText(current().scalePercent + "%");
+                    refreshScaleControl();
                     redraw();
                 }
             }
@@ -298,6 +300,10 @@ final class CustomOverlayEditor {
         lineLength = decorationSlider(lineControls, "Line length", 1, 600, true);
         lineThickness = decorationSlider(lineControls, "Line thickness", 1, 16, false);
         add(positionCard, lineControls);
+        graphSizeControls = column();
+        graphWidthSlider = graphDimension(graphSizeControls, "Width", true);
+        graphHeightSlider = graphDimension(graphSizeControls, "Height", false);
+        add(positionCard, graphSizeControls);
         LinearLayout appearanceCard = panel(elementControls, "Appearance");
         LinearLayout colorRow = row();
         elementColorRow = colorRow;
@@ -1081,6 +1087,7 @@ final class CustomOverlayEditor {
         scaleSlider.setMax(draft.maxScale(current()));
         scaleSlider.setProgress(current().scalePercent);
         scaleValue.setText(current().scalePercent + "%");
+        if (selected == CustomOverlayLayout.GRAPH) refreshGraphSizeControls();
         updating = wasUpdating;
     }
 
@@ -1130,6 +1137,7 @@ final class CustomOverlayEditor {
         elementPicker.setEnabled(visible);
         remove.setEnabled(visible);
         elementControls.setVisibility(visible ? View.VISIBLE : View.GONE);
+        graphSizeControls.setVisibility(selected == CustomOverlayLayout.GRAPH ? View.VISIBLE : View.GONE);
         refreshScaleControl();
         boolean line = CustomOverlayLayout.isDecoration(selected) && e.decoration != CustomOverlayLayout.DOT;
         lineControls.setVisibility(line ? View.VISIBLE : View.GONE);
@@ -1251,6 +1259,45 @@ final class CustomOverlayEditor {
             draft.constrain(current()); syncControls();
         };
         bindRepeatingArrow(b, () -> move.accept(1));
+    }
+
+    private void refreshGraphSizeControls() {
+        CustomOverlayLayout.Element graph = current();
+        graphWidthSlider.setMax(draft.maxGraphDimension(true));
+        graphHeightSlider.setMax(draft.maxGraphDimension(false));
+        graphWidthSlider.setProgress(graph.width);
+        graphHeightSlider.setProgress(graph.height);
+        graphWidthValue.setText(String.valueOf(graph.width));
+        graphHeightValue.setText(String.valueOf(graph.height));
+    }
+
+    private void changeGraphDimension(boolean horizontal, int value) {
+        if (updating || selected != CustomOverlayLayout.GRAPH) return;
+        history.end(label);
+        history.end(prefix);
+        draft.resizeGraph(horizontal, value);
+        refreshScaleControl();
+        redraw();
+    }
+
+    private android.widget.SeekBar graphDimension(LinearLayout parent, String title, boolean horizontal) {
+        TextView value = stepper(parent, title + " (dp)", delta ->
+                changeGraphDimension(horizontal, (horizontal ? current().width : current().height) + delta));
+        if (horizontal) graphWidthValue = value; else graphHeightValue = value;
+        android.widget.SeekBar bar = new android.widget.SeekBar(activity);
+        bar.setMin(1);
+        bar.setMax(CustomOverlayLayout.MAX_SIDE);
+        styleCanvasSlider(bar);
+        bar.setContentDescription("Frametime graph " + title);
+        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(30)));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int progress, boolean fromUser) {
+                if (fromUser) changeGraphDimension(horizontal, progress);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { history.begin(seek); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { history.end(seek); }
+        });
+        return bar;
     }
 
     private android.widget.SeekBar decorationSlider(LinearLayout parent, String title, int min, int max, boolean length) {
