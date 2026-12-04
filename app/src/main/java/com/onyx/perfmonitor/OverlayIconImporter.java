@@ -16,6 +16,36 @@ final class OverlayIconImporter {
     static final String BUILTIN_BACKGROUND = "onyx:background";
     private static java.lang.ref.WeakReference<Bitmap> builtInBitmap = new java.lang.ref.WeakReference<>(null);
     private static String legacyBackgroundData;
+    // Only renderer callers use this cache; archive validation owns its decoded
+    // images and may recycle them. Keep the strong cache explicitly byte-bounded.
+    private static final android.util.LruCache<String, Bitmap> RENDER_IMAGES =
+            new android.util.LruCache<String, Bitmap>(12 * 1024 * 1024) {
+                @Override protected int sizeOf(String key, Bitmap bitmap) {
+                    return bitmap.getAllocationByteCount() + key.length() * 2;
+                }
+            };
+
+    static synchronized Bitmap renderImage(android.content.Context context, String data, boolean background) {
+        if (data == null || data.isEmpty()) return null;
+        if (background && isBuiltInBackground(context, data)) return decodeBackground(context, data);
+        return renderImage(data, background);
+    }
+
+    static synchronized Bitmap renderImage(String data, boolean background) {
+        if (data == null || data.isEmpty()
+                || data.length() > (background ? CustomOverlayLayout.MAX_BACKGROUND_DATA : CustomOverlayLayout.MAX_ICON_DATA))
+            return null;
+        String key = (background ? "B:" : "I:") + data;
+        Bitmap cached = RENDER_IMAGES.get(key);
+        if (cached != null && !cached.isRecycled()) return cached;
+        Bitmap decoded = background ? decodeBackground(data) : decode(data);
+        if (decoded != null) RENDER_IMAGES.put(key, decoded);
+        return decoded;
+    }
+
+    static synchronized void trimRenderCache() {
+        RENDER_IMAGES.evictAll(); // Never recycle: attached renderers may still use these images.
+    }
 
     /** Bundled art is trusted and is not subject to user-import downsampling. */
     static synchronized Bitmap decodeBackground(android.content.Context context, String data) {
