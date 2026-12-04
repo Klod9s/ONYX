@@ -60,6 +60,13 @@ final class CustomOverlayView extends View {
     private final Path backgroundImageClip = new Path();
     private final float[] backgroundBounds = new float[4];
     private boolean moveBackground, draggingBackground;
+    private boolean eraseMode, erasing;
+    private int eraseBrush = 12, eraseX, eraseY, eraseRx, eraseRy, eraseCount;
+    private float eraseLeft, eraseTop, eraseWidth, eraseHeight;
+    private StringBuilder pendingErase;
+    private final Path erasedBackground = new Path();
+    private String cachedErase;
+    private float cachedEraseX, cachedEraseY, cachedEraseW, cachedEraseH;
     private boolean moveFrame, draggingFrame;
     private int frameStartLeft, frameStartTop, frameStartWidth, frameStartHeight, frameStartScale;
     private int startImageX, startImageY, startImageScale, resizeCorner = -1;
@@ -119,7 +126,7 @@ final class CustomOverlayView extends View {
         if (layout == null || getWidth() <= 0 || getHeight() <= 0) return;
         if (layout.independentInteraction) {
             if (editor && listener != null) {
-                if (dragging || draggingFrame || draggingBackground) return;
+                if (dragging || draggingFrame || draggingBackground || erasing) return;
                 visualBounds = layout.visualBounds();
                 // Leave room beyond the design for positioning and expansion.
                 float right = Math.min(CustomOverlayLayout.MAX_SIDE, Math.max(240, visualBounds.right + 80));
@@ -203,6 +210,87 @@ final class CustomOverlayView extends View {
             android.graphics.drawable.Drawable drawable = context.getDrawable(resources[i]);
             if (drawable != null) icons[i] = drawable.mutate();
         }
+    }
+
+    void setBackgroundEraser(boolean enabled, int brush) {
+        eraseBrush = brush;
+        if (eraseMode == enabled) return;
+        if (!enabled) finishErase(true);
+        eraseMode = enabled;
+        invalidate();
+    }
+
+    private void updateEraseGeometry() {
+        if (layout == null || erasing) return;
+        CustomOverlayLayout.Element e = layout.elements[CustomOverlayLayout.BACKGROUND];
+        float w = e.scaledWidth(), h = e.scaledHeight();
+        if (java.util.Objects.equals(cachedErase, e.eraseMask) && cachedEraseX == e.x
+                && cachedEraseY == e.y && cachedEraseW == w && cachedEraseH == h) return;
+        cachedErase = e.eraseMask;
+        cachedEraseX = e.x; cachedEraseY = e.y; cachedEraseW = w; cachedEraseH = h;
+        BackgroundEraseMask.build(erasedBackground, e.eraseMask, e.x, e.y, w, h);
+    }
+
+    private boolean beginErase(float x, float y) {
+        CustomOverlayLayout.Element e = layout.elements[CustomOverlayLayout.BACKGROUND];
+        if (!contains(e, x, y)) return false;
+        eraseLeft = e.x; eraseTop = e.y; eraseWidth = e.scaledWidth(); eraseHeight = e.scaledHeight();
+        eraseCount = BackgroundEraseMask.count(e.eraseMask);
+        if (eraseCount >= BackgroundEraseMask.MAX_SEGMENTS) {
+            android.widget.Toast.makeText(getContext(), "Erase limit reached. Undo or reset erased areas.",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        pendingErase = new StringBuilder(e.eraseMask);
+        eraseX = BackgroundEraseMask.quantize((x - eraseLeft) / eraseWidth);
+        eraseY = BackgroundEraseMask.quantize((y - eraseTop) / eraseHeight);
+        eraseRx = Math.max(1, BackgroundEraseMask.quantize(eraseBrush / 2f / eraseWidth));
+        eraseRy = Math.max(1, BackgroundEraseMask.quantize(eraseBrush / 2f / eraseHeight));
+        erasing = true;
+        listener.beginDrag();
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        appendErase(eraseX, eraseY);
+        return true;
+    }
+
+    private void appendErase(int x, int y) {
+        if (eraseCount >= BackgroundEraseMask.MAX_SEGMENTS) return;
+        String segment = BackgroundEraseMask.segment(eraseX, eraseY, x, y, eraseRx, eraseRy);
+        if (pendingErase.length() + segment.length() > BackgroundEraseMask.MAX_DATA) return;
+        pendingErase.append(segment);
+        BackgroundEraseMask.add(erasedBackground, eraseX, eraseY, x, y, eraseRx, eraseRy,
+                eraseLeft, eraseTop, eraseWidth, eraseHeight);
+        eraseX = x; eraseY = y;
+        eraseCount++;
+        invalidate();
+    }
+
+    private void continueErase(float x, float y, boolean force) {
+        int nx = BackgroundEraseMask.quantize((x - eraseLeft) / eraseWidth);
+        int ny = BackgroundEraseMask.quantize((y - eraseTop) / eraseHeight);
+        if (nx == eraseX && ny == eraseY) return;
+        float dx = (nx - eraseX) * eraseWidth / BackgroundEraseMask.UNIT;
+        float dy = (ny - eraseY) * eraseHeight / BackgroundEraseMask.UNIT;
+        float step = Math.max(.75f, eraseBrush / 5f);
+        if (force || dx * dx + dy * dy >= step * step) appendErase(nx, ny);
+    }
+
+    private void finishErase(boolean commit) {
+        if (!erasing) return;
+        erasing = false;
+        if (commit && layout != null) {
+            CustomOverlayLayout.Element e = layout.elements[CustomOverlayLayout.BACKGROUND];
+            e.eraseMask = pendingErase.toString();
+            cachedErase = e.eraseMask;
+            if (listener != null) listener.changed(CustomOverlayLayout.BACKGROUND);
+        } else {
+            cachedErase = null;
+            updateEraseGeometry();
+        }
+        pendingErase = null;
+        if (listener != null) listener.endDrag();
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+        invalidate();
     }
 
     void setMoveBackground(boolean enabled) {
@@ -315,7 +403,9 @@ final class CustomOverlayView extends View {
     }
 
     void configure(CustomOverlayLayout model, int accentColor, int textColor, int backgroundColor) {
+        if (layout != model && erasing) finishErase(false);
         layout = model; visualBounds = model.visualBounds();
+        updateEraseGeometry();
         accent = accentColor; text = textColor; bg = backgroundColor;
         liveOutlineColor = model.outlineColor(false);
         String image = model.hasBackgroundImage()
@@ -431,6 +521,8 @@ final class CustomOverlayView extends View {
         }
         if (!layout.independentInteraction) c.clipRect(0, 0, layout.width, layout.height);
         else if (!editor || listener == null) c.clipRect(visualBounds.left, visualBounds.top, visualBounds.right, visualBounds.bottom);
+        boolean hasErase = !erasedBackground.isEmpty();
+        if (hasErase) { c.save(); c.clipOutPath(erasedBackground); }
         if (layout.hasBackgroundImage() && backgroundBitmap != null) {
             c.save();
             c.clipPath(backgroundImageClip);
@@ -447,6 +539,7 @@ final class CustomOverlayView extends View {
             CustomOverlayLayout.Element back = layout.elements[CustomOverlayLayout.BACKGROUND];
             c.drawRoundRect(back.x, back.y, back.x + back.scaledWidth(), back.y + back.scaledHeight(), radius, radius, paint);
         }
+        if (hasErase) c.restore();
         drawImportedFrame(c);
         if (editor || layout.independentInteraction) {
             int outline = editor ? layout.outlineColor(false) : liveOutlineColor;
@@ -571,7 +664,7 @@ final class CustomOverlayView extends View {
             }
             c.restore();
         }
-        if (editor && !cropping && !isFrameResizing() && selection >= 0 && selection < layout.elements.length
+        if (editor && !eraseMode && !cropping && !isFrameResizing() && selection >= 0 && selection < layout.elements.length
                 && layout.elements[selection].enabled) {
             CustomOverlayLayout.Element e = layout.elements[selection];
             paint.setColor(accent); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(0.8f);
@@ -806,6 +899,29 @@ final class CustomOverlayView extends View {
         updateViewport();
         float x = (event.getX() - originX) / drawScale;
         float y = (event.getY() - originY) / drawScale;
+        if (eraseMode) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: return beginErase(x, y);
+                case MotionEvent.ACTION_MOVE:
+                    if (erasing) {
+                        for (int i = 0; i < event.getHistorySize(); i++)
+                            continueErase((event.getHistoricalX(i) - originX) / drawScale,
+                                    (event.getHistoricalY(i) - originY) / drawScale, false);
+                        continueErase(x, y, false);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (erasing) continueErase(x, y, true);
+                    finishErase(true);
+                    performClick();
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    finishErase(true);
+                    return true;
+                default: return true;
+            }
+        }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 panning = panMode && previewZoom > 1f;
@@ -944,6 +1060,7 @@ final class CustomOverlayView extends View {
                 if (snap) { e.x = Math.round(e.x / 5f) * 5; e.y = Math.round(e.y / 5f) * 5; }
                 layout.constrain(e);
                 if (selection == CustomOverlayLayout.CUSTOM_FRAME) updateFrameGeometry();
+                if (selection == CustomOverlayLayout.BACKGROUND) { updateBackgroundGeometry(); updateEraseGeometry(); }
                 listener.changed(selection);
                 invalidate();
                 return true;
