@@ -23,7 +23,7 @@ final class AppBackup {
             StructuredForegroundQuery.PREF, StructuredForegroundQuery.EVENT_PREF,
             StructuredForegroundQuery.EAGER_PREF};
     private static final long MAX_TOTAL = 256L * 1024 * 1024;
-    private static final int MAX_MANIFEST = 5 * 1024 * 1024, MAX_ENTRIES = 1500;
+    private static final int MAX_MANIFEST = 8 * 1024 * 1024, MAX_ENTRIES = 1500;
     private static final String[] APP_BOOL = {"allow_animations"};
     private static final String[] DATA_BOOL = {"show_thermal_throttling", "analysis_thermal_visible"};
     private static final String[] COLLECT = {
