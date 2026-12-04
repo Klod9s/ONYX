@@ -1043,6 +1043,7 @@ public class FloatingFpsService extends Service {
         // draw the saved solid color behind an image or its transparent margins.
         overlayBackground = background(layout.hasBackgroundImage() ? Color.TRANSPARENT : compensatedColor(overlayBackgroundColor));
         overlayBackground.setCornerRadius(dp(layout.backgroundRadius()));
+        updateRecordingBorder(false);
         overlay.setBackground(overlayBackground);
         // GradientDrawable must not impose internal padding.
         overlay.setPadding(0, 0, 0, 0);
@@ -1781,9 +1782,10 @@ public class FloatingFpsService extends Service {
 
     private void updateRecordingBorder(boolean transparentWhenIdle) {
         if (overlayBackground == null) return;
-        int color = recording ? Color.rgb(128, 0, 32)
+        int color = currentCustomLayout != null ? currentCustomLayout.outlineColor(recording)
+                : recording ? Color.rgb(128, 0, 32)
                 : transparentWhenIdle ? Color.TRANSPARENT : Color.argb(100, 255, 255, 255);
-        int width = dp(1);
+        int width = currentCustomLayout != null && !currentCustomLayout.showDefaultOutline ? 0 : dp(1);
         if (!renderState.needsStroke(overlayBackground, width, color)) return;
         overlayBackground.setStroke(width, color);
         renderState.strokeApplied(overlayBackground, width, color);
