@@ -63,7 +63,7 @@ final class AppBackupSettings {
 
     private void chooseExport() {
         if (!idle()) return;
-        boolean[] checked = {true, true, true, true, true, false};
+        boolean[] checked = AppBackup.defaultSelection();
         BackupDialog panel = new BackupDialog("EXPORT BACKUP", "Export");
         for (int i = 0; i < AppBackup.LABELS.length; i++) {
             final int index = i;
@@ -146,11 +146,30 @@ final class AppBackupSettings {
 
     private void confirm(AppBackup.Staged staged) {
         BackupDialog panel = new BackupDialog("RESTORE BACKUP?", "Restore");
+        boolean[] selected = new boolean[AppBackup.KEYS.length];
         try {
             for (int i = 0; i < AppBackup.KEYS.length; i++) {
                 String key = AppBackup.KEYS[i];
                 if (!staged.manifest.has(key)) continue;
                 String label = AppBackup.LABELS[i];
+                selected[i] = true;
+                if (i == AppBackup.EXPERIMENTAL || i == AppBackup.UPDATES) {
+                    final int index = i;
+                    CheckBox box = new CheckBox(a);
+                    box.setText(label);
+                    box.setTextSize(14);
+                    box.setTextColor(Color.WHITE);
+                    box.setButtonTintList(new ColorStateList(
+                            new int[][]{{android.R.attr.state_checked}, {}},
+                            new int[]{a.getAppAccentColor(), 0xff919eaf}));
+                    box.setGravity(Gravity.CENTER_VERTICAL);
+                    box.setMinHeight(a.dp(40));
+                    box.setChecked(true);
+                    box.setOnCheckedChangeListener((view, on) -> selected[index] = on);
+                    panel.body.addView(box, new LinearLayout.LayoutParams(-1, -2));
+                    addDivider(panel.body);
+                    continue;
+                }
                 TextView row = a.text(label, 14, false, Color.WHITE);
                 if (i == 1 || i == 2 || i == 3 || i == 5) {
                     String count = " (" + staged.manifest.getJSONObject(key).length() + ")";
@@ -165,7 +184,8 @@ final class AppBackupSettings {
                 panel.body.addView(row, new LinearLayout.LayoutParams(-1, -2));
                 addDivider(panel.body);
             }
-            TextView note = a.text("Included preferences, layouts and profiles replace their current categories. "
+            TextView note = a.text("Uncheck experimental or update preferences to keep your current settings. "
+                    + "Included preferences, layouts and profiles replace their current categories. "
                     + "Existing profiles using replaced layout slots may change. Fonts and sessions are merged; "
                     + "existing session files are not overwritten. ONYX will refresh after restoring.",
                     12, false, 0xffa6b2c1);
@@ -181,11 +201,15 @@ final class AppBackupSettings {
         dialog.setOnDismissListener(d -> { if (!restoring[0]) staged.close(); });
         panel.positive.setOnClickListener(v -> {
             if (!idle()) { dialog.dismiss(); return; }
+            boolean any = false;
+            for (boolean item : selected) any |= item;
+            if (!any) { toast("Select at least one category."); return; }
+            final boolean experimental = selected[AppBackup.EXPERIMENTAL], updates = selected[AppBackup.UPDATES];
             restoring[0] = true; dialog.dismiss();
             AlertDialog progress = progress("Restoring backup…");
             a.executeFileTask(() -> {
                 String message;
-                try { int sessions = AppBackup.restore(a, staged); message = "Backup restored · " + sessions + " sessions added"; }
+                try { int sessions = AppBackup.restore(a, staged, experimental, updates); message = "Backup restored · " + sessions + " sessions added"; }
                 catch (Exception e) { message = "Restore interrupted. Some items may have been restored."; }
                 finally { staged.close(); }
                 String result = message;
