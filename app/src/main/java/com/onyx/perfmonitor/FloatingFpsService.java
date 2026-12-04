@@ -522,7 +522,8 @@ public class FloatingFpsService extends Service {
             updateGraphEnabled(false, false);
             if (!profileWindowHidden || overlay.getVisibility() != View.INVISIBLE) {
                 if (setProfileWindowHidden(true)) {
-                    android.util.Log.i("OnyxOverlayVisibility", "Hidden by app profile: " + confirmed);
+                    if (getSharedPreferences("app_settings", MODE_PRIVATE).getBoolean(PerformanceTimings.PREF, false))
+                        android.util.Log.i("OnyxOverlayVisibility", "Hidden by app profile: " + confirmed);
                 }
             }
             if (!OverlayMetricsStore.isAppSamplingNeeded()
@@ -1273,8 +1274,9 @@ public class FloatingFpsService extends Service {
                 || (!profileWindowHidden && overlay.getVisibility() == View.VISIBLE
                     && overlayRoot.getVisibility() == View.VISIBLE)) return;
         if (!setProfileWindowHidden(false)) return;
-        android.util.Log.i("OnyxOverlayVisibility", "Visible after profile switch: "
-                + OverlayProfileStore.lastConfirmedPackage());
+        if (getSharedPreferences("app_settings", MODE_PRIVATE).getBoolean(PerformanceTimings.PREF, false))
+            android.util.Log.i("OnyxOverlayVisibility", "Visible after profile switch: "
+                    + OverlayProfileStore.lastConfirmedPackage());
         if (attached && !overlayRoot.isAttachedToWindow()) {
             handler.removeCallbacks(reattachOverlayRunnable);
             handler.post(reattachOverlayRunnable);
@@ -2448,7 +2450,11 @@ public class FloatingFpsService extends Service {
         if (java.util.Objects.equals(graphReadingText, value)) return graphReadingValue;
         graphReadingText = value;
         try {
-            graphReadingValue = Float.parseFloat(value.replaceAll("[^0-9.\\-]", ""));
+            // Telemetry uses a fixed numeric value followed by " ms".
+            String numeric = value != null && value.endsWith(" ms")
+                    ? value.substring(0, value.length() - 3) : value;
+            graphReadingValue = numeric == null ? -1f : Float.parseFloat(numeric);
+            if (!Float.isFinite(graphReadingValue) || graphReadingValue < 0) graphReadingValue = -1f;
         } catch (Exception e) {
             graphReadingValue = -1f;
         }
@@ -2693,7 +2699,7 @@ public class FloatingFpsService extends Service {
             if (monitoringEngine != null) monitoringEngine.endFrameCapture();
             if (sessionRecorder != null && sessionRecorder.ownsRows()) {
                 boolean saved = sessionRecorder.finish();
-                if (!saved) {
+                if (!saved && (sessionRecorder.hadWriteFailure() || sessionRecorder.hasUnfinishedRows())) {
                     new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
                             Toast.makeText(getApplicationContext(),
                                     "Could not save session. Any available temporary data was retained.",
