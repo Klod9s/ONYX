@@ -111,6 +111,91 @@ public class ExperimentalCounterTransportTest {
         assertTrue(logs.get(0).contains("layer identity changed"));
     }
 
+    private static SfCounterReading missingCounter() throws SfCounterReading.DirectFailure {
+        return SfCounterReading.decodeDirect(
+                ExperimentalLatencyTransport.ERROR_PREFIX + SfCounterReading.NO_MATCHING_COUNTER, PKG);
+    }
+
+    @Test public void missingDirectCounterRetriesAfterOneSecondAndReverifies() throws Exception {
+        long[] now = {1000};
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+        // Establish a proof first: a missing read must invalidate it.
+        t.read(true, PKG, () -> reading(99), () -> reading(99));
+        assertEquals(100, t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
+                () -> reading(100)).frames);
+        now[0] += 999;
+        assertEquals(101, t.read(true, PKG, () -> { throw new AssertionError("early retry"); },
+                () -> reading(101)).frames);
+        now[0]++;
+        java.util.concurrent.atomic.AtomicInteger directReads = new java.util.concurrent.atomic.AtomicInteger();
+        assertEquals(102, t.read(true, PKG, () -> {
+            directReads.incrementAndGet(); return reading(102);
+        }, () -> reading(102)).frames);
+        assertEquals(2, directReads.get());
+        assertEquals(103, t.read(true, PKG, () -> reading(103),
+                () -> { throw new AssertionError("proof not restored"); }).frames);
+    }
+
+    @Test public void missingDirectAfterKeepsShortCooldownAndReturnsLegacy() throws Exception {
+        long[] now = {1000};
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+        java.util.concurrent.atomic.AtomicInteger directReads = new java.util.concurrent.atomic.AtomicInteger();
+        assertEquals(101, t.read(true, PKG, () -> directReads.getAndIncrement() == 0
+                ? reading(100) : missingCounter(), () -> reading(101)).frames);
+        now[0] += 999;
+        assertEquals(102, t.read(true, PKG, () -> { throw new AssertionError("early retry"); },
+                () -> reading(102)).frames);
+        now[0]++;
+        directReads.set(0);
+        assertEquals(103, t.read(true, PKG, () -> {
+            directReads.incrementAndGet(); return reading(103);
+        }, () -> reading(103)).frames);
+        assertEquals(2, directReads.get());
+    }
+
+    @Test public void unavailableLegacyRetriesAfterTwoSecondsWithoutTrustingDirect() throws Exception {
+        long[] now = {1000};
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+        assertNull(t.read(true, PKG, () -> reading(100), () -> null));
+        now[0] += 1999;
+        assertEquals(101, t.read(true, PKG, () -> { throw new AssertionError("early retry"); },
+                () -> reading(101)).frames);
+        now[0]++;
+        java.util.concurrent.atomic.AtomicInteger directReads = new java.util.concurrent.atomic.AtomicInteger();
+        assertEquals(102, t.read(true, PKG, () -> {
+            directReads.incrementAndGet(); return reading(102);
+        }, () -> reading(102)).frames);
+        assertEquals(2, directReads.get());
+    }
+
+    @Test public void changedLayerRetriesAfterTwoSecondsButInvalidMovementKeepsLongCooldown() throws Exception {
+        long[] now = {1000};
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+        SfCounterReading other = new SfCounterReading("SurfaceView com.example.game#2", 200);
+        assertSame(other, t.read(true, PKG, () -> reading(100), () -> other));
+        now[0] += 1999;
+        assertSame(other, t.read(true, PKG, () -> { throw new AssertionError("early retry"); }, () -> other));
+        now[0]++;
+        assertEquals(110, t.read(true, PKG, () -> reading(100), () -> reading(110)).frames);
+        now[0] += 14999;
+        assertEquals(111, t.read(true, PKG, () -> { throw new AssertionError("unsafe early retry"); },
+                () -> reading(111)).frames);
+        now[0]++;
+        assertEquals(112, t.read(true, PKG, () -> reading(112), () -> reading(112)).frames);
+    }
+
+    @Test public void malformedReplyKeepsLongCooldown() throws Exception {
+        long[] now = {1000};
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+        assertEquals(100, t.read(true, PKG, () -> SfCounterReading.decodeDirect("bad reply", PKG),
+                () -> reading(100)).frames);
+        now[0] += 14999;
+        assertEquals(101, t.read(true, PKG, () -> { throw new AssertionError("early retry"); },
+                () -> reading(101)).frames);
+        now[0]++;
+        assertEquals(102, t.read(true, PKG, () -> reading(102), () -> reading(102)).frames);
+    }
+
     @Test public void parserSharesSelectionAndCompactReply() {
         String dump = "VRI-com.example.game#2\nframe=200\n"
                 + "RequestedLayerState{SurfaceView com.example.game#1 parentId=2}\nframe=100\n";

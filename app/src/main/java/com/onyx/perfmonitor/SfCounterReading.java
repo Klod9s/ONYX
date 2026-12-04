@@ -5,6 +5,7 @@ import java.util.regex.Pattern;
 
 /** Shared legacy/direct parser. Only a selected header and counter cross Binder. */
 final class SfCounterReading {
+    static final String NO_MATCHING_COUNTER = "no matching layer frame counter in SurfaceFlinger dump";
     private static final Pattern FRAME_RE = Pattern.compile("frame=([0-9]+)");
     final String layer;
     final long frames;

@@ -36,7 +36,7 @@ final class SurfaceFlingerBinderDump {
             if (raw.trim().isEmpty()) return error("empty SurfaceFlinger counter dump");
             if (raw.toLowerCase(java.util.Locale.ROOT).contains("permission denial"))
                 return error("SurfaceFlinger counter dump permission denied");
-            return error("no matching layer frame counter in SurfaceFlinger dump");
+            return error(SfCounterReading.NO_MATCHING_COUNTER);
         }
         String encoded = reading.encode();
         return encoded.isEmpty() ? error("counter reading exceeds compact reply constraints") : encoded;

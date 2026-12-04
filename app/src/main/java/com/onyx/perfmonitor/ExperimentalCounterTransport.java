@@ -16,6 +16,8 @@ final class ExperimentalCounterTransport {
         proofs.clear();
     }
     private static final long RETRY_MS = 15_000;
+    private static final long MISSING_COUNTER_RETRY_MS = 1_000;
+    private static final long TRANSIENT_VERIFY_RETRY_MS = 2_000;
     private static final long VERIFIED_MS = 60_000;
     private static final int MAX_PACKAGES = 16;
     private final java.util.LinkedHashMap<String, Proof> proofs =
@@ -34,10 +36,12 @@ final class ExperimentalCounterTransport {
         this.stats = stats;
         this.log = log;
     }
-    private void report(String pkg, String stage, String reason) {
+    private void cooldown(Proof proof, String pkg, String stage, String reason, long delay) {
+        proof.layer = "";
+        proof.retryAt = clock.getAsLong() + delay;
         if (log != null && stats != null && stats.isEnabled())
             log.accept("counter " + stage + " pkg=" + pkg + " reason=" + reason
-                    + "; using legacy cooldown=15000ms");
+                    + "; using legacy cooldown=" + delay + "ms");
     }
     private void count(FpsProbeStats.Event event) { if (stats != null) stats.add(event); }
 
@@ -55,26 +59,26 @@ final class ExperimentalCounterTransport {
         }
         if (now < proof.retryAt) return legacy(legacy);
         long start = now;
-        SfCounterReading a = direct(direct, pkg, "direct-before");
+        SfCounterReading a = direct(direct, proof, pkg, "direct-before");
         if (a != null && a.layer.equals(proof.layer)
                 && now >= proof.verifiedAt && now - proof.verifiedAt < VERIFIED_MS) {
             return a;
         }
         proof.layer = "";
         if (a == null) {
-            proof.retryAt = clock.getAsLong() + RETRY_MS;
+            // direct() already chose the cooldown based on the failure reason.
             return legacy(legacy);
         }
         count(FpsProbeStats.Event.COUNTER_VERIFY);
         SfCounterReading middle = legacy(legacy);
         if (middle == null || !a.layer.equals(middle.layer) || middle.frames < a.frames) {
-            report(pkg, "verify-middle", middle == null ? "legacy counter unavailable"
-                    : !a.layer.equals(middle.layer) ? "layer identity changed"
-                    : "counter moved backwards");
-            proof.retryAt = clock.getAsLong() + RETRY_MS;
+            boolean changed = middle == null || !a.layer.equals(middle.layer);
+            cooldown(proof, pkg, "verify-middle", middle == null ? "legacy counter unavailable"
+                    : changed ? "layer identity changed" : "counter moved backwards",
+                    changed ? TRANSIENT_VERIFY_RETRY_MS : RETRY_MS);
             return middle;
         }
-        SfCounterReading z = direct(direct, pkg, "direct-after");
+        SfCounterReading z = direct(direct, proof, pkg, "direct-after");
         long finished = clock.getAsLong();
         // Reject reset, identity change, implausibly large movement or a long comparison.
         long elapsed = finished - start;
@@ -88,31 +92,38 @@ final class ExperimentalCounterTransport {
             // Most recent read, avoiding a stale baseline after verification.
             return z;
         }
-        if (z != null) report(pkg, "verify-after",
-                !z.layer.equals(a.layer) ? "layer identity changed"
-                : z.frames < middle.frames ? "counter moved backwards"
-                : elapsed < 0 || elapsed > 1500 ? "verification time outside bounds"
-                : "counter movement exceeds verification bound");
-        proof.retryAt = finished + RETRY_MS;
+        if (z != null) {
+            boolean changed = !z.layer.equals(a.layer);
+            cooldown(proof, pkg, "verify-after",
+                    changed ? "layer identity changed"
+                    : z.frames < middle.frames ? "counter moved backwards"
+                    : elapsed < 0 || elapsed > 1500 ? "verification time outside bounds"
+                    : "counter movement exceeds verification bound",
+                    changed ? TRANSIENT_VERIFY_RETRY_MS : RETRY_MS);
+        }
+        // A null z already entered cooldown in direct(). Do not overwrite it.
         return middle;
     }
 
-    private SfCounterReading direct(Read read, String pkg, String stage) throws Exception {
+    private SfCounterReading direct(Read read, Proof proof, String pkg, String stage) throws Exception {
         count(FpsProbeStats.Event.COUNTER_DIRECT);
         try {
             SfCounterReading result = read.get();
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             if (result == null) {
                 count(FpsProbeStats.Event.COUNTER_DIRECT_ERROR);
-                report(pkg, stage, "null decoded counter");
+                cooldown(proof, pkg, stage, "null decoded counter", RETRY_MS);
             }
             return result;
         } catch (Exception | LinkageError ignored) {
             if (Thread.currentThread().isInterrupted() || ignored instanceof InterruptedException)
                 throw new InterruptedException();
             count(FpsProbeStats.Event.COUNTER_DIRECT_ERROR);
-            report(pkg, stage, ignored instanceof SfCounterReading.DirectFailure
-                    ? ignored.getMessage() : ignored.getClass().getSimpleName());
+            boolean missing = ignored instanceof SfCounterReading.DirectFailure
+                    && SfCounterReading.NO_MATCHING_COUNTER.equals(ignored.getMessage());
+            cooldown(proof, pkg, stage, ignored instanceof SfCounterReading.DirectFailure
+                    ? ignored.getMessage() : ignored.getClass().getSimpleName(),
+                    missing ? MISSING_COUNTER_RETRY_MS : RETRY_MS);
             return null;
         }
     }
