@@ -82,6 +82,37 @@ public class CustomOverlayStoreInstrumentedTest {
         }
     }
 
+    @Test public void rendererCacheSharesImagesWithoutSharingArchiveOwnership() {
+        android.graphics.Bitmap original = android.graphics.Bitmap.createBitmap(
+                8, 8, android.graphics.Bitmap.Config.ARGB_8888);
+        OverlayIconImporter.trimRenderCache();
+        FrameInteriorMask.trimCache();
+        try {
+            original.eraseColor(0xff112233);
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            assertTrue(original.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes));
+            String encoded = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP);
+            android.graphics.Bitmap background = OverlayIconImporter.renderImage(encoded, true);
+            assertNotNull(background);
+            assertSame(background, OverlayIconImporter.renderImage(new String(encoded), true));
+            android.graphics.Bitmap owned = OverlayIconImporter.decodeBackground(encoded);
+            assertNotSame(background, owned);
+            owned.recycle();
+            assertFalse(background.isRecycled());
+            android.graphics.Path mask = FrameInteriorMask.shared(background);
+            assertNotNull(mask);
+            assertSame(mask, FrameInteriorMask.shared(background));
+            OverlayIconImporter.trimRenderCache();
+            FrameInteriorMask.trimCache();
+            assertFalse(background.isRecycled());
+            assertNotSame(background, OverlayIconImporter.renderImage(encoded, true));
+        } finally {
+            original.recycle();
+            OverlayIconImporter.trimRenderCache();
+            FrameInteriorMask.trimCache();
+        }
+    }
+
     @Test public void genericLabelAndThermalIconRoundTrip() {
         Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
         SharedPreferences p = c.getSharedPreferences("custom_overlay_thermal_test", Context.MODE_PRIVATE);
