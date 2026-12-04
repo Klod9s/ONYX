@@ -60,6 +60,8 @@ final class CustomOverlayEditor {
     private android.widget.SeekBar graphWidthSlider, graphHeightSlider;
     private TextView graphWidthValue, graphHeightValue;
     private TextView canvasW, canvasH, scaleValue;
+    private TextView touchXValue, touchYValue, backgroundWValue, backgroundHValue;
+    private android.widget.SeekBar touchXSlider, touchYSlider, backgroundWSlider, backgroundHSlider;
     private android.widget.SeekBar scaleSlider;
     private Button elementPicker, remove;
     private CheckBox bold, italic, iconLabel;
@@ -79,6 +81,7 @@ final class CustomOverlayEditor {
         CustomOverlayEditor editor = new CustomOverlayEditor(activity, style, saved);
         if (source != null) editor.draft = source.copy();
         editor.creating = !CustomOverlayStore.isSaved(activity.getPrefs(), style) || source != null;
+        editor.draft.enableIndependentInteraction();
         editor.initialDraft = editor.draft.copy();
         editor.show();
     }
@@ -189,7 +192,7 @@ final class CustomOverlayEditor {
         tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
         tabs.setBackground(surface(0xff17212c, 0, 24));
         elementSegment = segment("Element");
-        canvasSegment = segment("Canvas");
+        canvasSegment = segment("Interaction");
         tabs.addView(elementSegment, new LinearLayout.LayoutParams(0, dp(34), 1f));
         tabs.addView(canvasSegment, new LinearLayout.LayoutParams(0, dp(34), 1f));
         add(shell, tabs);
@@ -203,9 +206,12 @@ final class CustomOverlayEditor {
         elementSegment.setOnClickListener(view -> showTab(true));
         canvasSegment.setOnClickListener(view -> showTab(false));
 
-        LinearLayout dimensions = canvasPanel("Canvas Size (dp)");
+        LinearLayout dimensions = canvasPanel("Interaction area (dp)");
+        add(dimensions, text("Only this area receives taps and drags. Visual elements can extend beyond it.", 12, MUTED));
         canvasW = dimension(dimensions, "Width", true);
         canvasH = dimension(dimensions, "Height", false);
+        touchXSlider = independentDimension(dimensions, "Position X", 0, 0);
+        touchYSlider = independentDimension(dimensions, "Position Y", 0, 1);
         LinearLayout outlines = canvasPanel("Outline");
         defaultOutline = guide(outlines, "Show default outline", draft.showDefaultOutline, value -> {
             if (updating) return;
@@ -326,6 +332,8 @@ final class CustomOverlayEditor {
         thermalNote = text("Preview shows normal status. Warning colors are automatic: orange for light and red for moderate or higher.", 11, MUTED);
         add(appearanceCard, thermalNote);
         backgroundControls = column();
+        backgroundWSlider = independentDimension(backgroundControls, "Background width", 1, 2);
+        backgroundHSlider = independentDimension(backgroundControls, "Background height", 1, 3);
         LinearLayout typeRow = row();
         typeRow.addView(text("Background type", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
         backgroundType = subtleAction("Solid color");
@@ -466,6 +474,7 @@ final class CustomOverlayEditor {
                     String oldName = draft.name;
                     draft = new CustomOverlayLayout(style - CustomOverlayLayout.FIRST_STYLE);
                     draft.initAppearance(initialDraft.accentColor, initialDraft.textColor, 0xff141920, 85);
+                    draft.enableIndependentInteraction();
                     draft.name = oldName;
                     selectFirstEnabled();
                     syncControls();
@@ -1088,6 +1097,7 @@ final class CustomOverlayEditor {
         scaleSlider.setProgress(current().scalePercent);
         scaleValue.setText(current().scalePercent + "%");
         if (selected == CustomOverlayLayout.GRAPH) refreshGraphSizeControls();
+        if (selected == CustomOverlayLayout.BACKGROUND) refreshBackgroundDimensions();
         updating = wasUpdating;
     }
 
@@ -1102,6 +1112,10 @@ final class CustomOverlayEditor {
         canvasW.setText(String.valueOf(draft.width)); canvasH.setText(String.valueOf(draft.height));
         widthSlider.setProgress(draft.width);
         heightSlider.setProgress(draft.height);
+        touchXSlider.setMax(CustomOverlayLayout.MAX_SIDE - draft.width);
+        touchYSlider.setMax(CustomOverlayLayout.MAX_SIDE - draft.height);
+        touchXSlider.setProgress(draft.touchX); touchXValue.setText(String.valueOf(draft.touchX));
+        touchYSlider.setProgress(draft.touchY); touchYValue.setText(String.valueOf(draft.touchY));
         defaultOutline.setChecked(draft.showDefaultOutline);
         statusOutline.setChecked(draft.recordingStatusBorder);
         statusOutline.setEnabled(draft.showDefaultOutline);
@@ -1116,7 +1130,7 @@ final class CustomOverlayEditor {
             int percent = Math.round(e.opacity * 100f / 255f);
             frameOpacity.setProgress(percent); frameOpacityValue.setText(percent + "%");
         }
-        positionControls.setVisibility(background ? View.GONE : View.VISIBLE);
+        positionControls.setVisibility(View.VISIBLE);
         backgroundControls.setVisibility(background ? View.VISIBLE : View.GONE);
         boolean imageBackground = background && draft.hasBackgroundImage();
         elementColorRow.setVisibility(imageBackground || frame ? View.GONE : View.VISIBLE);
@@ -1363,6 +1377,64 @@ final class CustomOverlayEditor {
         return value;
     }
 
+    private int independentValue(int property) {
+        switch (property) {
+            case 0: return draft.touchX;
+            case 1: return draft.touchY;
+            case 2: return draft.elements[CustomOverlayLayout.BACKGROUND].width;
+            default: return draft.elements[CustomOverlayLayout.BACKGROUND].height;
+        }
+    }
+
+    private void changeIndependentDimension(int property, int amount) {
+        if (updating) return;
+        if (property == 0) draft.moveInteraction(amount, draft.touchY);
+        else if (property == 1) draft.moveInteraction(draft.touchX, amount);
+        else {
+            if (selected != CustomOverlayLayout.BACKGROUND) return;
+            CustomOverlayLayout.Element e = current();
+            int limit = Math.min(CustomOverlayLayout.MAX_SIDE,
+                    CustomOverlayLayout.MAX_SIDE * 100 / Math.max(1, e.scalePercent));
+            if (property == 2) e.width = CustomOverlayLayout.clamp(amount, 1, limit);
+            else e.height = CustomOverlayLayout.clamp(amount, 1, limit);
+            draft.constrain(e);
+        }
+        syncControls();
+    }
+
+    private android.widget.SeekBar independentDimension(LinearLayout parent, String title, int min, int property) {
+        TextView value = stepper(parent, title, delta ->
+                changeIndependentDimension(property, independentValue(property) + delta));
+        switch (property) {
+            case 0: touchXValue = value; break;
+            case 1: touchYValue = value; break;
+            case 2: backgroundWValue = value; break;
+            default: backgroundHValue = value; break;
+        }
+        android.widget.SeekBar bar = new android.widget.SeekBar(activity);
+        bar.setMin(min); bar.setMax(CustomOverlayLayout.MAX_SIDE);
+        styleCanvasSlider(bar);
+        bar.setContentDescription(title);
+        parent.addView(bar, new LinearLayout.LayoutParams(-1, dp(30)));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int progress, boolean fromUser) {
+                if (fromUser) changeIndependentDimension(property, progress);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { history.begin(seek); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { history.end(seek); }
+        });
+        return bar;
+    }
+
+    private void refreshBackgroundDimensions() {
+        CustomOverlayLayout.Element e = current();
+        int limit = Math.min(CustomOverlayLayout.MAX_SIDE,
+                CustomOverlayLayout.MAX_SIDE * 100 / Math.max(1, e.scalePercent));
+        backgroundWSlider.setMax(limit); backgroundHSlider.setMax(limit);
+        backgroundWSlider.setProgress(e.width); backgroundHSlider.setProgress(e.height);
+        backgroundWValue.setText(String.valueOf(e.width)); backgroundHValue.setText(String.valueOf(e.height));
+    }
+
     private TextView dimension(LinearLayout parent, String title, boolean horizontal) {
         IntConsumer resize = amount -> {
             if (horizontal) draft.resize(amount, draft.height);
@@ -1375,7 +1447,7 @@ final class CustomOverlayEditor {
         slider.setMin(CustomOverlayLayout.MIN_SIDE);
         slider.setMax(CustomOverlayLayout.MAX_SIDE);
         styleCanvasSlider(slider);
-        slider.setContentDescription("Canvas " + title);
+        slider.setContentDescription("Interaction area " + title);
         if (horizontal) widthSlider = slider; else heightSlider = slider;
         LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(-1, dp(30));
         sliderParams.bottomMargin = dp(horizontal ? 6 : 0);
