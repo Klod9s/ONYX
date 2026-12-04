@@ -65,6 +65,7 @@ final class CustomOverlayEditor {
     private int selected;
     private boolean updating;
     private boolean grid = true, snap;
+    private boolean showInteractionGuide = true;
     private TextView name;
     private EditText label, prefix;
     private LinearLayout elementTab, canvasTab, addElementActions;
@@ -155,7 +156,7 @@ final class CustomOverlayEditor {
         preview.setOverlayFont(previewFont);
         preview.setBackground(surface(0xff0a1018, 0xff374658, 12));
         preview.setClipToOutline(true);
-        shell.addView(preview, new LinearLayout.LayoutParams(-1, dp(150)));
+        shell.addView(preview, new LinearLayout.LayoutParams(-1, previewHeight(false)));
         LinearLayout tools = row();
         tools.setPadding(dp(4), dp(2), dp(4), dp(2));
         tools.setBackground(surface(0xff141b25, 0xff374658, 10));
@@ -229,6 +230,10 @@ final class CustomOverlayEditor {
         touchXSlider = independentDimension(dimensions, "Position X", 0, 0);
         touchYSlider = independentDimension(dimensions, "Position Y", 0, 1);
         LinearLayout outlines = canvasPanel("Outline");
+        guide(outlines, "Show interaction area (preview only)", showInteractionGuide, value -> {
+            showInteractionGuide = value;
+            preview.setShowInteractionGuide(value);
+        });
         defaultOutline = guide(outlines, "Show default outline", draft.showDefaultOutline, value -> {
             if (updating) return;
             history.end();
@@ -764,6 +769,14 @@ final class CustomOverlayEditor {
         preview.setBackgroundEraser(eraseBackground, eraseShape);
     }
 
+    private int previewHeight(boolean editingImage) {
+        int screenHeight = activity.getResources().getConfiguration().screenHeightDp;
+        int preferred = editingImage ? 300 : 200;
+        // Preserve room for the controls in compact/landscape windows.
+        int available = screenHeight > 0 ? Math.max(100, screenHeight - 280) : preferred;
+        return dp(Math.min(preferred, available));
+    }
+
     private void refreshBackgroundMove() {
         if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) moveBackground = false;
         if (selected != CustomOverlayLayout.BACKGROUND || !current().enabled || moveBackground) eraseBackground = false;
@@ -789,7 +802,7 @@ final class CustomOverlayEditor {
         preview.setMoveFrame(moveFrame);
         // A larger workspace makes the whole image and all four corners accessible.
         android.view.ViewGroup.LayoutParams lp = preview.getLayoutParams();
-        int height = dp(moveBackground || moveFrame || eraseBackground ? 240 : 150);
+        int height = previewHeight(moveBackground || moveFrame || eraseBackground);
         if (lp != null && lp.height != height) {
             lp.height = height;
             preview.setLayoutParams(lp);
