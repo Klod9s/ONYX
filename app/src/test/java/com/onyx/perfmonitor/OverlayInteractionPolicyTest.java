@@ -40,4 +40,23 @@ public class OverlayInteractionPolicyTest {
         org.junit.Assert.assertEquals(255, OverlayInteractionPolicy.compensateAlpha(255, .8f));
         org.junit.Assert.assertEquals(102, OverlayInteractionPolicy.compensateAlpha(102, 1f));
     }
+
+    @Test public void fullOpacityIgnoresSavedLocksAndSeparateTouchWithoutChangingAutoHide() {
+        int base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+        for (boolean savedLock : new boolean[]{false, true}) {
+            for (boolean needsSeparateTouch : new boolean[]{false, true}) {
+                boolean touchThrough = OverlayInteractionPolicy.effectiveLock(true, savedLock)
+                        || OverlayInteractionPolicy.separateTouch(true, needsSeparateTouch);
+                assertFalse(touchThrough);
+                assertEquals(base, OverlayInteractionPolicy.flags(base, touchThrough, false));
+                assertEquals(1f, OverlayInteractionPolicy.alpha(touchThrough, false, .8f), 0f);
+                assertEquals(0f, OverlayInteractionPolicy.alpha(touchThrough, true, .8f), 0f);
+                assertEquals(base | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                        OverlayInteractionPolicy.flags(base, touchThrough, true));
+                assertEquals(savedLock, OverlayInteractionPolicy.effectiveLock(false, savedLock));
+                assertEquals(needsSeparateTouch, OverlayInteractionPolicy.separateTouch(false, needsSeparateTouch));
+            }
+        }
+    }
 }
