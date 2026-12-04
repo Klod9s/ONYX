@@ -61,4 +61,34 @@ public class CustomOverlayFrameTest {
         assertEquals(180, frame.width);
         assertEquals(64, frame.height);
     }
+
+    @Test public void freeResizeKeepsOppositeEdgesAndOtherAxisFixed() {
+        int[] out = new int[4];
+        CustomOverlayImageGeometry.resizeFrame(240, 120, 30, 20, 100, 60, 4, -15, 25, false, out);
+        assertArrayEquals(new int[]{15,20,115,60}, out);
+        CustomOverlayImageGeometry.resizeFrame(240, 120, 30, 20, 100, 60, 7, 30, 15, false, out);
+        assertArrayEquals(new int[]{30,20,100,75}, out);
+        CustomOverlayImageGeometry.resizeFrame(240, 120, 30, 20, 100, 60, 0, 15, 10, false, out);
+        assertArrayEquals(new int[]{45,30,85,50}, out);
+    }
+
+    @Test public void freeResizeAndMoveStayWithinCanvas() {
+        int[] out = new int[4];
+        CustomOverlayImageGeometry.resizeFrame(240, 120, 30, 20, 100, 60, 3, 900, 900, false, out);
+        assertArrayEquals(new int[]{30,20,210,100}, out);
+        CustomOverlayImageGeometry.resizeFrame(240, 120, 30, 20, 100, 60, 0, 900, 900, false, out);
+        assertArrayEquals(new int[]{129,79,1,1}, out);
+        CustomOverlayImageGeometry.resizeFrame(240, 120, 30, 20, 100, 60, -1, 900, -900, false, out);
+        assertArrayEquals(new int[]{140,0,100,60}, out);
+    }
+
+    @Test public void freeResizeModeSurvivesConstraintsAndCopy() {
+        CustomOverlayLayout layout = new CustomOverlayLayout(0);
+        assertTrue(layout.importFrame("frame-data"));
+        CustomOverlayLayout.Element frame = layout.elements[CustomOverlayLayout.CUSTOM_FRAME];
+        frame.imageFit = CustomOverlayLayout.IMAGE_FREE;
+        layout.constrain(frame);
+        assertEquals(CustomOverlayLayout.IMAGE_FREE, frame.imageFit);
+        assertTrue(layout.sameContent(layout.copy()));
+    }
 }
