@@ -468,6 +468,16 @@ public class FpsDetector {
         boolean anyLayerFound = !blastLayerName.isEmpty()
                 || !otherLayerName.isEmpty();
         quietUntil = anyLayerFound ? 0 : now + 5000;
+        // A pending counter is an available source, not a discovery failure.
+        // Give its fresh baseline time to advance rather than hiding FPS for
+        // the entire five-second no-source quiet window. Keep the existing
+        // legacy-only scheduling unchanged.
+        if (!anyLayerFound && reuse) {
+            if (counterPendingUntil > now && lastSfTime != 0)
+                quietUntil = Math.min(quietUntil, lastSfTime + 200);
+            if (statsPendingUntil > now && lastTimeStatsTimeMs != 0)
+                quietUntil = Math.min(quietUntil, lastTimeStatsTimeMs + 500);
+        }
         // A returning app whose expensive probes were deliberately deferred
         // should retry when the original backoff expires, not after a new 5s wait.
         if (!anyLayerFound && switched && recent != null) {

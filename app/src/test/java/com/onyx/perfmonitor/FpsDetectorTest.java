@@ -398,6 +398,33 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void pendingCounterWithoutLatencyLayerDoesNotWaitFiveSeconds() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong reads = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() { return "unrelated layer"; }
+            @Override public String surfaceFlingerLatency(String layer) { return ""; }
+            @Override public String surfaceFlingerDump() {
+                reads.incrementAndGet();
+                return "SurfaceView com.example.game\nframe=" + (clock.get() / 10_000_000L) + "\n";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertFalse(detector.detect(shell, "com.example.game").valid());
+        clock.addAndGet(100_000_000L);
+        assertFalse(detector.detect(shell, "com.example.game").valid());
+        assertEquals(1, reads.get());
+        clock.addAndGet(200_000_000L);
+        FpsDetector.Result measured = detector.detect(shell, "com.example.game");
+        assertTrue(measured.valid());
+        assertEquals("SF Counter", measured.source);
+        assertEquals(100.0, measured.fps, .001);
+        assertEquals(2, reads.get());
+    }
+
+    @Test
     public void warmCounterPreferenceStartsFreshBaselineWithoutDiscovery() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);
         AtomicLong lists = new AtomicLong();
