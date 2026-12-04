@@ -76,7 +76,10 @@ public class AppBackupInstrumentedTest {
             SessionDataPreferences.get(source).edit().putBoolean(SessionDataPreferences.BATTERY_LEVEL, false).commit();
             Map<String,Object> config = OverlayProfileStore.global(source).copySettings();
             config.put(OverlayProfileStore.FONT, "monospace");
+            config.put(OverlayInteractionPolicy.FULL_OPACITY, false);
             OverlayProfileStore.save(source, "example.game", true, config);
+            config.remove(OverlayInteractionPolicy.FULL_OPACITY);
+            OverlayProfileStore.save(source, "example.inherit", false, config);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             AppBackup.export(source, bytes, new boolean[]{true,false,false,true,true,false}, Collections.emptyList());
             target.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putBoolean("unrelated", true).commit();
@@ -107,6 +110,10 @@ public class AppBackupInstrumentedTest {
             assertEquals(180, restoredIndicator.opacity);
             assertTrue(restoredIndicator.hideWhenIdle);
             assertTrue(OverlayProfileStore.resolve(target, "example.game").hidden);
+            assertEquals(Boolean.FALSE, OverlayProfileStore.resolve(target, "example.game").fullOpacityOverride());
+            assertFalse(OverlayProfileStore.resolve(target, "example.game").getBoolean(OverlayInteractionPolicy.FULL_OPACITY, true));
+            assertNull(OverlayProfileStore.resolve(target, "example.inherit").fullOpacityOverride());
+            assertTrue(OverlayProfileStore.resolve(target, "example.inherit").getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false));
             assertEquals("monospace", OverlayProfileStore.resolve(target, "example.game").getString(OverlayProfileStore.FONT, ""));
             SharedPreferences app = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
             assertEquals(0xff123456, app.getInt("app_accent_color", 0));
