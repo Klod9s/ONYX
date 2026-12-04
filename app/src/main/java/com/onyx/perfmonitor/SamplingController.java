@@ -54,7 +54,7 @@ final class SamplingController {
                 }
 
                 if (!OverlayMetricsStore.isCurrentGeneration(generation)) {
-                    activity.monitoringEngine.stopFpsLoop();
+                    activity.monitoringEngine.stopOwnedSampling();
                 }
                 final String mode = detected;
                 final Sample sample = taken;
@@ -185,7 +185,7 @@ final class SamplingController {
         if (isNeeded()) {
             wake();
         } else {
-            activity.monitoringEngine.stopFpsLoop();
+            activity.monitoringEngine.stopOwnedSampling();
             resetCpuBaselineAsync();
         }
     }
@@ -225,7 +225,7 @@ final class SamplingController {
         activity.handler.removeCallbacks(overlayMirror);
         OverlayMetricsStore.setMonitorVisible(false);
         OverlayMetricsStore.setAppSamplingNeeded(false);
-        activity.monitoringEngine.stopFpsLoop();
+        activity.monitoringEngine.stopOwnedSampling();
         lastMirroredSample = null;
         lastMirroredMode = null;
     }

@@ -74,6 +74,8 @@ final class MonitoringEngine {
     // Root helper (app_process running ShizukuShellService's reader as uid 0).
     private volatile boolean rootHelperReady = false;
     private volatile RootShell rootHelperShell;
+    private final Object rootHelperLifecycle = new Object();
+    private long rootHelperEpoch;
     private volatile long rootHelperRetryAtMs = 0;
     private volatile int rootHelperFailures = 0;
     private final java.util.concurrent.atomic.AtomicBoolean rootHelperStarting =
@@ -551,7 +553,7 @@ final class MonitoringEngine {
             if (rootHelperReady) {
                 sample = readRootHelperSample(recording);
             } else {
-                maybeStartRootHelper();
+                maybeStartRootHelper(ownerGeneration);
             }
             // Helper not up yet (or it failed): the shell-script reader still works.
             if (sample == null) {
@@ -980,7 +982,7 @@ final class MonitoringEngine {
         String freqOutput = nothingToRead ? emptyProfiledReply()
                 : (helper == null ? null : helper.exec(request));
         if (freqOutput == null || !freqOutput.contains("__END__")) {
-            rootHelperFailed("no/short reply");
+            rootHelperFailed(helper, "no/short reply");
             return null;
         }
         long tMetrics = android.os.SystemClock.elapsedRealtime();
@@ -992,7 +994,7 @@ final class MonitoringEngine {
             sample.gpuLoadPercent = -1;
             applySysfsMetrics(freqOutput, sample, coolingSkipped);
         } catch (Exception e) {
-            rootHelperFailed("parse error");
+            rootHelperFailed(helper, "parse error");
             return null;
         }
 
@@ -1002,8 +1004,13 @@ final class MonitoringEngine {
         return sample;
     }
 
-    private void maybeStartRootHelper() {
-        if (rootHelperReady || rootHelperFailures >= 3) return;
+    private boolean rootStartAllowed(int owner) {
+        return "ROOT".equals(lastSamplingMode) && "ROOT".equals(cachedMonitoringMode)
+                && (owner == 0 || OverlayMetricsStore.isCurrentGeneration(owner));
+    }
+
+    private void maybeStartRootHelper(int owner) {
+        if (rootHelperReady || rootHelperFailures >= 3 || !rootStartAllowed(owner)) return;
         if (android.os.SystemClock.elapsedRealtime() < rootHelperRetryAtMs) return;
         if (!rootHelperStarting.compareAndSet(false, true)) return;
 
@@ -1013,30 +1020,52 @@ final class MonitoringEngine {
             rootHelperStarting.set(false);
             return;
         }
+        final long epoch;
+        synchronized (rootHelperLifecycle) { epoch = rootHelperEpoch; }
 
         Thread starter = new Thread(() -> {
+            RootShell h = null;
             try {
-                RootShell old = rootHelperShell;
-                if (old != null) old.close();
-                RootShell h = new RootShell("OnyxRootHelperReader",
+                h = new RootShell("OnyxRootHelperReader",
                         new String[]{"su", "-c", "CLASSPATH='" + apk
                                 + "' exec app_process /system/bin"
                                 + " --nice-name=onyx_root_helper "
-                                + RootMetricsHelper.class.getName()},
-                        4_000);
-                h.taskChanged = () -> requestEagerRefresh("ROOT", h, null);
-                rootHelperShell = h;
-                String pong = h.exec("PING");
-                if (pong != null && pong.contains("OK")) {
-                    rootHelperFailures = 0;
-                    rootHelperReady = true;
-                    android.util.Log.d("OnyxRootHelper", "root helper ready");
-                } else {
-                    rootHelperFailed("no PING reply");
+                                + RootMetricsHelper.class.getName()}, 4_000);
+                final RootShell candidate = h;
+                h.taskChanged = () -> requestEagerRefresh("ROOT", candidate, null);
+                synchronized (rootHelperLifecycle) {
+                    if (epoch != rootHelperEpoch || !rootStartAllowed(owner)) return;
+                    rootHelperShell = h;
                 }
-            } catch (Throwable t) {
-                rootHelperFailed("start: " + t);
+                String pong = h.exec("PING");
+                boolean accepted = false;
+                synchronized (rootHelperLifecycle) {
+                    if (epoch == rootHelperEpoch && rootHelperShell == h && rootStartAllowed(owner)
+                            && pong != null && pong.contains("OK")) {
+                        rootHelperFailures = 0;
+                        rootHelperReady = true;
+                        accepted = true;
+                    }
+                }
+                if (accepted) {
+                    android.util.Log.d("OnyxRootHelper", "root helper ready engine="
+                            + Integer.toHexString(System.identityHashCode(this)));
+                } else if (epoch == currentRootHelperEpoch() && rootStartAllowed(owner)) {
+                    rootHelperFailed(h, "no PING reply");
+                }
+            } catch (Exception | LinkageError t) {
+                if (epoch == currentRootHelperEpoch() && rootStartAllowed(owner))
+                    rootHelperFailed(h, "start: " + t.getClass().getSimpleName());
             } finally {
+                if (h != null && (!rootHelperReady || rootHelperShell != h || !rootStartAllowed(owner))) {
+                    synchronized (rootHelperLifecycle) {
+                        if (rootHelperShell == h) {
+                            rootHelperShell = null;
+                            rootHelperReady = false;
+                        }
+                    }
+                    h.retire();
+                }
                 rootHelperStarting.set(false);
             }
         }, "OnyxRootHelperStart");
@@ -1044,20 +1073,51 @@ final class MonitoringEngine {
         starter.start();
     }
 
-    private void rootHelperFailed(String why) {
-        rootHelperReady = false;
-        rootHelperFailures++;
-        rootHelperRetryAtMs = android.os.SystemClock.elapsedRealtime() + 60_000;
+    private long currentRootHelperEpoch() {
+        synchronized (rootHelperLifecycle) { return rootHelperEpoch; }
+    }
+
+    private void rootHelperFailed(RootShell failed, String why) {
+        synchronized (rootHelperLifecycle) {
+            if (rootHelperShell != failed || failed == null) return;
+            rootHelperReady = false;
+            rootHelperShell = null;
+            rootHelperEpoch++;
+            rootHelperFailures++;
+            rootHelperRetryAtMs = android.os.SystemClock.elapsedRealtime() + 60_000;
+        }
         android.util.Log.w("OnyxRootHelper", "helper unavailable (" + why
                 + "), attempt " + rootHelperFailures + "; using shell reader");
-        RootShell h = rootHelperShell;
-        if (h != null) h.close();
+        retireHelperAsync(failed);
     }
 
     private void closeRootHelper() {
-        rootHelperReady = false;
-        RootShell h = rootHelperShell;
-        if (h != null) h.close();
+        RootShell h;
+        synchronized (rootHelperLifecycle) {
+            rootHelperEpoch++;
+            rootHelperReady = false;
+            h = rootHelperShell;
+            rootHelperShell = null;
+        }
+        if (h != null) retireHelperAsync(h);
+    }
+
+    private void retireHelperAsync(RootShell h) {
+        // Detach immediately: stale references cannot start a replacement process.
+        h.retired = true;
+        h.taskChanged = null;
+        Thread cleanup = new Thread(() -> {
+            h.retire();
+            android.util.Log.d("OnyxRootHelper", "root helper closed engine="
+                    + Integer.toHexString(System.identityHashCode(this)));
+        }, "OnyxRootHelperClose");
+        cleanup.setDaemon(true);
+        cleanup.start();
+    }
+
+    void stopOwnedSampling() {
+        stopFpsLoop();
+        closeRootHelper();
     }
 
     /**
@@ -2346,6 +2406,7 @@ final class MonitoringEngine {
         private Thread reader;
         private long commandId;
         private volatile Runnable taskChanged;
+        private volatile boolean retired;
 
         private final String[] launchCommand;   // null = plain interactive "su"
         private final long timeoutMs;
@@ -2364,6 +2425,7 @@ final class MonitoringEngine {
             if (command == null || command.isEmpty()) return null;
 
             synchronized (lock) {
+                if (retired) return null;
                 try {
                     ensureLocked();
 
@@ -2393,6 +2455,12 @@ final class MonitoringEngine {
                     return null;
                 }
             }
+        }
+
+        void retire() {
+            retired = true;
+            taskChanged = null;
+            close();
         }
 
         void close() {

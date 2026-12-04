@@ -185,7 +185,7 @@ public class FloatingFpsService extends Service {
                         // Keep the sampling loop alive after an individual failure.
                     } finally {
                         if (!OverlayMetricsStore.isCurrentGeneration(generation)) {
-                            monitoringEngine.stopFpsLoop();
+                            monitoringEngine.stopOwnedSampling();
                         }
                         handler.post(() -> {
                             if (generation != tickGeneration || !OverlayMetricsStore.isCurrentGeneration(generation)) return;
@@ -2354,7 +2354,7 @@ public class FloatingFpsService extends Service {
         tickGeneration = 0;
         overlayPrefs.edit().putBoolean("overlay_engine_active", false).apply();
         handler.removeCallbacks(backgroundSampleTick);
-        monitoringEngine.stopFpsLoop();
+        monitoringEngine.stopOwnedSampling();
         try {
             samplingExecutor.execute(() -> {
                 if (!backgroundSamplingEnabled) {
