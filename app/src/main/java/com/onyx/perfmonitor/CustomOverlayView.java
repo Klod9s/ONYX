@@ -299,8 +299,8 @@ final class CustomOverlayView extends View {
                     android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        int nx = BackgroundEraseMask.quantize((x - back.x) / back.scaledWidth());
-        int ny = BackgroundEraseMask.quantize((y - back.y) / back.scaledHeight());
+        int nx = BackgroundEraseMask.quantizeOutside((x - back.x) / back.scaledWidth());
+        int ny = BackgroundEraseMask.quantizeOutside((y - back.y) / back.scaledHeight());
         if (polygonCount > 0 && polygonPoints[2*polygonCount-2] == nx
                 && polygonPoints[2*polygonCount-1] == ny) return;
         polygonPoints[2*polygonCount] = nx;
@@ -350,16 +350,16 @@ final class CustomOverlayView extends View {
 
     private boolean beginErase(float x, float y) {
         CustomOverlayLayout.Element e = layout.elements[CustomOverlayLayout.BACKGROUND];
-        if (!contains(e, x, y)) return false;
+        if (!e.enabled) return false;
         if (BackgroundEraseMask.count(e.eraseMask) >= BackgroundEraseMask.MAX_SEGMENTS
-                || e.eraseMask.length() + 32 > BackgroundEraseMask.MAX_DATA) {
+                || e.eraseMask.length() + 8 > BackgroundEraseMask.MAX_DATA) {
             android.widget.Toast.makeText(getContext(), "Erase limit reached. Undo or reset erased areas.",
                     android.widget.Toast.LENGTH_SHORT).show();
             return false;
         }
         eraseLeft = e.x; eraseTop = e.y; eraseWidth = e.scaledWidth(); eraseHeight = e.scaledHeight();
-        eraseX = eraseEndX = BackgroundEraseMask.quantize((x - eraseLeft) / eraseWidth);
-        eraseY = eraseEndY = BackgroundEraseMask.quantize((y - eraseTop) / eraseHeight);
+        eraseX = eraseEndX = BackgroundEraseMask.quantizeOutside((x - eraseLeft) / eraseWidth);
+        eraseY = eraseEndY = BackgroundEraseMask.quantizeOutside((y - eraseTop) / eraseHeight);
         pendingErasePath.reset();
         erasing = true;
         listener.beginDrag();
@@ -368,8 +368,8 @@ final class CustomOverlayView extends View {
     }
 
     private void continueErase(float x, float y) {
-        eraseEndX = BackgroundEraseMask.quantize((x - eraseLeft) / eraseWidth);
-        eraseEndY = BackgroundEraseMask.quantize((y - eraseTop) / eraseHeight);
+        eraseEndX = BackgroundEraseMask.quantizeOutside((x - eraseLeft) / eraseWidth);
+        eraseEndY = BackgroundEraseMask.quantizeOutside((y - eraseTop) / eraseHeight);
         pendingErasePath.reset();
         BackgroundEraseMask.addShape(pendingErasePath, eraseShape, eraseX, eraseY, eraseEndX, eraseEndY,
                 eraseLeft, eraseTop, eraseWidth, eraseHeight);
@@ -381,9 +381,15 @@ final class CustomOverlayView extends View {
         erasing = false;
         if (commit && layout != null && eraseX != eraseEndX && eraseY != eraseEndY) {
             CustomOverlayLayout.Element e = layout.elements[CustomOverlayLayout.BACKGROUND];
-            e.eraseMask += BackgroundEraseMask.shape(eraseShape, eraseX, eraseY, eraseEndX, eraseEndY);
-            updateEraseGeometry();
-            if (listener != null) listener.changed(CustomOverlayLayout.BACKGROUND);
+            String cutout = BackgroundEraseMask.shape(eraseShape, eraseX, eraseY, eraseEndX, eraseEndY);
+            if (e.eraseMask.length() + cutout.length() <= BackgroundEraseMask.MAX_DATA) {
+                e.eraseMask += cutout;
+                updateEraseGeometry();
+                if (listener != null) listener.changed(CustomOverlayLayout.BACKGROUND);
+            } else {
+                android.widget.Toast.makeText(getContext(), "Erase limit reached. Undo or reset erased areas.",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
         }
         pendingErasePath.reset();
         if (listener != null) listener.endDrag();
