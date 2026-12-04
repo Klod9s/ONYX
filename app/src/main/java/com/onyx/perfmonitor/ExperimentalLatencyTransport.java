@@ -391,7 +391,7 @@ final class ExperimentalLatencyTransport {
     // Strict zero-presentation wire shape. A zero refresh header is accepted
     // only with explicit numeric rows and an exact paired legacy header audit.
     // Missing/malformed output, positive timestamps and overflow never qualify.
-    private static long zeroPresentationHeader(String raw, LatencyTimestampBuffer buffer) {
+    static long zeroPresentationHeader(String raw, LatencyTimestampBuffer buffer) {
         if (raw == null || raw.isEmpty() || raw.length() > 64 * 1024) return -1;
         String[] lines = raw.trim().split("\\r?\\n");
         if (lines.length == 0 || !SPARSE_HEADER.matcher(lines[0].trim()).matches()) return -1;

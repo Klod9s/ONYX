@@ -191,6 +191,31 @@ public class FpsDetector {
     private static final long COUNTER_LATENCY_RECHECK_MS = 5_000;
     private static final long COUNTER_PACING_RECHECK_MS = 2_000;
     private long counterPriorityUntil;
+    private int counterPriorityPacingMode = -1;
+    private int idleCounterRechecks;
+    private boolean counterWasIdle;
+    // Only the current scheduled recheck can advance the idle backoff.
+    private boolean idleRecheckPass, idleRecheckSparse;
+
+    private void resetCounterPriority() {
+        counterPriorityUntil = 0;
+        counterPriorityPacingMode = -1;
+        idleCounterRechecks = 0;
+        counterWasIdle = false;
+    }
+
+    private long counterRecheckInterval(int pacingMode) {
+        if (pacingMode == 0)
+            return Math.min(20_000L, COUNTER_LATENCY_RECHECK_MS * (idleCounterRechecks + 1));
+        return idleCounterRechecks >= 3 ? 10_000L
+                : COUNTER_PACING_RECHECK_MS * (idleCounterRechecks + 1);
+    }
+
+    private void forceLatencyDiscovery(long now) {
+        retryAt[M_BLAST] = retryAt[M_LATENCY] = 0;
+        blastLayerCheckMs = otherLayerCheckMs = now - LAYER_CACHE_MS;
+        blastLookupFailMs = otherLookupFailMs = now - LOOKUP_RETRY_MS;
+    }
     private static final long WARM_LAYER_MS = 15_000;
     private static final long PENDING_REVISIT_MS = 750;
     private static final long WARM_NON_BLAST_RECHECK_MS = 1_000;
@@ -335,15 +360,16 @@ public class FpsDetector {
         discoveryPending = true;
         quietUntil = 0;
         nextRecoveryDiscoveryAt = 0;
-        counterPriorityUntil = 0;
+        resetCounterPriority();
     }
 
     /** Starts collecting unique frame intervals for the next recorded session. */
     public synchronized void beginFrameCapture(long sessionStartNs) {
         if (counterPriorityUntil != 0) {
-            counterPriorityUntil = 0;
             discoveryPending = true;
+            forceLatencyDiscovery(elapsedRealtime.getAsLong());
         }
+        resetCounterPriority();
         frameCaptureActive = true;
         frameCaptureBaselinePending = true;
         lastCapturedPresentationNs = 0;
@@ -360,7 +386,9 @@ public class FpsDetector {
 
 
     public synchronized Result detect(Shell shell, String packageName) {
-        Result result = detectInternal(shell, packageName);
+        idleRecheckPass = idleRecheckSparse = false;
+        int pacingMode = livePacingMode;
+        Result result = detectInternal(shell, packageName, pacingMode);
         if (result.valid()) {
             // Zero is a genuine idle reading too. Do not increase polling
             // or run heavy fallback probes while a source remains healthy.
@@ -368,18 +396,32 @@ public class FpsDetector {
             nextRecoveryDiscoveryAt = now + RECOVERY_DISCOVERY_MS;
             if (shell.preferSharedLayerDiscovery() && !frameCaptureActive
                     && "SF Counter".equals(result.source)) {
-                if (counterPriorityUntil == 0) counterPriorityUntil = now
-                        + (livePacingMode == 0 ? COUNTER_LATENCY_RECHECK_MS : COUNTER_PACING_RECHECK_MS);
-                else if (livePacingMode != 0)
-                    counterPriorityUntil = Math.min(counterPriorityUntil, now + COUNTER_PACING_RECHECK_MS);
+                if (result.fps == 0) {
+                    if (idleRecheckPass) {
+                        idleCounterRechecks = idleRecheckSparse
+                                ? Math.min(3, idleCounterRechecks + 1) : 0;
+                        if (idleCounterRechecks > 0)
+                            count(shell, FpsProbeStats.Event.COUNTER_IDLE_BACKOFF);
+                    }
+                    counterWasIdle = true;
+                } else {
+                    idleCounterRechecks = 0;
+                    counterWasIdle = false;
+                }
+                if (counterPriorityUntil == 0) {
+                    counterPriorityUntil = now + counterRecheckInterval(pacingMode);
+                    counterPriorityPacingMode = pacingMode;
+                }
             } else {
-                counterPriorityUntil = 0;
+                resetCounterPriority();
             }
+        } else {
+            resetCounterPriority();
         }
         return result;
     }
 
-    private Result detectInternal(Shell shell, String packageName) {
+    private Result detectInternal(Shell shell, String packageName, int pacingMode) {
         boolean havePackage = packageName != null
                 && !"Unknown".equals(packageName)
                 && PKG_RE.matcher(packageName).matches();
@@ -411,6 +453,12 @@ public class FpsDetector {
 
         boolean discovery = discoveryPending;
         discoveryPending = false;
+        if (counterPriorityUntil != 0 && counterPriorityPacingMode != pacingMode) {
+            resetCounterPriority();
+            forceLatencyDiscovery(now);
+            discovery = true;
+            count(shell, FpsProbeStats.Event.COUNTER_IDLE_RESET);
+        }
 
 
         // Nothing has worked for this app; stop paying a full dump per cycle to
@@ -441,12 +489,25 @@ public class FpsDetector {
             if (now < counterPriorityUntil && now >= retryAt[M_COUNTER]) {
                 Result preferred = attempt(M_COUNTER, shell, now, pass);
                 counterAlreadyRead = true;
-                if (preferred.valid()) {
+                if (preferred.valid() && !(counterWasIdle && preferred.fps > 0)) {
                     count(shell, FpsProbeStats.Event.COUNTER_STEADY_REUSE);
                     return preferred;
                 }
-                // A missing or recreated counter needs immediate normal
-                // discovery. Do not read it again in this same pass.
+                // Activity after an idle counter is a reason to rediscover
+                // latency now, not after the expanded deadline. Preserve the
+                // fresh counter as a fallback; never read it twice this pass.
+                if (preferred.valid()) idleResult = preferred;
+                if (counterWasIdle) {
+                    forceLatencyDiscovery(now);
+                    count(shell, FpsProbeStats.Event.COUNTER_IDLE_RESET);
+                }
+                resetCounterPriority();
+            } else if (now >= counterPriorityUntil && counterWasIdle
+                    && now >= retryAt[M_COUNTER]) {
+                idleRecheckPass = true;
+                pass.idleCounterRecheck = true;
+            } else {
+                resetCounterPriority();
             }
             counterPriorityUntil = 0;
             discovery = true;
@@ -619,6 +680,8 @@ public class FpsDetector {
                 case M_COUNTER:
                     count(shell, FpsProbeStats.Event.COUNTER);
                     r = bySurfaceFlingerCounter(shell, now);
+                    if (pass.idleCounterRecheck && r.valid() && r.fps == 0)
+                        idleRecheckSparse = pass.sparseLatencySeen;
                     counterPendingUntil = r.pending ? elapsedRealtime.getAsLong() + PENDING_REVISIT_MS : 0;
                     if (r.valid()) {
                         count(shell, FpsProbeStats.Event.COUNTER_VALID);
@@ -839,6 +902,9 @@ public class FpsDetector {
         long[] presents = latencyBuffer.values;
         int presentCount = latencyBuffer.size;
         if (presentCount < 2) {
+            if (pass.idleCounterRecheck && presentCount == 0
+                    && ExperimentalLatencyTransport.zeroPresentationHeader(out, latencyBuffer) >= 0)
+                pass.sparseLatencySeen = true;
             if (shell.preferSharedLayerDiscovery()) pass.rejectedLayer = selectedLayer;
             return refreshedLayer ? NONE : dropLayer(blastOnly);
         }
@@ -1114,6 +1180,7 @@ public class FpsDetector {
         final Shell shell;
         String warmLayer, warmDump, rejectedLayer;
         private boolean loaded;
+        boolean idleCounterRecheck, sparseLatencySeen;
         private String layers;
         DiscoveryPass(Shell shell) { this.shell = shell; }
         String layers() throws Exception {

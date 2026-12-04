@@ -403,6 +403,155 @@ public class FpsDetectorTest {
         };
     }
 
+    private static FpsDetector.Shell idleCounterShell(AtomicLong clock, AtomicLong frames,
+            AtomicLong latencyReads, AtomicLong counterReads,
+            java.util.concurrent.atomic.AtomicBoolean latencyReady) {
+        return new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                return "VRI-com.example.game.Main#42\n";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                latencyReads.incrementAndGet();
+                return latencyReady.get() ? latencyDump(clock, 100_000_000L, 20)
+                        : "10000000\n0 0 0\n";
+            }
+            @Override public String surfaceFlingerDump() {
+                counterReads.incrementAndGet();
+                return "VRI-com.example.game.Main#42\nframe=" + frames.get() + "\n";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+    }
+
+    @Test
+    public void idleCounterBacksOffLatencyWithoutReducingCounterSampling() {
+        for (int mode : new int[]{0, 2}) {
+            AtomicLong clock = new AtomicLong(60_000_000_000L), frames = new AtomicLong(100);
+            AtomicLong latencyReads = new AtomicLong(), counterReads = new AtomicLong();
+            FpsDetector detector = detectorAt(clock);
+            detector.setLivePacingMode(mode);
+            FpsDetector.Shell shell = idleCounterShell(clock, frames, latencyReads, counterReads,
+                    new java.util.concurrent.atomic.AtomicBoolean());
+            assertEquals("SF Counter", detectUntilValid(detector, shell, clock, 900, 16).source);
+            long beforeLatency = latencyReads.get(), beforeCounter = counterReads.get();
+            long lastLatency = beforeLatency, lastAt = clock.get();
+            int comparisons = 0;
+            for (int i = 0; i < 90; i++) {
+                clock.addAndGet(900_000_000L);
+                FpsDetector.Result result = detector.detect(shell, "com.example.game");
+                assertEquals("SF Counter", result.source);
+                assertEquals(0.0, result.fps, .001);
+                if (latencyReads.get() != lastLatency) {
+                    assertTrue(clock.get() - lastAt <= (mode == 0 ? 21_000 : 11_000) * 1_000_000L);
+                    lastAt = clock.get();
+                    lastLatency = latencyReads.get();
+                    comparisons++;
+                }
+            }
+            assertEquals(beforeCounter + 90, counterReads.get());
+            assertTrue("too many rechecks: " + comparisons, comparisons <= (mode == 0 ? 8 : 13));
+            assertTrue("rechecks stopped", comparisons >= 4);
+        }
+    }
+
+    @Test
+    public void idleCounterMovementRestoresLatencyImmediately() {
+        AtomicLong clock = new AtomicLong(60_000_000_000L), frames = new AtomicLong(100);
+        AtomicLong latencyReads = new AtomicLong(), counterReads = new AtomicLong();
+        java.util.concurrent.atomic.AtomicBoolean ready = new java.util.concurrent.atomic.AtomicBoolean();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = idleCounterShell(clock, frames, latencyReads, counterReads, ready);
+        assertEquals("SF Counter", detectUntilValid(detector, shell, clock, 900, 16).source);
+        for (int i = 0; i < 45; i++) {
+            clock.addAndGet(900_000_000L);
+            assertEquals("SF Counter", detector.detect(shell, "com.example.game").source);
+        }
+        // Align the activity change immediately after a completed recheck.
+        long before = latencyReads.get();
+        for (int i = 0; i < 15 && latencyReads.get() == before; i++) {
+            clock.addAndGet(900_000_000L);
+            detector.detect(shell, "com.example.game");
+        }
+        assertTrue(latencyReads.get() > before);
+        ready.set(true);
+        frames.addAndGet(45);
+        clock.addAndGet(900_000_000L);
+        before = counterReads.get();
+        assertEquals("SF latency", detector.detect(shell, "com.example.game").source);
+        assertEquals(before + 1, counterReads.get());
+    }
+
+    @Test
+    public void idleCounterPacingChangeAndRecordingBypassExtendedDeadline() {
+        for (boolean recording : new boolean[]{false, true}) {
+            AtomicLong clock = new AtomicLong(60_000_000_000L), frames = new AtomicLong(100);
+            AtomicLong latencyReads = new AtomicLong(), counterReads = new AtomicLong();
+            java.util.concurrent.atomic.AtomicBoolean ready = new java.util.concurrent.atomic.AtomicBoolean();
+            FpsDetector detector = detectorAt(clock);
+            detector.setLivePacingMode(0);
+            FpsDetector.Shell shell = idleCounterShell(clock, frames, latencyReads, counterReads, ready);
+            assertEquals("SF Counter", detectUntilValid(detector, shell, clock, 900, 16).source);
+            for (int i = 0; i < 45; i++) {
+                clock.addAndGet(900_000_000L);
+                assertEquals("SF Counter", detector.detect(shell, "com.example.game").source);
+            }
+            ready.set(true);
+            if (recording) detector.beginFrameCapture(clock.get());
+            else detector.setLivePacingMode(2);
+            clock.addAndGet(900_000_000L);
+            assertEquals("SF latency", detector.detect(shell, "com.example.game").source);
+        }
+    }
+
+    @Test
+    public void idleCounterWithoutSparseEvidenceKeepsNormalRechecks() {
+        AtomicLong clock = new AtomicLong(60_000_000_000L);
+        AtomicLong latencyReads = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                return "VRI-com.example.game.Main#42\n";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                latencyReads.incrementAndGet();
+                return "10000000\nmalformed\n";
+            }
+            @Override public String surfaceFlingerDump() {
+                return "VRI-com.example.game.Main#42\nframe=100\n";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertEquals("SF Counter", detectUntilValid(detector, shell, clock, 900, 16).source);
+        long before = latencyReads.get();
+        for (int i = 0; i < 30; i++) {
+            clock.addAndGet(900_000_000L);
+            assertEquals("SF Counter", detector.detect(shell, "com.example.game").source);
+        }
+        assertTrue("malformed replies must not extend the deadline",
+                latencyReads.get() - before >= 8);
+    }
+
+    @Test
+    public void idleCounterBackoffDoesNotCrossForegroundSwitch() {
+        AtomicLong clock = new AtomicLong(60_000_000_000L), frames = new AtomicLong(100);
+        AtomicLong latencyReads = new AtomicLong(), counterReads = new AtomicLong();
+        java.util.concurrent.atomic.AtomicBoolean ready = new java.util.concurrent.atomic.AtomicBoolean();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = idleCounterShell(clock, frames, latencyReads, counterReads, ready);
+        assertEquals("SF Counter", detectUntilValid(detector, shell, clock, 900, 16).source);
+        for (int i = 0; i < 45; i++) {
+            clock.addAndGet(900_000_000L);
+            detector.detect(shell, "com.example.game");
+        }
+        clock.addAndGet(900_000_000L);
+        detector.detect(shell, "com.example.other");
+        ready.set(true);
+        clock.addAndGet(900_000_000L);
+        assertEquals("SF latency", detector.detect(shell, "com.example.game").source);
+    }
+
     @Test
     public void stableCounterSkipsRedundantLatencyButRechecksSamePackage() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);
