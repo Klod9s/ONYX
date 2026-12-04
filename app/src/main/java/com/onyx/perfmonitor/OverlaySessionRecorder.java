@@ -4,12 +4,13 @@ import android.content.Context;
 import android.os.Build;
 import android.os.SystemClock;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.BufferedOutputStream;
 import java.io.FileInputStream;
-import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -20,6 +21,7 @@ final class OverlaySessionRecorder {
     private static final String PREFS = "overlay_session_recorder";
     private static final String ROWS_FILE = "overlay_session_rows.tmp";
     private static final String HEADER = SessionCsvFormatter.headerLine();
+    private static final int HEADER_BYTES = HEADER.getBytes(StandardCharsets.UTF_8).length;
 
     private final Context context;
     private final android.content.SharedPreferences prefs;
@@ -32,8 +34,10 @@ final class OverlaySessionRecorder {
     private static volatile boolean activeInProcess = false;
     private static volatile OverlaySessionRecorder activeRecorder;
 
-    private BufferedOutputStream rowStream;
+    private Writer rowStream;
     private final StringBuilder rowBuffer = new StringBuilder(1024);
+    private char[] rowChars = new char[1024];
+    private final Sample sessionSample = new Sample();
     private int unflushedRows = 0;
 
     static boolean isRecordingInProcess() {
@@ -70,8 +74,8 @@ final class OverlaySessionRecorder {
             activeRecorder = this;
             activeInProcess = true;
             try {
-                rowStream = new BufferedOutputStream(new FileOutputStream(rows, false), 8192);
-                rowStream.write(HEADER.getBytes(StandardCharsets.UTF_8));
+                rowStream = new OutputStreamWriter(new FileOutputStream(rows, false), StandardCharsets.UTF_8);
+                rowStream.write(HEADER);
                 rowStream.flush();
                 unflushedRows = 0;
                 long now = System.currentTimeMillis();
@@ -114,12 +118,12 @@ final class OverlaySessionRecorder {
     synchronized boolean hasUnfinishedRows() {
         File rows = new File(context.getFilesDir(), ROWS_FILE);
         return rows.exists() && rows.length()
-                > HEADER.getBytes(StandardCharsets.UTF_8).length;
+                > HEADER_BYTES;
     }
 
     static boolean preserveUnfinishedRows(File rows, File filesDir) {
         if (!rows.exists()) return true;
-        if (rows.length() <= HEADER.getBytes(StandardCharsets.UTF_8).length) {
+        if (rows.length() <= HEADER_BYTES) {
             return rows.delete();
         }
         long stampMs = rows.lastModified() > 0
@@ -188,16 +192,20 @@ final class OverlaySessionRecorder {
         try {
             if (rowStream == null) {
                 File rows = new File(context.getFilesDir(), ROWS_FILE);
-                rowStream = new BufferedOutputStream(new FileOutputStream(rows, true), 8192);
+                rowStream = new OutputStreamWriter(new FileOutputStream(rows, true), StandardCharsets.UTF_8);
             }
-            Sample sessionSample = SessionDataPreferences.forSession(sample, context);
-            rowStream.write(makeRow(sessionSample).getBytes(StandardCharsets.UTF_8));
+            SessionDataPreferences.copyForSession(sample, context, sessionSample);
+            appendRow(rowBuffer, sessionSample);
+            rowChars = writeBufferedRow(rowStream, rowBuffer, rowChars);
             if (++unflushedRows >= 10) {
                 rowStream.flush();
                 unflushedRows = 0;
             }
         } catch (Exception ignored) {
             closeRowStream();
+        } finally {
+            // Keep the backing capacity but release references to captured intervals.
+            sessionSample.frameIntervalsMs.clear();
         }
     }
 
@@ -237,7 +245,7 @@ final class OverlaySessionRecorder {
 
         File rows = new File(context.getFilesDir(), ROWS_FILE);
         if (!rows.exists() || rows.length()
-                <= HEADER.getBytes(StandardCharsets.UTF_8).length) {
+                <= HEADER_BYTES) {
             rows.delete();
             return false;
         }
@@ -317,13 +325,26 @@ final class OverlaySessionRecorder {
         }
     }
 
-    private String makeRow(Sample s) {
-        StringBuilder row = rowBuffer;
+    /** Copies characters into a reusable array instead of allocating a String and byte[] per row. */
+    static char[] writeBufferedRow(Writer writer, StringBuilder row, char[] buffer) throws IOException {
+        int length = row.length();
+        if (buffer.length < length) buffer = new char[Math.max(length, buffer.length * 2)];
+        row.getChars(0, length, buffer, 0);
+        writer.write(buffer, 0, length);
+        return buffer;
+    }
+
+    static void appendRow(StringBuilder row, Sample s) {
         row.setLength(0);
         SessionCsvFormatter.appendElapsed(row, s.timeMs);
-        row.append(',').append(s.timeMs).append(',')
-                .append("\"").append((s.app == null ? "Unknown" : s.app)
-                        .replace("\"", "\"\"")).append("\",");
+        row.append(',').append(s.timeMs).append(',').append('"');
+        String app = s.app == null ? "Unknown" : s.app;
+        for (int i = 0; i < app.length(); i++) {
+            char c = app.charAt(i);
+            if (c == '"') row.append('"');
+            row.append(c);
+        }
+        row.append('"').append(',');
         SessionCsvFormatter.appendBasicMetrics(row, s);
         SessionCsvFormatter.appendCoreCells(row, s.cpu, 0, CpuTopology.LEGACY_CORES);
         SessionCsvFormatter.appendCoreCells(row, s.cpuFreqMHz, 0, CpuTopology.LEGACY_CORES);
@@ -356,10 +377,10 @@ final class OverlaySessionRecorder {
         if (s.gpuTemperatureC >= 0) {
             FastDecimal.append(row, s.gpuTemperatureC, 1);
         }
-        row.append(',').append(s.thermalStatus >= 0
-                ? Integer.toString(s.thermalStatus) : "");
-        row.append(',').append(s.coolingDeviceActive >= 0
-                ? Integer.toString(s.coolingDeviceActive) : "");
+        row.append(',');
+        if (s.thermalStatus >= 0) row.append(s.thermalStatus);
+        row.append(',');
+        if (s.coolingDeviceActive >= 0) row.append(s.coolingDeviceActive);
         row.append(',');
         if (s.frameRefreshPeriodMs > 0) {
             FastDecimal.append(row, s.frameRefreshPeriodMs, 6);
@@ -369,7 +390,7 @@ final class OverlaySessionRecorder {
             row.append(s.droppedFrameGaps);
         }
         SessionCsvFormatter.appendExtraCpuCells(row, s.cpu, s.cpuFreqMHz);
-        return row.append('\n').toString();
+        row.append('\n');
     }
 
     static String deviceName() {
