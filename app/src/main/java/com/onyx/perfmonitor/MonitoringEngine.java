@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
  */
 final class MonitoringEngine {
     private final Context context;
+    private final android.content.SharedPreferences appSettings;
     private final HardwarePathProfileManager hardwareProfiles;
     private int profileGeneration = -1;
     private HardwarePathProfile scriptProfile;
@@ -175,6 +176,7 @@ final class MonitoringEngine {
 
     MonitoringEngine(Context context) {
         this.context = context.getApplicationContext();
+        this.appSettings = this.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
         this.hardwareProfiles = HardwarePathProfileManager.get(this.context);
         this.batteryCurrent = new BatteryCurrent(this.context);
         this.cpuTempFilter = new SensorGlitchFilter(loadSentinels("cpu"));
@@ -326,7 +328,7 @@ final class MonitoringEngine {
             wakeForegroundUntilMs = android.os.SystemClock.elapsedRealtime() + 10_000;
             lastWakeForegroundAttemptMs = -1;
         }
-        if (context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        if (appSettings
                 .getBoolean(PerformanceTimings.PREF, false))
             android.util.Log.d("OnyxScreenSampling", lastSamplingMode
                     + (suspended ? " engine suspended" : " engine resumed"));
@@ -718,7 +720,7 @@ final class MonitoringEngine {
         if (screen.suspended) return null;
         resetAfterScreenIdle(screen);
         if (!screenSampling.accepts(screen)) return null;
-        boolean diagnostic = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        boolean diagnostic = appSettings
                 .getBoolean(PerformanceTimings.PREF, false);
         if (timingEnabled != diagnostic) {
             timings.clear();
@@ -733,7 +735,7 @@ final class MonitoringEngine {
             resetBaselines();
             // Publish the new mode before clearing so an in-flight old-mode
             // probe cannot repopulate the cache after invalidation.
-            if (directBinderFpsEnabled()) {
+            if (timingEnabled && directBinderFpsEnabled()) {
                 android.util.Log.i("OnyxBinderFPS", "engine="
                         + Integer.toHexString(System.identityHashCode(this))
                         + " mode " + lastSamplingMode + " -> " + mode);
@@ -1986,7 +1988,7 @@ final class MonitoringEngine {
     }
 
     private boolean eagerEnabled() {
-        android.content.SharedPreferences prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+        android.content.SharedPreferences prefs = appSettings;
         return android.os.Build.VERSION.SDK_INT >= 31
                 && prefs.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
                 && prefs.getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
@@ -2093,7 +2095,7 @@ final class MonitoringEngine {
             lastForegroundAttemptMs = now;
             if (!eager) lastRegularForegroundCheckMs = now;
             android.content.SharedPreferences preferences =
-                    context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+                    appSettings;
             boolean directEnabled = preferences.getBoolean(ExperimentalForegroundTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
             boolean structuredEnabled = preferences.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
             boolean eventsEnabled = structuredEnabled && android.os.Build.VERSION.SDK_INT >= 31
@@ -2218,7 +2220,7 @@ final class MonitoringEngine {
                 OverlayMetricsStore.publishOwnedForeground(queryOwner, pkg);
                 if (changed) updateFpsDemandForForeground(mode, queryOwner);
             }
-            if (eager && changed) {
+            if (timingEnabled && eager && changed) {
                 android.util.Log.i("OnyxTaskEvents", mode + " eager foreground refreshed in "
                         + (android.os.SystemClock.elapsedRealtime() - now) + "ms");
             }
@@ -2274,7 +2276,7 @@ final class MonitoringEngine {
     }
 
     private void logBinderForeground(String mode, String message) {
-        if (mode.equals(lastSamplingMode)) {
+        if (timingEnabled && mode.equals(lastSamplingMode)) {
             android.util.Log.i("OnyxBinderFG", mode + " [engine="
                     + Integer.toHexString(System.identityHashCode(this)) + "]: " + message);
         }
@@ -2713,12 +2715,12 @@ final class MonitoringEngine {
     }
 
     private boolean directBinderFpsEnabled() {
-        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        return appSettings
                 .getBoolean(ExperimentalLatencyTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
     }
 
     private void logBinderFps(String mode, long generation, String message) {
-        if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
+        if (timingEnabled && isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
                 && mode.equals(lastSamplingMode)) {
             android.util.Log.i("OnyxBinderFPS", mode + " [engine="
                     + Integer.toHexString(System.identityHashCode(this))
