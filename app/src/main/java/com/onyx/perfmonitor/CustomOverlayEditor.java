@@ -44,11 +44,10 @@ final class CustomOverlayEditor {
     private TextView frameOpacityValue;
     private TextView cropHint;
     private boolean moveBackground, eraseBackground;
-    private int eraseBrush = 12;
+    private int eraseShape = BackgroundEraseMask.SQUARE;
     private Button eraseButton;
     private LinearLayout eraseTools;
-    private TextView eraseBrushValue;
-    private android.widget.SeekBar eraseBrushSlider;
+    private Button eraseShapeButton;
     private android.widget.SeekBar backgroundOpacity, backgroundRadius;
     private TextView backgroundOpacityValue, backgroundRadiusValue;
     private CustomOverlayHistory history;
@@ -171,10 +170,6 @@ final class CustomOverlayEditor {
         panButton.setOnClickListener(view -> {
             panMode = !panMode;
             preview.setPanMode(panMode);
-            if (panMode) {
-                moveBackground = moveFrame = eraseBackground = false;
-                refreshBackgroundMove();
-            }
             refreshTools();
         });
         tools.addView(zoomOut, new LinearLayout.LayoutParams(dp(32), dp(32)));
@@ -401,25 +396,22 @@ final class CustomOverlayEditor {
         });
         add(backgroundControls, eraseButton);
         eraseTools = column();
-        add(eraseTools, text("Brush over the background to make it transparent. The frame and metrics stay untouched.", 11, MUTED));
-        eraseBrushValue = stepper(eraseTools, "Brush size (dp)", delta -> changeEraseBrush(eraseBrush + delta));
-        eraseBrushSlider = new android.widget.SeekBar(activity);
-        eraseBrushSlider.setMin(1);
-        eraseBrushSlider.setMax(100);
-        styleCanvasSlider(eraseBrushSlider);
-        eraseBrushSlider.setContentDescription("Eraser brush size");
-        eraseTools.addView(eraseBrushSlider, new LinearLayout.LayoutParams(-1, dp(30)));
-        eraseBrushSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
-                if (fromUser) changeEraseBrush(progress);
-            }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
-            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
-        });
+        add(eraseTools, text("Drag to size a cutout. Release to erase only the background. Use Pan to move the preview without erasing.", 11, MUTED));
+        eraseShapeButton = subtleAction("Square  ›");
+        eraseShapeButton.setOnClickListener(v -> BuilderDetailDialog.choose(activity, "Erase shape",
+                java.util.Arrays.asList(
+                        backgroundChoice(BackgroundEraseMask.SQUARE, "Square", "Rectangular cutout", R.drawable.ic_builder_crop),
+                        backgroundChoice(BackgroundEraseMask.CIRCLE, "Circle", "Circular or oval cutout", R.drawable.ic_builder_dot),
+                        backgroundChoice(BackgroundEraseMask.DIAMOND, "Diamond", "Diamond-shaped cutout", R.drawable.ic_builder_crop)),
+                false, which -> {
+                    eraseShape = which;
+                    refreshEraseShape();
+                }));
+        add(eraseTools, eraseShapeButton);
         Button resetErase = illustratedAction("Restore erased areas", R.drawable.ic_builder_reset, MUTED);
         resetErase.setOnClickListener(v -> {
             if (selected != CustomOverlayLayout.BACKGROUND) return;
-            preview.setBackgroundEraser(false, eraseBrush);
+            preview.setBackgroundEraser(false, eraseShape);
             history.end();
             current().eraseMask = "";
             syncControls();
@@ -575,7 +567,7 @@ final class CustomOverlayEditor {
                     syncControls();
                 }), true));
         save.setOnClickListener(view -> {
-            preview.setBackgroundEraser(false, eraseBrush);
+            preview.setBackgroundEraser(false, eraseShape);
             if (!draft.hasVisibleElement()) {
                 Toast.makeText(activity, "Enable at least one element", Toast.LENGTH_SHORT).show();
                 return;
@@ -707,11 +699,11 @@ final class CustomOverlayEditor {
                 });
     }
 
-    private void changeEraseBrush(int value) {
-        eraseBrush = CustomOverlayLayout.clamp(value, 1, 100);
-        eraseBrushValue.setText(String.valueOf(eraseBrush));
-        eraseBrushSlider.setProgress(eraseBrush);
-        preview.setBackgroundEraser(eraseBackground, eraseBrush);
+    private void refreshEraseShape() {
+        String name = eraseShape == BackgroundEraseMask.CIRCLE ? "Circle"
+                : eraseShape == BackgroundEraseMask.DIAMOND ? "Diamond" : "Square";
+        eraseShapeButton.setText(name + "  ›");
+        preview.setBackgroundEraser(eraseBackground, eraseShape);
     }
 
     private void refreshBackgroundMove() {
@@ -721,7 +713,7 @@ final class CustomOverlayEditor {
                 eraseBackground ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
                 eraseBackground ? activity.getAppAccentColor() : MUTED);
         eraseTools.setVisibility(eraseBackground ? View.VISIBLE : View.GONE);
-        changeEraseBrush(eraseBrush);
+        refreshEraseShape();
         setIllustratedLabel(backgroundMove, moveBackground ? "Done" : "Crop & resize",
                 moveBackground ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
                 moveBackground ? activity.getAppAccentColor() : MUTED);
@@ -1440,11 +1432,15 @@ final class CustomOverlayEditor {
         toolEnabled(undoButton, history.canUndo());
         toolEnabled(redoButton, history.canRedo());
         boolean resizing = moveBackground || moveFrame || eraseBackground;
-        toolEnabled(zoomOut, !resizing && previewZoom > 1f);
-        toolEnabled(zoomIn, !resizing && previewZoom < 4f);
-        toolEnabled(panButton, !resizing && previewZoom > 1f);
-        toolEnabled(fitButton, !resizing);
-        fitButton.setText(eraseBackground ? "Erase" : moveFrame ? "Resize" : moveBackground ? "Crop" : previewZoom == 1f ? "Fit" : Math.round(previewZoom * 100f) + "%");
+        toolEnabled(zoomOut, previewZoom > 1f);
+        toolEnabled(zoomIn, previewZoom < 4f);
+        toolEnabled(panButton, resizing || previewZoom > 1f);
+        toolEnabled(fitButton, true);
+        fitButton.setText(previewZoom == 1f ? "Fit" : Math.round(previewZoom * 100f) + "%");
+        if (!resizing && previewZoom == 1f && panMode) {
+            panMode = false;
+            preview.setPanMode(false);
+        }
         panButton.setTextColor(panMode ? activity.getAppAccentColor() : Color.WHITE);
         panButton.setSelected(panMode);
     }
