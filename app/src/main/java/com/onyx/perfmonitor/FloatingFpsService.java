@@ -383,6 +383,7 @@ public class FloatingFpsService extends Service {
     private int downX, downY;
     private boolean moved;
     private boolean recording = false;
+    private final OverlayRenderState renderState = new OverlayRenderState();
     private int currentLayoutMode = -1;
     private int currentLayoutConfig = -1;
     private int currentOpacity = -1;
@@ -486,6 +487,7 @@ public class FloatingFpsService extends Service {
             graphPackage = confirmed;
             frameHistory.clear();
             if (frameTimeGraph != null) frameTimeGraph.invalidate();
+            if (customOverlayView != null) customOverlayView.invalidate();
             addToGraph = false;
         }
         if (overlayRoot != null && effectiveOverlay.hidden) {
@@ -557,11 +559,9 @@ public class FloatingFpsService extends Service {
                         | (showCpuFreq ? 64 : 0)
                         | (showGpuFreq ? 128 : 0);
 
-        if (scalePercent != currentScale
+        boolean scaleChanged = scalePercent != currentScale
                 || scaleScreenWidth != getResources().getDisplayMetrics().widthPixels
-                || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels) {
-            applyScale(scalePercent);
-        }
+                || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels;
 
         if (!selectedOverlayFont().equals(currentFontId)
                 || style != currentStyle
@@ -587,13 +587,10 @@ public class FloatingFpsService extends Service {
             currentLayoutConfig = layoutConfig;
             currentOpacity = opacity;
 
-            overlayParams.width = WindowManager.LayoutParams.WRAP_CONTENT;
-            overlayParams.height = WindowManager.LayoutParams.WRAP_CONTENT;
-
-            if (attached) {
-                windowManager.updateViewLayout(overlayRoot, overlayParams);
-            }
-
+            // applyScale already updates the attached WRAP_CONTENT window.
+            // Avoid measuring the discarded layout or relaying the same params.
+        } else if (scaleChanged) {
+            applyScale(scalePercent);
         }
 
         if (opacity != currentOpacity && overlayBackground != null) {
@@ -602,13 +599,7 @@ public class FloatingFpsService extends Service {
 
         recording = sessionPrefs.getBoolean("recording", false);
 
-        if (overlayBackground != null) {
-            overlayBackground.setStroke(
-                    dp(1),
-                    recording
-                            ? Color.rgb(128, 0, 32)
-                            : Color.argb(100, 255, 255, 255));
-        }
+        updateRecordingBorder(false);
 
         if (fpsView != null) {
             fpsView.setVisibility(showFps ? View.VISIBLE : View.GONE);
@@ -686,10 +677,7 @@ public class FloatingFpsService extends Service {
                 && frameTimeGraph != null
                 && frameTimeGraph.getVisibility() == View.VISIBLE) {
 
-            frameTimeGraph.addFrameTime(
-                    parseReading(frameTime),
-                    parseReading(fps),
-                    recording);
+            frameTimeGraph.addFrameTime(parseReading(frameTime));
         }
     }
 
@@ -1070,22 +1058,14 @@ public class FloatingFpsService extends Service {
                 || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels) {
             applyScale(scale);
         }
-        boolean activeRecording = sessionPrefs.getBoolean("recording", false);
-        if (activeRecording != recording || rebuild) {
-            recording = activeRecording;
-            overlayBackground.setStroke(dp(1), recording ? Color.rgb(128, 0, 32)
-                    : layout.elements[CustomOverlayLayout.BACKGROUND].enabled
-                    ? Color.argb(100, 255, 255, 255) : Color.TRANSPARENT);
-        }
+        recording = sessionPrefs.getBoolean("recording", false);
+        updateRecordingBorder(!layout.elements[CustomOverlayLayout.BACKGROUND].enabled);
         boolean graphChanged = false;
         if (addToGraph && layout.elements[CustomOverlayLayout.GRAPH].enabled) {
             float ms = parseReading(readings[2]);
             // No synthetic zero/invalid frame times while waiting for a valid source.
-            if (Float.isFinite(ms) && ms > 0) {
-                frameHistory.add(ms);
-                if (frameHistory.size() > CustomOverlayView.GRAPH_CAPACITY) frameHistory.remove(0);
-                graphChanged = true;
-            }
+            graphChanged = OverlayRenderState.appendGraphPoint(
+                    frameHistory, ms, CustomOverlayView.GRAPH_CAPACITY);
         }
         customOverlayView.setReadings(readings, frameHistory, graphChanged);
         restoreOverlayVisibility();
@@ -1796,11 +1776,24 @@ public class FloatingFpsService extends Service {
         currentOpacity = opacity;
     }
 
+    private void updateRecordingBorder(boolean transparentWhenIdle) {
+        if (overlayBackground == null) return;
+        int color = recording ? Color.rgb(128, 0, 32)
+                : transparentWhenIdle ? Color.TRANSPARENT : Color.argb(100, 255, 255, 255);
+        int width = dp(1);
+        if (!renderState.needsStroke(overlayBackground, width, color)) return;
+        overlayBackground.setStroke(width, color);
+        renderState.strokeApplied(overlayBackground, width, color);
+    }
+
     private GradientDrawable background(int color) {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
         bg.setCornerRadius(dp(6));
-        bg.setStroke(dp(1), Color.argb(100, 255, 255, 255));
+        int width = dp(1);
+        int border = Color.argb(100, 255, 255, 255);
+        bg.setStroke(width, border);
+        renderState.strokeApplied(bg, width, border);
         return bg;
     }
 
@@ -2099,14 +2092,9 @@ public class FloatingFpsService extends Service {
             fillPaint.setStyle(Paint.Style.FILL);
         }
 
-        void addFrameTime(float frameTime, float fps, boolean recording) {
-            if (Float.isFinite(frameTime) && frameTime > 0) {
-                frameHistory.add(frameTime);
-                if (frameHistory.size() > 60) {
-                    frameHistory.remove(0);
-                }
-                invalidate();
-            }
+        void addFrameTime(float frameTime) {
+            if (OverlayRenderState.appendGraphPoint(
+                    frameHistory, frameTime, CustomOverlayView.GRAPH_CAPACITY)) invalidate();
         }
 
         @Override
@@ -2190,6 +2178,7 @@ public class FloatingFpsService extends Service {
         }
 
         void setContentScale(float scale) {
+            if (contentScale == scale) return;
             contentScale = scale;
             requestLayout();
         }
