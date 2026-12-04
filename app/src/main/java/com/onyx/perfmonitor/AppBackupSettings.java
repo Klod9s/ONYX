@@ -103,7 +103,6 @@ final class AppBackupSettings {
         String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
         a.pickOverlayLayout(true, "ONYX_Backup_" + stamp + ".onyxbackup", uri -> {
             if (!idle()) return;
-            CustomOverlayStore.preserveReferencedLayouts(a, a.getPrefs());
             // Snapshot exclusions on the UI thread; enumerate every saved file on the worker.
             java.util.Set<String> pending = a.backupPendingDeletes();
             AlertDialog progress = progress("Exporting backup…");
@@ -111,6 +110,7 @@ final class AppBackupSettings {
                 String message;
                 try (OutputStream out = a.getContentResolver().openOutputStream(uri, "wt")) {
                     if (out == null) throw new java.io.IOException("Cannot open output");
+                    CustomOverlayStore.preserveReferencedLayouts(a, a.getPrefs());
                     java.util.List<String> sessions = selected[5]
                             ? SessionFileManager.listVisibleSessionNames(a.getFilesDir(), pending)
                             : java.util.Collections.emptyList();
