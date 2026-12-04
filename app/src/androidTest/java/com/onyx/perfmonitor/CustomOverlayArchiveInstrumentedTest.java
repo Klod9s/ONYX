@@ -184,7 +184,8 @@ public class CustomOverlayArchiveInstrumentedTest {
         background.eraseMask = BackgroundEraseMask.segment(100, 200, 300, 400, 50, 60)
                 + BackgroundEraseMask.shape(BackgroundEraseMask.SQUARE, 0, 0, 200, 300)
                 + BackgroundEraseMask.shape(BackgroundEraseMask.CIRCLE, 400, 500, 800, 900)
-                + BackgroundEraseMask.shape(BackgroundEraseMask.DIAMOND, 1000, 1100, 2000, 2100);
+                + BackgroundEraseMask.shape(BackgroundEraseMask.DIAMOND, 1000, 1100, 2000, 2100)
+                + BackgroundEraseMask.polygon(new int[]{100,100, 900,100, 800,500, 200,700}, 4);
         CustomOverlayLayout.Element frame = source.elements[CustomOverlayLayout.CUSTOM_FRAME];
         frame.width = 320; frame.height = 180;
         source.constrain(background); source.constrain(frame);
