@@ -302,6 +302,8 @@ final class OverlaySessionRecorder {
             if (filesDir == null) {
                 throw new java.io.IOException("Session directory unavailable.");
             }
+            long completeBytes = validateBeforeDelete ? completeRowsLength(rows) : rows.length();
+            if (completeBytes <= 0) return false;
             destination = new File(filesDir, baseName + ".csv");
             int suffix = 1;
             while (!destination.createNewFile()) {
@@ -317,8 +319,13 @@ final class OverlaySessionRecorder {
                 out.write(meta.getBytes(StandardCharsets.UTF_8));
                 try (FileInputStream in = new FileInputStream(rows)) {
                     byte[] buffer = new byte[8192];
-                    int count;
-                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                    long remaining = completeBytes;
+                    while (remaining > 0) {
+                        int count = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                        if (count < 0) throw new IOException("Recording rows changed during finalization");
+                        out.write(buffer, 0, count);
+                        remaining -= count;
+                    }
                 }
                 out.flush();
             }
@@ -341,6 +348,30 @@ final class OverlaySessionRecorder {
             if (destination != null && destination.length() == 0) destination.delete();
             return false;
         }
+    }
+
+    /** Recovery only: locate the last newline outside a quoted CSV field.
+     * Keep the original file untouched until a valid recovered session is saved. */
+    static long completeRowsLength(File rows) throws IOException {
+        long position = 0, end = 0, records = 0;
+        boolean quoted = false;
+        try (FileInputStream input = new FileInputStream(rows)) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                for (int i = 0; i < count; i++) {
+                    int value = buffer[i] & 0xff;
+                    position++;
+                    // A doubled quote toggles twice, leaving the quoted state intact.
+                    if (value == '"') quoted = !quoted;
+                    else if (value == '\n' && !quoted) {
+                        end = position;
+                        records++;
+                    }
+                }
+            }
+        }
+        return records >= 2 ? end : -1; // Header alone is not a recoverable session.
     }
 
     /** Copies characters into a reusable array instead of allocating a String and byte[] per row. */
