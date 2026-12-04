@@ -48,6 +48,16 @@ public class AppBackupInstrumentedTest {
             int style = CustomOverlayLayout.FIRST_STYLE;
             CustomOverlayLayout layout = new CustomOverlayLayout(0);
             layout.name = "Shared layout"; layout.addElement(CustomOverlayLayout.BATTERY_LEVEL);
+            android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(16, 8,
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            ByteArrayOutputStream frameBytes = new ByteArrayOutputStream();
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, frameBytes);
+            bitmap.recycle();
+            assertTrue(layout.importFrame(android.util.Base64.encodeToString(
+                    frameBytes.toByteArray(), android.util.Base64.NO_WRAP)));
+            layout.showDefaultOutline = false;
+            layout.recordingStatusBorder = false;
+            layout.elements[CustomOverlayLayout.CUSTOM_FRAME].opacity = 160;
             CustomOverlayStore.save(sp, style, layout);
             sp.edit().putInt("overlay_style", style).putString(OverlayProfileStore.FONT, "serif")
                     .putBoolean("overlay_engine_active", true).commit();
@@ -71,6 +81,13 @@ public class AppBackupInstrumentedTest {
             assertFalse(restored.getBoolean("overlay_engine_active", false));
             assertEquals("Shared layout", CustomOverlayStore.load(restored, style).name);
             assertTrue(CustomOverlayStore.load(restored, style).elements[CustomOverlayLayout.BATTERY_LEVEL].enabled);
+            CustomOverlayLayout restoredLayout = CustomOverlayStore.load(restored, style);
+            assertTrue(restoredLayout.elements[CustomOverlayLayout.CUSTOM_FRAME].enabled);
+            assertEquals(layout.elements[CustomOverlayLayout.CUSTOM_FRAME].imageData,
+                    restoredLayout.elements[CustomOverlayLayout.CUSTOM_FRAME].imageData);
+            assertEquals(160, restoredLayout.elements[CustomOverlayLayout.CUSTOM_FRAME].opacity);
+            assertFalse(restoredLayout.showDefaultOutline);
+            assertFalse(restoredLayout.recordingStatusBorder);
             assertTrue(OverlayProfileStore.resolve(target, "example.game").hidden);
             assertEquals("monospace", OverlayProfileStore.resolve(target, "example.game").getString(OverlayProfileStore.FONT, ""));
             SharedPreferences app = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
