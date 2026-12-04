@@ -87,7 +87,7 @@ final class CustomOverlayEditor {
     private final android.graphics.Paint labelMeasure = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     private View colorSwatch;
     private TextView colorValue;
-    private boolean editorOpen;
+    private boolean editorOpen, saving;
     private LinearLayout elementControls, textControls, font;
     private static final int MUTED = 0xff919eaf;
 
@@ -605,7 +605,6 @@ final class CustomOverlayEditor {
         dialog.setOnDismissListener(d -> {
             editorOpen = false;
             preview.releasePreviewResources();
-            history = null;
         });
         dialog.show();
         if (dialog.getWindow() != null) {
@@ -634,13 +633,43 @@ final class CustomOverlayEditor {
                 Toast.makeText(activity, "Enable at least one element", Toast.LENGTH_SHORT).show();
                 return;
             }
-            CustomOverlayStore.save(activity.getPrefs(), style, draft);
-            if (saved != null) saved.run();
-            dialog.dismiss();
+            if (saving) return;
+            saving = true;
+            CustomOverlayLayout snapshot = draft.copy();
+            AlertDialog progress = activity.darkDialogBuilder()
+                    .setMessage("Saving layout…").setCancelable(false).create();
+            new DialogStyleManager(activity).show(progress, false);
+            try {
+                activity.executeFileTask(() -> {
+                    boolean success;
+                    try {
+                        CustomOverlayStore.save(activity.getPrefs(), style, snapshot);
+                        success = true;
+                    } catch (RuntimeException error) {
+                        android.util.Log.w("OnyxOverlayBuilder", "Could not save layout", error);
+                        success = false;
+                    }
+                    final boolean result = success;
+                    activity.runOnUiThread(() -> {
+                        saving = false;
+                        if (!activity.isDestroyed() && progress.isShowing()) progress.dismiss();
+                        if (!editorOpen || activity.isFinishing() || activity.isDestroyed()) return;
+                        if (result) {
+                            if (saved != null) saved.run();
+                            dialog.dismiss();
+                        } else Toast.makeText(activity, "Could not save layout", Toast.LENGTH_LONG).show();
+                    });
+                });
+            } catch (java.util.concurrent.RejectedExecutionException error) {
+                saving = false;
+                progress.dismiss();
+                Toast.makeText(activity, "Could not save layout", Toast.LENGTH_LONG).show();
+            }
         });
     }
 
     private void requestClose(AlertDialog dialog) {
+        if (saving) return;
         if (!creating && initialDraft.sameContent(draft)) {
             dialog.dismiss();
             return;
