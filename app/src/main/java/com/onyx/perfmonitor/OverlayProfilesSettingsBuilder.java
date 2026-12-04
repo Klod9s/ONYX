@@ -367,15 +367,53 @@ final class OverlayProfilesSettingsBuilder {
 
         LinearLayout controls = column();
         section(controls, "STATUS & POSITION");
+        final String opacityKey = OverlayInteractionPolicy.FULL_OPACITY;
+        final boolean globalFullOpacity = activity.getPrefs().getBoolean(opacityKey, false);
+        activity.add(controls, activity.text("Interaction mode", 13, true, Color.WHITE), 0, 4);
+        RadioGroup interaction = new RadioGroup(activity);
+        interaction.setOrientation(RadioGroup.VERTICAL);
+        String[] modeLabels = {"Use global setting", "Full opacity", "Custom interaction area"};
+        int[] modeIds = new int[3];
+        for (int i = 0; i < modeLabels.length; i++) {
+            RadioButton choice = new RadioButton(activity);
+            choice.setId(View.generateViewId());
+            modeIds[i] = choice.getId();
+            choice.setText(modeLabels[i]);
+            choice.setTextColor(Color.WHITE);
+            choice.setTextSize(12);
+            choice.setButtonTintList(ColorStateList.valueOf(accent));
+            choice.setMinHeight(activity.dp(36));
+            interaction.addView(choice, new RadioGroup.LayoutParams(-1, -2));
+        }
+        Boolean savedMode = original.fullOpacityOverride();
+        interaction.check(modeIds[savedMode == null ? 0 : savedMode ? 1 : 2]);
+        activity.add(controls, interaction, 0, 4);
         CheckBox lock = profileCheck("Locked (touch-through)");
-        boolean fullOpacity = activity.getPrefs().getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
-        lock.setChecked(!fullOpacity && existing && original.getBoolean(OverlayProfileStore.LOCKED, false));
-        lock.setEnabled(!fullOpacity);
-        lock.setAlpha(fullOpacity ? .45f : 1f);
-        lock.setOnCheckedChangeListener((v, value) -> draft.put(OverlayProfileStore.LOCKED, value));
+        draft.put(OverlayProfileStore.LOCKED, existing && original.getBoolean(OverlayProfileStore.LOCKED, false));
         activity.add(controls, lock, 0, 0);
-        activity.add(controls, activity.text(fullOpacity ? "Locking is unavailable in Full opacity mode. Saved lock preferences are retained."
-                : "Lets taps pass through the overlay. Position and lock state are remembered per app.", 11, false, MUTED), 0, 6);
+        TextView lockHint = activity.text("", 11, false, MUTED);
+        activity.add(controls, lockHint, 0, 6);
+        boolean[] updatingLock = {false};
+        Runnable refreshLock = () -> {
+            int mode = interaction.getCheckedRadioButtonId();
+            boolean full = mode == modeIds[1] || (mode == modeIds[0] && globalFullOpacity);
+            boolean enabled = behavior.getCheckedRadioButtonId() != hide.getId() && !full;
+            updatingLock[0] = true;
+            lock.setChecked(!full && Boolean.TRUE.equals(draft.get(OverlayProfileStore.LOCKED)));
+            lock.setEnabled(enabled);
+            lock.setAlpha(enabled ? 1f : .45f);
+            updatingLock[0] = false;
+            lockHint.setText(full ? "Full opacity uses the entire overlay as its touch area. Saved lock state is retained."
+                    : "Supports custom touch areas and locking. Position and lock state are remembered per app.");
+        };
+        lock.setOnCheckedChangeListener((v, value) -> {
+            if (!updatingLock[0]) draft.put(OverlayProfileStore.LOCKED, value);
+        });
+        interaction.setOnCheckedChangeListener((group, id) -> {
+            draft.put(opacityKey, id == modeIds[0] ? null : id == modeIds[1]);
+            refreshLock.run();
+        });
+        refreshLock.run();
         TextView resetPosition = activity.text("Reset position", 13, true, accent);
         resetPosition.setGravity(Gravity.CENTER);
         resetPosition.setMinHeight(activity.dp(40));
@@ -422,6 +460,7 @@ final class OverlayProfilesSettingsBuilder {
             boolean enabled = behavior.getCheckedRadioButtonId() != hide.getId();
             boolean custom = CustomOverlayLayout.isCustom((Integer) draft.get("overlay_style"));
             SettingsContentBuilder.setControlsEnabled(controls, enabled);
+            refreshLock.run();
             SettingsContentBuilder.setControlsEnabled(metrics, enabled && !custom);
             SettingsContentBuilder.setControlsEnabled(legacyOpacity, enabled && !custom);
             SettingsContentBuilder.setControlsEnabled(legacyColors, enabled && !custom);
