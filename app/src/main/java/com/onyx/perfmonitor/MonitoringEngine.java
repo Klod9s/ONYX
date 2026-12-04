@@ -2449,6 +2449,7 @@ final class MonitoringEngine {
         return new FpsDetector.Shell() {
             @Override public FpsProbeStats probeStats() { return stats; }
             @Override public String surfaceFlingerDump() throws Exception {
+                stats.add(FpsProbeStats.Event.COUNTER_LEGACY);
                 return timedRead("OnyxFpsPerf", "ROOT/counter-dump", () -> {
                     String out = sh.exec("dumpsys SurfaceFlinger 2>/dev/null");
                     return out == null ? "" : out;
@@ -2509,6 +2510,8 @@ final class MonitoringEngine {
                 message -> logBinderFps("SHIZUKU", generation, message));
         FpsProbeStats stats = new FpsProbeStats();
         transport.setStats(stats);
+        ExperimentalCounterTransport counterTransport = new ExperimentalCounterTransport(
+                android.os.SystemClock::elapsedRealtime, stats);
         return new FpsDetector.Shell() {
             @Override public FpsProbeStats probeStats() { return stats; }
             private boolean directListVerified;
@@ -2516,6 +2519,12 @@ final class MonitoringEngine {
 
             @Override public String surfaceFlingerDump() throws Exception {
                 return timedRead("OnyxFpsPerf", "SHIZUKU/counter-dump", service::getSurfaceFlingerDump);
+            }
+            @Override public SfCounterReading surfaceFlingerCounter(String pkg) throws Exception {
+                return counterTransport.read(experimentalBinderFpsEnabled(), pkg,
+                        () -> SfCounterReading.decode(timedRead("OnyxFpsPerf", "SHIZUKU/binder-counter",
+                                () -> service.getSurfaceFlingerCounterDirect(pkg)), pkg),
+                        () -> SfCounterReading.parse(surfaceFlingerDump(), pkg));
             }
             @Override public String surfaceFlingerLayers() throws Exception {
                 long now = android.os.SystemClock.elapsedRealtime();

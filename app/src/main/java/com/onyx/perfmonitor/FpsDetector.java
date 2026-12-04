@@ -23,6 +23,9 @@ public class FpsDetector {
 
     public interface Shell {
         String surfaceFlingerDump() throws Exception;
+        default SfCounterReading surfaceFlingerCounter(String pkg) throws Exception {
+            return SfCounterReading.parse(surfaceFlingerDump(), pkg);
+        }
         String surfaceFlingerLayers() throws Exception;
         String surfaceFlingerLatency(String layerName) throws Exception;
         String surfaceFlingerTimeStatsDump() throws Exception;
@@ -139,8 +142,6 @@ public class FpsDetector {
     private static final Pattern PKG_RE =
             Pattern.compile("^[A-Za-z0-9_.]+$");
 
-    private static final Pattern FRAME_RE =
-            Pattern.compile("frame=([0-9]+)");
     private static final Pattern TIMESTATS_LAYER_RE =
             Pattern.compile("^layerName\\s*=\\s*(.+)$");
     private static final Pattern TIMESTATS_FRAMES_RE =
@@ -202,6 +203,7 @@ public class FpsDetector {
         long seenAt;
         long latest;
         long counterRetryAt, statsRetryAt;
+        long counterPreferredAt = -1;
         int counterMisses, statsMisses;
     }
 
@@ -254,6 +256,7 @@ public class FpsDetector {
     private long frameCaptureStartNs = Long.MAX_VALUE;
 
     // SF Counter state
+    private String lastSfLayer = "";
     private long lastSfTime = 0;
     private long lastSfFrames = 0;
 
@@ -301,6 +304,7 @@ public class FpsDetector {
         otherLayerCheckMs = 0;
         otherLookupFailMs = 0;
 
+        lastSfLayer = "";
         lastSfTime = 0;
         lastSfFrames = 0;
         counterPendingUntil = statsPendingUntil = 0;
@@ -405,6 +409,22 @@ public class FpsDetector {
         } else if (switched) {
             count(shell, FpsProbeStats.Event.WARM_MISS);
         }
+        // A previously successful counter source gets one fresh baseline on
+        // a warm return. Never carry its old counter or rate across packages.
+        // Recording keeps latency-first discovery for actual frametimes.
+        if (switched && recent != null && !frameCaptureActive && recent.layer.isEmpty()
+                && recent.counterPreferredAt >= 0 && now >= recent.counterPreferredAt
+                && now - recent.counterPreferredAt < WARM_LAYER_MS
+                && now >= retryAt[M_COUNTER]) {
+            Result preferred = attempt(M_COUNTER, shell, now, pass);
+            if (preferred.pending || preferred.valid()) {
+                count(shell, FpsProbeStats.Event.COUNTER_PREFERRED);
+                retryAt[M_BLAST] = retryAt[M_LATENCY] = now + 750;
+                quietUntil = 0;
+                return preferred;
+            }
+            recent.counterPreferredAt = -1;
+        }
         if (discovery) count(shell, FpsProbeStats.Event.DISCOVERY);
 
         for (int method : methods) {
@@ -462,12 +482,25 @@ public class FpsDetector {
             String raw = shell.surfaceFlingerLatency(recent.layer);
             if (raw == null || raw.isEmpty() || raw.contains("permission")
                     || raw.contains("does not exist")
-                    || raw.contains(ExperimentalLatencyTransport.ERROR_PREFIX)) return NONE;
+                    || raw.contains(ExperimentalLatencyTransport.ERROR_PREFIX)) {
+                count(shell, FpsProbeStats.Event.WARM_INVALID);
+                return NONE;
+            }
             latencyBuffer.parse(raw);
-            if (latencyBuffer.size < 2 || latencyBuffer.refreshPeriodMs <= 0) return NONE;
+            if (latencyBuffer.size < 2 || latencyBuffer.refreshPeriodMs <= 0) {
+                count(shell, FpsProbeStats.Event.WARM_SPARSE);
+                return NONE;
+            }
             long latest = latencyBuffer.values[latencyBuffer.size - 1];
             long age = nanoTime.getAsLong() - latest;
-            if (latest <= recent.latest || age < 0 || age > 1_000_000_000L) return NONE;
+            if (age < 0 || age > 1_000_000_000L) {
+                count(shell, FpsProbeStats.Event.WARM_STALE);
+                return NONE;
+            }
+            if (latest <= recent.latest) {
+                count(shell, FpsProbeStats.Event.WARM_UNCHANGED);
+                return NONE;
+            }
             pass.warmLayer = recent.layer;
             pass.warmDump = raw;
             if (recent.blast) {
@@ -477,8 +510,11 @@ public class FpsDetector {
                 otherLayerName = recent.layer;
                 otherLayerCheckMs = now;
             }
-            return attempt(recent.blast ? M_BLAST : M_LATENCY, shell, now, pass);
+            Result result = attempt(recent.blast ? M_BLAST : M_LATENCY, shell, now, pass);
+            if (!result.valid() || result.fps <= 0) count(shell, FpsProbeStats.Event.WARM_RESULT_INVALID);
+            return result;
         } catch (Exception | LinkageError ignored) {
+            count(shell, FpsProbeStats.Event.WARM_INVALID);
             return NONE;
         } finally {
             pass.warmLayer = pass.warmDump = null;
@@ -504,7 +540,16 @@ public class FpsDetector {
                     count(shell, FpsProbeStats.Event.COUNTER);
                     r = bySurfaceFlingerCounter(shell, now);
                     counterPendingUntil = r.pending ? elapsedRealtime.getAsLong() + PENDING_REVISIT_MS : 0;
-                    if (r.valid()) count(shell, FpsProbeStats.Event.COUNTER_VALID);
+                    if (r.valid()) {
+                        count(shell, FpsProbeStats.Event.COUNTER_VALID);
+                        if (r.fps > 0 && cacheShell == shell) {
+                            RecentPackage known = recentPackage();
+                            known.counterPreferredAt = now;
+                            if (!known.layer.isEmpty() && now - known.seenAt >= WARM_LAYER_MS)
+                                known.layer = "";
+                        }
+                    }
+                    if (r.pending) count(shell, FpsProbeStats.Event.COUNTER_PENDING);
                     break;
 
                 case M_LATENCY:
@@ -512,6 +557,17 @@ public class FpsDetector {
                     break;
 
                 case M_TIMESTATS:
+                    // TimeStats accepts only app-owned SurfaceView layers.
+                    // If a fresh, nonempty list from this pass proves none
+                    // exist, a second list + dump cannot help this pass.
+                    if (pass.loaded && pass.layers != null && !pass.layers.trim().isEmpty()
+                            && !pass.layers.contains(ExperimentalLatencyTransport.ERROR_PREFIX)
+                            && !pass.layers.toLowerCase(java.util.Locale.ROOT).contains("permission denial")
+                            && !hasTimeStatsLayer(pass.layers, pkg)) {
+                        count(shell, FpsProbeStats.Event.TIMESTATS_NO_LAYER);
+                        r = NONE;
+                        break;
+                    }
                     count(shell, FpsProbeStats.Event.TIMESTATS);
                     r = byTimeStats(shell);
                     statsPendingUntil = r.pending ? elapsedRealtime.getAsLong() + PENDING_REVISIT_MS : 0;
@@ -563,55 +619,13 @@ public class FpsDetector {
     private Result bySurfaceFlingerCounter(
             Shell shell, long now) throws Exception {
 
-        String out = shell.surfaceFlingerDump();
+        SfCounterReading reading = shell.surfaceFlingerCounter(pkg);
         now = elapsedRealtime.getAsLong();
-
-        if (out == null || out.isEmpty()) {
-            return NONE;
-        }
-
-        String[] lines = out.split("\n");
-        long totalFrames = -1;
-
-        // Prefer SurfaceView, then VRI- (ViewRootImpl), then any app layer.
-        for (String type : new String[]{"SurfaceView", "VRI-", "Layer"}) {
-
-            for (int i = 0;
-                 i < lines.length - 1 && totalFrames < 0;
-                 i++) {
-
-                if (!lines[i].contains(type)
-                        || !lines[i].contains(pkg)
-                        || lines[i].contains("InputSink")
-                        || lines[i].contains("leash")
-                        || lines[i].contains("Bounds")) {
-                    continue;
-                }
-
-                int limit = Math.min(lines.length, i + 12);
-                for (int j = i + 1; j < limit; j++) {
-                    if (lines[j].startsWith("Layer [")
-                            || lines[j].startsWith("RequestedLayerState{")) {
-                        break;
-                    }
-                    if (lines[j].contains("frame=")) {
-                        Matcher frameMatcher = FRAME_RE.matcher(lines[j]);
-                        if (frameMatcher.find()) {
-                            try {
-                                totalFrames = Long.parseLong(frameMatcher.group(1));
-                                break;
-                            } catch (NumberFormatException ignored) {
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (totalFrames >= 0) break;
-        }
-
-        if (totalFrames < 0) {
-            return NONE;
+        if (reading == null) return NONE;
+        long totalFrames = reading.frames;
+        if (!reading.layer.equals(lastSfLayer)) {
+            lastSfLayer = reading.layer;
+            lastSfTime = 0;
         }
 
         // Establish initial baseline.
@@ -1140,6 +1154,12 @@ public class FpsDetector {
     // TIMESTATS
     // Uses SurfaceFlinger per-layer average FPS.
 
+
+    private static boolean hasTimeStatsLayer(String layers, String pkg) {
+        for (String line : layers.split("\n"))
+            if (line.contains("SurfaceView") && line.contains(pkg)) return true;
+        return false;
+    }
 
     private Result byTimeStats(Shell shell) throws Exception {
 

@@ -116,6 +116,9 @@ final class ExperimentalLatencyTransport {
         String baseline = readLegacy(legacy);
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         if (!valid(baseline, reference)) {
+            if (directError != null) count(FpsProbeStats.Event.VERIFY_DIRECT_ERROR);
+            else if (!directFrames) count(FpsProbeStats.Event.VERIFY_SPARSE_BOTH);
+            else count(FpsProbeStats.Event.VERIFY_MISMATCH);
             // Only reuse a sparse response when both independent reads agreed
             // on the exact parsed shape. No FPS or historical dump is cached.
             if (directError == null && sparseShape(raw, candidate)
@@ -145,6 +148,8 @@ final class ExperimentalLatencyTransport {
             count(FpsProbeStats.Event.VERIFIED);
             log.accept("Verified direct Binder latency; using it for this layer");
         } else {
+            count(directError != null ? FpsProbeStats.Event.VERIFY_DIRECT_ERROR
+                    : FpsProbeStats.Event.VERIFY_MISMATCH);
             failed(directError != null ? directError
                     : directFrames ? "timestamp/refresh validation failed"
                     : "direct dump lacks valid timestamps while dumpsys has data", now);

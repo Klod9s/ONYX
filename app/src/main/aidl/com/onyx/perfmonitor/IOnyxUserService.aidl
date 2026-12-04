@@ -31,4 +31,5 @@ interface IOnyxUserService {
     String getOwnedForegroundPackage(IOnyxTaskChangeCallback owner, boolean notifyChanges, boolean forceFresh);
     oneway void releaseOwnedForegroundEvents(IOnyxTaskChangeCallback owner, long requestedAt, boolean handoff);
     String getSurfaceFlingerLayersDirect();
+    String getSurfaceFlingerCounterDirect(String packageName);
 }

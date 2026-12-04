@@ -27,6 +27,14 @@ final class SurfaceFlingerBinderDump {
         return dump(new String[]{"--latency", layer}, LIMIT);
     }
 
+    synchronized String counter(String pkg) {
+        if (pkg == null || !pkg.matches("[A-Za-z0-9_.]+")) return error("invalid package");
+        String raw = dump(new String[0], 2 * 1024 * 1024);
+        if (raw.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) return raw;
+        SfCounterReading reading = SfCounterReading.parse(raw, pkg);
+        return reading == null ? "" : reading.encode();
+    }
+
     synchronized String layers() {
         String raw = dump(new String[]{"--list"}, LIST_LIMIT);
         if (raw.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)
