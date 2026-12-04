@@ -153,7 +153,8 @@ final class StructuredForegroundQuery {
                     });
                     if (eventCache.hasObservedEvent() && !reportedEvent) {
                         reportedEvent = true;
-                        Log.i("OnyxTaskEvents", "TaskStackListener callback received; event cache active");
+                        if (Log.isLoggable("OnyxTaskEvents", Log.DEBUG))
+                            Log.d("OnyxTaskEvents", "TaskStackListener callback received; event cache active");
                     }
                     long maxAge = rootFocus ? TaskEventCache.ROOT_MAX_AGE_MS : TaskEventCache.SHIZUKU_MAX_AGE_MS;
                     String cached = eventCache.cached(now, maxAge);
@@ -222,7 +223,8 @@ final class StructuredForegroundQuery {
             listenerBinder = binder;
             register.invoke(listenerManager, listener);
             listenerRegistered = true;
-            Log.i("OnyxTaskEvents", "Registered TaskStackListener; cache available after initial query");
+            if (Log.isLoggable("OnyxTaskEvents", Log.DEBUG))
+                Log.d("OnyxTaskEvents", "Registered TaskStackListener; cache available after initial query");
             scheduleLeaseCheck();
         } catch (Exception | LinkageError e) {
             stopListener();
@@ -342,7 +344,7 @@ final class StructuredForegroundQuery {
     private void recordEventRead(boolean cached) {
         if (cached) cachedReads++;
         if (++eventReads >= 30) {
-            Log.d("OnyxTaskEvents", "foreground checks=" + eventReads
+            if (Log.isLoggable("OnyxTaskEvents", Log.DEBUG)) Log.d("OnyxTaskEvents", "foreground checks=" + eventReads
                     + " cached=" + cachedReads + " task queries=" + (eventReads - cachedReads)
                     + " event=" + eventMisses + " expiry=" + expiredMisses
                     + " initial=" + initialMisses + " forced=" + forcedMisses);
