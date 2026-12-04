@@ -842,6 +842,10 @@ final class CustomOverlayEditor {
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
                     "Remaining battery percentage", CustomOverlayLayout.previewValue(id),
                     R.drawable.ic_metric_bolt, green, false);
+        if (id == CustomOverlayLayout.POWER)
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
+                    "Live battery power in watts", CustomOverlayLayout.previewValue(id),
+                    R.drawable.ic_metric_bolt, green, false);
         if (id == CustomOverlayLayout.GRAPH)
             return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title,
                     "Live frame-time history", "", R.drawable.ic_compare_charts, red, false);
@@ -971,7 +975,7 @@ final class CustomOverlayEditor {
     private static boolean supportsPrefix(int id) {
         return id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
                 || id == CustomOverlayLayout.RAM || id == CustomOverlayLayout.CPU_FREQ
-                || id == CustomOverlayLayout.GPU_FREQ;
+                || id == CustomOverlayLayout.GPU_FREQ || id == CustomOverlayLayout.POWER;
     }
 
     private void syncControls() {
