@@ -65,6 +65,8 @@ final class CustomOverlayStore {
         JSONObject j = new JSONObject();
         j.put("name", l.name); j.put("width", l.width); j.put("height", l.height);
         j.put("accentColor", l.accentColor); j.put("textColor", l.textColor);
+        j.put("showDefaultOutline", l.showDefaultOutline);
+        j.put("recordingStatusBorder", l.recordingStatusBorder);
         JSONArray array = new JSONArray();
         for (CustomOverlayLayout.Element e : l.elements) {
             JSONObject o = new JSONObject();
@@ -80,6 +82,7 @@ final class CustomOverlayStore {
             if (e.customColor != null) o.put("customColor", e.customColor);
             if (!e.imageData.isEmpty()) {
                 o.put("imageData", e.imageData);
+                if (e == l.elements[CustomOverlayLayout.CUSTOM_FRAME]) o.put("imageFit", e.imageFit);
                 if (e == l.elements[CustomOverlayLayout.BACKGROUND]) {
                     o.put("imageFit", e.imageFit);
                     o.put("imageScale", e.imageScale);
@@ -96,6 +99,8 @@ final class CustomOverlayStore {
     }
 
     static void decodeInto(JSONObject j, CustomOverlayLayout l, int slot) throws org.json.JSONException {
+        l.showDefaultOutline = j.optBoolean("showDefaultOutline", true);
+        l.recordingStatusBorder = j.optBoolean("recordingStatusBorder", true);
         l.accentColor = j.optInt("accentColor", l.accentColor);
         l.textColor = j.optInt("textColor", l.textColor);
         l.name = CustomOverlayLayout.clean(j.optString("name", l.name), 40).trim();
@@ -131,6 +136,10 @@ final class CustomOverlayStore {
                 String image = o.optString("imageData", "");
                 e.imageData = image.length() <= CustomOverlayLayout.MAX_ICON_DATA ? image : "";
                 if (e.imageData.isEmpty()) e.enabled = false;
+            } else if (i == CustomOverlayLayout.CUSTOM_FRAME) {
+                String image = o.optString("imageData", "");
+                e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
+                e.imageFit = o.optInt("imageFit", CustomOverlayLayout.IMAGE_STRETCH);
             } else if (i == CustomOverlayLayout.BACKGROUND) {
                 String image = o.optString("imageData", "");
                 e.imageData = image.length() <= CustomOverlayLayout.MAX_BACKGROUND_DATA ? image : "";
