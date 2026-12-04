@@ -39,6 +39,7 @@ final class CustomOverlayView extends View {
     private String frameData;
     private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF frameRect = new android.graphics.RectF();
+    private final android.graphics.RectF frameClip = new android.graphics.RectF();
     private android.graphics.Bitmap backgroundBitmap;
     private String backgroundData;
     private boolean builtInBackground, extendBackground;
@@ -211,7 +212,10 @@ final class CustomOverlayView extends View {
     void setWindowOpacity(float value) {
         if (windowOpacity == value) return;
         windowOpacity = value;
-        if (layout != null) updateBackgroundGeometry();
+        if (layout != null) {
+            updateBackgroundGeometry();
+            updateFrameGeometry();
+        }
         invalidate();
     }
 
@@ -237,6 +241,7 @@ final class CustomOverlayView extends View {
             frameData = nextFrame;
             frameBitmap = OverlayIconImporter.decodeBackground(nextFrame);
         }
+        updateFrameGeometry();
         for (int i = 0; i < imported.length; i++) {
             CustomOverlayLayout.Element e = model.elements[CustomOverlayLayout.IMPORT_START + i];
             String data = e.enabled ? e.imageData : "";
@@ -599,9 +604,9 @@ final class CustomOverlayView extends View {
         c.drawPath(graph, graphPaint);
     }
 
-    private void drawImportedFrame(Canvas canvas) {
+    private void updateFrameGeometry() {
         CustomOverlayLayout.Element frame = layout.elements[CustomOverlayLayout.CUSTOM_FRAME];
-        if (!frame.enabled || frameBitmap == null || frame.opacity == 0) return;
+        if (!frame.enabled || frameBitmap == null) return;
         float w = frame.scaledWidth(), h = frame.scaledHeight();
         float drawW = w, drawH = h;
         if (frame.imageFit != CustomOverlayLayout.IMAGE_STRETCH) {
@@ -613,11 +618,18 @@ final class CustomOverlayView extends View {
         }
         float left = frame.x + (w - drawW) / 2f, top = frame.y + (h - drawH) / 2f;
         frameRect.set(left, top, left + drawW, top + drawH);
+        frameClip.set(frame.x, frame.y, frame.x + w, frame.y + h);
         framePaint.setAlpha(OverlayInteractionPolicy.compensateAlpha(frame.opacity, windowOpacity));
-        canvas.save();
-        canvas.clipRect(frame.x, frame.y, frame.x + w, frame.y + h);
+    }
+
+    private void drawImportedFrame(Canvas canvas) {
+        CustomOverlayLayout.Element frame = layout.elements[CustomOverlayLayout.CUSTOM_FRAME];
+        if (!frame.enabled || frameBitmap == null || frame.opacity == 0) return;
+        // Geometry and paint are cached; only crop-to-fill needs a clip.
+        boolean crop = frame.imageFit == CustomOverlayLayout.IMAGE_FILL;
+        if (crop) { canvas.save(); canvas.clipRect(frameClip); }
         canvas.drawBitmap(frameBitmap, null, frameRect, framePaint);
-        canvas.restore();
+        if (crop) canvas.restore();
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -654,7 +666,7 @@ final class CustomOverlayView extends View {
                 if (!panning) {
                     int hit = -1;
                     if (selection >= 0 && selection != CustomOverlayLayout.BACKGROUND
-                            && contains(layout.elements[selection], x, y)) hit = selection;
+                            && selection != CustomOverlayLayout.CUSTOM_FRAME && contains(layout.elements[selection], x, y)) hit = selection;
                     else for (int order = layout.elements.length - 1; order >= 0; order--) {
                         int i = order == 0 ? CustomOverlayLayout.GRAPH
                                 : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
@@ -727,6 +739,7 @@ final class CustomOverlayView extends View {
                 e.x = Math.round(startX + x - dragX); e.y = Math.round(startY + y - dragY);
                 if (snap) { e.x = Math.round(e.x / 5f) * 5; e.y = Math.round(e.y / 5f) * 5; }
                 layout.constrain(e);
+                if (selection == CustomOverlayLayout.CUSTOM_FRAME) updateFrameGeometry();
                 listener.changed(selection);
                 invalidate();
                 return true;
