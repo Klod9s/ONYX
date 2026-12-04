@@ -2121,15 +2121,32 @@ final class MonitoringEngine {
                 ExperimentalForegroundTransport.Read direct =
                         () -> timedRead("OnyxFgPerf", "ROOT/structured-roundtrip",
                                 () -> helper.execForeground(pushEnabled ? "Q" : eventsEnabled ? "E" : "T"));
-                pkg = eager ? rootStructuredForeground.readEager(pushEnabled, helper, now, direct)
-                        : rootStructuredForeground.read(structuredEnabled, helper, now, direct,
-                        () -> timedRead("OnyxFgPerf", "ROOT/forced-task-roundtrip",
-                                () -> helper.execForeground(pushEnabled ? "W" : eventsEnabled ? "V" : "T")),
-                        () -> rootForegroundTransport.read(directEnabled, helper,
-                                android.os.SystemClock.elapsedRealtime(),
-                                () -> timedRead("OnyxFgPerf", "ROOT/binder-dump", () -> helper.execForeground("F")),
-                                () -> timedRead("OnyxFgPerf", "ROOT/dumpsys",
-                                        () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime()))));
+                if (eager && pushEnabled && directEnabled
+                        && rootStructuredForeground.needsEventVerification(helper, now)
+                        && OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden) {
+                    // A task event arrived while the old verification was expired or
+                    // invalidated. Recover a hidden overlay now if fresh task and
+                    // window focus agree, instead of discarding the exit event.
+                    // No shell fallback or extra periodic polling on this lane.
+                    pkg = rootStructuredForeground.verifyFromEvent(helper, now,
+                            () -> timedRead("OnyxFgPerf", "ROOT/event-forced-task",
+                                    () -> helper.execForeground("W")),
+                            () -> timedRead("OnyxFgPerf", "ROOT/event-window-check",
+                                    () -> helper.execForeground("F")));
+                    if (timingEnabled) android.util.Log.d("OnyxOverlayVisibility",
+                            "ROOT hidden event verification: "
+                                    + (OverlayProfileStore.validPackage(pkg) ? pkg : "deferred"));
+                } else {
+                    pkg = eager ? rootStructuredForeground.readEager(pushEnabled, helper, now, direct)
+                            : rootStructuredForeground.read(structuredEnabled, helper, now, direct,
+                            () -> timedRead("OnyxFgPerf", "ROOT/forced-task-roundtrip",
+                                    () -> helper.execForeground(pushEnabled ? "W" : eventsEnabled ? "V" : "T")),
+                            () -> rootForegroundTransport.read(directEnabled, helper,
+                                    android.os.SystemClock.elapsedRealtime(),
+                                    () -> timedRead("OnyxFgPerf", "ROOT/binder-dump", () -> helper.execForeground("F")),
+                                    () -> timedRead("OnyxFgPerf", "ROOT/dumpsys",
+                                            () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime()))));
+                }
             } else {
                 if (!eventsEnabled) releaseShizukuEvents(false);
                 final ShizukuEventOwner eventOwner = eventsEnabled && service != null
