@@ -13,7 +13,7 @@ public class CustomOverlayFrameTest {
         CustomOverlayLayout.Element frame = layout.elements[CustomOverlayLayout.CUSTOM_FRAME];
         assertEquals(240, frame.width);
         assertEquals(120, frame.height);
-        assertEquals(CustomOverlayLayout.IMAGE_STRETCH, frame.imageFit);
+        assertEquals(CustomOverlayLayout.IMAGE_FREE, frame.imageFit);
         frame.width = 100; frame.height = 50; frame.x = 20; frame.y = 10;
         layout.scaleElement(CustomOverlayLayout.CUSTOM_FRAME, 120);
         assertEquals(240, layout.width);
