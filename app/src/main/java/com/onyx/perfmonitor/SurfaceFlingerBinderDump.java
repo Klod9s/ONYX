@@ -32,7 +32,14 @@ final class SurfaceFlingerBinderDump {
         String raw = dump(new String[0], 2 * 1024 * 1024);
         if (raw.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) return raw;
         SfCounterReading reading = SfCounterReading.parse(raw, pkg);
-        return reading == null ? "" : reading.encode();
+        if (reading == null) {
+            if (raw.trim().isEmpty()) return error("empty SurfaceFlinger counter dump");
+            if (raw.toLowerCase(java.util.Locale.ROOT).contains("permission denial"))
+                return error("SurfaceFlinger counter dump permission denied");
+            return error("no matching layer frame counter in SurfaceFlinger dump");
+        }
+        String encoded = reading.encode();
+        return encoded.isEmpty() ? error("counter reading exceeds compact reply constraints") : encoded;
     }
 
     synchronized String layers() {

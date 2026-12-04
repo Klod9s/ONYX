@@ -64,6 +64,53 @@ public class ExperimentalCounterTransportTest {
         assertEquals(100, t.read(true, PKG, () -> null, () -> reading(100)).frames);
     }
 
+    @Test public void directFailureReasonIsPreservedAndCooldownUnchanged() throws Exception {
+        long[] now = {1000};
+        FpsProbeStats stats = new FpsProbeStats();
+        stats.begin(true);
+        java.util.List<String> logs = new java.util.ArrayList<>();
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], stats, logs::add);
+        assertEquals(100, t.read(true, PKG, () -> SfCounterReading.decodeDirect(
+                ExperimentalLatencyTransport.ERROR_PREFIX + "direct dump pipe timeout", PKG),
+                () -> reading(100)).frames);
+        assertEquals(1, logs.size());
+        assertTrue(logs.get(0).contains("direct-before"));
+        assertTrue(logs.get(0).contains("direct dump pipe timeout"));
+        now[0] += 14999;
+        assertEquals(101, t.read(true, PKG, () -> { throw new AssertionError("cooldown ignored"); },
+                () -> reading(101)).frames);
+        now[0]++;
+        assertEquals(102, t.read(true, PKG, () -> reading(102), () -> reading(102)).frames);
+    }
+
+    @Test public void distinguishesMalformedAndEmptyDirectReplies() throws Exception {
+        for (String raw : new String[]{"", "not a counter", null}) {
+            try {
+                SfCounterReading.decodeDirect(raw, PKG);
+                fail("accepted invalid reply");
+            } catch (SfCounterReading.DirectFailure failure) {
+                assertTrue(failure.getMessage().contains(raw == null ? "null reply"
+                        : raw.isEmpty() ? "empty compact reply" : "malformed compact"));
+            }
+        }
+        assertEquals(100, SfCounterReading.decodeDirect(reading(100).encode(), PKG).frames);
+    }
+
+    @Test public void verificationRejectionIsLoggedOnlyWithDiagnostics() throws Exception {
+        FpsProbeStats stats = new FpsProbeStats();
+        java.util.List<String> logs = new java.util.ArrayList<>();
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, stats, logs::add);
+        SfCounterReading other = new SfCounterReading("SurfaceView com.example.game#2", 200);
+        assertSame(other, t.read(true, PKG, () -> reading(100), () -> other));
+        assertTrue(logs.isEmpty());
+        t.setConnection(new Object());
+        stats.begin(true);
+        assertSame(other, t.read(true, PKG, () -> reading(100), () -> other));
+        assertEquals(1, logs.size());
+        assertTrue(logs.get(0).contains("verify-middle"));
+        assertTrue(logs.get(0).contains("layer identity changed"));
+    }
+
     @Test public void parserSharesSelectionAndCompactReply() {
         String dump = "VRI-com.example.game#2\nframe=200\n"
                 + "RequestedLayerState{SurfaceView com.example.game#1 parentId=2}\nframe=100\n";

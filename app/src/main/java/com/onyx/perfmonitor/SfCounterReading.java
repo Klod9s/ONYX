@@ -73,6 +73,28 @@ final class SfCounterReading {
         return frames + "\n" + layer;
     }
 
+    // Preserve a diagnostic reason across the compact reply boundary. The
+    // ordinary decoder remains unchanged for existing callers and tests.
+    static SfCounterReading decodeDirect(String raw, String pkg) throws DirectFailure {
+        if (raw == null) throw new DirectFailure("null reply");
+        if (raw.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) {
+            String reason = raw.substring(ExperimentalLatencyTransport.ERROR_PREFIX.length());
+            // Only log short single-line helper errors, never a raw SF dump.
+            if (reason.isEmpty() || reason.length() > 160
+                    || reason.indexOf('\n') >= 0 || reason.indexOf('\r') >= 0)
+                reason = "invalid error reply";
+            throw new DirectFailure(reason);
+        }
+        if (raw.isEmpty()) throw new DirectFailure("empty compact reply (counter unavailable or older helper)");
+        SfCounterReading reading = decode(raw, pkg);
+        if (reading == null) throw new DirectFailure("malformed compact counter reply");
+        return reading;
+    }
+
+    static final class DirectFailure extends Exception {
+        DirectFailure(String reason) { super(reason); }
+    }
+
     static SfCounterReading decode(String raw, String pkg) {
         if (raw == null || raw.length() > 4120) return null;
         int split = raw.indexOf('\n');

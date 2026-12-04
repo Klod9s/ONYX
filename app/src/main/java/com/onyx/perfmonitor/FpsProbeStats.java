@@ -28,6 +28,8 @@ final class FpsProbeStats {
         }
     }
 
+    boolean isEnabled() { return enabled; }
+
     void add(Event event) {
         if (enabled) counts[event.ordinal()]++;
     }

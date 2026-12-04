@@ -2677,7 +2677,8 @@ final class MonitoringEngine {
         FpsProbeStats stats = new FpsProbeStats();
         transport.setStats(stats);
         ExperimentalCounterTransport counterTransport = new ExperimentalCounterTransport(
-                android.os.SystemClock::elapsedRealtime, stats);
+                android.os.SystemClock::elapsedRealtime, stats,
+                message -> logBinderFps("ROOT", generation, message));
         ExperimentalRootLayerListTransport listTransport = new ExperimentalRootLayerListTransport(
                 android.os.SystemClock::elapsedRealtime, stats,
                 message -> logBinderFps("ROOT", generation, message));
@@ -2694,7 +2695,7 @@ final class MonitoringEngine {
                 RootForegroundReplies lane = helper == null ? null : helper.heavyFpsReplies;
                 counterTransport.setConnection(lane);
                 return counterTransport.read(experimentalBinderFpsEnabled() && lane != null, pkg,
-                        () -> SfCounterReading.decode(timedRead("OnyxFpsPerf", "ROOT/binder-counter",
+                        () -> SfCounterReading.decodeDirect(timedRead("OnyxFpsPerf", "ROOT/binder-counter",
                                 () -> helper.execHeavyFps("C\t" + pkg, lane)), pkg),
                         () -> SfCounterReading.parse(surfaceFlingerDump(), pkg));
             }
@@ -2760,7 +2761,8 @@ final class MonitoringEngine {
         FpsProbeStats stats = new FpsProbeStats();
         transport.setStats(stats);
         ExperimentalCounterTransport counterTransport = new ExperimentalCounterTransport(
-                android.os.SystemClock::elapsedRealtime, stats);
+                android.os.SystemClock::elapsedRealtime, stats,
+                message -> logBinderFps("SHIZUKU", generation, message));
         return new FpsDetector.Shell() {
             @Override public FpsProbeStats probeStats() { return stats; }
             private boolean directListVerified;
@@ -2771,7 +2773,7 @@ final class MonitoringEngine {
             }
             @Override public SfCounterReading surfaceFlingerCounter(String pkg) throws Exception {
                 return counterTransport.read(experimentalBinderFpsEnabled(), pkg,
-                        () -> SfCounterReading.decode(timedRead("OnyxFpsPerf", "SHIZUKU/binder-counter",
+                        () -> SfCounterReading.decodeDirect(timedRead("OnyxFpsPerf", "SHIZUKU/binder-counter",
                                 () -> service.getSurfaceFlingerCounterDirect(pkg)), pkg),
                         () -> SfCounterReading.parse(surfaceFlingerDump(), pkg));
             }
@@ -3003,9 +3005,16 @@ final class MonitoringEngine {
             }
         }
 
+        // Preserve counter failure causes without changing the layer-list lane's
+        // null/fallback behavior or the helper request protocol.
+        private static String heavyFpsFailure(String command, String reason) {
+            return command != null && command.startsWith("C\t")
+                    ? ExperimentalLatencyTransport.ERROR_PREFIX + reason : null;
+        }
+
         String execHeavyFps(String command, RootForegroundReplies expected) throws InterruptedException {
             if (launchCommand == null || expected == null || !RootFpsReplyCodec.validCommand(command))
-                return null;
+                return heavyFpsFailure(command, "heavy FPS lane or command unavailable");
             boolean measure = timingEnabled != null && timingEnabled.getAsBoolean();
             long waiting = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
             synchronized (heavyFpsLock) {
@@ -3014,21 +3023,28 @@ final class MonitoringEngine {
                 try {
                     synchronized (pipeLock) {
                         // Optional lane never starts, destroys or restarts the metrics helper.
-                        if (retired || heavyFpsReplies != expected || process == null
-                                || writer == null || reader == null || !reader.isAlive()) return null;
+                        if (retired || heavyFpsReplies != expected)
+                            return heavyFpsFailure(command, "heavy FPS helper connection replaced");
+                        if (process == null || writer == null || reader == null || !reader.isAlive())
+                            return heavyFpsFailure(command, "heavy FPS helper unavailable");
                         pending = expected.begin(++commandId);
                         writer.write("H\t" + pending.id + "\t" + command);
                         writer.newLine();
                         writer.flush();
                     }
                     String encoded = pending.await(1_500);
-                    if (retired || heavyFpsReplies != expected) return null;
-                    return RootFpsReplyCodec.decode(encoded);
+                    if (retired || heavyFpsReplies != expected)
+                        return heavyFpsFailure(command, "heavy FPS helper connection replaced");
+                    if (encoded == null) return heavyFpsFailure(command, "heavy FPS reply lane closed");
+                    String decoded = RootFpsReplyCodec.decode(encoded);
+                    return decoded == null ? heavyFpsFailure(command, "invalid heavy FPS reply frame") : decoded;
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw interrupted;
-                } catch (Exception ignored) {
-                    return null;
+                } catch (java.util.concurrent.TimeoutException timeout) {
+                    return heavyFpsFailure(command, "heavy FPS reply timeout");
+                } catch (Exception failure) {
+                    return heavyFpsFailure(command, "heavy FPS " + failure.getClass().getSimpleName());
                 } finally {
                     if (pending != null) expected.end(pending);
                     if (measure && timingEnabled.getAsBoolean()) {
