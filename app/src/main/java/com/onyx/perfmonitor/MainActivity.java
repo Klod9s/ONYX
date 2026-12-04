@@ -795,8 +795,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        long started = android.os.SystemClock.elapsedRealtime();
-        logPickerTiming("pause begin", started);
         super.onPause();
 
         isAppForeground = false;
@@ -804,13 +802,10 @@ public class MainActivity extends Activity {
             samplingController.stop();
             handoffOverlaySampling();
         }
-        logPickerTiming("pause end", started);
     }
 
     @Override
     protected void onStop() {
-        long started = android.os.SystemClock.elapsedRealtime();
-        logPickerTiming("stop begin", started);
         super.onStop();
         // The Activity has really left the screen (not just a dialog or the
         // notification shade), so refresh the overlay window's z-order once.
@@ -819,7 +814,6 @@ public class MainActivity extends Activity {
             brand.stopShine();
         }
         finalizePendingDeletes();
-        logPickerTiming("stop end", started);
     }
 
     boolean isOverlaySession() {
@@ -1157,30 +1151,8 @@ public class MainActivity extends Activity {
                 true);
     }
 
-    // Temporary F6 diagnostics: measure the handoff before any document I/O.
-    private int pendingPickerRequest = -1;
-    private long pickerStartedAt;
-
     private void launchDocumentPicker(Intent intent, int request) {
-        pendingPickerRequest = request;
-        pickerStartedAt = android.os.SystemClock.elapsedRealtime();
-        android.util.Log.i("OnyxFilePicker", "launch request=" + request + " action=" + intent.getAction());
-        try {
-            startActivityForResult(intent, request);
-            logPickerTiming("launch returned", pickerStartedAt);
-        } catch (RuntimeException error) {
-            logPickerTiming("launch failed", pickerStartedAt);
-            pendingPickerRequest = -1;
-            throw error;
-        }
-    }
-
-    private void logPickerTiming(String phase, long startedAt) {
-        if (pendingPickerRequest >= 0) {
-            long now = android.os.SystemClock.elapsedRealtime();
-            android.util.Log.i("OnyxFilePicker", phase + " request=" + pendingPickerRequest
-                    + " duration=" + (now - startedAt) + "ms sinceLaunch=" + (now - pickerStartedAt) + "ms");
-        }
+        startActivityForResult(intent, request);
     }
 
     void importSession() {
@@ -1514,10 +1486,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == pendingPickerRequest) {
-            logPickerTiming("result returned", pickerStartedAt);
-            pendingPickerRequest = -1;
-        }
         if (request == REQUEST_OVERLAY_LAYOUT_IMPORT || request == REQUEST_OVERLAY_LAYOUT_EXPORT) {
             java.util.function.Consumer<Uri> callback = overlayLayoutResult;
             overlayLayoutResult = null;
@@ -1645,6 +1613,15 @@ public class MainActivity extends Activity {
                             .show();
                 });
             });
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= 10) {
+            OverlayIconImporter.trimRenderCache();
+            FrameInteriorMask.trimCache();
         }
     }
 
