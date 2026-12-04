@@ -65,6 +65,10 @@ final class CustomOverlayStore {
         JSONObject j = new JSONObject();
         j.put("name", l.name); j.put("width", l.width); j.put("height", l.height);
         j.put("accentColor", l.accentColor); j.put("textColor", l.textColor);
+        if (l.independentInteraction) {
+            j.put("independentInteraction", true);
+            j.put("touchX", l.touchX); j.put("touchY", l.touchY);
+        }
         j.put("showDefaultOutline", l.showDefaultOutline);
         j.put("recordingStatusBorder", l.recordingStatusBorder);
         JSONArray array = new JSONArray();
@@ -105,7 +109,9 @@ final class CustomOverlayStore {
         l.textColor = j.optInt("textColor", l.textColor);
         l.name = CustomOverlayLayout.clean(j.optString("name", l.name), 40).trim();
         if (l.name.isEmpty()) l.name = "Layout " + (slot + 1);
+        l.independentInteraction = j.optBoolean("independentInteraction", false);
         l.resize(j.optInt("width", l.width), j.optInt("height", l.height));
+        if (l.independentInteraction) l.moveInteraction(j.optInt("touchX", 0), j.optInt("touchY", 0));
         JSONArray array = j.optJSONArray("elements");
         if (array != null) for (int i = 0; i < Math.min(array.length(), l.elements.length); i++) {
             JSONObject o = array.optJSONObject(i);
