@@ -22,8 +22,8 @@ import java.util.zip.ZipOutputStream;
 /** Versioned portable layouts. No paths are extracted from archives or persisted as references. */
 final class CustomOverlayArchive {
     static final int MAX_FONT = 4 * 1024 * 1024;
-    static final int MAX_JSON = 1024 * 1024;
-    static final int MAX_ARCHIVE = 6 * 1024 * 1024;
+    static final int MAX_JSON = 2 * 1024 * 1024;
+    static final int MAX_ARCHIVE = 7 * 1024 * 1024;
     private static final String FORMAT = "onyx-overlay";
     private static final int VERSION = 1;
     private CustomOverlayArchive() {}
@@ -109,6 +109,7 @@ final class CustomOverlayArchive {
         JSONArray elements = data.getJSONArray("elements");
         // New fixed slots are appended. Accept both older layout shapes.
         if (elements.length() != CustomOverlayLayout.COUNT
+                && elements.length() != CustomOverlayLayout.CUSTOM_FRAME
                 && elements.length() != CustomOverlayLayout.POWER
                 && elements.length() != CustomOverlayLayout.BATTERY_LEVEL)
             throw new IOException("Invalid elements");
@@ -120,7 +121,7 @@ final class CustomOverlayArchive {
             if (i == CustomOverlayLayout.BACKGROUND && OverlayIconImporter.BUILTIN_BACKGROUND.equals(image))
                 continue;
             Bitmap bitmap;
-            if (i == CustomOverlayLayout.BACKGROUND) {
+            if (i == CustomOverlayLayout.BACKGROUND || i == CustomOverlayLayout.CUSTOM_FRAME) {
                 if (image.length() > CustomOverlayLayout.MAX_BACKGROUND_DATA) throw new IOException("Image too large");
                 bitmap = OverlayIconImporter.decodeBackground(image);
             } else if (CustomOverlayLayout.isImportedIcon(i)) {
