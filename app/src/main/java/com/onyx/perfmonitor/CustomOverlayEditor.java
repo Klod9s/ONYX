@@ -157,6 +157,8 @@ final class CustomOverlayEditor {
         preview.setClipToOutline(true);
         shell.addView(preview, new LinearLayout.LayoutParams(-1, dp(150)));
         LinearLayout tools = row();
+        tools.setPadding(dp(4), dp(2), dp(4), dp(2));
+        tools.setBackground(surface(0xff141b25, 0xff374658, 10));
         undoButton = toolButton("↶", "Undo layout edit");
         redoButton = toolButton("↷", "Redo layout edit");
         undoButton.setOnClickListener(view -> restore(history.undo()));
@@ -220,9 +222,8 @@ final class CustomOverlayEditor {
         elementSegment.setOnClickListener(view -> showTab(true));
         canvasSegment.setOnClickListener(view -> showTab(false));
 
-        LinearLayout dimensions = canvasPanel("Interaction area (dp)");
-        SettingsContentBuilder.addInfoRow(activity, dimensions, text("Touch area", 12, Color.WHITE),
-                "Interaction area", "Only this area receives taps and drags. Visual elements can extend beyond it.", 4);
+        LinearLayout dimensions = canvasPanel("Interaction area (dp)",
+                "Only this area receives taps and drags. Visual elements can extend beyond it.");
         canvasW = dimension(dimensions, "Width", true);
         canvasH = dimension(dimensions, "Height", false);
         touchXSlider = independentDimension(dimensions, "Position X", 0, 0);
@@ -240,9 +241,8 @@ final class CustomOverlayEditor {
             draft.recordingStatusBorder = value;
             syncControls();
         });
-        LinearLayout frames = canvasPanel("Custom frame");
-        SettingsContentBuilder.addInfoRow(activity, frames, text("Frame image", 12, Color.WHITE),
-                "Custom frame", "Import a transparent frame independently of the interaction area.", 4);
+        LinearLayout frames = canvasPanel("Custom frame",
+                "Import a transparent frame independently of the interaction area.");
         canvasFrameAction = illustratedAction("Import frame", R.drawable.ic_builder_image, MUTED);
         add(frames, canvasFrameAction);
         canvasFrameAction.setOnClickListener(v -> {
@@ -840,6 +840,10 @@ final class CustomOverlayEditor {
     }
 
     private LinearLayout canvasPanel(String title) {
+        return canvasPanel(title, null);
+    }
+
+    private LinearLayout canvasPanel(String title, String message) {
         LinearLayout card = column();
         card.setPadding(dp(12), dp(9), dp(12), dp(6));
         card.setBackground(surface(0xff17212c, 0xff374658, 12));
@@ -847,7 +851,8 @@ final class CustomOverlayEditor {
         heading.setIncludeFontPadding(false);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
         titleParams.bottomMargin = dp(6);
-        card.addView(heading, titleParams);
+        if (message == null) card.addView(heading, titleParams);
+        else SettingsContentBuilder.addInfoRow(activity, card, heading, title, message, 6);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.topMargin = dp(5);
         params.bottomMargin = dp(5);
@@ -1487,7 +1492,7 @@ final class CustomOverlayEditor {
         button.setContentDescription(description);
         button.setTextSize(13);
         button.setPadding(0, 0, 0, 0);
-        button.setBackground(ripple(0xff10151e, 0, 8));
+        button.setBackground(ripple(0xff141b25, 0, 8));
         return button;
     }
 
