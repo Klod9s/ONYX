@@ -372,6 +372,59 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void pendingCounterBaselineIsDeferredOnlyOnRapidReturn() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong counters = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() { return "unrelated layer"; }
+            @Override public String surfaceFlingerLatency(String layer) { return ""; }
+            @Override public String surfaceFlingerDump() {
+                counters.incrementAndGet();
+                return "SurfaceView com.example.game\nframe=100\n";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        detector.detect(shell, "com.example.game");
+        clock.addAndGet(200_000_000L);
+        detector.detect(shell, "com.example.other");
+        clock.addAndGet(200_000_000L);
+        detector.detect(shell, "com.example.game");
+        assertEquals(2, counters.get());
+        clock.addAndGet(800_000_000L);
+        detector.detect(shell, "com.example.game");
+        assertEquals(3, counters.get());
+    }
+
+    @Test
+    public void warmNonBlastDoesNotImmediatelyRediscoverBlast() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong lists = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                lists.incrementAndGet();
+                return "com.example.game/.Main\ncom.example.other/.Main\n";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                return latencyDump(clock, 100_000_000L, 50);
+            }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertTrue(detector.detect(shell, "com.example.game").valid());
+        clock.addAndGet(400_000_000L);
+        assertTrue(detector.detect(shell, "com.example.other").valid());
+        clock.addAndGet(400_000_000L);
+        assertTrue(detector.detect(shell, "com.example.game").valid());
+        clock.addAndGet(400_000_000L);
+        assertTrue(detector.detect(shell, "com.example.game").valid());
+        assertEquals(2, lists.get());
+    }
+
+    @Test
     public void failedHeavyProbeBackoffSurvivesShortPackageSwitch() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);
         AtomicLong counters = new AtomicLong();

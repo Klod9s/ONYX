@@ -37,6 +37,7 @@ public class FpsDetector {
         // Prefer one shared layer list and the normal latency transport when
         // direct Binder is available. Legacy shells retain batched discovery.
         default boolean preferSharedLayerDiscovery() { return false; }
+        default FpsProbeStats probeStats() { return null; }
 
         // Compatibility fallback for test shells and alternate implementations.
         // Production ROOT/Shizuku shells override this with one batched command.
@@ -180,6 +181,14 @@ public class FpsDetector {
     private boolean discoveryPending = true;
     private long quietUntil = 0;
     private static final long WARM_LAYER_MS = 15_000;
+    private static final long PENDING_REVISIT_MS = 750;
+    private static final long WARM_NON_BLAST_RECHECK_MS = 1_000;
+    private long counterPendingUntil, statsPendingUntil;
+
+    private static void count(Shell shell, FpsProbeStats.Event event) {
+        FpsProbeStats stats = shell.probeStats();
+        if (stats != null) stats.add(event);
+    }
     private static final int MAX_RECENT_PACKAGES = 16;
     private Shell cacheShell;
     private final java.util.LinkedHashMap<String, RecentPackage> recentPackages =
@@ -210,8 +219,8 @@ public class FpsDetector {
     private void saveHeavyBackoff() {
         if (pkg.isEmpty() || cacheShell == null) return;
         RecentPackage recent = recentPackage();
-        recent.counterRetryAt = retryAt[M_COUNTER];
-        recent.statsRetryAt = retryAt[M_TIMESTATS];
+        recent.counterRetryAt = Math.max(retryAt[M_COUNTER], counterPendingUntil);
+        recent.statsRetryAt = Math.max(retryAt[M_TIMESTATS], statsPendingUntil);
         recent.counterMisses = misses[M_COUNTER];
         recent.statsMisses = misses[M_TIMESTATS];
     }
@@ -294,6 +303,7 @@ public class FpsDetector {
 
         lastSfTime = 0;
         lastSfFrames = 0;
+        counterPendingUntil = statsPendingUntil = 0;
 
         timeStatsWorking = false;
         timeStatsLayerName = "";
@@ -344,6 +354,7 @@ public class FpsDetector {
         boolean switched = !packageName.equals(pkg);
         RecentPackage recent = null;
         if (switched) {
+            count(shell, FpsProbeStats.Event.SWITCH);
             saveHeavyBackoff();
             resetDetection();
             pkg = packageName;
@@ -376,9 +387,14 @@ public class FpsDetector {
                 && now >= recent.seenAt && now - recent.seenAt < WARM_LAYER_MS) {
             Result warm = tryWarmLayer(shell, pass, recent, now);
             if (warm != NONE && warm.valid() && warm.fps > 0) {
+                count(shell, FpsProbeStats.Event.WARM_HIT);
+                // A known working non-BLAST source should get a short chance
+                // to keep producing before the next higher-priority search.
+                if (!recent.blast) retryAt[M_BLAST] = now + WARM_NON_BLAST_RECHECK_MS;
                 quietUntil = 0;
                 return warm;
             }
+            count(shell, FpsProbeStats.Event.WARM_REJECT);
             // Missing, idle, stale or unchanged cached layer: rediscover now.
             recent.layer = "";
             blastLayerName = otherLayerName = "";
@@ -386,11 +402,16 @@ public class FpsDetector {
             blastLookupFailMs = otherLookupFailMs = 0;
             retryAt[M_BLAST] = retryAt[M_LATENCY] = 0;
             misses[M_BLAST] = misses[M_LATENCY] = 0;
+        } else if (switched) {
+            count(shell, FpsProbeStats.Event.WARM_MISS);
         }
+        if (discovery) count(shell, FpsProbeStats.Event.DISCOVERY);
 
         for (int method : methods) {
-            if (!discovery && now < retryAt[method]) {
-                continue;
+            if (now < retryAt[method]) {
+                if (method == M_COUNTER || method == M_TIMESTATS)
+                    count(shell, FpsProbeStats.Event.HEAVY_DEFER);
+                if (!discovery) continue;
             }
 
             Result result = attempt(method, shell, now, pass);
@@ -480,7 +501,10 @@ public class FpsDetector {
                     break;
 
                 case M_COUNTER:
+                    count(shell, FpsProbeStats.Event.COUNTER);
                     r = bySurfaceFlingerCounter(shell, now);
+                    counterPendingUntil = r.pending ? elapsedRealtime.getAsLong() + PENDING_REVISIT_MS : 0;
+                    if (r.valid()) count(shell, FpsProbeStats.Event.COUNTER_VALID);
                     break;
 
                 case M_LATENCY:
@@ -488,7 +512,10 @@ public class FpsDetector {
                     break;
 
                 case M_TIMESTATS:
+                    count(shell, FpsProbeStats.Event.TIMESTATS);
                     r = byTimeStats(shell);
+                    statsPendingUntil = r.pending ? elapsedRealtime.getAsLong() + PENDING_REVISIT_MS : 0;
+                    if (r.valid()) count(shell, FpsProbeStats.Event.TIMESTATS_VALID);
                     break;
 
                 default:
@@ -991,6 +1018,7 @@ public class FpsDetector {
         DiscoveryPass(Shell shell) { this.shell = shell; }
         String layers() throws Exception {
             if (!loaded) {
+                count(shell, FpsProbeStats.Event.LIST);
                 layers = shell.surfaceFlingerLayers();
                 loaded = true;
             }
@@ -1018,6 +1046,7 @@ public class FpsDetector {
                 return new LayerLatencySnapshot(layer, null);
             }
         }
+        count(shell, FpsProbeStats.Event.BATCH);
         LayerLatencySnapshot snapshot = readLayerLatencySnapshot(shell, pkg, blastOnly);
         if (snapshot != null) return snapshot;
         return new LayerLatencySnapshot(findLayer(pass.layers(), blastOnly), null);

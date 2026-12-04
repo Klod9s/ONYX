@@ -11,7 +11,42 @@ final class ExperimentalLatencyTransport {
     private static final long RETRY_MS = 30_000;
     private static final long SPARSE_RETRY_MS = 2_000;
     private static final long VERIFIED_REUSE_MS = 30_000;
-    private static final int MAX_VERIFIED_LAYERS = 8;
+    private static final int MAX_VERIFIED_LAYERS = 16;
+    private static final long SPARSE_REUSE_MS = 1_000;
+    private static final java.util.regex.Pattern SPARSE_HEADER =
+            java.util.regex.Pattern.compile("[0-9]+");
+    private static final java.util.regex.Pattern SPARSE_ROW =
+            java.util.regex.Pattern.compile("-?[0-9]+\\s+-?[0-9]+\\s+-?[0-9]+");
+    private FpsProbeStats stats;
+    private final java.util.LinkedHashMap<String, SparseProof> sparseProofs =
+            new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
+
+    private static final class SparseProof {
+        final long at, latest;
+        final int size;
+        final double refresh;
+        SparseProof(long at, LatencyTimestampBuffer b) {
+            this.at = at;
+            size = b.size;
+            latest = size == 0 ? 0 : b.values[size - 1];
+            refresh = b.refreshPeriodMs;
+        }
+        boolean matches(long now, LatencyTimestampBuffer b) {
+            return now >= at && now - at < SPARSE_REUSE_MS
+                    && size == b.size && b.size < 2
+                    && refresh == b.refreshPeriodMs
+                    && latest == (b.size == 0 ? 0 : b.values[b.size - 1]);
+        }
+    }
+
+    void setStats(FpsProbeStats stats) { this.stats = stats; }
+    private void count(FpsProbeStats.Event event) {
+        if (stats != null) stats.add(event);
+    }
+    private String readLegacy(Read legacy) throws Exception {
+        count(FpsProbeStats.Event.LEGACY);
+        return legacy.get();
+    }
     // Only exact layer identities from this adapter/connection are eligible.
     private final java.util.LinkedHashMap<String, Long> recentVerified =
             new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
@@ -42,20 +77,28 @@ final class ExperimentalLatencyTransport {
         if (!enabled) {
             if (enabledLast) clearVerification();
             enabledLast = false;
-            return legacy.get();
+            return readLegacy(legacy);
         }
         enabledLast = true;
         long now = clock.getAsLong();
         if (!layer.equals(currentLayer)) switchLayer(layer, now);
-        if (now < retryAt) return legacy.get();
+        if (now < retryAt) return readLegacy(legacy);
         if (failures >= MAX_FAILURES) failures = 0;
 
         String raw;
+        count(FpsProbeStats.Event.DIRECT);
         try { raw = direct.get(); }
         catch (Exception | LinkageError error) { raw = ERROR_PREFIX + error.getClass().getSimpleName(); }
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         String directError = error(raw);
         boolean directFrames = directError == null && valid(raw, candidate);
+        SparseProof sparse = sparseProofs.get(layer);
+        if (!directFrames && directError == null && sparse != null
+                && sparseShape(raw, candidate) && sparse.matches(now, candidate)) {
+            count(FpsProbeStats.Event.SPARSE_REUSE);
+            return raw;
+        }
+        sparseProofs.remove(layer);
         if (directFrames && verified) {
             failures = 0;
             retryAt = 0;
@@ -69,9 +112,22 @@ final class ExperimentalLatencyTransport {
 
         // Only diagnose a latency-data mismatch if dumpsys itself has enough data.
         // New, removed and idle layers often lack usable timestamps on BOTH paths.
-        String baseline = legacy.get();
+        count(FpsProbeStats.Event.VERIFY);
+        String baseline = readLegacy(legacy);
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         if (!valid(baseline, reference)) {
+            // Only reuse a sparse response when both independent reads agreed
+            // on the exact parsed shape. No FPS or historical dump is cached.
+            if (directError == null && sparseShape(raw, candidate)
+                    && sparseShape(baseline, reference)
+                    && new SparseProof(now, candidate).matches(now, reference)) {
+                sparseProofs.put(layer, new SparseProof(now, candidate));
+                if (sparseProofs.size() > MAX_VERIFIED_LAYERS)
+                    sparseProofs.remove(sparseProofs.keySet().iterator().next());
+                retryAt = 0;
+                failures = 0;
+                return baseline;
+            }
             retryAt = now + SPARSE_RETRY_MS;
             if (directError != null) {
                 // Actual transport errors still count even when a layer is idle.
@@ -86,6 +142,7 @@ final class ExperimentalLatencyTransport {
             lastVerifiedReadAt = now;
             failures = 0;
             retryAt = 0;
+            count(FpsProbeStats.Event.VERIFIED);
             log.accept("Verified direct Binder latency; using it for this layer");
         } else {
             failed(directError != null ? directError
@@ -104,6 +161,7 @@ final class ExperimentalLatencyTransport {
 
     private void clearVerification() {
         recentVerified.clear();
+        sparseProofs.clear();
         reset("");
     }
 
@@ -118,6 +176,7 @@ final class ExperimentalLatencyTransport {
         if (previous != null && now >= previous && now - previous < VERIFIED_REUSE_MS) {
             verified = true;
             lastVerifiedReadAt = previous;
+            count(FpsProbeStats.Event.VERIFIED_REUSE);
         }
     }
 
@@ -144,6 +203,22 @@ final class ExperimentalLatencyTransport {
         if (raw.trim().startsWith(ERROR_PREFIX)) return raw.trim().substring(ERROR_PREFIX.length());
         if (raw.contains("permission")) return "direct dump permission denied";
         return null;
+    }
+
+    private static boolean sparseShape(String raw, LatencyTimestampBuffer buffer) {
+        if (raw == null || raw.trim().isEmpty() || raw.contains("permission")
+                || raw.contains("does not exist") || raw.contains(ERROR_PREFIX)) return false;
+        // A parser ignoring malformed lines is not evidence that a layer is
+        // idle. Only accept the actual latency wire format for sparse reuse.
+        String[] lines = raw.trim().split("\\r?\\n");
+        if (lines.length == 0 || !SPARSE_HEADER.matcher(lines[0].trim()).matches()) return false;
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (!line.isEmpty() && !SPARSE_ROW.matcher(line).matches())
+                return false;
+        }
+        buffer.parse(raw);
+        return buffer.refreshPeriodMs > 0 && buffer.size < 2;
     }
 
     private static boolean valid(String raw, LatencyTimestampBuffer buffer) {

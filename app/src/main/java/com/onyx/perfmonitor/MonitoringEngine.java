@@ -411,8 +411,17 @@ final class MonitoringEngine {
                         synchronized (fpsDetector) {
                             if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
                             long fpsStart = perfStart();
+                            FpsProbeStats probeStats = loopShell.probeStats();
+                            if (probeStats != null) probeStats.begin(timingEnabled);
                             try { r = fpsDetector.detect(loopShell, pkg); }
-                            finally { perfEnd("OnyxFpsPerf", loopMode + "/detect", fpsStart); }
+                            finally {
+                                perfEnd("OnyxFpsPerf", loopMode + "/detect", fpsStart);
+                                if (probeStats != null) {
+                                    String report = probeStats.end();
+                                    if (report != null) android.util.Log.d("OnyxFpsProbes",
+                                            loopMode + " " + report);
+                                }
+                            }
                         }
                         long now = android.os.SystemClock.elapsedRealtime();
                         synchronized (MonitoringEngine.this) {
@@ -2435,7 +2444,10 @@ final class MonitoringEngine {
     private FpsDetector.Shell rootFpsShell(final RootShell sh, long generation) {
         ExperimentalLatencyTransport transport = new ExperimentalLatencyTransport(
                 message -> logBinderFps("ROOT", generation, message));
+        FpsProbeStats stats = new FpsProbeStats();
+        transport.setStats(stats);
         return new FpsDetector.Shell() {
+            @Override public FpsProbeStats probeStats() { return stats; }
             @Override public String surfaceFlingerDump() throws Exception {
                 return timedRead("OnyxFpsPerf", "ROOT/counter-dump", () -> {
                     String out = sh.exec("dumpsys SurfaceFlinger 2>/dev/null");
@@ -2443,6 +2455,7 @@ final class MonitoringEngine {
                 });
             }
             @Override public String surfaceFlingerLayers() throws Exception {
+                stats.add(FpsProbeStats.Event.LEGACY_LIST);
                 return timedRead("OnyxFpsPerf", "ROOT/layer-list", () -> {
                     String out = sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null | grep -iE 'SurfaceView|VRI-|/'");
                     return out == null ? "" : out;
@@ -2494,7 +2507,10 @@ final class MonitoringEngine {
     private FpsDetector.Shell shizukuFpsShell(IOnyxUserService service, long generation) {
         ExperimentalLatencyTransport transport = new ExperimentalLatencyTransport(
                 message -> logBinderFps("SHIZUKU", generation, message));
+        FpsProbeStats stats = new FpsProbeStats();
+        transport.setStats(stats);
         return new FpsDetector.Shell() {
+            @Override public FpsProbeStats probeStats() { return stats; }
             private boolean directListVerified;
             private long directListRetryAt;
 
@@ -2509,6 +2525,7 @@ final class MonitoringEngine {
                 } else if (now >= directListRetryAt) {
                     String direct = null;
                     try {
+                        stats.add(FpsProbeStats.Event.DIRECT_LIST);
                         direct = timedRead("OnyxFpsPerf", "SHIZUKU/binder-layer-list",
                                 service::getSurfaceFlingerLayersDirect);
                     } catch (Exception | LinkageError ignored) {
@@ -2521,18 +2538,24 @@ final class MonitoringEngine {
                         if (directListVerified) return direct;
                         // Verify ordered layer names once per adapter before using
                         // direct listing. A changing list is not proof of parity.
+                        stats.add(FpsProbeStats.Event.LIST_VERIFY);
+                        stats.add(FpsProbeStats.Event.LEGACY_LIST);
                         String legacy = timedRead("OnyxFpsPerf", "SHIZUKU/layer-list", service::getSurfaceFlingerLayers);
                         if (direct.trim().equals(legacy == null ? "" : legacy.trim())) {
                             directListVerified = true;
+                            stats.add(FpsProbeStats.Event.LIST_VERIFIED);
                             logBinderFps("SHIZUKU", generation, "Verified direct Binder layer list");
                         } else {
+                            stats.add(FpsProbeStats.Event.LIST_FALLBACK);
                             directListRetryAt = now + 5_000;
                         }
                         return legacy;
                     }
+                    stats.add(FpsProbeStats.Event.LIST_FALLBACK);
                     directListVerified = false;
                     directListRetryAt = now + 5_000;
                 }
+                stats.add(FpsProbeStats.Event.LEGACY_LIST);
                 return timedRead("OnyxFpsPerf", "SHIZUKU/layer-list", service::getSurfaceFlingerLayers);
             }
             @Override public boolean preferSharedLayerDiscovery() {

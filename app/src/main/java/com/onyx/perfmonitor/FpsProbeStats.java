@@ -1,0 +1,38 @@
+package com.onyx.perfmonitor;
+
+/** Per FPS adapter, accessed only by its worker. No package names or timestamps logged. */
+final class FpsProbeStats {
+    enum Event {
+        SWITCH, WARM_HIT, WARM_REJECT, WARM_MISS, DISCOVERY, LIST, BATCH,
+        COUNTER, COUNTER_VALID, TIMESTATS, TIMESTATS_VALID, HEAVY_DEFER,
+        DIRECT, LEGACY, VERIFY, VERIFIED, SPARSE_REUSE, VERIFIED_REUSE,
+        DIRECT_LIST, LEGACY_LIST, LIST_VERIFY, LIST_VERIFIED, LIST_FALLBACK
+    }
+    private static final Event[] EVENTS = Event.values();
+    private final int[] counts = new int[EVENTS.length];
+    private int passes;
+    private boolean enabled;
+
+    void begin(boolean enabled) {
+        if (this.enabled != enabled) {
+            java.util.Arrays.fill(counts, 0);
+            passes = 0;
+            this.enabled = enabled;
+        }
+    }
+
+    void add(Event event) {
+        if (enabled) counts[event.ordinal()]++;
+    }
+
+    String end() {
+        if (!enabled || ++passes < 30) return null;
+        StringBuilder report = new StringBuilder("passes=").append(passes);
+        for (Event event : EVENTS)
+            report.append(' ').append(event.name().toLowerCase(java.util.Locale.ROOT))
+                    .append('=').append(counts[event.ordinal()]);
+        java.util.Arrays.fill(counts, 0);
+        passes = 0;
+        return report.toString();
+    }
+}

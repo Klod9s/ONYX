@@ -90,6 +90,35 @@ public class ExperimentalLatencyTransportTest {
         assertEquals(B, t.read(true, "layerA", () -> A, () -> B));
     }
 
+    @Test public void matchedSparseLayerCanAvoidLegacyBrieflyButMustReverify() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        assertEquals(IDLE, t.read(true, "layer", () -> IDLE, () -> IDLE));
+        now[0] += 500;
+        assertEquals(IDLE, t.read(true, "layer", () -> IDLE, () -> { throw new AssertionError(); }));
+        now[0] += 500;
+        assertEquals(IDLE, t.read(true, "layer", () -> IDLE, () -> IDLE));
+        assertEquals(B, t.read(true, "layer", () -> A, () -> B));
+        assertEquals(A, t.read(true, "layer", () -> A, () -> { throw new AssertionError(); }));
+    }
+
+    @Test public void malformedSparseOutputNeverEarnsReuse() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        String malformed = "8333333\nnot a latency record\n";
+        assertEquals(IDLE, t.read(true, "layer", () -> malformed, () -> IDLE));
+        now[0] += 500;
+        assertEquals(B, t.read(true, "layer", () -> IDLE, () -> B));
+    }
+
+    @Test public void sparseProofDoesNotSurviveConnectionChange() throws Exception {
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
+        t.setConnection(new Object());
+        t.read(true, "layer", () -> IDLE, () -> IDLE);
+        t.setConnection(new Object());
+        assertEquals(B, t.read(true, "layer", () -> IDLE, () -> B));
+    }
+
     @Test public void switchingLayerOrTogglingResetsCooldown() throws Exception {
         ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
         for (int i = 0; i < 3; i++) t.read(true, "old", () -> null, () -> B);
