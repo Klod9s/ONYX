@@ -733,7 +733,7 @@ final class MonitoringEngine {
             resetBaselines();
             // Publish the new mode before clearing so an in-flight old-mode
             // probe cannot repopulate the cache after invalidation.
-            if (experimentalBinderFpsEnabled()) {
+            if (directBinderFpsEnabled()) {
                 android.util.Log.i("OnyxBinderFPS", "engine="
                         + Integer.toHexString(System.identityHashCode(this))
                         + " mode " + lastSamplingMode + " -> " + mode);
@@ -1987,9 +1987,9 @@ final class MonitoringEngine {
 
     private boolean eagerEnabled() {
         android.content.SharedPreferences prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
-        return prefs.getBoolean(StructuredForegroundQuery.PREF, false)
-                && prefs.getBoolean(StructuredForegroundQuery.EVENT_PREF, false)
-                && prefs.getBoolean(StructuredForegroundQuery.EAGER_PREF, false);
+        return prefs.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
+                && prefs.getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
+                && prefs.getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
     }
 
     private boolean eagerCurrent(String mode, long epoch, int owner) {
@@ -2093,11 +2093,11 @@ final class MonitoringEngine {
             if (!eager) lastRegularForegroundCheckMs = now;
             android.content.SharedPreferences preferences =
                     context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
-            boolean directEnabled = preferences.getBoolean(ExperimentalForegroundTransport.PREF, false);
-            boolean structuredEnabled = preferences.getBoolean(StructuredForegroundQuery.PREF, false);
+            boolean directEnabled = preferences.getBoolean(ExperimentalForegroundTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
+            boolean structuredEnabled = preferences.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
             boolean eventsEnabled = structuredEnabled
-                    && preferences.getBoolean(StructuredForegroundQuery.EVENT_PREF, false);
-            boolean pushEnabled = eventsEnabled && preferences.getBoolean(StructuredForegroundQuery.EAGER_PREF, false)
+                    && preferences.getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
+            boolean pushEnabled = eventsEnabled && preferences.getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
                     && OverlayMetricsStore.isCurrentGeneration(eagerOwnerGeneration);
             boolean wakeRecovery = !eager && ForegroundLookupPolicy.wakeRecoveryDue(
                     cachedForegroundPackage, wakeForegroundUntilMs, lastWakeForegroundAttemptMs, now);
@@ -2711,9 +2711,9 @@ final class MonitoringEngine {
         return y < 0 ? "" : value.substring(x, y);
     }
 
-    private boolean experimentalBinderFpsEnabled() {
+    private boolean directBinderFpsEnabled() {
         return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-                .getBoolean(ExperimentalLatencyTransport.PREF, false);
+                .getBoolean(ExperimentalLatencyTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
     }
 
     private void logBinderFps(String mode, long generation, String message) {
@@ -2748,7 +2748,7 @@ final class MonitoringEngine {
                 RootShell helper = rootHelperReady ? rootHelperShell : null;
                 RootForegroundReplies lane = helper == null ? null : helper.heavyFpsReplies;
                 counterTransport.setConnection(lane);
-                return counterTransport.read(experimentalBinderFpsEnabled() && lane != null, pkg,
+                return counterTransport.read(directBinderFpsEnabled() && lane != null, pkg,
                         () -> !frameCaptureActive && !frameCaptureRequested,
                         () -> counterForegroundTransition(pkg),
                         () -> SfCounterReading.decodeDirect(timedRead("OnyxFpsPerf", "ROOT/binder-counter",
@@ -2760,7 +2760,7 @@ final class MonitoringEngine {
                 RootShell helper = rootHelperReady ? rootHelperShell : null;
                 RootForegroundReplies lane = helper == null ? null : helper.heavyFpsReplies;
                 listTransport.setConnection(lane);
-                return listTransport.read(experimentalBinderFpsEnabled() && lane != null,
+                return listTransport.read(directBinderFpsEnabled() && lane != null,
                         () -> timedRead("OnyxFpsPerf", "ROOT/binder-layer-list",
                                 () -> helper.execHeavyFps("S", lane)),
                         () -> timedRead("OnyxFpsPerf", "ROOT/layer-list", () -> {
@@ -2769,12 +2769,12 @@ final class MonitoringEngine {
                         }));
             }
             @Override public boolean preferSharedLayerDiscovery() {
-                return experimentalBinderFpsEnabled() && rootHelperReady && rootHelperShell != null;
+                return directBinderFpsEnabled() && rootHelperReady && rootHelperShell != null;
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
                 RootShell helper = rootHelperShell;
                 transport.setConnection(helper);
-                return transport.read(experimentalBinderFpsEnabled() && rootHelperReady && helper != null,
+                return transport.read(directBinderFpsEnabled() && rootHelperReady && helper != null,
                         !frameCaptureActive && !frameCaptureRequested, layerName, () -> timedRead("OnyxFpsPerf", "ROOT/binder-latency",
                                 () -> SurfaceFlingerBinderDump.safeLayer(layerName)
                                 ? helper.exec("L\t" + layerName)
@@ -2828,7 +2828,7 @@ final class MonitoringEngine {
                 return timedRead("OnyxFpsPerf", "SHIZUKU/counter-dump", service::getSurfaceFlingerDump);
             }
             @Override public SfCounterReading surfaceFlingerCounter(String pkg) throws Exception {
-                return counterTransport.read(experimentalBinderFpsEnabled(), pkg,
+                return counterTransport.read(directBinderFpsEnabled(), pkg,
                         () -> !frameCaptureActive && !frameCaptureRequested,
                         () -> counterForegroundTransition(pkg),
                         () -> SfCounterReading.decodeDirect(timedRead("OnyxFpsPerf", "SHIZUKU/binder-counter",
@@ -2837,7 +2837,7 @@ final class MonitoringEngine {
             }
             @Override public String surfaceFlingerLayers() throws Exception {
                 long now = android.os.SystemClock.elapsedRealtime();
-                if (!experimentalBinderFpsEnabled()) {
+                if (!directBinderFpsEnabled()) {
                     directListVerified = false;
                     directListRetryAt = 0;
                 } else if (now >= directListRetryAt) {
@@ -2877,10 +2877,10 @@ final class MonitoringEngine {
                 return timedRead("OnyxFpsPerf", "SHIZUKU/layer-list", service::getSurfaceFlingerLayers);
             }
             @Override public boolean preferSharedLayerDiscovery() {
-                return experimentalBinderFpsEnabled();
+                return directBinderFpsEnabled();
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
-                return transport.read(experimentalBinderFpsEnabled(),
+                return transport.read(directBinderFpsEnabled(),
                         !frameCaptureActive && !frameCaptureRequested, layerName,
                         () -> timedRead("OnyxFpsPerf", "SHIZUKU/binder-latency",
                                 () -> service.getSurfaceFlingerLatencyDirect(layerName)),
