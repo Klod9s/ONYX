@@ -55,6 +55,7 @@ final class AppBackup {
         for (String key : APP_BOOL) ui.put(key, app(c).getBoolean(key, true));
         j.put("app", ui);
         j.put("overlay", profile(OverlayProfileStore.global(c)));
+        j.put(OverlayInteractionPolicy.FULL_OPACITY, overlay(c).getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false));
         return j;
     }
 
@@ -287,6 +288,7 @@ final class AppBackup {
         if (m.has("appearance")) {
             JSONObject a = m.getJSONObject("appearance"), ui = a.getJSONObject("app");
             ui.getInt("app_accent_color"); for (String key : APP_BOOL) ui.getBoolean(key);
+            if (a.has(OverlayInteractionPolicy.FULL_OPACITY)) a.getBoolean(OverlayInteractionPolicy.FULL_OPACITY);
             validateProfile(a.getJSONObject("overlay"), fonts, s.layouts);
         }
         JSONObject profiles = m.optJSONObject("profiles");
@@ -410,6 +412,8 @@ final class AppBackup {
             JSONObject a = m.getJSONObject("appearance"), ui = a.getJSONObject("app");
             ae.putInt("app_accent_color", ui.getInt("app_accent_color"));
             for (String key : APP_BOOL) ae.putBoolean(key, ui.getBoolean(key));
+            if (a.has(OverlayInteractionPolicy.FULL_OPACITY))
+                oe.putBoolean(OverlayInteractionPolicy.FULL_OPACITY, a.getBoolean(OverlayInteractionPolicy.FULL_OPACITY));
             JSONObject p = remap(a.getJSONObject("overlay"), fontIds);
             for (String key : OverlayProfileStore.BOOLEAN_KEYS) oe.putBoolean(key, p.getBoolean(key));
             for (String key : OverlayProfileStore.INT_KEYS) oe.putInt(key, p.getInt(key));
