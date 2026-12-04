@@ -841,6 +841,10 @@ public class FloatingFpsService extends Service {
                 windowManager.addView(view, params);
                 interactionWindow = view;
                 interactionParams = params;
+            } else if (!interactionWindow.isAttachedToWindow()) {
+                removeInteractionWindow();
+                // The previous view was detached unexpectedly. Recreate it on the UI thread.
+                syncInteractionWindow();
             } else if (interactionParams.x != tx || interactionParams.y != ty
                     || interactionParams.width != w || interactionParams.height != h) {
                 interactionParams.x = tx; interactionParams.y = ty;
