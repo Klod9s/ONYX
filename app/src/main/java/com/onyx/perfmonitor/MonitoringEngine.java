@@ -1987,7 +1987,8 @@ final class MonitoringEngine {
 
     private boolean eagerEnabled() {
         android.content.SharedPreferences prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
-        return prefs.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
+        return android.os.Build.VERSION.SDK_INT >= 31
+                && prefs.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
                 && prefs.getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
                 && prefs.getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
     }
@@ -2095,7 +2096,7 @@ final class MonitoringEngine {
                     context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
             boolean directEnabled = preferences.getBoolean(ExperimentalForegroundTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
             boolean structuredEnabled = preferences.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
-            boolean eventsEnabled = structuredEnabled
+            boolean eventsEnabled = structuredEnabled && android.os.Build.VERSION.SDK_INT >= 31
                     && preferences.getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
             boolean pushEnabled = eventsEnabled && preferences.getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
                     && OverlayMetricsStore.isCurrentGeneration(eagerOwnerGeneration);
