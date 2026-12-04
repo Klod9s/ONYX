@@ -105,34 +105,38 @@ final class BackgroundEraseMask {
 
     static void build(Path path, String data, float left, float top, float w, float h) {
         path.reset();
-        if (data == null || data.isEmpty() || !valid(data)) return;
-        Path polygons = null;
+        path.setFillType(Path.FillType.WINDING);
+        if (data == null || data.isEmpty() || !valid(data) || w <= 0 || h <= 0) return;
+        Path cutout = new Path(), clipped = new Path(), merged = new Path();
+        Path bounds = new Path();
+        // Clip far-outside vertices before combining, limiting numeric error.
+        bounds.addRect(left - 1, top - 1, left + w + 1, top + h + 1, Path.Direction.CW);
         for (String segment : data.split(";")) {
             String[] p = segment.split(",");
+            cutout.reset();
+            cutout.setFillType(Path.FillType.WINDING);
             if ("P".equals(p[0])) {
-                Path polygon = new Path();
-                polygon.setFillType(Path.FillType.EVEN_ODD);
-                polygon.moveTo(left + Integer.parseInt(p[1]) * w / UNIT,
+                cutout.setFillType(Path.FillType.EVEN_ODD);
+                cutout.moveTo(left + Integer.parseInt(p[1]) * w / UNIT,
                         top + Integer.parseInt(p[2]) * h / UNIT);
                 for (int i = 3; i < p.length; i += 2)
-                    polygon.lineTo(left + Integer.parseInt(p[i]) * w / UNIT,
+                    cutout.lineTo(left + Integer.parseInt(p[i]) * w / UNIT,
                             top + Integer.parseInt(p[i+1]) * h / UNIT);
-                polygon.close();
-                // Union avoids reversed winding or overlapping polygon holes.
-                if (polygons == null) polygons = polygon;
-                else polygons.op(polygon, Path.Op.UNION);
-                continue;
-            }
-            if (p.length == 5) {
-                addShape(path, Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]),
+                cutout.close();
+            } else if (p.length == 5) {
+                addShape(cutout, Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]),
                         Integer.parseInt(p[3]), Integer.parseInt(p[4]), left, top, w, h);
-                continue;
+            } else {
+                add(cutout, Integer.parseInt(p[0]), Integer.parseInt(p[1]),
+                        Integer.parseInt(p[2]), Integer.parseInt(p[3]),
+                        Integer.parseInt(p[4]), Integer.parseInt(p[5]), left, top, w, h);
             }
-            add(path, Integer.parseInt(p[0]), Integer.parseInt(p[1]),
-                    Integer.parseInt(p[2]), Integer.parseInt(p[3]),
-                    Integer.parseInt(p[4]), Integer.parseInt(p[5]), left, top, w, h);
+            if (!clipped.op(cutout, bounds, Path.Op.INTERSECT) || clipped.isEmpty()) continue;
+            // Each selection is a union, never XOR. Do not overwrite previously
+            // erased geometry if Android's path operation fails on a new selection.
+            if (path.isEmpty()) path.set(clipped);
+            else if (merged.op(path, clipped, Path.Op.UNION)) path.set(merged);
         }
-        if (polygons != null) path.op(polygons, Path.Op.UNION);
     }
 
     static void addShape(Path path, int type, int x1, int y1, int x2, int y2,
