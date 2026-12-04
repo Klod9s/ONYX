@@ -181,6 +181,7 @@ public class CustomOverlayArchiveInstrumentedTest {
         CustomOverlayLayout.Element background = source.elements[CustomOverlayLayout.BACKGROUND];
         background.x = 15; background.y = 20; background.width = 280; background.height = 140;
         background.imageFit = CustomOverlayLayout.IMAGE_FREE;
+        background.eraseMask = BackgroundEraseMask.segment(100, 200, 300, 400, 50, 60);
         CustomOverlayLayout.Element frame = source.elements[CustomOverlayLayout.CUSTOM_FRAME];
         frame.width = 320; frame.height = 180;
         source.constrain(background); source.constrain(frame);
