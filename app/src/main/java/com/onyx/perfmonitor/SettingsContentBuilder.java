@@ -250,6 +250,7 @@ final class SettingsContentBuilder {
                 "Try direct read-only SurfaceFlinger Binder dumps instead of launching dumpsys "
                         + "for each latency poll. ONYX validates timestamps and automatically falls back "
                         + "if unavailable. Disable if FPS becomes unreliable.", false);
+        AppBackup.logExperimental(activity, "settings initialized");
         android.widget.CheckBox binderFps = new android.widget.CheckBox(activity);
         binderFps.setText("Use direct Binder latency (experimental)");
         binderFps.setTextColor(Color.WHITE);
