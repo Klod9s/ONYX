@@ -329,7 +329,8 @@ final class OverlaySessionRecorder {
     static char[] writeBufferedRow(Writer writer, StringBuilder row, char[] buffer) throws IOException {
         int length = row.length();
         if (buffer.length < length) buffer = new char[Math.max(length, buffer.length * 2)];
-        row.getChars(0, length, buffer, 0);
+        // Avoid StringBuilder.getChars API-level restrictions while reusing the buffer.
+        for (int i = 0; i < length; i++) buffer[i] = row.charAt(i);
         writer.write(buffer, 0, length);
         return buffer;
     }
