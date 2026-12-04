@@ -18,6 +18,7 @@ final class ExperimentalCounterTransport {
     private static final long RETRY_MS = 15_000;
     private static final long MISSING_COUNTER_RETRY_MS = 1_000;
     private static final long TRANSIENT_VERIFY_RETRY_MS = 2_000;
+    private static final long MAX_TRANSIENT_RETRY_MS = 8_000;
     private static final long VERIFIED_MS = 60_000;
     private static final int MAX_PACKAGES = 16;
     private final java.util.LinkedHashMap<String, Proof> proofs =
@@ -26,6 +27,7 @@ final class ExperimentalCounterTransport {
     private static final class Proof {
         String layer = "";
         long verifiedAt, retryAt;
+        int transientFailures;
     }
     ExperimentalCounterTransport(LongSupplier clock, FpsProbeStats stats) {
         this(clock, stats, null);
@@ -38,6 +40,14 @@ final class ExperimentalCounterTransport {
     }
     private void cooldown(Proof proof, String pkg, String stage, String reason, long delay) {
         proof.layer = "";
+        // Missing or changing surfaces are often short-lived, but repeated
+        // failed brackets cost two transports. Back off per package, including
+        // mixed transient failure reasons, until a full verification succeeds.
+        if (delay == MISSING_COUNTER_RETRY_MS || delay == TRANSIENT_VERIFY_RETRY_MS) {
+            proof.transientFailures = Math.min(4, proof.transientFailures + 1);
+            delay = Math.min(MAX_TRANSIENT_RETRY_MS,
+                    Math.max(delay, MISSING_COUNTER_RETRY_MS << (proof.transientFailures - 1)));
+        }
         proof.retryAt = clock.getAsLong() + delay;
         if (log != null && stats != null && stats.isEnabled())
             log.accept("counter " + stage + " pkg=" + pkg + " reason=" + reason
@@ -88,6 +98,7 @@ final class ExperimentalCounterTransport {
             proof.layer = a.layer;
             proof.verifiedAt = finished;
             proof.retryAt = 0;
+            proof.transientFailures = 0;
             count(FpsProbeStats.Event.COUNTER_VERIFIED);
             // Most recent read, avoiding a stale baseline after verification.
             return z;

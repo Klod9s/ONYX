@@ -196,6 +196,67 @@ public class ExperimentalCounterTransportTest {
         assertEquals(102, t.read(true, PKG, () -> reading(102), () -> reading(102)).frames);
     }
 
+    @Test public void consecutiveTransientFailuresBackOffAndCapUntilVerification() throws Exception {
+        long[] now = {1000};
+        FpsProbeStats stats = new FpsProbeStats();
+        stats.begin(true);
+        java.util.List<String> logs = new java.util.ArrayList<>();
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], stats, logs::add);
+        for (long delay : new long[]{1000, 2000, 4000, 8000, 8000}) {
+            assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
+            assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=" + delay + "ms"));
+            now[0] += delay - 1;
+            assertNull(t.read(true, PKG, () -> { throw new AssertionError("early retry"); }, () -> null));
+            now[0]++;
+        }
+        assertEquals(100, t.read(true, PKG, () -> reading(100), () -> reading(100)).frames);
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
+        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=1000ms"));
+    }
+
+    @Test public void mixedTransientReasonsShareStreakAndLegacySuccessDoesNotResetIt() throws Exception {
+        long[] now = {1000};
+        FpsProbeStats stats = new FpsProbeStats();
+        stats.begin(true);
+        java.util.List<String> logs = new java.util.ArrayList<>();
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], stats, logs::add);
+        assertEquals(100, t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
+                () -> reading(100)).frames);
+        now[0] += 1000;
+        assertNull(t.read(true, PKG, () -> reading(101), () -> null));
+        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=2000ms"));
+        now[0] += 2000;
+        assertEquals(102, t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
+                () -> reading(102)).frames);
+        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=4000ms"));
+        now[0] += 4000;
+        assertEquals(103, t.read(true, PKG, () -> SfCounterReading.decodeDirect(
+                ExperimentalLatencyTransport.ERROR_PREFIX + "direct dump pipe timeout", PKG),
+                () -> reading(103)).frames);
+        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=15000ms"));
+    }
+
+    @Test public void transientBackoffIsScopedToPackageAndConnection() throws Exception {
+        long[] now = {1000};
+        FpsProbeStats stats = new FpsProbeStats();
+        stats.begin(true);
+        java.util.List<String> logs = new java.util.ArrayList<>();
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], stats, logs::add);
+        Object connection = new Object();
+        t.setConnection(connection);
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
+        now[0] += 1000;
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
+        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=2000ms"));
+        assertNull(t.read(true, "com.example.other", ExperimentalCounterTransportTest::missingCounter, () -> null));
+        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=1000ms"));
+        t.setConnection(connection);
+        assertNull(t.read(true, PKG, () -> { throw new AssertionError("same connection cleared cooldown"); }, () -> null));
+        t.setConnection(new Object());
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
+        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=1000ms"));
+    }
+
     @Test public void parserSharesSelectionAndCompactReply() {
         String dump = "VRI-com.example.game#2\nframe=200\n"
                 + "RequestedLayerState{SurfaceView com.example.game#1 parentId=2}\nframe=100\n";
