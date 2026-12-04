@@ -30,12 +30,12 @@ final class CustomOverlayEditor {
     private LinearLayout backgroundControls, positionControls, backgroundImageControls, elementColorRow;
     private Button backgroundType, backgroundReplace, backgroundFit, backgroundMove;
     private LinearLayout frameControls;
-    private Button frameFit, canvasFrameAction, frameMove;
+    private Button canvasFrameAction, frameMove;
     private TextView frameResizeHint;
     private boolean moveFrame;
     private CheckBox defaultOutline, statusOutline;
-    private android.widget.SeekBar frameWidth, frameHeight, frameOpacity;
-    private TextView frameWidthValue, frameHeightValue, frameOpacityValue;
+    private android.widget.SeekBar frameOpacity;
+    private TextView frameOpacityValue;
     private TextView cropHint;
     private boolean moveBackground;
     private android.widget.SeekBar backgroundOpacity, backgroundRadius;
@@ -267,20 +267,19 @@ final class CustomOverlayEditor {
         arrow(nudge, "↑", 0, -1); arrow(nudge, "↓", 0, 1);
         arrow(nudge, "←", -1, 0); arrow(nudge, "→", 1, 0);
         add(positionCard, nudge);
-        LinearLayout scaleRow = row();
-        scaleRow.addView(text("Scale", 13, Color.WHITE), new LinearLayout.LayoutParams(-2, -2));
-        scaleValue = text("100%", 13, activity.getAppAccentColor());
-        scaleValue.setGravity(Gravity.END);
-        scaleValue.setMinWidth(dp(44));
+        scaleValue = stepper(positionCard, "Scale", delta -> {
+            history.end(label);
+            history.end(prefix);
+            draft.scaleElement(selected, current().scalePercent + delta);
+            refreshScaleControl();
+            redraw();
+        });
         scaleSlider = new android.widget.SeekBar(activity);
         scaleSlider.setMin(CustomOverlayLayout.MIN_SCALE);
         scaleSlider.setMax(CustomOverlayLayout.MAX_SCALE);
-        scaleSlider.setProgressTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
-        scaleSlider.setThumbTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
+        styleCanvasSlider(scaleSlider);
         scaleSlider.setContentDescription("Proportional element scale");
-        scaleRow.addView(scaleSlider, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        scaleRow.addView(scaleValue);
-        add(positionCard, scaleRow);
+        positionCard.addView(scaleSlider, new LinearLayout.LayoutParams(-1, dp(30)));
         scaleSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
                 if (!updating && fromUser) {
@@ -385,18 +384,8 @@ final class CustomOverlayEditor {
         add(frameControls, frameMove);
         frameResizeHint = text("Drag inside the frame to move. Drag side or corner handles to resize.", 12, MUTED);
         add(frameControls, frameResizeHint);
-        LinearLayout frameFitRow = row();
-        frameFitRow.addView(text("Image fit", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
-        frameFit = subtleAction("Stretch");
-        frameFitRow.addView(frameFit, new LinearLayout.LayoutParams(-2, dp(36)));
-        frameFit.setOnClickListener(v -> chooseFrameFit());
-        add(frameControls, frameFitRow);
-        frameWidthValue = text("", 12, Color.WHITE);
-        frameHeightValue = text("", 12, Color.WHITE);
         frameOpacityValue = text("", 12, Color.WHITE);
-        frameWidth = frameSlider("Width", 1, CustomOverlayLayout.MAX_SIDE, 0, frameWidthValue);
-        frameHeight = frameSlider("Height", 1, CustomOverlayLayout.MAX_SIDE, 1, frameHeightValue);
-        frameOpacity = frameSlider("Opacity", 0, 100, 2, frameOpacityValue);
+        frameOpacity = frameOpacitySlider(frameOpacityValue);
         add(appearanceCard, frameControls);
 
         textControls = column();
@@ -960,26 +949,8 @@ final class CustomOverlayEditor {
             moveBackground = false;
             showTab(true);
             syncControls();
+            enterFreeFrameMode();
         });
-    }
-
-    private void chooseFrameFit() {
-        BuilderDetailDialog.choose(activity, "Frame image fit", java.util.Arrays.asList(
-                backgroundChoice(0, IMAGE_FITS[0], "Fill the frame area and crop excess", R.drawable.ic_builder_crop),
-                backgroundChoice(1, IMAGE_FITS[1], "Preserve the entire frame image", R.drawable.ic_builder_image),
-                backgroundChoice(2, IMAGE_FITS[2], "Stretch to the frame dimensions", R.drawable.ic_builder_image),
-                backgroundChoice(3, IMAGE_FITS[3], "Drag side and corner handles independently", R.drawable.ic_builder_crop)),
-                false, which -> {
-                    if (selected != CustomOverlayLayout.CUSTOM_FRAME) return;
-                    if (which == CustomOverlayLayout.IMAGE_FREE) {
-                        enterFreeFrameMode();
-                        return;
-                    }
-                    history.end();
-                    moveFrame = false;
-                    current().imageFit = which;
-                    syncControls();
-                });
     }
 
     private void enterFreeFrameMode() {
@@ -994,24 +965,22 @@ final class CustomOverlayEditor {
         syncControls();
     }
 
-    private android.widget.SeekBar frameSlider(String title, int min, int max, int property, TextView value) {
+    private android.widget.SeekBar frameOpacitySlider(TextView value) {
         LinearLayout row = row();
-        row.addView(text(title, 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(text("Opacity", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(value);
         add(frameControls, row);
         android.widget.SeekBar bar = new android.widget.SeekBar(activity);
-        bar.setMin(min);
-        bar.setMax(max);
+        bar.setMin(0);
+        bar.setMax(100);
         styleCanvasSlider(bar);
-        bar.setContentDescription("Frame " + title);
+        bar.setContentDescription("Frame opacity");
         frameControls.addView(bar, new LinearLayout.LayoutParams(-1, dp(34)));
         bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar seek, int progress, boolean fromUser) {
                 if (updating || !fromUser || selected != CustomOverlayLayout.CUSTOM_FRAME) return;
                 CustomOverlayLayout.Element e = current();
-                if (property == 0) e.width = progress;
-                else if (property == 1) e.height = progress;
-                else e.opacity = Math.round(progress * 255f / 100f);
+                e.opacity = Math.round(progress * 255f / 100f);
                 draft.constrain(e);
                 syncControls();
             }
@@ -1137,9 +1106,6 @@ final class CustomOverlayEditor {
         boolean frame = selected == CustomOverlayLayout.CUSTOM_FRAME;
         frameControls.setVisibility(frame ? View.VISIBLE : View.GONE);
         if (frame) {
-            frameFit.setText(IMAGE_FITS[e.imageFit] + "  ›");
-            frameWidth.setProgress(e.width); frameWidthValue.setText(e.width + " dp");
-            frameHeight.setProgress(e.height); frameHeightValue.setText(e.height + " dp");
             int percent = Math.round(e.opacity * 100f / 255f);
             frameOpacity.setProgress(percent); frameOpacityValue.setText(percent + "%");
         }
@@ -1212,10 +1178,6 @@ final class CustomOverlayEditor {
                     if (i == CustomOverlayLayout.CUSTOM_FRAME) {
                         boolean previousUpdating = updating;
                         updating = true;
-                        frameWidth.setProgress(current().width);
-                        frameWidthValue.setText(current().width + " dp");
-                        frameHeight.setProgress(current().height);
-                        frameHeightValue.setText(current().height + " dp");
                         refreshScaleControl();
                         updating = previousUpdating;
                     }
@@ -1318,7 +1280,7 @@ final class CustomOverlayEditor {
         return bar;
     }
 
-    private TextView dimension(LinearLayout parent, String title, boolean horizontal) {
+    private TextView stepper(LinearLayout parent, String title, IntConsumer change) {
         LinearLayout controls = row();
         TextView dimensionLabel = text(title, 12, Color.WHITE);
         dimensionLabel.setIncludeFontPadding(false);
@@ -1349,6 +1311,19 @@ final class CustomOverlayEditor {
         step.addView(plus, new LinearLayout.LayoutParams(dp(28), dp(28)));
         controls.addView(step, new LinearLayout.LayoutParams(-2, dp(28)));
         parent.addView(controls, new LinearLayout.LayoutParams(-1, dp(28)));
+        bindRepeatingArrow(minus, () -> change.accept(-1));
+        bindRepeatingArrow(plus, () -> change.accept(1));
+        return value;
+    }
+
+    private TextView dimension(LinearLayout parent, String title, boolean horizontal) {
+        IntConsumer resize = amount -> {
+            if (horizontal) draft.resize(amount, draft.height);
+            else draft.resize(draft.width, amount);
+            syncControls();
+        };
+        TextView value = stepper(parent, title,
+                delta -> resize.accept((horizontal ? draft.width : draft.height) + delta));
         android.widget.SeekBar slider = new android.widget.SeekBar(activity);
         slider.setMin(CustomOverlayLayout.MIN_SIDE);
         slider.setMax(CustomOverlayLayout.MAX_SIDE);
@@ -1358,13 +1333,6 @@ final class CustomOverlayEditor {
         LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(-1, dp(30));
         sliderParams.bottomMargin = dp(horizontal ? 6 : 0);
         parent.addView(slider, sliderParams);
-        IntConsumer resize = amount -> {
-            if (horizontal) draft.resize(amount, draft.height);
-            else draft.resize(draft.width, amount);
-            syncControls();
-        };
-        bindRepeatingArrow(minus, () -> resize.accept((horizontal ? draft.width : draft.height) - 1));
-        bindRepeatingArrow(plus, () -> resize.accept((horizontal ? draft.width : draft.height) + 1));
         slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             private CustomOverlayLayout original;
             @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {
