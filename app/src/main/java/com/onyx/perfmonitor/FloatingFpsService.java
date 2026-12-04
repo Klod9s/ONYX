@@ -234,6 +234,7 @@ public class FloatingFpsService extends Service {
 
     private final Shizuku.OnBinderDeadListener backgroundBinderDeadListener = () -> {
         monitoringEngine.setShizukuService(null);
+        monitoringEngine.onShizukuDisconnected();
         backgroundShizukuBindRequested = false;
         backgroundShizukuBound = false;
         notifyShizukuDisconnected();

@@ -115,13 +115,10 @@ final class MonitoringEngine {
     private long lastThermalReadMs = 0;
     private static final long THERMAL_CACHE_MS = 5000;
     private boolean maliSearchCompleted = false;
-    private volatile boolean rootChecked = false;
-    private volatile boolean cachedRoot = false;
-    private volatile int rootFailStreak = 0;
+    private final RootAccessProbeState rootAccess = new RootAccessProbeState();
     private final java.util.concurrent.atomic.AtomicBoolean rootProbeInProgress =
             new java.util.concurrent.atomic.AtomicBoolean(false);
-    private long lastRootCheckMs = 0;
-    private String cachedMonitoringMode = "";
+    private volatile String cachedMonitoringMode = "";
     private long lastModeCheckMs = 0;
     private volatile String lastSamplingMode = "";
     private long lastCoolingReadMs = 0;
@@ -222,11 +219,15 @@ final class MonitoringEngine {
     }
 
     void resetMonitoringModeCheck() {
-        rootChecked = false;
-        rootFailStreak = 0;
-        lastRootCheckMs = 0;
+        rootAccess.reset();
         lastModeCheckMs = 0;
         cachedMonitoringMode = "";
+    }
+
+    void onShizukuDisconnected() {
+        rootAccess.onShizukuDisconnected(android.os.SystemClock.elapsedRealtime());
+        // The next active sample starts the non-blocking probe. Do not start
+        // privileged processes from a binder callback or an inactive engine.
     }
 
     void resetBaselines() {
@@ -2389,29 +2390,24 @@ final class MonitoringEngine {
     private String detectMonitoringMode() {
         long now = android.os.SystemClock.elapsedRealtime();
 
-        // Root checks can trigger a Superuser prompt or wait on su. Always run
-        // them off the sampling thread, including the first check.
-        // Rooted: re-verify every 30 s. Not rooted: retry every second a few times
-        // (covers tapping Allow on a prompt), then only once a minute.
-        long interval = cachedRoot ? 30_000
-                : (rootFailStreak < 3 ? 1_000 : 60_000);
-
-        if (!rootChecked || now - lastRootCheckMs >= interval) {
+        // Detect permission revocation as well as binder death. Keep the normal
+        // low-frequency root checks except for a bounded recovery window.
+        boolean shizukuAvailable = Shizuku.pingBinder()
+                && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        rootAccess.observeShizuku(shizukuAvailable, now);
+        long probeGeneration = rootAccess.dueGeneration(now);
+        if (probeGeneration != RootAccessProbeState.NOT_DUE) {
             RootProbeRunner.startIfIdle(rootProbeInProgress, () -> {
                 boolean hasRoot = checkRootAccess();
-                cachedRoot = hasRoot;
-                rootFailStreak = hasRoot ? 0 : rootFailStreak + 1;
-                lastRootCheckMs = android.os.SystemClock.elapsedRealtime();
-                rootChecked = true;
+                rootAccess.complete(probeGeneration, hasRoot,
+                        android.os.SystemClock.elapsedRealtime());
             });
         }
 
         String mode;
-        if (cachedRoot) {
+        if (rootAccess.hasRoot()) {
             mode = "ROOT";
-        } else if (Shizuku.pingBinder()
-                && Shizuku.checkSelfPermission()
-                == PackageManager.PERMISSION_GRANTED) {
+        } else if (shizukuAvailable) {
             mode = "SHIZUKU";
         } else {
             mode = "ANDROID";

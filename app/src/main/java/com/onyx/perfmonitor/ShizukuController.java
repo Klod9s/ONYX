@@ -57,6 +57,9 @@ final class ShizukuController {
 
         binderDeadListener = () -> {
             setService(null);
+            if (this.activity.monitoringEngine != null) {
+                this.activity.monitoringEngine.onShizukuDisconnected();
+            }
             this.activity.shizukuBindRequested = false;
             this.activity.runOnUiThread(() ->
                     this.activity.setStatus("SHIZUKU · DISCONNECTED", true));
