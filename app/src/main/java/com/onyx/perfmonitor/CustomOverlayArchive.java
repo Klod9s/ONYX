@@ -107,8 +107,9 @@ final class CustomOverlayArchive {
                 || height < CustomOverlayLayout.MIN_SIDE || height > CustomOverlayLayout.MAX_SIDE)
             throw new IOException("Invalid dimensions");
         JSONArray elements = data.getJSONArray("elements");
-        // Version 1 includes battery level; allow the immediately preceding layout shape.
+        // New fixed slots are appended. Accept both older layout shapes.
         if (elements.length() != CustomOverlayLayout.COUNT
+                && elements.length() != CustomOverlayLayout.POWER
                 && elements.length() != CustomOverlayLayout.BATTERY_LEVEL)
             throw new IOException("Invalid elements");
         for (int i = 0; i < elements.length(); i++) {
