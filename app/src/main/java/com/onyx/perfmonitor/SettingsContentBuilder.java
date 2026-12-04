@@ -245,10 +245,9 @@ final class SettingsContentBuilder {
         experimentDivider.topMargin = activity.dp(14);
         experimentDivider.bottomMargin = activity.dp(12);
         checkCard.addView(rowDivider(), experimentDivider);
-        activity.add(checkCard, plainSection("EXPERIMENTAL FPS TRANSPORT"), 0, 8);
-        AppBackup.logExperimental(activity, "settings initialized");
+        activity.add(checkCard, plainSection("MONITORING COMPATIBILITY"), 0, 8);
         android.widget.CheckBox binderFps = new android.widget.CheckBox(activity);
-        binderFps.setText("Use direct Binder latency (experimental)");
+        binderFps.setText("Direct Binder FPS transport");
         binderFps.setTextColor(Color.WHITE);
         binderFps.setTextSize(12);
         binderFps.setGravity(Gravity.CENTER_VERTICAL);
@@ -256,17 +255,17 @@ final class SettingsContentBuilder {
         binderFps.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
         activity.appAccentCheckBoxes.add(binderFps);
         binderFps.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
-                .getBoolean(ExperimentalLatencyTransport.PREF, false));
+                .getBoolean(ExperimentalLatencyTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         binderFps.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(ExperimentalLatencyTransport.PREF, enabled).apply());
         addInfoRow(activity, checkCard, binderFps, "Direct Binder latency",
-                "Try direct read-only SurfaceFlinger Binder dumps instead of launching dumpsys "
+                "Use direct read-only SurfaceFlinger Binder dumps instead of launching dumpsys "
                         + "for each latency poll. ONYX validates timestamps and automatically falls back "
-                        + "if unavailable. Disable if FPS becomes unreliable.", 0);
+                        + "if unavailable. Enabled by default; disable only if FPS becomes unreliable.", 0);
 
         android.widget.CheckBox binderForeground = new android.widget.CheckBox(activity);
-        binderForeground.setText("Use direct Binder foreground lookup (experimental)");
+        binderForeground.setText("Direct Binder foreground lookup");
         binderForeground.setTextColor(Color.WHITE);
         binderForeground.setTextSize(12);
         binderForeground.setGravity(Gravity.CENTER_VERTICAL);
@@ -274,16 +273,16 @@ final class SettingsContentBuilder {
         binderForeground.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
         activity.appAccentCheckBoxes.add(binderForeground);
         binderForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
-                .getBoolean(ExperimentalForegroundTransport.PREF, false));
+                .getBoolean(ExperimentalForegroundTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         binderForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(ExperimentalForegroundTransport.PREF, enabled).apply());
         addInfoRow(activity, checkCard, binderForeground, "Direct Binder foreground lookup",
                 "Avoid subprocesses for foreground app checks. "
-                + "Verifies against the existing lookup on app changes and periodically.", 0);
+                + "Verifies against the existing lookup on app changes and periodically. Enabled by default.", 0);
 
         android.widget.CheckBox structuredForeground = new android.widget.CheckBox(activity);
-        structuredForeground.setText("Use structured Binder foreground lookup (experimental)");
+        structuredForeground.setText("Structured foreground lookup");
         structuredForeground.setTextColor(Color.WHITE);
         structuredForeground.setTextSize(12);
         structuredForeground.setGravity(Gravity.CENTER_VERTICAL);
@@ -291,17 +290,17 @@ final class SettingsContentBuilder {
         structuredForeground.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
         activity.appAccentCheckBoxes.add(structuredForeground);
         structuredForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
-                .getBoolean(StructuredForegroundQuery.PREF, false));
+                .getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         structuredForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.PREF, enabled).apply());
         addInfoRow(activity, checkCard, structuredForeground, "Structured Binder foreground lookup",
                 "Query focused task information directly without a text dump. "
                 + "Checks the previous foreground method on app changes and regularly. "
-                + "Task focus may differ from window focus; disable if app switching becomes inaccurate.", 0);
+                + "Task focus may differ from window focus; disable if app switching becomes inaccurate. Enabled by default.", 0);
 
         android.widget.CheckBox taskListener = new android.widget.CheckBox(activity);
-        taskListener.setText("Use task change listener (experimental)");
+        taskListener.setText("Task change listener");
         taskListener.setTextColor(Color.WHITE);
         taskListener.setTextSize(12);
         taskListener.setGravity(Gravity.CENTER_VERTICAL);
@@ -309,17 +308,17 @@ final class SettingsContentBuilder {
         taskListener.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
         activity.appAccentCheckBoxes.add(taskListener);
         taskListener.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
-                .getBoolean(StructuredForegroundQuery.EVENT_PREF, false));
+                .getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         taskListener.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.EVENT_PREF, enabled).apply());
         addInfoRow(activity, checkCard, taskListener, "Task change listener",
                 "Android 12+. Requires structured Binder foreground lookup. "
                 + "Task callbacks invalidate the cache; periodic queries and the original foreground checks "
-                + "remain as safety nets.", 0);
+                + "remain as safety nets. Enabled by default on supported devices.", 0);
 
         android.widget.CheckBox eagerForeground = new android.widget.CheckBox(activity);
-        eagerForeground.setText("Use eager task change refresh (experimental)");
+        eagerForeground.setText("Eager foreground refresh");
         eagerForeground.setTextColor(Color.WHITE);
         eagerForeground.setTextSize(12);
         eagerForeground.setGravity(Gravity.CENTER_VERTICAL);
@@ -327,14 +326,14 @@ final class SettingsContentBuilder {
         eagerForeground.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
         activity.appAccentCheckBoxes.add(eagerForeground);
         eagerForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
-                .getBoolean(StructuredForegroundQuery.EAGER_PREF, false));
+                .getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         eagerForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.EAGER_PREF, enabled).apply());
         addInfoRow(activity, checkCard, eagerForeground, "Eager task change refresh",
-                "Requires the structured Binder and task listener experiments. "
+                "Requires structured foreground lookup and the task change listener. "
                 + "Debounces task changes for 120 ms (350 ms max wait) and wakes a background foreground lookup. "
-                + "Periodic checks remain enabled.", 0);
+                + "Periodic checks remain enabled. Enabled by default.", 0);
 
         android.widget.CheckBox performanceTiming = new android.widget.CheckBox(activity);
         performanceTiming.setText("Performance timing logs (diagnostics)");
