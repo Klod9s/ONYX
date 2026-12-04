@@ -13,3 +13,7 @@
 -keep class com.onyx.perfmonitor.RootMetricsHelper {
     *;
 }
+# Shizuku constructs this class by name in a privileged process.
+-keep class com.onyx.perfmonitor.ShizukuShellService {
+    public <init>();
+}

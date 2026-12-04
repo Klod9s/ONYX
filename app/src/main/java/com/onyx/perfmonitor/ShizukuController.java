@@ -10,6 +10,20 @@ import rikka.shizuku.Shizuku;
 /** Owns Shizuku permission, binder, and user-service lifecycle. */
 final class ShizukuController {
     private static final int REQUEST_CODE = 1001;
+    static final int USER_SERVICE_VERSION = 13;
+    private static final IBinder CLIENT_TOKEN = new android.os.Binder();
+
+    static IOnyxUserService registerClient(IBinder binder) {
+        if (binder == null || !binder.pingBinder()) return null;
+        IOnyxUserService service = IOnyxUserService.Stub.asInterface(binder);
+        try {
+            if (service.registerClient(CLIENT_TOKEN)) return service;
+        } catch (Exception | LinkageError ignored) {
+            // Never publish an unowned or incompatible privileged service.
+        }
+        android.util.Log.w("OnyxHelperLifecycle", "Shizuku client registration failed");
+        return null;
+    }
 
     private final MainActivity activity;
     private final Shizuku.UserServiceArgs serviceArgs;
@@ -74,7 +88,7 @@ final class ShizukuController {
                 .daemon(false)
                 .processNameSuffix("onyx")
                 .debuggable(false)
-                .version(12);
+                .version(USER_SERVICE_VERSION);
     }
 
     private static final java.util.concurrent.atomic.AtomicInteger ACTIVE_CLIENTS =
@@ -207,11 +221,11 @@ final class ShizukuController {
             implements android.content.ServiceConnection {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
-            if (binder == null || !binder.pingBinder()) return;
-            if (activity.isFinishing() || activity.isDestroyed()) return;
-
-            setService(IOnyxUserService.Stub.asInterface(binder));
+            if (!holdsShizukuClient || activity.isFinishing() || activity.isDestroyed()) return;
+            IOnyxUserService service = registerClient(binder);
+            setService(service);
             activity.shizukuBindRequested = false;
+            if (service == null) return;
             activity.runOnUiThread(() -> {
                 if (!activity.isFinishing() && !activity.isDestroyed()) {
                     Toast.makeText(activity,

@@ -11,6 +11,60 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 
 public class ShizukuShellService extends IOnyxUserService.Stub {
+    private static final long CLIENT_STARTUP_TIMEOUT_MS = 20_000;
+    private final HelperClientLifetime<android.os.IBinder> clientLifetime;
+    private final java.util.concurrent.CountDownLatch clientRegistered;
+
+    /** Shizuku constructs the service reflectively. Root uses the local constructor. */
+    public ShizukuShellService() {
+        this(true);
+    }
+
+    ShizukuShellService(boolean remoteClientRequired) {
+        clientLifetime = remoteClientRequired ? new HelperClientLifetime<>() : null;
+        clientRegistered = remoteClientRequired ? new java.util.concurrent.CountDownLatch(1) : null;
+        if (remoteClientRequired) {
+            Thread startup = new Thread(() -> {
+                try {
+                    if (!clientRegistered.await(CLIENT_STARTUP_TIMEOUT_MS,
+                            java.util.concurrent.TimeUnit.MILLISECONDS)
+                            && clientLifetime.expireUnregistered())
+                        exitHelper("Shizuku client registration timeout");
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    if (clientLifetime.expireUnregistered()) exitHelper("Shizuku registration interrupted");
+                }
+            }, "OnyxClientRegistration");
+            startup.setDaemon(true);
+            startup.start();
+        }
+    }
+
+    @Override
+    public boolean registerClient(android.os.IBinder token) throws RemoteException {
+        if (clientLifetime == null || token == null) return false;
+        try {
+            boolean accepted = clientLifetime.register(token, owner ->
+                    owner.linkToDeath(() -> {
+                        if (clientLifetime.ownerDied(owner)) exitHelper("Shizuku owner died");
+                    }, 0));
+            if (accepted) clientRegistered.countDown();
+            return accepted;
+        } catch (Exception failure) {
+            return false;
+        }
+    }
+
+    private static void exitHelper(String reason) {
+        android.util.Log.i("OnyxHelperLifecycle", reason + " pid=" + android.os.Process.myPid());
+        System.exit(0);
+    }
+
+    @Override
+    public void destroyForShizuku() {
+        destroy();
+    }
+
     // Keep Binder replies comfortably below the ~1 MB shared transaction buffer (~200 KB UTF-16).
     private static final int MAX_OUTPUT_CHARS = 100 * 1024;
     private static final int MAX_COMPONENT_OUTPUT_CHARS = 8 * 1024;
@@ -841,6 +895,6 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     @Override
     public void destroy() {
-        System.exit(0);
+        exitHelper("Shizuku destroy");
     }
 }

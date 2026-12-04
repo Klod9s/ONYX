@@ -35,11 +35,22 @@ public final class RootMetricsHelper {
 
     public static void main(String[] args) {
         try {
+            if (args == null || args.length != 2) {
+                exitHelper("missing Root owner identity");
+                return;
+            }
+            int ownerPid = Integer.parseInt(args[0]);
+            long ownerStart = Long.parseLong(args[1]);
+            if (!HelperProcessIdentity.matches(ownerPid, ownerStart)) {
+                exitHelper("Root owner missing at startup");
+                return;
+            }
+            startOwnerWatchdog(ownerPid, ownerStart);
             PrintStream out = new PrintStream(
                     new FileOutputStream(FileDescriptor.out), false, "UTF-8");
             BufferedReader in = new BufferedReader(
                     new InputStreamReader(System.in, StandardCharsets.UTF_8));
-            ShizukuShellService service = new ShizukuShellService();
+            ShizukuShellService service = new ShizukuShellService(false);
             IOnyxTaskChangeCallback taskCallback = new IOnyxTaskChangeCallback.Stub() {
                 @Override public void onTaskChanged() {
                     synchronized (out) {
@@ -124,7 +135,54 @@ public final class RootMetricsHelper {
         } catch (Throwable ignored) {
             // Falls through to exit; the app falls back to its shell reader.
         }
+        exitHelper("Root input closed or exit requested");
+    }
+
+    private static void exitHelper(String reason) {
+        android.util.Log.i("OnyxHelperLifecycle", reason + " pid=" + android.os.Process.myPid());
         System.exit(0);
+    }
+
+    private static void startOwnerWatchdog(int ownerPid, long ownerStart) {
+        Thread watchdog = new Thread(() -> {
+            // Poll only errors/hangups, never consume commands or wake for data.
+            android.system.StructPollfd input = new android.system.StructPollfd();
+            input.fd = FileDescriptor.in;
+            input.events = 0;
+            android.system.StructPollfd output = new android.system.StructPollfd();
+            output.fd = FileDescriptor.out;
+            output.events = 0;
+            android.system.StructPollfd[] pipes = {input, output};
+            int broken = android.system.OsConstants.POLLHUP
+                    | android.system.OsConstants.POLLERR | android.system.OsConstants.POLLNVAL;
+            boolean pollSupported = true;
+            while (true) {
+                if (!HelperProcessIdentity.matches(ownerPid, ownerStart)) {
+                    exitHelper("Root owner died or changed identity");
+                    return;
+                }
+                try {
+                    if (pollSupported) {
+                        android.system.Os.poll(pipes, 3000);
+                        if (((input.revents | output.revents) & broken) != 0) {
+                            exitHelper("Root communication pipe closed");
+                            return;
+                        }
+                    } else {
+                        Thread.sleep(3000);
+                    }
+                } catch (android.system.ErrnoException failure) {
+                    // Unusual su descriptors must not disable the identity check.
+                    pollSupported = false;
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    exitHelper("Root watchdog interrupted");
+                    return;
+                }
+            }
+        }, "OnyxRootOwner");
+        watchdog.setDaemon(true);
+        watchdog.start();
     }
 
     private static void writeHeavyFps(PrintStream out, String id, String reply) {

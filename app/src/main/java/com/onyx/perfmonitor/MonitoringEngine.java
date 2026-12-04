@@ -1281,11 +1281,24 @@ final class MonitoringEngine {
         Thread starter = new Thread(() -> {
             RootShell h = null;
             try {
+                int ownerPid = android.os.Process.myPid();
+                long ownerStart = HelperProcessIdentity.readStartTime(ownerPid);
+                if (ownerStart < 0) {
+                    // Never launch an unguarded privileged process.
+                    synchronized (rootHelperLifecycle) {
+                        if (epoch == rootHelperEpoch) {
+                            rootHelperFailures++;
+                            rootHelperRetryAtMs = android.os.SystemClock.elapsedRealtime() + 60_000;
+                        }
+                    }
+                    android.util.Log.w("OnyxHelperLifecycle", "Cannot identify Root helper owner");
+                    return;
+                }
                 h = new RootShell("OnyxRootHelperReader",
                         new String[]{"su", "-c", "CLASSPATH='" + apk
                                 + "' exec app_process /system/bin"
                                 + " --nice-name=onyx_root_helper "
-                                + RootMetricsHelper.class.getName()}, 4_000);
+                                + RootMetricsHelper.class.getName() + " " + ownerPid + " " + ownerStart}, 4_000);
                 final RootShell candidate = h;
                 h.taskChanged = () -> requestEagerRefresh("ROOT", candidate, null);
                 h.timingEnabled = () -> timingEnabled;
@@ -3163,10 +3176,12 @@ final class MonitoringEngine {
             }
             if (process != null) {
                 try {
-                    process.destroy();
-                    if (!process.waitFor(
-                            500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                        process.destroyForcibly();
+                    // Allow the helper to consume exit before killing its su wrapper.
+                    if (launchCommand == null || !process.waitFor(
+                            250, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                        process.destroy();
+                        if (!process.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+                            process.destroyForcibly();
                     }
                 } catch (Exception ignored) {
                     process.destroyForcibly();

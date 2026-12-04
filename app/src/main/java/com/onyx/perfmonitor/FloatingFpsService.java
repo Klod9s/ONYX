@@ -281,11 +281,12 @@ public class FloatingFpsService extends Service {
             new ServiceConnection() {
                 @Override
                 public void onServiceConnected(ComponentName name, IBinder binder) {
+                    if (serviceDestroyed || !holdsShizukuClient || monitoringEngine == null) return;
                     backgroundShizukuBindRequested = false;
-                    backgroundShizukuBound = binder != null && binder.pingBinder();
+                    IOnyxUserService service = ShizukuController.registerClient(binder);
+                    backgroundShizukuBound = service != null;
                     if (backgroundShizukuBound) {
-                        monitoringEngine.setShizukuService(
-                                IOnyxUserService.Stub.asInterface(binder));
+                        monitoringEngine.setShizukuService(service);
                         handler.post(() -> shizukuDisconnectToastShown = false);
                     } else {
                         monitoringEngine.setShizukuService(null);
@@ -2613,7 +2614,7 @@ public class FloatingFpsService extends Service {
                         .daemon(false)
                         .processNameSuffix("onyx")
                         .debuggable(false)
-                        .version(12);
+                        .version(ShizukuController.USER_SERVICE_VERSION);
             }
             if (!holdsShizukuClient) {
                 holdsShizukuClient = true;
