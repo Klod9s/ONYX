@@ -60,6 +60,36 @@ public class ExperimentalLatencyTransportTest {
         assertEquals(A, t.read(true, "layer", () -> A, () -> { throw new AssertionError(); }));
     }
 
+    @Test public void returningToRecentlyVerifiedExactLayerAvoidsRedundantBaseline() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        assertEquals(B, t.read(true, "layerA", () -> A, () -> B));
+        assertEquals(B, t.read(true, "layerB", () -> A, () -> B));
+        now[0] += 1000;
+        assertEquals(A, t.read(true, "layerA", () -> A, () -> { throw new AssertionError(); }));
+    }
+
+    @Test public void expiredOrNewConnectionRequiresValidation() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        t.setConnection(new Object());
+        t.read(true, "layerA", () -> A, () -> B);
+        t.read(true, "layerB", () -> A, () -> B);
+        now[0] += 30_000;
+        assertEquals(B, t.read(true, "layerA", () -> A, () -> B));
+        t.setConnection(new Object());
+        assertEquals(B, t.read(true, "layerA", () -> A, () -> B));
+    }
+
+    @Test public void failedLayerCannotReuseOldVerification() throws Exception {
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
+        t.read(true, "layerA", () -> A, () -> B);
+        t.read(true, "layerB", () -> A, () -> B);
+        assertEquals(B, t.read(true, "layerA", () -> "", () -> B));
+        t.read(true, "layerB", () -> A, () -> B);
+        assertEquals(B, t.read(true, "layerA", () -> A, () -> B));
+    }
+
     @Test public void switchingLayerOrTogglingResetsCooldown() throws Exception {
         ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
         for (int i = 0; i < 3; i++) t.read(true, "old", () -> null, () -> B);

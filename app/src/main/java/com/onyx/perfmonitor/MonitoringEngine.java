@@ -2436,16 +2436,24 @@ final class MonitoringEngine {
         ExperimentalLatencyTransport transport = new ExperimentalLatencyTransport(
                 message -> logBinderFps("ROOT", generation, message));
         return new FpsDetector.Shell() {
-            @Override public String surfaceFlingerDump() {
-                String out = sh.exec("dumpsys SurfaceFlinger 2>/dev/null");
-                return out == null ? "" : out;
+            @Override public String surfaceFlingerDump() throws Exception {
+                return timedRead("OnyxFpsPerf", "ROOT/counter-dump", () -> {
+                    String out = sh.exec("dumpsys SurfaceFlinger 2>/dev/null");
+                    return out == null ? "" : out;
+                });
             }
-            @Override public String surfaceFlingerLayers() {
-                String out = sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null | grep -iE 'SurfaceView|VRI-|/'");
-                return out == null ? "" : out;
+            @Override public String surfaceFlingerLayers() throws Exception {
+                return timedRead("OnyxFpsPerf", "ROOT/layer-list", () -> {
+                    String out = sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null | grep -iE 'SurfaceView|VRI-|/'");
+                    return out == null ? "" : out;
+                });
+            }
+            @Override public boolean preferSharedLayerDiscovery() {
+                return experimentalBinderFpsEnabled() && rootHelperReady && rootHelperShell != null;
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
                 RootShell helper = rootHelperShell;
+                transport.setConnection(helper);
                 return transport.read(experimentalBinderFpsEnabled() && rootHelperReady && helper != null,
                         layerName, () -> timedRead("OnyxFpsPerf", "ROOT/binder-latency",
                                 () -> SurfaceFlingerBinderDump.safeLayer(layerName)
@@ -2459,24 +2467,26 @@ final class MonitoringEngine {
                         });
             }
             @Override public String surfaceFlingerLayerLatencySnapshot(
-                    String packageName, boolean blastOnly) {
-                String out = sh.exec(
-                        FpsDetector.buildSurfaceFlingerLayerLatencyScript(
-                                packageName, blastOnly));
-                return out == null ? "" : out;
+                    String packageName, boolean blastOnly) throws Exception {
+                return timedRead("OnyxFpsPerf", "ROOT/layer-snapshot", () -> {
+                    String out = sh.exec(FpsDetector.buildSurfaceFlingerLayerLatencyScript(packageName, blastOnly));
+                    return out == null ? "" : out;
+                });
             }
             @Override public String surfaceFlingerTimeStatsDump() {
                 String out = sh.exec(
                         "dumpsys SurfaceFlinger --timestats -maxlayers 64 -dump 2>/dev/null");
                 return out == null ? "" : out;
             }
-            @Override public String surfaceFlingerTimeStatsSnapshot() {
-                String out = sh.exec(
-                        "echo __ONYX_LAYERS__; " +
-                                "dumpsys SurfaceFlinger --list 2>/dev/null; " +
-                                "echo __ONYX_TIMESTATS__; " +
-                                "dumpsys SurfaceFlinger --timestats -maxlayers 64 -dump 2>/dev/null");
-                return out == null ? "" : out;
+            @Override public String surfaceFlingerTimeStatsSnapshot() throws Exception {
+                return timedRead("OnyxFpsPerf", "ROOT/timestats-snapshot", () -> {
+                    String out = sh.exec(
+                            "echo __ONYX_LAYERS__; " +
+                                    "dumpsys SurfaceFlinger --list 2>/dev/null; " +
+                                    "echo __ONYX_TIMESTATS__; " +
+                                    "dumpsys SurfaceFlinger --timestats -maxlayers 64 -dump 2>/dev/null");
+                    return out == null ? "" : out;
+                });
             }
         };
     }
@@ -2486,10 +2496,13 @@ final class MonitoringEngine {
                 message -> logBinderFps("SHIZUKU", generation, message));
         return new FpsDetector.Shell() {
             @Override public String surfaceFlingerDump() throws Exception {
-                return service.getSurfaceFlingerDump();
+                return timedRead("OnyxFpsPerf", "SHIZUKU/counter-dump", service::getSurfaceFlingerDump);
             }
             @Override public String surfaceFlingerLayers() throws Exception {
-                return service.getSurfaceFlingerLayers();
+                return timedRead("OnyxFpsPerf", "SHIZUKU/layer-list", service::getSurfaceFlingerLayers);
+            }
+            @Override public boolean preferSharedLayerDiscovery() {
+                return experimentalBinderFpsEnabled();
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
                 return transport.read(experimentalBinderFpsEnabled(), layerName,
@@ -2500,14 +2513,15 @@ final class MonitoringEngine {
             }
             @Override public String surfaceFlingerLayerLatencySnapshot(
                     String packageName, boolean blastOnly) throws Exception {
-                return service.getSurfaceFlingerLayerLatencySnapshot(
-                        packageName, blastOnly);
+                return timedRead("OnyxFpsPerf", "SHIZUKU/layer-snapshot",
+                        () -> service.getSurfaceFlingerLayerLatencySnapshot(packageName, blastOnly));
             }
             @Override public String surfaceFlingerTimeStatsDump() throws Exception {
                 return service.getSurfaceFlingerTimeStatsDump();
             }
             @Override public String surfaceFlingerTimeStatsSnapshot() throws Exception {
-                return service.getSurfaceFlingerTimeStatsSnapshot();
+                return timedRead("OnyxFpsPerf", "SHIZUKU/timestats-snapshot",
+                        service::getSurfaceFlingerTimeStatsSnapshot);
             }
         };
     }

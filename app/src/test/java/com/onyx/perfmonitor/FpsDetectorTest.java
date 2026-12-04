@@ -286,6 +286,68 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void directDiscoverySharesOneListAcrossBlastAndFallback() {
+        AtomicLong clock = new AtomicLong(10_000_000_000L);
+        AtomicLong lists = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                lists.incrementAndGet();
+                return "com.example.game/com.example.game.MainActivity\n";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                assertEquals("com.example.game/com.example.game.MainActivity", layer);
+                return latencyDump(clock, 500_000_000L, 100);
+            }
+            @Override public String surfaceFlingerLayerLatencySnapshot(String pkg, boolean blast) {
+                throw new AssertionError("shared discovery should not run a second list");
+            }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertEquals("SF latency", detector.detect(shell, "com.example.game").source);
+        assertEquals(1, lists.get());
+    }
+
+    @Test
+    public void directDiscoveryPreservesBatchVriRankingWithoutSlash() {
+        AtomicLong clock = new AtomicLong(10_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                return "com.example.game/.Main\nVRI-com.example.game.Main#42\n";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                assertEquals("VRI-com.example.game.Main#42", layer);
+                return latencyDump(clock, 500_000_000L, 100);
+            }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertEquals("SF latency", detector.detect(shell, "com.example.game").source);
+    }
+
+    @Test
+    public void directDiscoveryFallsBackToBatchWhenListUnavailable() {
+        AtomicLong clock = new AtomicLong(10_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() { return ""; }
+            @Override public String surfaceFlingerLatency(String layer) { return ""; }
+            @Override public String surfaceFlingerLayerLatencySnapshot(String pkg, boolean blast) {
+                return "__ONYX_SELECTED_LAYER__\nBLAST SurfaceView com.example.game\n"
+                        + "__ONYX_LATENCY__\n" + latencyDump(clock, 500_000_000L, 100);
+            }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertEquals("BLAST SF latency", detector.detect(shell, "com.example.game").source);
+    }
+
+    @Test
     public void fallsBackToSeparateLookupWhenSnapshotIsNull() {
         AtomicLong clock = new AtomicLong(10_000_000_000L);
         AtomicLong layerCalls = new AtomicLong();

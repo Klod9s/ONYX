@@ -34,6 +34,10 @@ public class FpsDetector {
             return null;
         }
 
+        // Prefer one shared layer list and the normal latency transport when
+        // direct Binder is available. Legacy shells retain batched discovery.
+        default boolean preferSharedLayerDiscovery() { return false; }
+
         // Compatibility fallback for test shells and alternate implementations.
         // Production ROOT/Shizuku shells override this with one batched command.
         default String surfaceFlingerTimeStatsSnapshot() throws Exception {
@@ -302,13 +306,14 @@ public class FpsDetector {
 
         int[] methods = {M_BLAST, M_LATENCY, M_COUNTER, M_TIMESTATS};
         Result idleResult = null;
+        DiscoveryPass pass = new DiscoveryPass(shell);
 
         for (int method : methods) {
             if (!discovery && now < retryAt[method]) {
                 continue;
             }
 
-            Result result = attempt(method, shell, now);
+            Result result = attempt(method, shell, now, pass);
 
             if (result.valid()) {
                 // A zero means "nothing presented recently". While discovering,
@@ -325,7 +330,7 @@ public class FpsDetector {
             if (!discovery) {
                 if ((method == M_BLAST || method == M_LATENCY)
                         && lastAliveMs[M_COUNTER] != 0) {
-                    Result fallback = attempt(M_COUNTER, shell, now);
+                    Result fallback = attempt(M_COUNTER, shell, now, pass);
                     return fallback.valid() ? fallback : NONE;
                 }
                 return NONE;
@@ -345,7 +350,7 @@ public class FpsDetector {
         return NONE;
     }
 
-    private Result attempt(int method, Shell shell, long now) {
+    private Result attempt(int method, Shell shell, long now, DiscoveryPass pass) {
 
         if (now < retryAt[method]) {
             return NONE;
@@ -357,7 +362,7 @@ public class FpsDetector {
             switch (method) {
 
                 case M_BLAST:
-                    r = bySurfaceFlingerLatency(shell, now, true);
+                    r = bySurfaceFlingerLatency(shell, now, true, pass);
                     break;
 
                 case M_COUNTER:
@@ -365,7 +370,7 @@ public class FpsDetector {
                     break;
 
                 case M_LATENCY:
-                    r = bySurfaceFlingerLatency(shell, now, false);
+                    r = bySurfaceFlingerLatency(shell, now, false, pass);
                     break;
 
                 case M_TIMESTATS:
@@ -521,7 +526,7 @@ public class FpsDetector {
     // Uses actual presentation timestamps.
 
     private Result bySurfaceFlingerLatency(
-            Shell shell, long now, boolean blastOnly) throws Exception {
+            Shell shell, long now, boolean blastOnly, DiscoveryPass pass) throws Exception {
 
         String selectedLayer;
         String source;
@@ -536,16 +541,9 @@ public class FpsDetector {
                 refreshedLayer = now - blastLayerCheckMs >= LAYER_CACHE_MS;
             }
             if (refreshedLayer) {
-                LayerLatencySnapshot snapshot =
-                        readLayerLatencySnapshot(shell, pkg, true);
-                if (snapshot != null) {
-                    blastLayerName = snapshot.layerName;
-                    out = snapshot.latencyDump;
-                } else {
-                    // Keep this fallback: a null snapshot also means a malformed
-                    // reply or a RemoteException, not only "no such layer".
-                    blastLayerName = findLayer(shell, true);
-                }
+                LayerLatencySnapshot snapshot = discoverLayer(shell, pass, true);
+                blastLayerName = snapshot.layerName;
+                out = snapshot.latencyDump;
                 blastLayerCheckMs = now;
                 if (blastLayerName.isEmpty()) {
                     blastLookupFailMs = now;
@@ -561,16 +559,9 @@ public class FpsDetector {
                 refreshedLayer = now - otherLayerCheckMs >= LAYER_CACHE_MS;
             }
             if (refreshedLayer) {
-                LayerLatencySnapshot snapshot =
-                        readLayerLatencySnapshot(shell, pkg, false);
-                if (snapshot != null) {
-                    otherLayerName = snapshot.layerName;
-                    out = snapshot.latencyDump;
-                } else {
-                    // Keep this fallback: a null snapshot also means a malformed
-                    // reply or a RemoteException, not only "no such layer".
-                    otherLayerName = findLayer(shell, false);
-                }
+                LayerLatencySnapshot snapshot = discoverLayer(shell, pass, false);
+                otherLayerName = snapshot.layerName;
+                out = snapshot.latencyDump;
                 otherLayerCheckMs = now;
                 if (otherLayerName.isEmpty()) {
                     otherLookupFailMs = now;
@@ -860,11 +851,76 @@ public class FpsDetector {
                 "dumpsys SurfaceFlinger --latency \"$SELECTED\" 2>/dev/null; fi";
     }
 
-    private String findLayer(
-            Shell shell, boolean blastOnly) throws Exception {
+    // A single detect() pass can try BLAST and non-BLAST. Never retain a
+    // raw layer list across polls, packages or worker/transport lifetimes.
+    private static final class DiscoveryPass {
+        final Shell shell;
+        private boolean loaded;
+        private String layers;
+        DiscoveryPass(Shell shell) { this.shell = shell; }
+        String layers() throws Exception {
+            if (!loaded) {
+                layers = shell.surfaceFlingerLayers();
+                loaded = true;
+            }
+            return layers;
+        }
+    }
 
-        String out = shell.surfaceFlingerLayers();
+    private LayerLatencySnapshot discoverLayer(Shell shell, DiscoveryPass pass,
+                                               boolean blastOnly) throws Exception {
+        if (shell.preferSharedLayerDiscovery()) {
+            String layers = null;
+            try { layers = pass.layers(); }
+            catch (Exception ignored) {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            }
+            if (layers != null && !layers.trim().isEmpty()
+                    && !layers.contains(ExperimentalLatencyTransport.ERROR_PREFIX)
+                    && !layers.contains("Permission Denial")) {
+                // Let the existing verified transport read the selected layer.
+                // Both latency methods use the same list, even on a BLAST miss.
+                String layer = selectBatchedLayer(layers, blastOnly);
+                // Preserve the established separate-lookup fallback when the
+                // batch ranking yields nothing, without rereading the list.
+                if (layer.isEmpty()) layer = findLayer(layers, blastOnly);
+                return new LayerLatencySnapshot(layer, null);
+            }
+        }
+        LayerLatencySnapshot snapshot = readLayerLatencySnapshot(shell, pkg, blastOnly);
+        if (snapshot != null) return snapshot;
+        return new LayerLatencySnapshot(findLayer(pass.layers(), blastOnly), null);
+    }
 
+    // Mirror the existing awk batch ranking, including VRI- names that
+    // do not contain a slash. Keep the legacy Java fallback unchanged.
+    private String selectBatchedLayer(String out, boolean blastOnly) {
+        String surface = "", vri = "", window = "";
+        for (String raw : out.split("\n")) {
+            if (!raw.contains(pkg)) continue;
+            boolean sv = raw.contains("SurfaceView");
+            boolean blast = raw.contains("BLAST");
+            String line = raw.trim();
+            int start = line.indexOf('{');
+            int end = line.indexOf(" parentId=");
+            if (start >= 0 && end > start) line = line.substring(start + 1, end);
+            if (blastOnly) {
+                if (sv && blast) return line;
+            } else if (sv) {
+                if (!blast && surface.isEmpty()) surface = line;
+            } else if (line.startsWith("VRI-")) {
+                if (vri.isEmpty()) vri = line;
+            } else if (window.isEmpty() && line.contains("/")
+                    && !line.contains("Background") && !line.contains("Task")
+                    && !line.contains("Splash") && !line.contains("leash")
+                    && !line.contains("Bounds") && !line.contains("InputSink")) {
+                window = line;
+            }
+        }
+        return !surface.isEmpty() ? surface : !vri.isEmpty() ? vri : window;
+    }
+
+    private String findLayer(String out, boolean blastOnly) {
         if (out == null) return "";
 
         String selectedSurfaceView = "";

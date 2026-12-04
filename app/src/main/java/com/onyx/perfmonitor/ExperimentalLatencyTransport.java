@@ -10,6 +10,13 @@ final class ExperimentalLatencyTransport {
     private static final int MAX_FAILURES = 3;
     private static final long RETRY_MS = 30_000;
     private static final long SPARSE_RETRY_MS = 2_000;
+    private static final long VERIFIED_REUSE_MS = 30_000;
+    private static final int MAX_VERIFIED_LAYERS = 8;
+    // Only exact layer identities from this adapter/connection are eligible.
+    private final java.util.LinkedHashMap<String, Long> recentVerified =
+            new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
+    private long lastVerifiedReadAt;
+    private Object connection;
     interface Read { String get() throws Exception; }
 
     private final LatencyTimestampBuffer candidate = new LatencyTimestampBuffer();
@@ -33,13 +40,13 @@ final class ExperimentalLatencyTransport {
 
     String read(boolean enabled, String layer, Read direct, Read legacy) throws Exception {
         if (!enabled) {
-            if (enabledLast) reset("");
+            if (enabledLast) clearVerification();
             enabledLast = false;
             return legacy.get();
         }
         enabledLast = true;
-        if (!layer.equals(currentLayer)) reset(layer);
         long now = clock.getAsLong();
+        if (!layer.equals(currentLayer)) switchLayer(layer, now);
         if (now < retryAt) return legacy.get();
         if (failures >= MAX_FAILURES) failures = 0;
 
@@ -51,8 +58,14 @@ final class ExperimentalLatencyTransport {
         boolean directFrames = directError == null && valid(raw, candidate);
         if (directFrames && verified) {
             failures = 0;
+            retryAt = 0;
+            lastVerifiedReadAt = now;
             return raw;
         }
+        // Never cache a layer that just returned invalid data. It must
+        // earn verification again, even if both paths are currently idle.
+        verified = false;
+        recentVerified.remove(layer);
 
         // Only diagnose a latency-data mismatch if dumpsys itself has enough data.
         // New, removed and idle layers often lack usable timestamps on BOTH paths.
@@ -70,6 +83,7 @@ final class ExperimentalLatencyTransport {
         if (directFrames && overlap(candidate, reference)
                 && Math.abs(candidate.refreshPeriodMs - reference.refreshPeriodMs) < 0.001) {
             verified = true;
+            lastVerifiedReadAt = now;
             failures = 0;
             retryAt = 0;
             log.accept("Verified direct Binder latency; using it for this layer");
@@ -81,8 +95,35 @@ final class ExperimentalLatencyTransport {
         return baseline;
     }
 
+    // Root helpers can be replaced while an FPS adapter remains alive.
+    void setConnection(Object next) {
+        if (connection == next) return;
+        connection = next;
+        clearVerification();
+    }
+
+    private void clearVerification() {
+        recentVerified.clear();
+        reset("");
+    }
+
+    private void switchLayer(String layer, long now) {
+        if (verified && !currentLayer.isEmpty() && failures == 0 && retryAt == 0) {
+            recentVerified.put(currentLayer, lastVerifiedReadAt);
+            if (recentVerified.size() > MAX_VERIFIED_LAYERS)
+                recentVerified.remove(recentVerified.keySet().iterator().next());
+        }
+        reset(layer);
+        Long previous = recentVerified.remove(layer);
+        if (previous != null && now >= previous && now - previous < VERIFIED_REUSE_MS) {
+            verified = true;
+            lastVerifiedReadAt = previous;
+        }
+    }
+
     private void reset(String layer) {
         currentLayer = layer;
+        lastVerifiedReadAt = 0;
         verified = false;
         failures = 0;
         retryAt = 0;
