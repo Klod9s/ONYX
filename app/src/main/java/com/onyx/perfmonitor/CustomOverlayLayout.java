@@ -79,7 +79,7 @@ final class CustomOverlayLayout {
         if (!e.enabled) {
             e = elements[CUSTOM_FRAME] = new Element();
             e.width = width; e.height = height;
-            e.imageFit = IMAGE_STRETCH;
+            e.imageFit = IMAGE_FREE;
         }
         e.imageData = data;
         e.enabled = true;
@@ -293,7 +293,7 @@ final class CustomOverlayLayout {
             e.x = 0; e.y = 0;
             if (isLabel(i)) e.label = DEFAULT_LABELS[i - LABEL_START];
             if (isIcon(i)) { e.width = 12; e.height = 12; e.size = 12; }
-            if (i == CUSTOM_FRAME) e.imageFit = IMAGE_STRETCH;
+            if (i == CUSTOM_FRAME) e.imageFit = IMAGE_FREE;
         }
         place(FPS, 0, 0, 50, 29, 24, true, true);
         place(LABEL_START, 0, 29, 50, 12, 9, true, false);
