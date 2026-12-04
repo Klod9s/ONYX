@@ -46,6 +46,9 @@ final class CustomOverlayEditor {
     private boolean moveBackground, eraseBackground;
     private int eraseShape = BackgroundEraseMask.SQUARE;
     private Button eraseButton;
+    private CheckBox fitBackgroundToFrame;
+    private LinearLayout backgroundDimensions;
+    private TextView frameFitHint;
     private LinearLayout eraseTools;
     private Button eraseShapeButton;
     private TextView eraseHint;
@@ -340,8 +343,22 @@ final class CustomOverlayEditor {
         thermalNote = text("Preview shows normal status. Warning colors are automatic: orange for light and red for moderate or higher.", 11, MUTED);
         add(appearanceCard, thermalNote);
         backgroundControls = column();
-        backgroundWSlider = independentDimension(backgroundControls, "Background width", 1, 2);
-        backgroundHSlider = independentDimension(backgroundControls, "Background height", 1, 3);
+        fitBackgroundToFrame = guide(backgroundControls, "Fit background to frame", false, checked -> {
+            if (updating || selected != CustomOverlayLayout.BACKGROUND || !draft.hasImportedFrame()) return;
+            history.end();
+            current().fitToFrame = checked;
+            if (checked) {
+                draft.enableIndependentInteraction();
+                draft.syncBackgroundToFrame();
+            }
+            syncControls();
+        });
+        frameFitHint = text("Follows the imported frame and fills its enclosed interior. Closed transparent borders work best.", 11, MUTED);
+        add(backgroundControls, frameFitHint);
+        backgroundDimensions = column();
+        backgroundWSlider = independentDimension(backgroundDimensions, "Background width", 1, 2);
+        backgroundHSlider = independentDimension(backgroundDimensions, "Background height", 1, 3);
+        add(backgroundControls, backgroundDimensions);
         LinearLayout typeRow = row();
         typeRow.addView(text("Background type", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
         backgroundType = subtleAction("Solid color");
@@ -1348,8 +1365,15 @@ final class CustomOverlayEditor {
             int percent = Math.round(e.opacity * 100f / 255f);
             frameOpacity.setProgress(percent); frameOpacityValue.setText(percent + "%");
         }
-        positionControls.setVisibility(View.VISIBLE);
+        boolean fittedBackground = background && draft.backgroundFollowsFrame();
+        positionControls.setVisibility(fittedBackground ? View.GONE : View.VISIBLE);
         backgroundControls.setVisibility(background ? View.VISIBLE : View.GONE);
+        fitBackgroundToFrame.setVisibility(draft.hasImportedFrame() ? View.VISIBLE : View.GONE);
+        fitBackgroundToFrame.setChecked(fittedBackground);
+        frameFitHint.setVisibility(fittedBackground ? View.VISIBLE : View.GONE);
+        backgroundDimensions.setVisibility(fittedBackground ? View.GONE : View.VISIBLE);
+        backgroundRadius.setEnabled(!fittedBackground);
+        backgroundRadius.setAlpha(fittedBackground ? .45f : 1f);
         boolean imageBackground = background && draft.hasBackgroundImage();
         elementColorRow.setVisibility(imageBackground || frame || status ? View.GONE : View.VISIBLE);
         backgroundImageControls.setVisibility(imageBackground ? View.VISIBLE : View.GONE);
@@ -1674,7 +1698,7 @@ final class CustomOverlayEditor {
         if (property == 0) draft.moveInteraction(amount, draft.touchY);
         else if (property == 1) draft.moveInteraction(draft.touchX, amount);
         else {
-            if (selected != CustomOverlayLayout.BACKGROUND) return;
+            if (selected != CustomOverlayLayout.BACKGROUND || draft.backgroundFollowsFrame()) return;
             CustomOverlayLayout.Element e = current();
             int limit = Math.min(CustomOverlayLayout.MAX_SIDE,
                     CustomOverlayLayout.MAX_SIDE * 100 / Math.max(1, e.scalePercent));
