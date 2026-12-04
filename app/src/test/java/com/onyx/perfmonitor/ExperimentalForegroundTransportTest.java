@@ -112,4 +112,41 @@ public class ExperimentalForegroundTransportTest {
         assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
         assertEquals(B, t.read(true, new Object(), 100, () -> A, () -> B));
     }
+
+    @Test public void expiredRootVerificationCanRecoverOnHiddenExitEvent() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {},
+                5000, "structured", "window");
+        assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
+        assertFalse(t.needsEventVerification(this, 5000));
+        assertTrue(t.needsEventVerification(this, 5001));
+        assertEquals(B, t.verifyFromEvent(this, 5001, () -> B, () -> B));
+        assertEquals(B, t.readEager(true, this, 5002, () -> B));
+        assertFalse(t.needsEventVerification(this, 5002));
+    }
+
+    @Test public void invalidatedRootProofRequiresIndependentAgreementOnExit() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
+        assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
+        t.invalidate();
+        assertEquals("", t.verifyFromEvent(this, 10, () -> B, () -> A));
+        assertFalse(t.needsEventVerification(this, 509));
+        assertEquals("", t.readEager(true, this, 11, () -> { throw new AssertionError(); }));
+        // A failed event attempt must not delay regular verification.
+        assertEquals(B, t.read(true, this, 12,
+                () -> { throw new AssertionError(); }, () -> B, () -> B));
+        assertEquals(B, t.readEager(true, this, 13, () -> B));
+    }
+
+    @Test public void eventVerificationCannotBypassConnectionOrRegularCooldown() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
+        assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
+        t.invalidate();
+        assertFalse(t.needsEventVerification(new Object(), 2));
+        assertEquals(A, t.read(true, this, 10, () -> B, () -> A));
+        assertFalse(t.needsEventVerification(this, 2009));
+        assertEquals("", t.verifyFromEvent(this, 2009,
+                () -> { throw new AssertionError(); }, () -> { throw new AssertionError(); }));
+        assertTrue(t.needsEventVerification(this, 2010));
+        assertEquals(B, t.verifyFromEvent(this, 2010, () -> B, () -> B));
+    }
 }
