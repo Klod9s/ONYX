@@ -2392,9 +2392,11 @@ final class MonitoringEngine {
 
         // Detect permission revocation as well as binder death. Keep the normal
         // low-frequency root checks except for a bounded recovery window.
-        boolean shizukuAvailable = Shizuku.pingBinder()
+        // Preserve the root fast path: no Shizuku IPC on every rooted sample.
+        boolean rootBeforeProbe = rootAccess.hasRoot();
+        boolean shizukuAvailable = !rootBeforeProbe && Shizuku.pingBinder()
                 && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
-        rootAccess.observeShizuku(shizukuAvailable, now);
+        if (!rootBeforeProbe) rootAccess.observeShizuku(shizukuAvailable, now);
         long probeGeneration = rootAccess.dueGeneration(now);
         if (probeGeneration != RootAccessProbeState.NOT_DUE) {
             RootProbeRunner.startIfIdle(rootProbeInProgress, () -> {
@@ -2407,7 +2409,8 @@ final class MonitoringEngine {
         String mode;
         if (rootAccess.hasRoot()) {
             mode = "ROOT";
-        } else if (shizukuAvailable) {
+        } else if (shizukuAvailable || (rootBeforeProbe && Shizuku.pingBinder()
+                && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)) {
             mode = "SHIZUKU";
         } else {
             mode = "ANDROID";
