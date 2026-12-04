@@ -108,6 +108,7 @@ final class CustomOverlayLayout {
         boolean wasEnabled = e.enabled;
         e.enabled = true;
         e.imageData = data;
+        e.eraseMask = "";
         resetBackgroundCrop();
         if (!independentInteraction || !wasEnabled) fitBackground();
         return true;
@@ -172,6 +173,7 @@ final class CustomOverlayLayout {
         String label = "";
         Integer customColor;
         String imageData = "";
+        String eraseMask = "";
         int imageFit = IMAGE_FILL, imageScale = 100, imageX = 500, imageY = 500;
         int imageWidthScale = 100, imageHeightScale = 100;
 
@@ -184,7 +186,7 @@ final class CustomOverlayLayout {
             e.enabled = enabled; e.bold = bold; e.italic = italic; e.accent = accent; e.icon = icon;
             e.x = x; e.y = y; e.width = width; e.height = height; e.size = size;
             e.align = align; e.label = label; e.scalePercent = scalePercent;
-            e.customColor = customColor; e.imageData = imageData;
+            e.customColor = customColor; e.imageData = imageData; e.eraseMask = eraseMask;
             e.recordingColor = recordingColor; e.idleColor = idleColor; e.hideWhenIdle = hideWhenIdle;
             e.imageHue = imageHue; e.recordingHue = recordingHue; e.idleHue = idleHue;
             e.colorizeRecording = colorizeRecording; e.colorizeIdle = colorizeIdle;
@@ -275,7 +277,7 @@ final class CustomOverlayLayout {
     void removeElement(int id) {
         elements[id].enabled = false;
         if (isImportedIcon(id) || id == BACKGROUND || id == CUSTOM_FRAME || id == RECORDING_STATUS) elements[id].imageData = "";
-        if (id == BACKGROUND) resetBackgroundCrop();
+        if (id == BACKGROUND) { elements[id].eraseMask = ""; resetBackgroundCrop(); }
     }
 
     boolean usesIcon(int id) {
@@ -416,7 +418,8 @@ final class CustomOverlayLayout {
                     || !java.util.Objects.equals(a.label, b.label)
                     || !java.util.Objects.equals(a.prefix, b.prefix)
                     || !java.util.Objects.equals(a.customColor, b.customColor)
-                    || !java.util.Objects.equals(a.imageData, b.imageData)) return false;
+                    || !java.util.Objects.equals(a.imageData, b.imageData)
+                    || !java.util.Objects.equals(a.eraseMask, b.eraseMask)) return false;
         }
         return true;
     }
