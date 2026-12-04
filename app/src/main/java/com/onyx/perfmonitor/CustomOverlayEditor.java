@@ -602,7 +602,11 @@ final class CustomOverlayEditor {
         scroll.addView(body);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         editorOpen = true;
-        dialog.setOnDismissListener(d -> editorOpen = false);
+        dialog.setOnDismissListener(d -> {
+            editorOpen = false;
+            preview.releasePreviewResources();
+            history = null;
+        });
         dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xff10151e));
