@@ -43,7 +43,12 @@ final class CustomOverlayEditor {
     private android.widget.SeekBar frameOpacity;
     private TextView frameOpacityValue;
     private TextView cropHint;
-    private boolean moveBackground;
+    private boolean moveBackground, eraseBackground;
+    private int eraseBrush = 12;
+    private Button eraseButton;
+    private LinearLayout eraseTools;
+    private TextView eraseBrushValue;
+    private android.widget.SeekBar eraseBrushSlider;
     private android.widget.SeekBar backgroundOpacity, backgroundRadius;
     private TextView backgroundOpacityValue, backgroundRadiusValue;
     private CustomOverlayHistory history;
@@ -167,7 +172,7 @@ final class CustomOverlayEditor {
             panMode = !panMode;
             preview.setPanMode(panMode);
             if (panMode) {
-                moveBackground = moveFrame = false;
+                moveBackground = moveFrame = eraseBackground = false;
                 refreshBackgroundMove();
             }
             refreshTools();
@@ -359,6 +364,7 @@ final class CustomOverlayEditor {
         backgroundMove.setOnClickListener(view -> {
             moveBackground = !moveBackground;
             if (moveBackground) {
+                eraseBackground = false;
                 panMode = false;
                 preview.setPanMode(false);
             }
@@ -384,6 +390,42 @@ final class CustomOverlayEditor {
         resetCrop.setMinimumHeight(dp(36));
         backgroundHue = new HueControl(backgroundImageControls, "Hue", CustomOverlayLayout.BACKGROUND, 0);
         add(backgroundControls, backgroundImageControls);
+        eraseButton = illustratedAction("Erase background", R.drawable.ic_builder_crop, MUTED);
+        eraseButton.setOnClickListener(v -> {
+            eraseBackground = !eraseBackground;
+            if (eraseBackground) {
+                moveBackground = moveFrame = panMode = false;
+                preview.setPanMode(false);
+            }
+            refreshBackgroundMove();
+        });
+        add(backgroundControls, eraseButton);
+        eraseTools = column();
+        add(eraseTools, text("Brush over the background to make it transparent. The frame and metrics stay untouched.", 11, MUTED));
+        eraseBrushValue = stepper(eraseTools, "Brush size (dp)", delta -> changeEraseBrush(eraseBrush + delta));
+        eraseBrushSlider = new android.widget.SeekBar(activity);
+        eraseBrushSlider.setMin(1);
+        eraseBrushSlider.setMax(100);
+        styleCanvasSlider(eraseBrushSlider);
+        eraseBrushSlider.setContentDescription("Eraser brush size");
+        eraseTools.addView(eraseBrushSlider, new LinearLayout.LayoutParams(-1, dp(30)));
+        eraseBrushSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) changeEraseBrush(progress);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+        });
+        Button resetErase = illustratedAction("Restore erased areas", R.drawable.ic_builder_reset, MUTED);
+        resetErase.setOnClickListener(v -> {
+            if (selected != CustomOverlayLayout.BACKGROUND) return;
+            preview.setBackgroundEraser(false, eraseBrush);
+            history.end();
+            current().eraseMask = "";
+            syncControls();
+        });
+        add(eraseTools, resetErase);
+        add(backgroundControls, eraseTools);
         backgroundOpacityValue = text("", 12, Color.WHITE);
         backgroundRadiusValue = text("", 12, Color.WHITE);
         backgroundOpacity = backgroundSlider(backgroundControls, "Opacity", 100, true, backgroundOpacityValue);
@@ -533,6 +575,7 @@ final class CustomOverlayEditor {
                     syncControls();
                 }), true));
         save.setOnClickListener(view -> {
+            preview.setBackgroundEraser(false, eraseBrush);
             if (!draft.hasVisibleElement()) {
                 Toast.makeText(activity, "Enable at least one element", Toast.LENGTH_SHORT).show();
                 return;
@@ -599,6 +642,8 @@ final class CustomOverlayEditor {
                     } else {
                         history.end();
                         current().imageData = "";
+                        current().eraseMask = "";
+                        eraseBackground = false;
                         draft.resetBackgroundCrop();
                         moveBackground = false;
                         syncControls();
@@ -662,8 +707,21 @@ final class CustomOverlayEditor {
                 });
     }
 
+    private void changeEraseBrush(int value) {
+        eraseBrush = CustomOverlayLayout.clamp(value, 1, 100);
+        eraseBrushValue.setText(String.valueOf(eraseBrush));
+        eraseBrushSlider.setProgress(eraseBrush);
+        preview.setBackgroundEraser(eraseBackground, eraseBrush);
+    }
+
     private void refreshBackgroundMove() {
         if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) moveBackground = false;
+        if (selected != CustomOverlayLayout.BACKGROUND || !current().enabled || moveBackground) eraseBackground = false;
+        setIllustratedLabel(eraseButton, eraseBackground ? "Done" : "Erase background",
+                eraseBackground ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
+                eraseBackground ? activity.getAppAccentColor() : MUTED);
+        eraseTools.setVisibility(eraseBackground ? View.VISIBLE : View.GONE);
+        changeEraseBrush(eraseBrush);
         setIllustratedLabel(backgroundMove, moveBackground ? "Done" : "Crop & resize",
                 moveBackground ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
                 moveBackground ? activity.getAppAccentColor() : MUTED);
@@ -681,7 +739,7 @@ final class CustomOverlayEditor {
         preview.setMoveFrame(moveFrame);
         // A larger workspace makes the whole image and all four corners accessible.
         android.view.ViewGroup.LayoutParams lp = preview.getLayoutParams();
-        int height = dp(moveBackground || moveFrame ? 240 : 150);
+        int height = dp(moveBackground || moveFrame || eraseBackground ? 240 : 150);
         if (lp != null && lp.height != height) {
             lp.height = height;
             preview.setLayoutParams(lp);
@@ -758,8 +816,8 @@ final class CustomOverlayEditor {
         canvasSegment.setBackground(ripple(element ? 0xff17212c : 0xff414e60, 0, 20));
         elementSegment.setTextColor(element ? Color.WHITE : MUTED);
         canvasSegment.setTextColor(element ? MUTED : Color.WHITE);
-        if (!element && (moveBackground || moveFrame)) {
-            moveBackground = moveFrame = false;
+        if (!element && (moveBackground || moveFrame || eraseBackground)) {
+            moveBackground = moveFrame = eraseBackground = false;
             refreshBackgroundMove();
         }
         if (changed && controlsScroll != null) controlsScroll.scrollTo(0, 0);
@@ -1381,12 +1439,12 @@ final class CustomOverlayEditor {
         if (history == null || undoButton == null) return;
         toolEnabled(undoButton, history.canUndo());
         toolEnabled(redoButton, history.canRedo());
-        boolean resizing = moveBackground || moveFrame;
+        boolean resizing = moveBackground || moveFrame || eraseBackground;
         toolEnabled(zoomOut, !resizing && previewZoom > 1f);
         toolEnabled(zoomIn, !resizing && previewZoom < 4f);
         toolEnabled(panButton, !resizing && previewZoom > 1f);
         toolEnabled(fitButton, !resizing);
-        fitButton.setText(moveFrame ? "Resize" : moveBackground ? "Crop" : previewZoom == 1f ? "Fit" : Math.round(previewZoom * 100f) + "%");
+        fitButton.setText(eraseBackground ? "Erase" : moveFrame ? "Resize" : moveBackground ? "Crop" : previewZoom == 1f ? "Fit" : Math.round(previewZoom * 100f) + "%");
         panButton.setTextColor(panMode ? activity.getAppAccentColor() : Color.WHITE);
         panButton.setSelected(panMode);
     }
