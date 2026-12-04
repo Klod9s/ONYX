@@ -1,7 +1,6 @@
 package com.onyx.perfmonitor;
 
 import android.app.PendingIntent;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -24,7 +23,7 @@ public class OverlayTileService extends TileService {
     private static WeakReference<OverlayTileService> listeningTile =
             new WeakReference<>(null);
 
-    /** Refresh an already-listening tile directly, or ask SystemUI to bind it. */
+    /** Refresh a visible tile immediately; SystemUI rebinds on the next shade opening. */
     static void requestSync(Context context) {
         if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
         Context app = context.getApplicationContext();
@@ -34,11 +33,8 @@ public class OverlayTileService extends TileService {
             return;
         }
         try {
-            // requestListeningState alone may not trigger another
-            // onStartListening while the tile is already listening.
             OverlayTileService current = listeningTile.get();
-            if (current != null && current.updateTile(current.isOverlayActive())) return;
-            requestListeningState(app, new ComponentName(app, OverlayTileService.class));
+            if (current != null) current.updateTile(current.isOverlayActive());
         } catch (Exception ignored) {
         }
     }
@@ -81,7 +77,11 @@ public class OverlayTileService extends TileService {
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
-        if (isOverlayActive() || prefs.getBoolean("overlay_enabled", false)) {
+        // Persisted intent may survive an abrupt process death. The tile
+        // represents the actual attached window, not that old preference.
+        // Repeated start requests before attachment are harmless: the
+        // service owns a single overlay window.
+        if (isOverlayActive()) {
             stopService(new Intent(this, FloatingFpsService.class));
             FloatingFpsService.isOverlayAttached = false;
             OverlayProfileStore.clearForeground();
