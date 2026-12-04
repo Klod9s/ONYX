@@ -116,56 +116,48 @@ public class ExperimentalCounterTransportTest {
                 ExperimentalLatencyTransport.ERROR_PREFIX + SfCounterReading.NO_MATCHING_COUNTER, PKG);
     }
 
-    @Test public void missingDirectCounterRetriesAfterOneSecondAndReverifies() throws Exception {
+    @Test public void missingDirectDoesNotDisableDirectAndMustReverify() throws Exception {
         long[] now = {1000};
         ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
-        // Establish a proof first: a missing read must invalidate it.
         t.read(true, PKG, () -> reading(99), () -> reading(99));
         assertEquals(100, t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
                 () -> reading(100)).frames);
-        now[0] += 999;
-        assertEquals(101, t.read(true, PKG, () -> { throw new AssertionError("early retry"); },
-                () -> reading(101)).frames);
-        now[0]++;
         java.util.concurrent.atomic.AtomicInteger directReads = new java.util.concurrent.atomic.AtomicInteger();
-        assertEquals(102, t.read(true, PKG, () -> {
-            directReads.incrementAndGet(); return reading(102);
-        }, () -> reading(102)).frames);
+        assertEquals(101, t.read(true, PKG, () -> {
+            directReads.incrementAndGet(); return reading(101);
+        }, () -> reading(101)).frames);
         assertEquals(2, directReads.get());
-        assertEquals(103, t.read(true, PKG, () -> reading(103),
+        assertEquals(102, t.read(true, PKG, () -> reading(102),
                 () -> { throw new AssertionError("proof not restored"); }).frames);
     }
 
-    @Test public void missingDirectAfterKeepsShortCooldownAndReturnsLegacy() throws Exception {
-        long[] now = {1000};
-        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+    @Test public void missingDirectAfterReturnsOnlyLegacyAndReverifiesNextPoll() throws Exception {
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
         java.util.concurrent.atomic.AtomicInteger directReads = new java.util.concurrent.atomic.AtomicInteger();
         assertEquals(101, t.read(true, PKG, () -> directReads.getAndIncrement() == 0
                 ? reading(100) : missingCounter(), () -> reading(101)).frames);
-        now[0] += 999;
-        assertEquals(102, t.read(true, PKG, () -> { throw new AssertionError("early retry"); },
-                () -> reading(102)).frames);
-        now[0]++;
         directReads.set(0);
-        assertEquals(103, t.read(true, PKG, () -> {
-            directReads.incrementAndGet(); return reading(103);
-        }, () -> reading(103)).frames);
-        assertEquals(2, directReads.get());
-    }
-
-    @Test public void unavailableLegacyRetriesAfterTwoSecondsWithoutTrustingDirect() throws Exception {
-        long[] now = {1000};
-        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
-        assertNull(t.read(true, PKG, () -> reading(100), () -> null));
-        now[0] += 1999;
-        assertEquals(101, t.read(true, PKG, () -> { throw new AssertionError("early retry"); },
-                () -> reading(101)).frames);
-        now[0]++;
-        java.util.concurrent.atomic.AtomicInteger directReads = new java.util.concurrent.atomic.AtomicInteger();
         assertEquals(102, t.read(true, PKG, () -> {
             directReads.incrementAndGet(); return reading(102);
         }, () -> reading(102)).frames);
         assertEquals(2, directReads.get());
+    }
+
+    @Test public void unavailableLegacyDefersOnlyLegacyAndNeverTrustsUnverifiedDirect() throws Exception {
+        long[] now = {1000};
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+        assertNull(t.read(true, PKG, () -> reading(100), () -> null));
+        java.util.concurrent.atomic.AtomicInteger directReads = new java.util.concurrent.atomic.AtomicInteger();
+        now[0] += 249;
+        assertNull(t.read(true, PKG, () -> {
+            directReads.incrementAndGet(); return reading(101);
+        }, () -> { throw new AssertionError("early legacy retry"); }));
+        assertEquals(1, directReads.get());
+        now[0]++;
+        assertEquals(102, t.read(true, PKG, () -> {
+            directReads.incrementAndGet(); return reading(102);
+        }, () -> reading(102)).frames);
+        assertEquals(3, directReads.get());
     }
 
     @Test public void changedLayerRetriesAfterTwoSecondsButInvalidMovementKeepsLongCooldown() throws Exception {
@@ -196,65 +188,100 @@ public class ExperimentalCounterTransportTest {
         assertEquals(102, t.read(true, PKG, () -> reading(102), () -> reading(102)).frames);
     }
 
-    @Test public void consecutiveTransientFailuresBackOffAndCapUntilVerification() throws Exception {
+    @Test public void bothUnavailableBackOffLegacyOnlyAndCapUntilRecovery() throws Exception {
         long[] now = {1000};
         FpsProbeStats stats = new FpsProbeStats();
         stats.begin(true);
         java.util.List<String> logs = new java.util.ArrayList<>();
         ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], stats, logs::add);
-        for (long delay : new long[]{1000, 2000, 4000, 8000, 8000}) {
+        for (long delay : new long[]{250, 500, 1000, 2000, 2000}) {
             assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
-            assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=" + delay + "ms"));
+            assertTrue(logs.get(logs.size() - 1).contains("negative retry=" + delay + "ms"));
             now[0] += delay - 1;
-            assertNull(t.read(true, PKG, () -> { throw new AssertionError("early retry"); }, () -> null));
+            java.util.concurrent.atomic.AtomicInteger direct = new java.util.concurrent.atomic.AtomicInteger();
+            assertNull(t.read(true, PKG, () -> {
+                direct.incrementAndGet(); return missingCounter();
+            }, () -> { throw new AssertionError("early legacy retry"); }));
+            assertEquals(1, direct.get());
             now[0]++;
         }
         assertEquals(100, t.read(true, PKG, () -> reading(100), () -> reading(100)).frames);
         assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
-        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=1000ms"));
+        assertTrue(logs.get(logs.size() - 1).contains("negative retry=250ms"));
     }
 
-    @Test public void mixedTransientReasonsShareStreakAndLegacySuccessDoesNotResetIt() throws Exception {
-        long[] now = {1000};
-        FpsProbeStats stats = new FpsProbeStats();
-        stats.begin(true);
-        java.util.List<String> logs = new java.util.ArrayList<>();
-        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], stats, logs::add);
-        assertEquals(100, t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
-                () -> reading(100)).frames);
-        now[0] += 1000;
-        assertNull(t.read(true, PKG, () -> reading(101), () -> null));
-        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=2000ms"));
-        now[0] += 2000;
-        assertEquals(102, t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
-                () -> reading(102)).frames);
-        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=4000ms"));
-        now[0] += 4000;
-        assertEquals(103, t.read(true, PKG, () -> SfCounterReading.decodeDirect(
-                ExperimentalLatencyTransport.ERROR_PREFIX + "direct dump pipe timeout", PKG),
-                () -> reading(103)).frames);
-        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=15000ms"));
+    @Test public void recoveredDirectOrChangedIdentityBypassesNegativeLegacyWindow() throws Exception {
+        for (boolean initiallyMissing : new boolean[]{false, true}) {
+            long[] now = {1000};
+            ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
+            assertNull(t.read(true, PKG, () -> initiallyMissing ? missingCounter() : reading(100),
+                    () -> null));
+            SfCounterReading other = new SfCounterReading("SurfaceView com.example.game#2", 200);
+            java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+            assertSame(other, t.read(true, PKG, () -> other,
+                    () -> { calls.incrementAndGet(); return other; }));
+            assertEquals(1, calls.get());
+            assertSame(other, t.read(true, PKG, () -> other,
+                    () -> { throw new AssertionError("verified identity lost"); }));
+        }
     }
 
-    @Test public void transientBackoffIsScopedToPackageAndConnection() throws Exception {
+    @Test public void negativeAvailabilityIsScopedToPackageAndConnection() throws Exception {
         long[] now = {1000};
-        FpsProbeStats stats = new FpsProbeStats();
-        stats.begin(true);
-        java.util.List<String> logs = new java.util.ArrayList<>();
-        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], stats, logs::add);
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
         Object connection = new Object();
         t.setConnection(connection);
         assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
-        now[0] += 1000;
-        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
-        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=2000ms"));
-        assertNull(t.read(true, "com.example.other", ExperimentalCounterTransportTest::missingCounter, () -> null));
-        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=1000ms"));
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        assertNull(t.read(true, "com.example.other", ExperimentalCounterTransportTest::missingCounter,
+                () -> { calls.incrementAndGet(); return null; }));
+        assertEquals(1, calls.get());
         t.setConnection(connection);
-        assertNull(t.read(true, PKG, () -> { throw new AssertionError("same connection cleared cooldown"); }, () -> null));
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
+                () -> { throw new AssertionError("same connection cleared negative hint"); }));
         t.setConnection(new Object());
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
+                () -> { calls.incrementAndGet(); return null; }));
+        assertEquals(2, calls.get());
+    }
+
+    @Test public void genuineTransportFailureOverridesNegativeAvailability() throws Exception {
+        long[] now = {1000};
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);
         assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
-        assertTrue(logs.get(logs.size() - 1).endsWith("cooldown=1000ms"));
+        assertEquals(103, t.read(true, PKG, () -> SfCounterReading.decodeDirect(
+                ExperimentalLatencyTransport.ERROR_PREFIX + "direct dump pipe timeout", PKG),
+                () -> reading(103)).frames);
+        now[0] += 14999;
+        assertEquals(104, t.read(true, PKG, () -> { throw new AssertionError("hard cooldown bypassed"); },
+                () -> reading(104)).frames);
+        now[0]++;
+        assertEquals(105, t.read(true, PKG, () -> reading(105), () -> reading(105)).frames);
+    }
+
+    @Test public void missingDirectWithAvailableLegacyNeverSuppressesFallback() throws Exception {
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
+        for (int i = 0; i < 5; i++) {
+            long frames = 100 + i;
+            assertEquals(frames, t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
+                    () -> reading(frames)).frames);
+        }
+    }
+
+    @Test public void missingCounterIsNotCountedAsDirectTransportError() throws Exception {
+        FpsProbeStats stats = new FpsProbeStats();
+        stats.begin(true);
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, stats);
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter, () -> null));
+        assertNull(t.read(true, PKG, ExperimentalCounterTransportTest::missingCounter,
+                () -> { throw new AssertionError("negative retry ignored"); }));
+        String report = null;
+        for (int i = 0; i < 30; i++) report = stats.end();
+        assertNotNull(report);
+        assertTrue(report.contains("counter_direct_missing=2"));
+        assertTrue(report.contains("counter_direct_error=0"));
+        assertTrue(report.contains("counter_legacy_unavailable=1"));
+        assertTrue(report.contains("counter_negative_skip=1"));
     }
 
     @Test public void parserSharesSelectionAndCompactReply() {
