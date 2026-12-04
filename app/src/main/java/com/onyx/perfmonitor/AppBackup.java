@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 final class AppBackup {
     static final String[] LABELS = {"Appearance preferences", "Custom overlay layouts", "Imported fonts",
             "Per-app overlay profiles", "Data collection and analysis preferences", "Recorded sessions",
-            "Experimental settings", "Automatic update preferences"};
+            "Monitoring compatibility preferences", "Automatic update preferences"};
     static final int EXPERIMENTAL = 6, UPDATES = 7;
     static final String[] KEYS = {"appearance", "layouts", "fonts", "profiles", "data", "sessions",
             "experimental", "updates"};
@@ -100,16 +100,9 @@ final class AppBackup {
     static JSONObject experimental(Context c) throws Exception {
         JSONObject result = new JSONObject();
         SharedPreferences preferences = app(c);
-        for (String key : EXPERIMENTAL_BOOL) result.put(key, preferences.getBoolean(key, false));
+        for (String key : EXPERIMENTAL_BOOL)
+            result.put(key, preferences.getBoolean(key, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         return result;
-    }
-
-    static void logExperimental(Context c, String stage) {
-        try {
-            android.util.Log.i("OnyxBackup", stage + " experimental=" + experimental(c));
-        } catch (Exception e) {
-            android.util.Log.w("OnyxBackup", stage + " could not read experimental flags", e);
-        }
     }
 
     static void export(Context c, OutputStream out, boolean[] requested, List<String> sessions) throws Exception {
@@ -155,11 +148,8 @@ final class AppBackup {
             }
             manifest.put(KEYS[5], entries);
         }
-        if (selected(b, EXPERIMENTAL)) {
-            JSONObject flags = experimental(c);
-            manifest.put(KEYS[EXPERIMENTAL], flags);
-            android.util.Log.i("OnyxBackup", "export experimental=" + flags);
-        } else android.util.Log.i("OnyxBackup", "export experimental omitted");
+        // Keep the original v1 archive key so earlier backups remain readable.
+        if (selected(b, EXPERIMENTAL)) manifest.put(KEYS[EXPERIMENTAL], experimental(c));
         if (selected(b, UPDATES)) manifest.put(KEYS[UPDATES], new JSONObject()
                 .put(AboutUpdateCard.AUTO, updates(c).getBoolean(AboutUpdateCard.AUTO, true)));
         byte[] json = manifest.toString().getBytes(StandardCharsets.UTF_8);
@@ -437,18 +427,15 @@ final class AppBackup {
         boolean restoreFlags = restoreExperimental && m.has(KEYS[EXPERIMENTAL]);
         if (restoreFlags) {
             JSONObject flags = m.getJSONObject(KEYS[EXPERIMENTAL]);
-            android.util.Log.i("OnyxBackup", "restore requested experimental=" + flags);
             for (String key : EXPERIMENTAL_BOOL) ae.putBoolean(key, flags.getBoolean(key));
-        } else android.util.Log.i("OnyxBackup", "restore experimental skipped: selected="
-                + restoreExperimental + " present=" + m.has(KEYS[EXPERIMENTAL]));
+        }
         if (!oe.commit() || !ae.commit()) throw new IOException("Could not save preferences");
         if (restoreFlags) {
             JSONObject expected = m.getJSONObject(KEYS[EXPERIMENTAL]);
             JSONObject actual = experimental(c);
-            android.util.Log.i("OnyxBackup", "restore committed experimental=" + actual);
             for (String key : EXPERIMENTAL_BOOL)
                 if (actual.getBoolean(key) != expected.getBoolean(key))
-                    throw new IOException("Experimental preference not restored: " + key);
+                    throw new IOException("Monitoring compatibility preference not restored: " + key);
         }
         if (restoreUpdates && m.has(KEYS[UPDATES])
                 && !updates(c).edit().putBoolean(AboutUpdateCard.AUTO,
