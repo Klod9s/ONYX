@@ -48,7 +48,7 @@ public class BackgroundEraseMaskTest {
         assertEquals(4, BackgroundEraseMask.count(legacy + square + circle + diamond));
         assertFalse(BackgroundEraseMask.valid("4,0,0,10,10;"));
         assertFalse(BackgroundEraseMask.valid("1,0,0,0,10;"));
-        assertFalse(BackgroundEraseMask.valid("2,0,0,10,10001;"));
+        assertFalse(BackgroundEraseMask.valid("2,0,0,10,100000001;"));
     }
 
     @Test public void oneShapeIsOneUndoableEdit() {
@@ -74,7 +74,7 @@ public class BackgroundEraseMaskTest {
         assertEquals(3, BackgroundEraseMask.count(mixed));
         assertEquals("", BackgroundEraseMask.polygon(new int[]{0,0,100,100,200,200}, 3));
         assertEquals("", BackgroundEraseMask.polygon(new int[]{0,0,100,0,0,0}, 3));
-        assertFalse(BackgroundEraseMask.valid("P,0,0,10001,0,0,100;"));
+        assertFalse(BackgroundEraseMask.valid("P,0,0,100000001,0,0,100;"));
         assertFalse(BackgroundEraseMask.valid("P,0,0,100,100;"));
         assertFalse(BackgroundEraseMask.valid("P,0,0,100,100,0,100,10;"));
         assertTrue(BackgroundEraseMask.valid("P,0,100,100,0,0,0;"));
@@ -92,5 +92,20 @@ public class BackgroundEraseMaskTest {
         history.end(group);
         assertEquals("", history.undo().layout.elements[id].eraseMask);
         assertEquals(polygon, history.redo().layout.elements[id].eraseMask);
+    }
+    @Test public void cutoutCoordinatesCanExtendBeyondEveryBackgroundEdge() {
+        assertEquals(-2500, BackgroundEraseMask.quantizeOutside(-.25f));
+        assertEquals(12500, BackgroundEraseMask.quantizeOutside(1.25f));
+        assertEquals(BackgroundEraseMask.MAX_COORDINATE, BackgroundEraseMask.quantizeOutside(Float.MAX_VALUE));
+        String square = BackgroundEraseMask.shape(BackgroundEraseMask.SQUARE, -2000,-3000,12000,13000);
+        String circle = BackgroundEraseMask.shape(BackgroundEraseMask.CIRCLE, -5000,-5000,5000,5000);
+        String diamond = BackgroundEraseMask.shape(BackgroundEraseMask.DIAMOND, 5000,5000,15000,15000);
+        String polygon = BackgroundEraseMask.polygon(new int[]{-2000,-3000,12000,-3000,12000,13000,-2000,13000},4);
+        assertFalse(polygon.isEmpty());
+        assertTrue(BackgroundEraseMask.valid(square + circle + diamond + polygon));
+        assertFalse(BackgroundEraseMask.valid("1,-100000001,0,100,100;"));
+        assertFalse(BackgroundEraseMask.valid("P,-100000001,0,100,0,100,100;"));
+        // Legacy brush validation stays unchanged.
+        assertFalse(BackgroundEraseMask.valid("-1,0,10,10,20,20;"));
     }
 }
