@@ -92,6 +92,30 @@ final class CustomOverlayImageGeometry {
                 canvasH - newH, y);
     }
 
+    /** Resize the independent frame inside the canvas, keeping the opposite edge fixed.
+     * out = left, top, width, height in canvas dp. Handle -1 moves the entire frame. */
+    static void resizeFrame(int canvasW, int canvasH, int left, int top,
+                            int width, int height, int handle, float dx, float dy,
+                            boolean snap, int[] out) {
+        int right = left + width, bottom = top + height;
+        if (handle < 0) {
+            left = CustomOverlayLayout.clamp(frameCoordinate(left + dx, snap), 0, canvasW - width);
+            top = CustomOverlayLayout.clamp(frameCoordinate(top + dy, snap), 0, canvasH - height);
+            right = left + width; bottom = top + height;
+        } else {
+            float hx = handleX(handle), hy = handleY(handle);
+            if (hx == 0f) left = CustomOverlayLayout.clamp(frameCoordinate(left + dx, snap), 0, right - 1);
+            else if (hx == 1f) right = CustomOverlayLayout.clamp(frameCoordinate(right + dx, snap), left + 1, canvasW);
+            if (hy == 0f) top = CustomOverlayLayout.clamp(frameCoordinate(top + dy, snap), 0, bottom - 1);
+            else if (hy == 1f) bottom = CustomOverlayLayout.clamp(frameCoordinate(bottom + dy, snap), top + 1, canvasH);
+        }
+        out[0] = left; out[1] = top; out[2] = right - left; out[3] = bottom - top;
+    }
+
+    private static int frameCoordinate(float value, boolean snap) {
+        return snap ? Math.round(value / 5f) * 5 : Math.round(value);
+    }
+
     private static int position(float offset, float travel, int fallback) {
         if (Math.abs(travel) < .001f) return fallback;
         return Math.max(0, Math.min(1000, Math.round(offset * 1000f / travel)));
