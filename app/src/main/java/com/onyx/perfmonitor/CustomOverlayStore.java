@@ -96,6 +96,7 @@ final class CustomOverlayStore {
             }
             if (e.imageHue != 0 && (e == l.elements[CustomOverlayLayout.CUSTOM_FRAME]
                     || e == l.elements[CustomOverlayLayout.BACKGROUND])) o.put("imageHue", e.imageHue);
+            if (e == l.elements[CustomOverlayLayout.BACKGROUND] && e.fitToFrame) o.put("fitToFrame", true);
             if (e == l.elements[CustomOverlayLayout.BACKGROUND] && !e.eraseMask.isEmpty())
                 o.put("eraseMask", e.eraseMask);
             if (!e.imageData.isEmpty()) {
@@ -176,9 +177,10 @@ final class CustomOverlayStore {
                 e.imageScale = o.optInt("imageScale", 100);
                 e.imageWidthScale = o.optInt("imageWidthScale", 100);
                 e.imageHeightScale = o.optInt("imageHeightScale", 100);
+                e.fitToFrame = o.optBoolean("fitToFrame", false);
                 String mask = o.optString("eraseMask", "");
                 e.eraseMask = BackgroundEraseMask.valid(mask) ? mask : "";
-                if (!e.eraseMask.isEmpty()) l.enableIndependentInteraction();
+                if (!e.eraseMask.isEmpty() || e.fitToFrame) l.enableIndependentInteraction();
                 e.imageX = o.optInt("imageX", 500);
                 e.imageY = o.optInt("imageY", 500);
             }
@@ -187,6 +189,7 @@ final class CustomOverlayStore {
             l.constrain(e);
         }
         l.resize(l.width, l.height);
+        l.syncBackgroundToFrame();
     }
 
     static void applyInitialAppearance(SharedPreferences prefs, CustomOverlayLayout layout) {
