@@ -121,6 +121,41 @@ final class ExperimentalForegroundTransport {
         return baseline;
     }
 
+    /** A hidden Root profile may otherwise wait for the next periodic verification.
+     * Only revalidate an existing connection outside its failure cooldown.
+     * This path is event-triggered and never changes the periodic schedule. */
+    boolean needsEventVerification(Object connection, long now) {
+        return connection != null && source == connection && now >= retryAt
+                && (forceNext || verified.isEmpty() || now < verifiedAt
+                    || now - verifiedAt >= recheckMs);
+    }
+
+    /** Verify a fresh task against independent window focus, without shell fallback.
+     * Failed verification leaves the regular worker responsible for recovery. */
+    String verifyFromEvent(Object connection, long now, Read fresh, Read window) {
+        if (!needsEventVerification(connection, now)) return "";
+        String candidate = readSafely(fresh);
+        if (Thread.currentThread().isInterrupted() || !valid(candidate)) {
+            if (!Thread.currentThread().isInterrupted()) retryAt = now + BUSY_RETRY_MS;
+            return "";
+        }
+        String baseline = legacyPackage(window);
+        if (Thread.currentThread().isInterrupted()) return "";
+        if (!candidate.equals(baseline)) {
+            // Do not publish a conflicting task or start a long cooldown here.
+            // The regular worker will do the full verification and fallback.
+            forceNext = true;
+            retryAt = now + BUSY_RETRY_MS;
+            return "";
+        }
+        verified = candidate;
+        verifiedAt = now;
+        forceNext = false;
+        retryAt = 0;
+        failures = 0;
+        return candidate;
+    }
+
     // Called under the engine foreground lookup lock after independent recovery.
     void invalidate() {
         verified = "";
