@@ -163,7 +163,7 @@ public class MainActivity extends Activity {
     android.widget.SeekBar overlayOpacitySlider;
     TextView sessionsCancel;
 
-    CheckBox showFps, showTemperature, overlayLockBox;
+    CheckBox showFps, showTemperature, overlayLockBox, overlayFullOpacityBox;
     Button startButton;
 
     final Handler handler = new Handler(Looper.getMainLooper());
@@ -783,9 +783,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void refreshOverlayLockBox() {
+    void refreshOverlayLockBox() {
+        boolean full = getPrefs().getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
+        if (overlayFullOpacityBox != null) overlayFullOpacityBox.setChecked(full);
         if (overlayLockBox != null) {
-            overlayLockBox.setChecked(getPrefs().getBoolean(FloatingFpsService.PREF_OVERLAY_LOCKED, false));
+            overlayLockBox.setEnabled(!full);
+            overlayLockBox.setAlpha(full ? .45f : 1f);
+            overlayLockBox.setChecked(!full && getPrefs().getBoolean(FloatingFpsService.PREF_OVERLAY_LOCKED, false));
         }
     }
 
