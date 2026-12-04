@@ -94,6 +94,7 @@ final class BackgroundEraseMask {
     static void build(Path path, String data, float left, float top, float w, float h) {
         path.reset();
         if (data == null || data.isEmpty() || !valid(data)) return;
+        Path polygons = null;
         for (String segment : data.split(";")) {
             String[] p = segment.split(",");
             if ("P".equals(p[0])) {
@@ -106,7 +107,8 @@ final class BackgroundEraseMask {
                             top + Integer.parseInt(p[i+1]) * h / UNIT);
                 polygon.close();
                 // Union avoids reversed winding or overlapping polygon holes.
-                path.op(polygon, Path.Op.UNION);
+                if (polygons == null) polygons = polygon;
+                else polygons.op(polygon, Path.Op.UNION);
                 continue;
             }
             if (p.length == 5) {
@@ -118,6 +120,7 @@ final class BackgroundEraseMask {
                     Integer.parseInt(p[2]), Integer.parseInt(p[3]),
                     Integer.parseInt(p[4]), Integer.parseInt(p[5]), left, top, w, h);
         }
+        if (polygons != null) path.op(polygons, Path.Op.UNION);
     }
 
     static void addShape(Path path, int type, int x1, int y1, int x2, int y2,
