@@ -368,7 +368,7 @@ final class CustomOverlayLayout {
         e.graphRange = e.graphRange == 20 ? 20 : 50;
         e.opacity = clamp(e.opacity, 0, 255);
         if (e == elements[CUSTOM_FRAME]) {
-            e.imageFit = clamp(e.imageFit, IMAGE_FILL, IMAGE_STRETCH);
+            e.imageFit = clamp(e.imageFit, IMAGE_FILL, IMAGE_FREE);
             if (e.imageData == null || e.imageData.length() > MAX_BACKGROUND_DATA) e.imageData = "";
             if (e.imageData.isEmpty()) e.enabled = false;
         }
