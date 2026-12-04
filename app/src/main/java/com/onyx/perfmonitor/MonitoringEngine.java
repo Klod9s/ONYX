@@ -765,6 +765,9 @@ final class MonitoringEngine {
         eagerLastSampleMs = android.os.SystemClock.elapsedRealtime();
         eagerOverlayActive = overlayActive;
         eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
+        // Start the existing asynchronous helper before a potentially slow
+        // initial profile lookup, rather than serializing startup behind it.
+        if ("ROOT".equals(mode) && !rootHelperReady) maybeStartRootHelper(ownerGeneration);
         profileForeground = profileLookupRequired ? foregroundForOverlayProfiles(mode) : "";
         String observedPackage = profileLookupRequired
                 ? OverlayProfileStore.lastConfirmedPackage() : "";
@@ -807,8 +810,6 @@ final class MonitoringEngine {
             sample = null;
             if (rootHelperReady) {
                 sample = readRootHelperSample(recording);
-            } else {
-                maybeStartRootHelper(ownerGeneration);
             }
             // Helper not up yet (or it failed): the shell-script reader still works.
             if (sample == null) {
@@ -1354,7 +1355,8 @@ final class MonitoringEngine {
             rootHelperShell = null;
             rootHelperEpoch++;
             rootHelperFailures++;
-            rootHelperRetryAtMs = android.os.SystemClock.elapsedRealtime() + 60_000;
+            rootHelperRetryAtMs = android.os.SystemClock.elapsedRealtime()
+                    + ForegroundLookupPolicy.rootHelperRetryDelayMs(rootHelperFailures);
         }
         android.util.Log.w("OnyxRootHelper", "helper unavailable (" + why
                 + "), attempt " + rootHelperFailures + "; using shell reader");
@@ -2104,7 +2106,8 @@ final class MonitoringEngine {
             if (hiddenRecovery) {
                 lastHiddenRecoveryMs = now;
                 lastProfileLookupAttemptMs = now;
-                pkg = verifyHiddenForeground(mode, sh, service, directEnabled, structuredEnabled);
+                pkg = verifyHiddenForeground(mode, sh, service, directEnabled, structuredEnabled,
+                        eventsEnabled, pushEnabled);
                 if (timingEnabled) android.util.Log.d("OnyxOverlayVisibility",
                         mode + " hidden recovery: " + (OverlayProfileStore.validPackage(pkg) ? pkg : "unknown"));
                 // Do not let a previously verified task cache undo a fresh
@@ -2158,7 +2161,8 @@ final class MonitoringEngine {
                 try {
                     String fresh = "ROOT".equals(mode)
                             ? (rootHelperReady && rootHelperShell != null
-                                ? rootHelperShell.execForeground("T") : "")
+                                ? rootHelperShell.execForeground(
+                                        ForegroundLookupPolicy.rootFreshCommand(eventsEnabled, pushEnabled)) : "")
                             : (service == null ? "" : service.getForegroundPackageStructured());
                     if (ForegroundLookupPolicy.realApp(fresh)) pkg = fresh;
                     else {
@@ -2208,7 +2212,8 @@ final class MonitoringEngine {
     }
 
     private String verifyHiddenForeground(String mode, RootShell sh, IOnyxUserService service,
-                                          boolean directEnabled, boolean structuredEnabled) {
+                                          boolean directEnabled, boolean structuredEnabled,
+                                          boolean eventsEnabled, boolean pushEnabled) {
         try {
             String candidate = "";
             if ("ROOT".equals(mode)) {
@@ -2216,6 +2221,15 @@ final class MonitoringEngine {
                 if (directEnabled && helper != null) {
                     try { candidate = helper.execForeground("F"); }
                     catch (Exception | LinkageError ignored) { }
+                }
+                // Match Shizuku's fresh-task fallback before spawning dumpsys.
+                // A plain T query would unregister a Root legacy event listener;
+                // W/V force a fresh query while retaining its event lease.
+                if (!OverlayProfileStore.validPackage(candidate) && structuredEnabled && helper != null) {
+                    try {
+                        candidate = helper.execForeground(
+                                ForegroundLookupPolicy.rootFreshCommand(eventsEnabled, pushEnabled));
+                    } catch (Exception | LinkageError ignored) { }
                 }
                 if (!OverlayProfileStore.validPackage(candidate))
                     candidate = lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime());
@@ -3015,7 +3029,9 @@ final class MonitoringEngine {
                         writer.newLine();
                         writer.flush();
                     }
-                    return pending.await(timeoutMs);
+                    return pending.await(ForegroundLookupPolicy.ROOT_FOREGROUND_REPLY_MS);
+                } catch (java.util.concurrent.TimeoutException timeout) {
+                    return ExperimentalLatencyTransport.ERROR_PREFIX + "foreground helper reply timeout";
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     return null;
