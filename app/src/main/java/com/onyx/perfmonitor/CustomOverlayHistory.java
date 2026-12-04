@@ -9,7 +9,10 @@ final class CustomOverlayHistory {
         final CustomOverlayLayout layout;
         final int selected;
         State(CustomOverlayLayout layout, int selected) {
-            this.layout = layout.copy();
+            this(layout, selected, true);
+        }
+        private State(CustomOverlayLayout layout, int selected, boolean copy) {
+            this.layout = copy ? layout.copy() : layout;
             this.selected = selected;
         }
     }
@@ -35,7 +38,7 @@ final class CustomOverlayHistory {
 
     void record(CustomOverlayLayout next, int selected) {
         if (current.layout.sameContent(next)) {
-            if (current.selected != selected) current = new State(next, selected);
+            if (current.selected != selected) current = new State(current.layout, selected, false);
             return;
         }
         if (group == null || group != lastGroup) push(undo, current);
