@@ -24,6 +24,7 @@ final class ExperimentalForegroundTransport {
     private String verified = "";
     private long verifiedAt;
     private long retryAt;
+    private long eventRetryAt;
     private int failures;
     private boolean forceNext;
 
@@ -86,6 +87,7 @@ final class ExperimentalForegroundTransport {
             verifiedAt = now;
             failures = 0;
             retryAt = 0;
+            eventRetryAt = 0;
             if (first) log.accept("Verified " + transportName + " foreground lookup; using it");
             return baseline;
         }
@@ -125,7 +127,7 @@ final class ExperimentalForegroundTransport {
      * Only revalidate an existing connection outside its failure cooldown.
      * This path is event-triggered and never changes the periodic schedule. */
     boolean needsEventVerification(Object connection, long now) {
-        return connection != null && source == connection && now >= retryAt
+        return connection != null && source == connection && now >= retryAt && now >= eventRetryAt
                 && (forceNext || verified.isEmpty() || now < verifiedAt
                     || now - verifiedAt >= recheckMs);
     }
@@ -136,7 +138,7 @@ final class ExperimentalForegroundTransport {
         if (!needsEventVerification(connection, now)) return "";
         String candidate = readSafely(fresh);
         if (Thread.currentThread().isInterrupted() || !valid(candidate)) {
-            if (!Thread.currentThread().isInterrupted()) retryAt = now + BUSY_RETRY_MS;
+            if (!Thread.currentThread().isInterrupted()) eventRetryAt = now + BUSY_RETRY_MS;
             return "";
         }
         String baseline = legacyPackage(window);
@@ -145,13 +147,14 @@ final class ExperimentalForegroundTransport {
             // Do not publish a conflicting task or start a long cooldown here.
             // The regular worker will do the full verification and fallback.
             forceNext = true;
-            retryAt = now + BUSY_RETRY_MS;
+            eventRetryAt = now + BUSY_RETRY_MS;
             return "";
         }
         verified = candidate;
         verifiedAt = now;
         forceNext = false;
         retryAt = 0;
+        eventRetryAt = 0;
         failures = 0;
         return candidate;
     }
@@ -161,6 +164,7 @@ final class ExperimentalForegroundTransport {
         verified = "";
         verifiedAt = 0;
         retryAt = 0;
+        eventRetryAt = 0;
         failures = 0;
         forceNext = true;
     }
@@ -171,6 +175,7 @@ final class ExperimentalForegroundTransport {
         verified = "";
         verifiedAt = 0;
         retryAt = 0;
+        eventRetryAt = 0;
         failures = 0;
     }
 
