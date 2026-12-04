@@ -150,6 +150,7 @@ public class FloatingFpsService extends Service {
             try {
                 samplingExecutor.execute(() -> {
                     final long sampleStartMs = android.os.SystemClock.elapsedRealtime();
+                    lastBackgroundSampleStartMs = sampleStartMs;
                     try {
                         if (!OverlayMetricsStore.isCurrentGeneration(generation)) return;
                         boolean recording =
@@ -183,6 +184,7 @@ public class FloatingFpsService extends Service {
                     } catch (RuntimeException ignored) {
                         // Keep the sampling loop alive after an individual failure.
                     } finally {
+                        lastBackgroundSampleFinishMs = android.os.SystemClock.elapsedRealtime();
                         if (!OverlayMetricsStore.isCurrentGeneration(generation)) {
                             monitoringEngine.stopOwnedSampling();
                         }
@@ -275,6 +277,11 @@ public class FloatingFpsService extends Service {
 
     private boolean attached = false;
     private boolean overlayLocked;
+    // Auto-hide is independent of the user's saved lock preference.
+    private boolean profileWindowHidden;
+    private long lastHiddenHeartbeatMs;
+    private volatile long lastBackgroundSampleStartMs;
+    private volatile long lastBackgroundSampleFinishMs;
     private String interactionPackage = "";
     private OverlayProfileStore.Config activeInteractionConfig;
     private String interactionPositionKey = "";
@@ -317,10 +324,16 @@ public class FloatingFpsService extends Service {
     private final Runnable updater = new Runnable() {
         @Override
         public void run() {
-            if (!attached) return;
-            boolean addPoint = (++graphTick % 4 == 0);
-            refreshOverlay(readOverlayValues(), addPoint);
-            handler.postDelayed(updater, 500);
+            if (!attached || serviceDestroyed) return;
+            try {
+                boolean addPoint = (++graphTick % 4 == 0);
+                refreshOverlay(readOverlayValues(), addPoint);
+                logHiddenHeartbeat();
+            } catch (RuntimeException error) {
+                android.util.Log.w("OnyxOverlayVisibility", "Overlay refresh failed; retrying", error);
+            } finally {
+                if (attached && !serviceDestroyed) handler.postDelayed(this, 500);
+            }
         }
     };
 
@@ -371,9 +384,10 @@ public class FloatingFpsService extends Service {
         }
         if (overlayRoot != null && effectiveOverlay.hidden) {
             updateGraphEnabled(false, false);
-            if (overlayRoot.getVisibility() != View.GONE) {
-                overlayRoot.setVisibility(View.GONE);
-                android.util.Log.i("OnyxOverlayVisibility", "Hidden by app profile: " + confirmed);
+            if (!profileWindowHidden || overlay.getVisibility() != View.INVISIBLE) {
+                if (setProfileWindowHidden(true)) {
+                    android.util.Log.i("OnyxOverlayVisibility", "Hidden by app profile: " + confirmed);
+                }
             }
             if (!OverlayMetricsStore.isAppSamplingNeeded()
                     && (!backgroundSamplingEnabled || !OverlayMetricsStore.isCurrentGeneration(tickGeneration))) {
@@ -682,8 +696,15 @@ public class FloatingFpsService extends Service {
     }
 
     private void configureOverlayLock(boolean locked) {
-        overlayParams.flags = OverlayInteractionPolicy.flags(overlayParams.flags, locked);
-        overlayParams.alpha = OverlayInteractionPolicy.alpha(locked, maximumTouchThroughOpacity());
+        overlayParams.flags = OverlayInteractionPolicy.flags(overlayParams.flags, locked, profileWindowHidden);
+        overlayParams.alpha = OverlayInteractionPolicy.alpha(locked, profileWindowHidden, maximumTouchThroughOpacity());
+    }
+
+    private float renderWindowAlpha() {
+        if (overlayParams == null) return 1f;
+        return profileWindowHidden
+                ? OverlayInteractionPolicy.alpha(overlayLocked, maximumTouchThroughOpacity())
+                : overlayParams.alpha;
     }
 
     private boolean applyOverlayLock(boolean wanted) {
@@ -697,7 +718,7 @@ public class FloatingFpsService extends Service {
             overlayLocked = wanted;
             currentOpacity = -1;
             if (customOverlayView != null) {
-                customOverlayView.setWindowOpacity(overlayParams.alpha);
+                customOverlayView.setWindowOpacity(renderWindowAlpha());
                 if (currentCustomLayout != null && !currentCustomLayout.hasBackgroundImage() && overlayBackground != null)
                     overlayBackground.setColor(compensatedColor(overlayBackgroundColor));
             }
@@ -759,7 +780,7 @@ public class FloatingFpsService extends Service {
     // The child is already measured, so this path does not measure again.
     private final Runnable restoreAfterSizeChange = () -> {
         if (!serviceDestroyed && attached && overlayRoot != null
-                && overlayRoot.getVisibility() == View.VISIBLE) {
+                && !profileWindowHidden && overlayRoot.getVisibility() == View.VISIBLE) {
             restoreInteractionPosition(false);
         }
     };
@@ -911,7 +932,7 @@ public class FloatingFpsService extends Service {
         currentOpacity = -1;
         customOverlayView = new CustomOverlayView(this);
         customOverlayView.setOverlayFont(overlayFont);
-        customOverlayView.setWindowOpacity(overlayParams == null ? 1f : overlayParams.alpha);
+        customOverlayView.setWindowOpacity(renderWindowAlpha());
         customOverlayView.configure(layout, overlayAccentColor, overlayTextColor, overlayBackgroundColor);
         overlay.addView(customOverlayView, new LinearLayout.LayoutParams(dp(layout.width), dp(layout.height)));
         // Image opacity is applied once by the shared canvas renderer. Do not
@@ -957,16 +978,71 @@ public class FloatingFpsService extends Service {
         restoreOverlayVisibility();
     }
 
+    private boolean setProfileWindowHidden(boolean hidden) {
+        if (overlayRoot == null || overlay == null || overlayParams == null) return false;
+        if (hidden) {
+            // Retain the attached root and its measured size; suppress all
+            // rendered content, touches, and drag state while auto-hidden.
+            overlay.setVisibility(View.INVISIBLE);
+            dragActive = false;
+            moved = true;
+        }
+        if (profileWindowHidden == hidden
+                && overlayRoot.getVisibility() == View.VISIBLE
+                && (hidden || overlay.getVisibility() == View.VISIBLE)) return true;
+        boolean previousHidden = profileWindowHidden;
+        int previousFlags = overlayParams.flags;
+        float previousAlpha = overlayParams.alpha;
+        profileWindowHidden = hidden;
+        configureOverlayLock(overlayLocked);
+        try {
+            overlayRoot.setVisibility(View.VISIBLE);
+            if (attached && overlayRoot.isAttachedToWindow()) {
+                windowManager.updateViewLayout(overlayRoot, overlayParams);
+            }
+        } catch (RuntimeException error) {
+            profileWindowHidden = previousHidden;
+            overlayParams.flags = previousFlags;
+            overlayParams.alpha = previousAlpha;
+            android.util.Log.w("OnyxOverlayVisibility", "Could not update hidden window; retrying", error);
+            return false;
+        }
+        if (!hidden) {
+            overlay.setVisibility(View.VISIBLE);
+            overlayRoot.requestLayout();
+        }
+        return true;
+    }
+
     private void restoreOverlayVisibility() {
-        if (overlayRoot == null || overlayRoot.getVisibility() == View.VISIBLE) return;
-        overlayRoot.setVisibility(View.VISIBLE);
-        overlayRoot.requestLayout();
+        if (overlayRoot == null || overlay == null
+                || (!profileWindowHidden && overlay.getVisibility() == View.VISIBLE
+                    && overlayRoot.getVisibility() == View.VISIBLE)) return;
+        if (!setProfileWindowHidden(false)) return;
         android.util.Log.i("OnyxOverlayVisibility", "Visible after profile switch: "
                 + OverlayProfileStore.lastConfirmedPackage());
         if (attached && !overlayRoot.isAttachedToWindow()) {
             handler.removeCallbacks(reattachOverlayRunnable);
             handler.post(reattachOverlayRunnable);
         }
+    }
+
+    private void logHiddenHeartbeat() {
+        if (!profileWindowHidden || !getSharedPreferences("app_settings", MODE_PRIVATE)
+                .getBoolean(PerformanceTimings.PREF, false)) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (lastHiddenHeartbeatMs != 0 && now - lastHiddenHeartbeatMs < 5000) return;
+        lastHiddenHeartbeatMs = now;
+        android.util.Log.d("OnyxOverlayVisibility", "hidden heartbeat: attached="
+                + (overlayRoot != null && overlayRoot.isAttachedToWindow())
+                + " sampling=" + backgroundSamplingEnabled
+                + " generation=" + tickGeneration
+                + " current=" + OverlayMetricsStore.isCurrentGeneration(tickGeneration)
+                + " appOwner=" + OverlayMetricsStore.isAppSamplingNeeded()
+                + " sampleStartAgeMs=" + (lastBackgroundSampleStartMs == 0
+                        ? -1 : now - lastBackgroundSampleStartMs)
+                + " sampleFinishAgeMs=" + (lastBackgroundSampleFinishMs == 0
+                        ? -1 : now - lastBackgroundSampleFinishMs));
     }
 
     private void buildStripLayout(
@@ -1592,12 +1668,12 @@ public class FloatingFpsService extends Service {
 
     private int compensatedColor(int color) {
         return (color & 0x00ffffff) | (OverlayInteractionPolicy.compensateAlpha(color >>> 24,
-                overlayParams == null ? 1f : overlayParams.alpha) << 24);
+                renderWindowAlpha()) << 24);
     }
 
     private int compensatedBackgroundAlpha(int opacity) {
         return OverlayInteractionPolicy.compensateAlpha((int) (255 * opacity / 100f),
-                overlayParams == null ? 1f : overlayParams.alpha);
+                renderWindowAlpha());
     }
 
     private void updateLegacyBackgroundOpacity(int opacity) {
@@ -1638,18 +1714,16 @@ public class FloatingFpsService extends Service {
                 reattachAttempts = 0;
                 return;
             }
-            boolean refreshLoopStopped = !attached;
             if (attached) {
-                windowManager.removeViewImmediate(overlayRoot);
+                // This branch has no attached window. Removing an already
+                // detached view throws and prevents the recovery addView.
                 setAttached(false);
             }
             windowManager.addView(overlayRoot, overlayParams);
             setAttached(true);
             reattachAttempts = 0;
-            if (refreshLoopStopped) {
-                handler.removeCallbacks(updater);
-                handler.post(updater);
-            }
+            handler.removeCallbacks(updater);
+            handler.post(updater);
         } catch (Exception e) {
             android.util.Log.w("FloatingFpsService",
                     "Unable to reattach overlay after app handoff", e);
@@ -1846,7 +1920,7 @@ public class FloatingFpsService extends Service {
             applyScale(effectiveOverlay.getInt("overlay_scale", 100));
             restoreInteractionPosition();
 
-            overlayRoot.setVisibility(effectiveOverlay.hidden ? View.GONE : View.VISIBLE);
+            if (effectiveOverlay.hidden) setProfileWindowHidden(true);
             windowManager.addView(overlayRoot, overlayParams);
             setAttached(true);
             overlay.post(() -> {

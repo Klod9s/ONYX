@@ -11,6 +11,14 @@ final class OverlayInteractionPolicy {
                 : previous & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
     }
 
+    static int flags(int previous, boolean locked, boolean hidden) {
+        return flags(previous, locked || hidden);
+    }
+
+    static float alpha(boolean locked, boolean hidden, float maximum) {
+        return hidden ? 0f : alpha(locked, maximum);
+    }
+
     static int compensateAlpha(int alpha, float windowAlpha) {
         if (windowAlpha <= 0f || !Float.isFinite(windowAlpha)) return alpha;
         return Math.max(0, Math.min(255, Math.round(alpha / windowAlpha)));
