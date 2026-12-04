@@ -5,7 +5,7 @@ final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
-            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, COUNT = 46;
+            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, COUNT = 47;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -22,7 +22,7 @@ final class CustomOverlayLayout {
             "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5",
             "Thermal status (automatic)",
             "Separator", "Separator", "Separator", "Separator", "Separator", "Separator",
-            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background", "Battery level", "Power consumption"};
+            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background", "Battery level", "Power consumption", "Imported frame"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
@@ -37,6 +37,7 @@ final class CustomOverlayLayout {
             MetricMask.CPU_FREQUENCY, MetricMask.GPU_FREQUENCY, MetricMask.FRAME_PACING};
 
     String name;
+    boolean showDefaultOutline = true, recordingStatusBorder = true;
     int width = 180, height = 64;
     int accentColor = 0xff45a8f5, textColor = 0xffffffff;
 
@@ -70,6 +71,25 @@ final class CustomOverlayLayout {
         resetBackgroundCrop();
         fitBackground();
         return true;
+    }
+
+    boolean importFrame(String data) {
+        if (data == null || data.isEmpty() || data.length() > MAX_BACKGROUND_DATA) return false;
+        Element e = elements[CUSTOM_FRAME];
+        if (!e.enabled) {
+            e = elements[CUSTOM_FRAME] = new Element();
+            e.width = width; e.height = height;
+            e.imageFit = IMAGE_STRETCH;
+        }
+        e.imageData = data;
+        e.enabled = true;
+        constrain(e);
+        return true;
+    }
+
+    int outlineColor(boolean recording) {
+        if (!showDefaultOutline) return 0;
+        return recording && recordingStatusBorder ? 0xff800020 : 0x64ffffff;
     }
 
     void resetBackgroundCrop() {
@@ -198,7 +218,7 @@ final class CustomOverlayLayout {
 
     void removeElement(int id) {
         elements[id].enabled = false;
-        if (isImportedIcon(id) || id == BACKGROUND) elements[id].imageData = "";
+        if (isImportedIcon(id) || id == BACKGROUND || id == CUSTOM_FRAME) elements[id].imageData = "";
         if (id == BACKGROUND) resetBackgroundCrop();
     }
 
@@ -252,7 +272,7 @@ final class CustomOverlayLayout {
     private boolean overlapsEnabled(Element e, int id) {
         for (int i = 0; i < COUNT; i++) {
             Element other = elements[i];
-            if (i != BACKGROUND && i != id && other.enabled && e.x < other.x + other.scaledWidth()
+            if (i != BACKGROUND && i != CUSTOM_FRAME && i != id && other.enabled && e.x < other.x + other.scaledWidth()
                     && other.x < e.x + e.scaledWidth() && e.y < other.y + other.scaledHeight()
                     && other.y < e.y + e.scaledHeight()) return true;
         }
@@ -295,6 +315,7 @@ final class CustomOverlayLayout {
         CustomOverlayLayout copy = new CustomOverlayLayout(0);
         copy.name = name; copy.width = width; copy.height = height;
         copy.accentColor = accentColor; copy.textColor = textColor;
+        copy.showDefaultOutline = showDefaultOutline; copy.recordingStatusBorder = recordingStatusBorder;
         for (int i = 0; i < COUNT; i++) copy.elements[i] = elements[i].copy();
         return copy;
     }
@@ -302,6 +323,7 @@ final class CustomOverlayLayout {
     boolean sameContent(CustomOverlayLayout other) {
         if (other == null || width != other.width || height != other.height
                 || accentColor != other.accentColor || textColor != other.textColor
+                || showDefaultOutline != other.showDefaultOutline || recordingStatusBorder != other.recordingStatusBorder
                 || !java.util.Objects.equals(name, other.name)) return false;
         for (int i = 0; i < COUNT; i++) {
             Element a = elements[i], b = other.elements[i];
@@ -341,6 +363,11 @@ final class CustomOverlayLayout {
         e.prefix = clean(e.prefix, 12);
         e.graphRange = e.graphRange == 20 ? 20 : 50;
         e.opacity = clamp(e.opacity, 0, 255);
+        if (e == elements[CUSTOM_FRAME]) {
+            e.imageFit = clamp(e.imageFit, IMAGE_FILL, IMAGE_STRETCH);
+            if (e.imageData == null || e.imageData.length() > MAX_BACKGROUND_DATA) e.imageData = "";
+            if (e.imageData.isEmpty()) e.enabled = false;
+        }
         if (e == elements[BACKGROUND]) {
             e.imageFit = clamp(e.imageFit, IMAGE_FILL, IMAGE_FREE);
             e.imageScale = clamp(e.imageScale, 100, 400);
