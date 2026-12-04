@@ -2,8 +2,8 @@ package com.onyx.perfmonitor;
 
 /** Callback invalidation with a bounded freshness check. No task payload is retained. */
 final class TaskEventCache {
-    static final long ROOT_MAX_AGE_MS = 3_000;
-    static final long SHIZUKU_MAX_AGE_MS = 6_000;
+    static final long ROOT_MAX_AGE_MS = 30_000;
+    static final long SHIZUKU_MAX_AGE_MS = 30_000;
     private long generation;
     private long publishedGeneration = -1;
     private long readAt;
@@ -31,8 +31,14 @@ final class TaskEventCache {
         return eventSeen;
     }
 
+    synchronized String missReason(long now, long maxAge) {
+        if (publishedGeneration < 0 || value.isEmpty()) return "initial";
+        if (publishedGeneration != generation) return "event";
+        return now < readAt || now - readAt >= maxAge ? "expired" : "none";
+    }
+
     synchronized String cached(long now, long maxAge) {
-        return eventSeen && publishedGeneration == generation && !value.isEmpty()
+        return publishedGeneration == generation && !value.isEmpty()
                 && now >= readAt && now - readAt < maxAge ? value : "";
     }
 

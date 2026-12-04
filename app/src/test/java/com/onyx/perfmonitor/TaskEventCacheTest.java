@@ -6,10 +6,10 @@ import static org.junit.Assert.*;
 public class TaskEventCacheTest {
     private static final String GAME = "com.example.game";
 
-    @Test public void noCacheUntilRealCallbackObserved() {
+    @Test public void cacheAvailableAfterInitialQuery() {
         TaskEventCache cache = new TaskEventCache();
         cache.publish(cache.generation(), GAME, 100);
-        assertEquals("", cache.cached(101, 3000));
+        assertEquals(GAME, cache.cached(101, 3000));
         cache.invalidate();
         assertTrue(cache.hasObservedEvent());
         assertEquals("", cache.cached(102, 3000));
@@ -21,10 +21,10 @@ public class TaskEventCacheTest {
         TaskEventCache cache = new TaskEventCache();
         cache.invalidate();
         cache.publish(cache.generation(), GAME, 100);
-        assertEquals(GAME, cache.cached(3099, TaskEventCache.ROOT_MAX_AGE_MS));
-        assertEquals("", cache.cached(3100, TaskEventCache.ROOT_MAX_AGE_MS));
-        assertEquals(GAME, cache.cached(6099, TaskEventCache.SHIZUKU_MAX_AGE_MS));
-        assertEquals("", cache.cached(6100, TaskEventCache.SHIZUKU_MAX_AGE_MS));
+        assertEquals(GAME, cache.cached(30099, TaskEventCache.ROOT_MAX_AGE_MS));
+        assertEquals("", cache.cached(30100, TaskEventCache.ROOT_MAX_AGE_MS));
+        assertEquals(GAME, cache.cached(30099, TaskEventCache.SHIZUKU_MAX_AGE_MS));
+        assertEquals("", cache.cached(30100, TaskEventCache.SHIZUKU_MAX_AGE_MS));
         cache.invalidate();
         assertEquals("", cache.cached(101, 3000));
     }
@@ -51,6 +51,6 @@ public class TaskEventCacheTest {
         assertFalse(cache.hasObservedEvent());
         assertEquals("", cache.cached(104, 3000));
         cache.publish(cache.generation(), GAME, 105);
-        assertEquals("", cache.cached(106, 3000));
+        assertEquals(GAME, cache.cached(106, 3000));
     }
 }

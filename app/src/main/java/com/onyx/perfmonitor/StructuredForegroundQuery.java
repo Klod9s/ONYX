@@ -65,7 +65,7 @@ final class StructuredForegroundQuery {
     private volatile long lastEventRequestAt;
     private final TaskEventCache eventCache = new TaskEventCache();
     private boolean reportedEvent;
-    private int eventReads, cachedReads;
+    private int eventReads, cachedReads, eventMisses, expiredMisses, initialMisses, forcedMisses;
 
     String readPackage() {
         return readPackage(false, false);
@@ -126,12 +126,16 @@ final class StructuredForegroundQuery {
                         reportedEvent = true;
                         Log.i("OnyxTaskEvents", "TaskStackListener callback received; event cache active");
                     }
-                    String cached = eventCache.cached(now, rootFocus
-                            ? TaskEventCache.ROOT_MAX_AGE_MS : TaskEventCache.SHIZUKU_MAX_AGE_MS);
+                    long maxAge = rootFocus ? TaskEventCache.ROOT_MAX_AGE_MS : TaskEventCache.SHIZUKU_MAX_AGE_MS;
+                    String cached = eventCache.cached(now, maxAge);
                     if (!cached.isEmpty()) {
                         recordEventRead(true);
                         return cached;
                     }
+                    String reason = eventCache.missReason(now, maxAge);
+                    if ("event".equals(reason)) eventMisses++;
+                    else if ("expired".equals(reason)) expiredMisses++;
+                    else initialMisses++;
                 }
             } else if (listener != null) {
                 stopListener();
@@ -178,7 +182,7 @@ final class StructuredForegroundQuery {
             unregisterListener = type.getMethod("unregisterTaskStackListener", listenerType);
             eventCache.reset();
             reportedEvent = false;
-            eventReads = cachedReads = 0;
+            eventReads = cachedReads = eventMisses = expiredMisses = initialMisses = forcedMisses = 0;
             listener = new OnyxTaskStackListener(() -> {
                 eventCache.invalidate();
                 taskSignal.trigger();
@@ -187,7 +191,7 @@ final class StructuredForegroundQuery {
             listenerBinder = binder;
             register.invoke(listenerManager, listener);
             listenerRegistered = true;
-            Log.i("OnyxTaskEvents", "Registered TaskStackListener; waiting for callback");
+            Log.i("OnyxTaskEvents", "Registered TaskStackListener; cache available after initial query");
             scheduleLeaseCheck();
         } catch (Exception | LinkageError e) {
             stopListener();
@@ -250,8 +254,10 @@ final class StructuredForegroundQuery {
         if (cached) cachedReads++;
         if (++eventReads >= 30) {
             Log.d("OnyxTaskEvents", "foreground checks=" + eventReads
-                    + " cached=" + cachedReads + " task queries=" + (eventReads - cachedReads));
-            eventReads = cachedReads = 0;
+                    + " cached=" + cachedReads + " task queries=" + (eventReads - cachedReads)
+                    + " event=" + eventMisses + " expiry=" + expiredMisses
+                    + " initial=" + initialMisses + " forced=" + forcedMisses);
+            eventReads = cachedReads = eventMisses = expiredMisses = initialMisses = forcedMisses = 0;
         }
     }
 
