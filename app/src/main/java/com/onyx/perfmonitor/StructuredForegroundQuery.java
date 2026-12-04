@@ -1,14 +1,18 @@
 package com.onyx.perfmonitor;
 
 import android.content.ComponentName;
+import android.os.Build;
 import android.os.IBinder;
 import android.os.Process;
+import android.os.SystemClock;
+import android.util.Log;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -17,7 +21,10 @@ import java.util.concurrent.TimeoutException;
 /** Read-only task query in the existing privileged process, using the device's own framework proxy. */
 final class StructuredForegroundQuery {
     static final String PREF = "experimental_structured_foreground";
+    static final String EVENT_PREF = "experimental_task_listener";
     private static final long TIMEOUT_MS = 500;
+    private static final long LISTENER_LEASE_MS = 12_000;
+    private static final long LISTENER_RETRY_MS = 30_000;
 
     // One outstanding query at most. A blocked Binder call cannot be reliably
     // interrupted; never queue additional work or spawn replacement workers.
@@ -27,19 +34,47 @@ final class StructuredForegroundQuery {
                 thread.setDaemon(true);
                 return thread;
             });
+    // Starts only when a listener is registered, and expires when unused.
+    private final ScheduledThreadPoolExecutor leaseTimer = new ScheduledThreadPoolExecutor(1, r -> {
+        Thread thread = new Thread(r, "OnyxTaskLease");
+        thread.setDaemon(true);
+        return thread;
+    });
 
-    // Accessed only by the executor's single worker.
+    StructuredForegroundQuery() {
+        leaseTimer.setKeepAliveTime(30, TimeUnit.SECONDS);
+        leaseTimer.allowCoreThreadTimeOut(true);
+        leaseTimer.setRemoveOnCancelPolicy(true);
+    }
+
+    // Framework state is accessed only by the executor's single worker.
     private IBinder binder;
     private Object manager;
     private Method focusedTask;
     private Field topActivity;
+    private Object listener;
+    private Object listenerManager;
+    private IBinder listenerBinder;
+    private Method unregisterListener;
+    private boolean listenerRegistered;
+    private boolean leaseScheduled;
+    private long listenerRetryAt;
+    private volatile long lastEventRequestAt;
+    private final TaskEventCache eventCache = new TaskEventCache();
+    private boolean reportedEvent;
+    private int eventReads, cachedReads;
 
     String readPackage() {
+        return readPackage(false, false);
+    }
+
+    String readPackage(boolean useEvents, boolean rootFocus) {
         int uid = Process.myUid();
         if (uid != 0 && uid != 2000) return error("structured query requires root or shell");
+        if (useEvents) lastEventRequestAt = SystemClock.elapsedRealtime();
         Future<String> future;
         try {
-            future = executor.submit(this::query);
+            future = executor.submit(() -> query(useEvents, rootFocus));
         } catch (RejectedExecutionException e) {
             return error("previous structured query still busy");
         }
@@ -57,9 +92,10 @@ final class StructuredForegroundQuery {
         }
     }
 
-    private String query() {
+    private String query(boolean useEvents, boolean rootFocus) {
         try {
             if (binder == null || !binder.isBinderAlive() || manager == null) {
+                stopListener();
                 binder = (IBinder) Class.forName("android.os.ServiceManager")
                         .getMethod("checkService", String.class).invoke(null, "activity_task");
                 if (binder == null) return error("activity_task unavailable");
@@ -70,15 +106,36 @@ final class StructuredForegroundQuery {
                 focusedTask = type.getMethod("getFocusedRootTaskInfo");
                 topActivity = null;
             }
-            Object task = focusedTask.invoke(manager);
-            if (task == null) return "";
-            if (topActivity == null || !topActivity.getDeclaringClass().isInstance(task)) {
-                topActivity = task.getClass().getField("topActivity");
+
+            long now = SystemClock.elapsedRealtime();
+            boolean events = useEvents && Build.VERSION.SDK_INT >= 31;
+            if (events) {
+                ensureListener(now);
+                if (listenerRegistered) {
+                    if (eventCache.hasObservedEvent() && !reportedEvent) {
+                        reportedEvent = true;
+                        Log.i("OnyxTaskEvents", "TaskStackListener callback received; event cache active");
+                    }
+                    String cached = eventCache.cached(now, rootFocus
+                            ? TaskEventCache.ROOT_MAX_AGE_MS : TaskEventCache.SHIZUKU_MAX_AGE_MS);
+                    if (!cached.isEmpty()) {
+                        recordEventRead(true);
+                        return cached;
+                    }
+                }
+            } else if (listener != null) {
+                stopListener();
             }
-            Object component = topActivity.get(task);
-            return component instanceof ComponentName
-                    ? ((ComponentName) component).getPackageName() : "";
+
+            long token = eventCache.generation();
+            String result = queryFocusedPackage();
+            if (events && listenerRegistered) {
+                eventCache.publish(token, result, SystemClock.elapsedRealtime());
+                recordEventRead(false);
+            }
+            return result;
         } catch (Exception | LinkageError failure) {
+            stopListener();
             binder = null;
             manager = null;
             focusedTask = null;
@@ -86,6 +143,101 @@ final class StructuredForegroundQuery {
             Throwable cause = failure instanceof InvocationTargetException
                     && failure.getCause() != null ? failure.getCause() : failure;
             return error("structured query " + cause.getClass().getSimpleName());
+        }
+    }
+
+    private String queryFocusedPackage() throws Exception {
+        Object task = focusedTask.invoke(manager);
+        if (task == null) return "";
+        if (topActivity == null || !topActivity.getDeclaringClass().isInstance(task)) {
+            topActivity = task.getClass().getField("topActivity");
+        }
+        Object component = topActivity.get(task);
+        return component instanceof ComponentName
+                ? ((ComponentName) component).getPackageName() : "";
+    }
+
+    private void ensureListener(long now) {
+        if (listenerRegistered || now < listenerRetryAt) return;
+        // If unregistration failed, never register a second callback.
+        if (listener != null && !stopListener()) return;
+        try {
+            Class<?> type = Class.forName("android.app.IActivityTaskManager");
+            Class<?> listenerType = Class.forName("android.app.ITaskStackListener");
+            Method register = type.getMethod("registerTaskStackListener", listenerType);
+            unregisterListener = type.getMethod("unregisterTaskStackListener", listenerType);
+            eventCache.reset();
+            reportedEvent = false;
+            eventReads = cachedReads = 0;
+            listener = new OnyxTaskStackListener(eventCache::invalidate);
+            listenerManager = manager;
+            listenerBinder = binder;
+            register.invoke(listenerManager, listener);
+            listenerRegistered = true;
+            Log.i("OnyxTaskEvents", "Registered TaskStackListener; waiting for callback");
+            scheduleLeaseCheck();
+        } catch (Exception | LinkageError e) {
+            stopListener();
+            listenerRetryAt = now + LISTENER_RETRY_MS;
+            Throwable cause = e instanceof InvocationTargetException && e.getCause() != null
+                    ? e.getCause() : e;
+            Log.i("OnyxTaskEvents", "TaskStackListener unavailable ("
+                    + cause.getClass().getSimpleName() + "); using structured polling");
+        }
+    }
+
+    private boolean stopListener() {
+        listenerRegistered = false;
+        eventCache.reset();
+        if (listener == null) return true;
+        try {
+            if (listenerBinder != null && listenerBinder.isBinderAlive()
+                    && unregisterListener != null && listenerManager != null) {
+                unregisterListener.invoke(listenerManager, listener);
+            }
+            listener = null;
+            listenerBinder = null;
+            listenerManager = null;
+            unregisterListener = null;
+            return true;
+        } catch (Exception | LinkageError ignored) {
+            // Keep the reference to retry removal, never add a duplicate listener.
+            listenerRetryAt = SystemClock.elapsedRealtime() + LISTENER_RETRY_MS;
+            scheduleLeaseCheck();
+            return false;
+        }
+    }
+
+    private void scheduleLeaseCheck() {
+        if (leaseScheduled) return;
+        leaseScheduled = true;
+        leaseTimer.schedule(this::checkLease, LISTENER_LEASE_MS, TimeUnit.MILLISECONDS);
+    }
+
+    private void checkLease() {
+        try {
+            executor.execute(() -> {
+                leaseScheduled = false;
+                if (listener == null) return;
+                long idle = SystemClock.elapsedRealtime() - lastEventRequestAt;
+                if (idle >= LISTENER_LEASE_MS || !listenerRegistered) {
+                    if (stopListener()) Log.i("OnyxTaskEvents", "TaskStackListener released");
+                } else {
+                    scheduleLeaseCheck();
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            // A Binder request is in flight. Reuse the one scheduled check.
+            leaseTimer.schedule(this::checkLease, 1, TimeUnit.SECONDS);
+        }
+    }
+
+    private void recordEventRead(boolean cached) {
+        if (cached) cachedReads++;
+        if (++eventReads >= 30) {
+            Log.d("OnyxTaskEvents", "foreground checks=" + eventReads
+                    + " cached=" + cachedReads + " task queries=" + (eventReads - cachedReads));
+            eventReads = cachedReads = 0;
         }
     }
 

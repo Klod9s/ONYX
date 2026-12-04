@@ -301,6 +301,24 @@ final class SettingsContentBuilder {
                 + "Task focus may differ from window focus; disable if app switching becomes inaccurate.",
                 11, false, 0xff919eaf), 0, 0);
 
+        android.widget.CheckBox taskListener = new android.widget.CheckBox(activity);
+        taskListener.setText("Use task change listener (experimental)");
+        taskListener.setTextColor(Color.WHITE);
+        taskListener.setTextSize(12);
+        taskListener.setGravity(Gravity.CENTER_VERTICAL);
+        taskListener.setPadding(0, activity.dp(3), 0, activity.dp(3));
+        taskListener.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+        activity.appAccentCheckBoxes.add(taskListener);
+        taskListener.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                .getBoolean(StructuredForegroundQuery.EVENT_PREF, false));
+        taskListener.setOnCheckedChangeListener((button, enabled) ->
+                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean(StructuredForegroundQuery.EVENT_PREF, enabled).apply());
+        activity.add(checkCard, taskListener, 0, 0);
+        activity.add(checkCard, activity.text("Android 12+. Requires structured Binder foreground lookup. "
+                + "Task callbacks invalidate the cache; periodic queries and the original foreground checks "
+                + "remain as safety nets.", 11, false, 0xff919eaf), 0, 0);
+
         LinearLayout appAppearanceCard = new LinearLayout(activity);
         appAppearanceCard.setOrientation(LinearLayout.VERTICAL);
         appAppearanceCard.setPadding(

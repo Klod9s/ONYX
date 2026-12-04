@@ -21,4 +21,5 @@ interface IOnyxUserService {
     String getSurfaceFlingerLatencyDirect(String layerName);
     String getForegroundPackageDirect(boolean rootFocus);
     String getForegroundPackageStructured();
+    String getForegroundPackageEventDriven(boolean rootFocus);
 }

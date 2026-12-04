@@ -81,6 +81,8 @@ licenseReport {
 }
 
 dependencies {
+    // Compile-time only: the running Android framework supplies TaskStackListener.
+    compileOnly(project(":task-listener-stubs"))
     implementation(libs.androidx.recyclerview)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)

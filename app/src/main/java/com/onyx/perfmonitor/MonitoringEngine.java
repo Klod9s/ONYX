@@ -1620,11 +1620,13 @@ final class MonitoringEngine {
                     context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
             boolean directEnabled = preferences.getBoolean(ExperimentalForegroundTransport.PREF, false);
             boolean structuredEnabled = preferences.getBoolean(StructuredForegroundQuery.PREF, false);
+            boolean eventsEnabled = structuredEnabled
+                    && preferences.getBoolean(StructuredForegroundQuery.EVENT_PREF, false);
             String pkg;
             if ("ROOT".equals(mode)) {
                 RootShell helper = rootHelperReady ? rootHelperShell : null;
                 pkg = rootStructuredForeground.read(structuredEnabled, helper, now,
-                        () -> helper.exec("T"),
+                        () -> helper.exec(eventsEnabled ? "E" : "T"),
                         () -> rootForegroundTransport.read(directEnabled, helper,
                                 android.os.SystemClock.elapsedRealtime(),
                                 () -> helper.exec("F"),
@@ -1632,7 +1634,8 @@ final class MonitoringEngine {
             } else {
                 pkg = service == null ? "" : shizukuStructuredForeground.read(
                         structuredEnabled, service, now,
-                        () -> service.getForegroundPackageStructured(),
+                        () -> eventsEnabled ? service.getForegroundPackageEventDriven(false)
+                                : service.getForegroundPackageStructured(),
                         () -> shizukuForegroundTransport.read(directEnabled, service,
                                 android.os.SystemClock.elapsedRealtime(),
                                 () -> service.getForegroundPackageDirect(false),

@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
  *                                         of a saved hardware path profile
  *   F                                  -> foreground window package via Binder dump
  *   T                                  -> foreground task package via structured Binder
+ *   E                                  -> task-event cache with structured refresh
  *   L\t<layer>                         -> SurfaceFlinger latency via Binder dump
  * Every reply is followed by a line holding {@link #END_MARKER}. The process
  * exits on EOF (the app closed the pipe or died) or on "exit".
@@ -56,6 +57,7 @@ public final class RootMetricsHelper {
             if (line.equals("PING")) return "OK";
             if (line.equals("F")) return service.getForegroundPackageDirect(true);
             if (line.equals("T")) return service.getForegroundPackageStructured();
+            if (line.equals("E")) return service.getForegroundPackageEventDriven(true);
             if (line.startsWith("L\t")) {
                 return service.getSurfaceFlingerLatencyDirect(line.substring(2));
             }
