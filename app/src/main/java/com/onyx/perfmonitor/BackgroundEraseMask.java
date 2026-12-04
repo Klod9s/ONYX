@@ -6,6 +6,9 @@ import android.graphics.Path;
  * segments remain readable; new cutouts are shape + four bounding coordinates. */
 final class BackgroundEraseMask {
     static final int UNIT = 10000;
+    // Signed coordinates allow a selection to extend outside the background.
+    // Bound imported data and keep the polygon area calculation within long range.
+    static final int MAX_COORDINATE = 100_000_000;
     static final int MAX_SEGMENTS = 1024;
     static final int SQUARE = 1, CIRCLE = 2, DIAMOND = 3, POLYGON = 4;
     static final int MAX_VERTICES = 128;
@@ -14,6 +17,14 @@ final class BackgroundEraseMask {
 
     static int quantize(float value) {
         return Math.max(0, Math.min(UNIT, Math.round(value * UNIT)));
+    }
+
+    static int quantizeOutside(float value) {
+        return Math.max(-MAX_COORDINATE, Math.min(MAX_COORDINATE, Math.round(value * UNIT)));
+    }
+
+    private static boolean validCoordinate(int n) {
+        return n >= -MAX_COORDINATE && n <= MAX_COORDINATE;
     }
 
     static String segment(int x, int y, int nextX, int nextY, int rx, int ry) {
@@ -42,7 +53,7 @@ final class BackgroundEraseMask {
         int lastX = firstX, lastY = firstY;
         for (int i = 1; i <= count; i++) {
             int x = Integer.parseInt(parts[2*i-1]), y = Integer.parseInt(parts[2*i]);
-            if (x < 0 || y < 0 || x > UNIT || y > UNIT) return false;
+            if (!validCoordinate(x) || !validCoordinate(y)) return false;
             if (i > 1) {
                 if (x == lastX && y == lastY) return false;
                 area += (long) lastX * y - (long) x * lastY;
@@ -72,7 +83,8 @@ final class BackgroundEraseMask {
                     if (type < SQUARE || type > DIAMOND) return false;
                     int x1 = Integer.parseInt(parts[1]), y1 = Integer.parseInt(parts[2]);
                     int x2 = Integer.parseInt(parts[3]), y2 = Integer.parseInt(parts[4]);
-                    if (x1 < 0 || y1 < 0 || x2 > UNIT || y2 > UNIT || x2 <= x1 || y2 <= y1) return false;
+                    if (!validCoordinate(x1) || !validCoordinate(y1) || !validCoordinate(x2)
+                            || !validCoordinate(y2) || x2 <= x1 || y2 <= y1) return false;
                     continue;
                 }
                 if (parts.length != 6) return false;
