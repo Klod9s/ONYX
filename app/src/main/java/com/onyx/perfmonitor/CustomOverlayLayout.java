@@ -89,7 +89,10 @@ final class CustomOverlayLayout {
 
     int outlineColor(boolean recording) {
         if (!showDefaultOutline) return 0;
-        return recording && recordingStatusBorder ? 0xff800020 : 0x64ffffff;
+        if (!recordingStatusBorder) return 0x64ffffff;
+        if (recording) return 0xff800020;
+        // Preserve the existing idle appearance of background-free layouts.
+        return elements[BACKGROUND].enabled ? 0x64ffffff : 0;
     }
 
     void resetBackgroundCrop() {
