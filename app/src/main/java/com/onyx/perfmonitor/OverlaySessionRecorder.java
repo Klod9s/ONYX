@@ -39,6 +39,7 @@ final class OverlaySessionRecorder {
     private char[] rowChars = new char[1024];
     private final Sample sessionSample = new Sample();
     private int unflushedRows = 0;
+    private boolean writeFailed;
 
     static boolean isRecordingInProcess() {
         return activeInProcess;
@@ -78,6 +79,7 @@ final class OverlaySessionRecorder {
                 rowStream.write(HEADER);
                 rowStream.flush();
                 unflushedRows = 0;
+                writeFailed = false;
                 long now = System.currentTimeMillis();
                 prefs.edit()
                         .putLong("start_wall_ms", now)
@@ -104,14 +106,15 @@ final class OverlaySessionRecorder {
     }
 
     private void closeRowStream() {
-        if (rowStream != null) {
-            try {
-                rowStream.flush();
-                rowStream.close();
-            } catch (Exception ignored) {
-            }
-            rowStream = null;
-            unflushedRows = 0;
+        Writer stream = rowStream;
+        rowStream = null;
+        unflushedRows = 0;
+        if (stream == null) return;
+        try {
+            stream.close(); // Writer.close also flushes; always attempt to close.
+        } catch (IOException | RuntimeException error) {
+            writeFailed = true;
+            android.util.Log.w("OnyxRecorder", "Could not flush or close recording rows", error);
         }
     }
 
@@ -143,8 +146,9 @@ final class OverlaySessionRecorder {
         return activeRecorder == this && prefs.getBoolean("recording", false);
     }
 
-    synchronized void append(Sample sample, String mode) {
-        if (sample == null || !isRecording()) return;
+    synchronized boolean append(Sample sample, String mode) {
+        if (sample == null || !isRecording()) return true;
+        if (writeFailed) return false;
         long startElapsed = prefs.getLong("start_elapsed_ms", -1);
         long elapsed = startElapsed >= 0
                 ? Math.max(0, SystemClock.elapsedRealtime() - startElapsed)
@@ -201,12 +205,19 @@ final class OverlaySessionRecorder {
                 rowStream.flush();
                 unflushedRows = 0;
             }
-        } catch (Exception ignored) {
+        } catch (IOException | RuntimeException error) {
+            writeFailed = true;
+            android.util.Log.w("OnyxRecorder", "Recording write failed; preserving temporary rows", error);
             closeRowStream();
         } finally {
             // Keep the backing capacity but release references to captured intervals.
             sessionSample.frameIntervalsMs.clear();
         }
+        return !writeFailed;
+    }
+
+    synchronized boolean ownsRows() {
+        return activeRecorder == this;
     }
 
     synchronized boolean finish() {
@@ -219,6 +230,9 @@ final class OverlaySessionRecorder {
             try {
                 closeRowStream();
                 prefs.edit().putBoolean("recording", false).apply();
+                // Never present a file with potentially truncated rows as a complete session.
+                // The existing recovery path can recover valid rows from the temporary file.
+                if (writeFailed) return false;
         long startWall = prefs.getLong("start_wall_ms",
                 prefs.getLong("start_ms", System.currentTimeMillis()));
         long startElapsed = prefs.getLong("start_elapsed_ms", -1);
