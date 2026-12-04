@@ -876,9 +876,9 @@ public class FloatingFpsService extends Service {
                 : overlayParams.alpha;
     }
 
-    private boolean applyOverlayLock(boolean wanted) {
+    private boolean applyOverlayLock(boolean wanted, OverlayProfileStore.Config config) {
         if (serviceDestroyed || overlayParams == null) return false;
-        boolean nextFullOpacity = overlayPrefs.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
+        boolean nextFullOpacity = config.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
         boolean nextSeparateTouch = OverlayInteractionPolicy.separateTouch(nextFullOpacity,
                 currentCustomLayout != null && customVisualBounds != null
                         && currentCustomLayout.needsSeparateTouch(customVisualBounds));
@@ -934,7 +934,7 @@ public class FloatingFpsService extends Service {
             positionDirty = true;
             dragActive = false;
         }
-        applyOverlayLock(config.getBoolean(PREF_OVERLAY_LOCKED, false));
+        applyOverlayLock(config.getBoolean(PREF_OVERLAY_LOCKED, false), config);
     }
 
     private int travelX() {
@@ -2009,7 +2009,7 @@ public class FloatingFpsService extends Service {
         }
 
         effectiveOverlay = OverlayProfileStore.resolveForeground(this, OverlayProfileStore.currentPackage());
-        fullOpacity = overlayPrefs.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
+        fullOpacity = effectiveOverlay.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
         overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
         overlay.setGravity(Gravity.TOP | Gravity.START);
@@ -2446,13 +2446,13 @@ public class FloatingFpsService extends Service {
                     refreshOverlay(readOverlayValues(), false);
                 }
                 // Ignore stale lock actions without changing saved profile preferences.
-                if (overlayPrefs.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false)) {
-                    applyOverlayLock(latest.getBoolean(PREF_OVERLAY_LOCKED, false));
+                if (latest.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false)) {
+                    applyOverlayLock(latest.getBoolean(PREF_OVERLAY_LOCKED, false), latest);
                     refreshNotification();
                     return START_STICKY;
                 }
                 boolean wanted = ACTION_LOCK_OVERLAY.equals(action);
-                if (applyOverlayLock(wanted)) {
+                if (applyOverlayLock(wanted, latest)) {
                     OverlayProfileStore.saveInteraction(this, interactionPackage, PREF_OVERLAY_LOCKED, wanted);
                 } else {
                     Toast.makeText(this, "Could not change overlay lock", Toast.LENGTH_SHORT).show();
