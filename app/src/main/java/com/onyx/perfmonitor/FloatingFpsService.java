@@ -473,6 +473,9 @@ public class FloatingFpsService extends Service {
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (prefs, key) -> {
                 if (prefs == sessionPrefs && ("recording".equals(key) || "owner".equals(key))) {
+                    if (!serviceDestroyed && customOverlayView != null && "recording".equals(key)) {
+                        customOverlayView.setRecordingStatus(sessionPrefs.getBoolean("recording", false));
+                    }
                     refreshNotification();
                     syncScreenState();
                 }
@@ -1104,6 +1107,7 @@ public class FloatingFpsService extends Service {
         customOverlayView.setOverlayFont(overlayFont);
         customOverlayView.setWindowOpacity(renderWindowAlpha());
         customOverlayView.configure(layout, overlayAccentColor, overlayTextColor, overlayBackgroundColor);
+        customOverlayView.setRecordingStatus(sessionPrefs.getBoolean("recording", false));
         overlay.addView(customOverlayView, new LinearLayout.LayoutParams(dp(customVisualBounds.width()), dp(customVisualBounds.height())));
         // Image opacity is applied once by the shared canvas renderer. Do not
         // draw the saved solid color behind an image or its transparent margins.
@@ -1135,6 +1139,7 @@ public class FloatingFpsService extends Service {
             applyScale(scale);
         }
         recording = sessionPrefs.getBoolean("recording", false);
+        customOverlayView.setRecordingStatus(recording);
         updateRecordingBorder(!layout.elements[CustomOverlayLayout.BACKGROUND].enabled);
         boolean graphChanged = false;
         if (addToGraph && layout.elements[CustomOverlayLayout.GRAPH].enabled) {
