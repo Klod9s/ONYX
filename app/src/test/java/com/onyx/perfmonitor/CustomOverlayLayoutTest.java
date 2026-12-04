@@ -125,4 +125,67 @@ public class CustomOverlayLayoutTest {
         assertEquals(96, e.height);
         assertEquals(125, e.scalePercent);
     }
+
+    @Test public void interactionResizeNeverShrinksVisualElementsOrBackground() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        l.enableIndependentInteraction();
+        assertTrue(l.importFrame("frame"));
+        CustomOverlayLayout.Element frame = l.elements[CustomOverlayLayout.CUSTOM_FRAME];
+        CustomOverlayLayout.Element background = l.elements[CustomOverlayLayout.BACKGROUND];
+        frame.width = 320; frame.height = 180;
+        background.width = 300; background.height = 150;
+        l.constrain(frame); l.constrain(background);
+        l.resize(40, 30);
+        l.moveInteraction(140, 70);
+        assertEquals(320, frame.width);
+        assertEquals(180, frame.height);
+        assertEquals(100, frame.scalePercent);
+        assertEquals(300, background.width);
+        assertEquals(150, background.height);
+        assertEquals(180, l.elements[CustomOverlayLayout.GRAPH].width);
+        assertEquals(100, l.elements[CustomOverlayLayout.GRAPH].scalePercent);
+        CustomOverlayLayout.Bounds bounds = l.visualBounds();
+        assertEquals(0, bounds.left);
+        assertEquals(0, bounds.top);
+        assertEquals(320, bounds.width());
+        assertEquals(180, bounds.height());
+        assertTrue(l.needsSeparateTouch(bounds));
+        assertTrue(l.sameContent(l.copy()));
+    }
+
+    @Test public void visualBoundsIncludeInteractionAndDoNotDependOnDisabledElements() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        l.enableIndependentInteraction();
+        for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;
+        l.resize(40, 30);
+        l.moveInteraction(120, 80);
+        CustomOverlayLayout.Bounds bounds = l.visualBounds();
+        assertEquals(120, bounds.left);
+        assertEquals(80, bounds.top);
+        assertEquals(40, bounds.width());
+        assertEquals(30, bounds.height());
+        assertFalse(l.needsSeparateTouch(bounds));
+        CustomOverlayLayout.Element fps = l.elements[CustomOverlayLayout.FPS];
+        fps.enabled = true; fps.x = 20; fps.y = 30; fps.width = 50; fps.height = 20;
+        bounds = l.visualBounds();
+        assertEquals(20, bounds.left);
+        assertEquals(30, bounds.top);
+        assertEquals(160, bounds.right);
+        assertEquals(110, bounds.bottom);
+        assertTrue(l.needsSeparateTouch(bounds));
+    }
+
+    @Test public void independentGraphCanExtendBeyondInteractionArea() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        l.enableIndependentInteraction();
+        l.resize(30, 30);
+        l.resizeGraph(true, 250);
+        l.resizeGraph(false, 75);
+        assertEquals(250, l.elements[CustomOverlayLayout.GRAPH].width);
+        assertEquals(75, l.elements[CustomOverlayLayout.GRAPH].height);
+        assertEquals(100, l.elements[CustomOverlayLayout.GRAPH].scalePercent);
+        assertEquals(30, l.width);
+        assertEquals(30, l.height);
+        assertTrue(l.visualBounds().width() >= 250);
+    }
 }
