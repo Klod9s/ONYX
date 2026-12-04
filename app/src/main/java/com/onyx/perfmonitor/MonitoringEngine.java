@@ -35,6 +35,7 @@ final class MonitoringEngine {
     private final CpuUsageTracker cpuUsageTracker = new CpuUsageTracker();
     private volatile String cachedForegroundPackage = "";
     private volatile long lastForegroundCheckMs = 0;
+    private volatile long lastRegularForegroundCheckMs = 0;
     private final java.util.concurrent.locks.ReentrantLock foregroundLookupLock =
             new java.util.concurrent.locks.ReentrantLock();
     private long lastForegroundAttemptMs;
@@ -498,6 +499,7 @@ final class MonitoringEngine {
                 lastSamplingMode = mode;
                 cachedForegroundPackage = "";
                 lastForegroundCheckMs = 0;
+                lastRegularForegroundCheckMs = 0;
             }
             lastForegroundCheckMs = 0;
             latestFps = null;
@@ -594,7 +596,7 @@ final class MonitoringEngine {
         }
         if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return "";
         if ("SHIZUKU".equals(mode) && !hasLiveShizukuService()) return "";
-        if ((cachedForegroundPackage.isEmpty() || now - lastForegroundCheckMs >= 1500)
+        if (foregroundDue(now, 1500)
                 && (lastProfileLookupAttemptMs == 0 || now - lastProfileLookupAttemptMs >= 1500)) {
             lastProfileLookupAttemptMs = now;
             refreshForeground(mode, mainRootShell, shizukuService, 1500, -1);
@@ -1446,8 +1448,7 @@ final class MonitoringEngine {
             // sampling thread does not pay a dumpsys round trip (~46 ms). Only
             // look it up here on the first sample, or if the cache went stale.
             shizukuFgRefreshMs = recording ? 1000 : 1500;
-            if (needsApp(recording) && (cachedForegroundPackage.isEmpty()
-                    || now - lastForegroundCheckMs >= 5000)) {
+            if (needsApp(recording) && foregroundDue(now, 5000)) {
                 refreshForeground("SHIZUKU", null, service, 5000, -1);
             }
 
@@ -1612,7 +1613,7 @@ final class MonitoringEngine {
         long now = android.os.SystemClock.elapsedRealtime();
         String cached = cachedForegroundPackage;
 
-        if (!cached.isEmpty() && now - lastForegroundCheckMs < 5000) {
+        if (!foregroundDue(now, 5000)) {
             return cached;
         }
 
@@ -1636,6 +1637,12 @@ final class MonitoringEngine {
     private void refreshForeground(String mode, RootShell sh, IOnyxUserService service,
                                    long interval, long generation) {
         refreshForeground(mode, sh, service, interval, generation, false, 0, 0);
+    }
+
+    private boolean foregroundDue(long now, long interval) {
+        // An eager publication must never postpone the independent verification loop.
+        long checked = eagerEnabled() ? lastRegularForegroundCheckMs : lastForegroundCheckMs;
+        return ForegroundLookupPolicy.due(cachedForegroundPackage, checked, now, interval);
     }
 
     private boolean eagerEnabled() {
@@ -1683,20 +1690,20 @@ final class MonitoringEngine {
     private boolean refreshForeground(String mode, RootShell sh, IOnyxUserService service,
                                    long interval, long generation, boolean eager, long epoch, int owner) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (!eager && !ForegroundLookupPolicy.due(cachedForegroundPackage, lastForegroundCheckMs, now, interval))
-            return true;
+        if (!eager && !foregroundDue(now, interval)) return true;
         if (!foregroundLookupLock.tryLock()) return false;
         try {
             now = android.os.SystemClock.elapsedRealtime();
             if (!mode.equals(lastSamplingMode)
                     || (eager ? !eagerCurrent(mode, epoch, owner)
-                    : !ForegroundLookupPolicy.due(cachedForegroundPackage, lastForegroundCheckMs, now, interval)))
+                    : !foregroundDue(now, interval)))
                 return true;
             if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return true;
             if (mode.equals(lastForegroundAttemptMode) && lastForegroundAttemptMs > 0
                     && now - lastForegroundAttemptMs < (eager ? 75 : 400)) return !eager;
             lastForegroundAttemptMode = mode;
             lastForegroundAttemptMs = now;
+            if (!eager) lastRegularForegroundCheckMs = now;
             android.content.SharedPreferences preferences =
                     context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
             boolean directEnabled = preferences.getBoolean(ExperimentalForegroundTransport.PREF, false);
@@ -1708,17 +1715,25 @@ final class MonitoringEngine {
             String pkg;
             if ("ROOT".equals(mode)) {
                 RootShell helper = rootHelperReady ? rootHelperShell : null;
-                pkg = rootStructuredForeground.read(structuredEnabled, helper, now,
-                        () -> helper.exec(pushEnabled ? "Q" : eventsEnabled ? "E" : "T"),
+                ExperimentalForegroundTransport.Read direct =
+                        () -> helper.exec(pushEnabled ? "Q" : eventsEnabled ? "E" : "T");
+                pkg = eager ? rootStructuredForeground.readEager(pushEnabled, helper, now, direct)
+                        : rootStructuredForeground.read(structuredEnabled, helper, now, direct,
+                        () -> helper.exec(pushEnabled ? "W" : eventsEnabled ? "V" : "T"),
                         () -> rootForegroundTransport.read(directEnabled, helper,
                                 android.os.SystemClock.elapsedRealtime(),
                                 () -> helper.exec("F"),
                                 () -> lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime())));
             } else {
-                pkg = service == null ? "" : shizukuStructuredForeground.read(
-                        structuredEnabled, service, now,
+                ExperimentalForegroundTransport.Read direct =
                         () -> pushEnabled ? service.getForegroundPackageEager(false, eagerCallbackFor(service))
                                 : eventsEnabled ? service.getForegroundPackageEventDriven(false)
+                                : service.getForegroundPackageStructured();
+                pkg = service == null ? "" : eager
+                        ? shizukuStructuredForeground.readEager(pushEnabled, service, now, direct)
+                        : shizukuStructuredForeground.read(structuredEnabled, service, now, direct,
+                        () -> eventsEnabled ? service.getForegroundPackageEventChecked(false,
+                                pushEnabled ? eagerCallbackFor(service) : null, true)
                                 : service.getForegroundPackageStructured(),
                         () -> shizukuForegroundTransport.read(directEnabled, service,
                                 android.os.SystemClock.elapsedRealtime(),

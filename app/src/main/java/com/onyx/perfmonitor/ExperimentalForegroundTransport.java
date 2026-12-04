@@ -24,6 +24,7 @@ final class ExperimentalForegroundTransport {
     private long verifiedAt;
     private long retryAt;
     private int failures;
+    private boolean forceNext;
 
     ExperimentalForegroundTransport(Consumer<String> log) {
         this(log, DEFAULT_RECHECK_MS, "direct Binder", "dumpsys");
@@ -38,6 +39,25 @@ final class ExperimentalForegroundTransport {
     }
 
     String read(boolean enabled, Object connection, long now, Read direct, Read legacy) {
+        return read(enabled, connection, now, direct, direct, legacy);
+    }
+
+    // Eager results are provisional. The normal worker owns cross-checks,
+    // cooldowns and recovery. Never generate a dump from this fast path.
+    String readEager(boolean enabled, Object connection, long now, Read direct) {
+        if (!enabled || connection == null || source != connection || forceNext
+                || now < retryAt || verified.isEmpty() || now < verifiedAt
+                || now - verifiedAt >= recheckMs) return "";
+        String candidate = readSafely(direct);
+        if (Thread.currentThread().isInterrupted()) return "";
+        if (valid(candidate)) return candidate;
+        forceNext = true;
+        verified = "";
+        log.accept("Eager " + transportName + " unavailable; deferring to regular verification");
+        return "";
+    }
+
+    String read(boolean enabled, Object connection, long now, Read direct, Read fresh, Read legacy) {
         if (!enabled || connection == null) {
             reset(null);
             return legacyPackage(legacy);
@@ -45,7 +65,7 @@ final class ExperimentalForegroundTransport {
         if (source != connection) reset(connection);
         if (now < retryAt) return legacyPackage(legacy);
 
-        String candidate = readSafely(direct);
+        String candidate = readSafely(forceNext ? fresh : direct);
         if (Thread.currentThread().isInterrupted()) return "";
         boolean valid = valid(candidate);
         if (valid && candidate.equals(verified)
@@ -56,6 +76,7 @@ final class ExperimentalForegroundTransport {
         if (valid && candidate.equals(baseline)) {
             boolean first = verified.isEmpty();
             verified = candidate;
+            forceNext = false;
             verifiedAt = now;
             failures = 0;
             retryAt = 0;
@@ -64,6 +85,7 @@ final class ExperimentalForegroundTransport {
         }
 
         verified = "";
+        forceNext = true;
         // A genuine service error deserves a cooldown. Ordinary app transitions
         // or divergent focus/resumed results retain the legacy answer and retry.
         if (!valid && candidate != null
@@ -87,6 +109,7 @@ final class ExperimentalForegroundTransport {
 
     private void reset(Object connection) {
         source = connection;
+        forceNext = false;
         verified = "";
         verifiedAt = 0;
         retryAt = 0;

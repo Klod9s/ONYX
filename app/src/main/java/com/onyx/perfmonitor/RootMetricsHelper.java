@@ -73,6 +73,8 @@ public final class RootMetricsHelper {
             if (line.equals("T")) return service.getForegroundPackageStructured();
             if (line.equals("E")) return service.getForegroundPackageEventDriven(true);
             if (line.equals("Q")) return service.getForegroundPackageEager(true, taskCallback);
+            if (line.equals("V")) return service.getForegroundPackageEventChecked(true, null, true);
+            if (line.equals("W")) return service.getForegroundPackageEventChecked(true, taskCallback, true);
             if (line.startsWith("L\t")) {
                 return service.getSurfaceFlingerLatencyDirect(line.substring(2));
             }

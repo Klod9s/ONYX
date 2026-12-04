@@ -76,12 +76,17 @@ final class StructuredForegroundQuery {
     }
 
     String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback) {
+        return readPackage(useEvents, rootFocus, callback, false);
+    }
+
+    String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
+                       boolean forceFresh) {
         int uid = Process.myUid();
         if (uid != 0 && uid != 2000) return error("structured query requires root or shell");
         if (useEvents) lastEventRequestAt = SystemClock.elapsedRealtime();
         Future<String> future;
         try {
-            future = executor.submit(() -> query(useEvents, rootFocus, callback));
+            future = executor.submit(() -> query(useEvents, rootFocus, callback, forceFresh));
         } catch (RejectedExecutionException e) {
             return error("previous structured query still busy");
         }
@@ -99,7 +104,8 @@ final class StructuredForegroundQuery {
         }
     }
 
-    private String query(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback) {
+    private String query(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
+                         boolean forceFresh) {
         try {
             if (binder == null || !binder.isBinderAlive() || manager == null) {
                 stopListener();
@@ -128,12 +134,13 @@ final class StructuredForegroundQuery {
                     }
                     long maxAge = rootFocus ? TaskEventCache.ROOT_MAX_AGE_MS : TaskEventCache.SHIZUKU_MAX_AGE_MS;
                     String cached = eventCache.cached(now, maxAge);
-                    if (!cached.isEmpty()) {
+                    if (!forceFresh && !cached.isEmpty()) {
                         recordEventRead(true);
                         return cached;
                     }
                     String reason = eventCache.missReason(now, maxAge);
-                    if ("event".equals(reason)) eventMisses++;
+                    if (forceFresh) forcedMisses++;
+                    else if ("event".equals(reason)) eventMisses++;
                     else if ("expired".equals(reason)) expiredMisses++;
                     else initialMisses++;
                 }

@@ -622,6 +622,12 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     }
 
     @Override
+    public String getForegroundPackageEventChecked(boolean rootFocus, IOnyxTaskChangeCallback callback,
+                                                   boolean forceFresh) throws RemoteException {
+        return structuredForeground.readPackage(true, rootFocus, callback, forceFresh);
+    }
+
+    @Override
     public String getForegroundPackageDirect(boolean rootFocus) throws RemoteException {
         return (rootFocus ? windowForeground : activityForeground).readPackage();
     }
