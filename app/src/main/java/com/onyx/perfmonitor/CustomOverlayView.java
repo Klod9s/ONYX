@@ -108,6 +108,7 @@ final class CustomOverlayView extends View {
     private int accent = 0xff45a8f5, text = Color.WHITE, bg = 0xff141920;
     private int selection = -1;
     private boolean editor, grid, snap;
+    private boolean showInteractionGuide = true;
     private EditorListener listener;
     private float drawScale = 1, originX, originY, dragX, dragY;
     private int startX, startY;
@@ -608,6 +609,13 @@ final class CustomOverlayView extends View {
         if (dirty) invalidate();
     }
 
+    /** Editor-only guide; never changes the actual touch rectangle or saved layout. */
+    void setShowInteractionGuide(boolean show) {
+        if (showInteractionGuide == show) return;
+        showInteractionGuide = show;
+        invalidate();
+    }
+
     void edit(boolean showGrid, boolean snapToGrid, int selected, EditorListener callback) {
         editor = true; grid = showGrid; snap = snapToGrid; selection = selected; listener = callback;
         invalidate();
@@ -687,7 +695,8 @@ final class CustomOverlayView extends View {
                 c.drawRoundRect(left + .5f, top + .5f, right - .5f, bottom - .5f, radius, radius, paint);
                 paint.setStyle(Paint.Style.FILL);
             }
-            if (editor && listener != null && (layout.independentInteraction || outline == 0)) {
+            if (editor && listener != null && showInteractionGuide
+                    && (layout.independentInteraction || outline == 0)) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(1f);
                 paint.setColor(0xff7d91a6);
