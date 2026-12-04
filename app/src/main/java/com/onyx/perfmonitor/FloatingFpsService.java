@@ -187,6 +187,7 @@ public class FloatingFpsService extends Service {
     static volatile boolean isOverlayAttached = false;
     private volatile boolean serviceDestroyed = false;
     private int recordingRequestGeneration; // Main thread only.
+    private int activeRecordingRequestGeneration; // Sampling executor only.
     private static final OverlayRecordingStartState RECORDING_START =
             new OverlayRecordingStartState();
     private Object pendingRecordingStart;
@@ -252,7 +253,7 @@ public class FloatingFpsService extends Service {
                                 && sessionPrefs.getBoolean("recording", false)
                                 && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))
                                 && sessionRecorder != null && sessionRecorder.isRecording()) {
-                            final int request = recordingRequestGeneration;
+                            final int request = activeRecordingRequestGeneration;
                             if (!sessionRecorder.append(sample, monitoringEngine.getMonitoringMode())) {
                                 finishOverlayRecording();
                                 handler.post(() -> {
@@ -261,9 +262,10 @@ public class FloatingFpsService extends Service {
                                     sessionPrefs.edit().putBoolean("recording", false)
                                             .putString("owner", SESSION_OWNER_NONE).apply();
                                     sendRecordingStateChanged(true);
-                                    Toast.makeText(getApplicationContext(),
-                                            "Recording stopped because storage could not be written.",
-                                            Toast.LENGTH_LONG).show();
+                                    if (attached) {
+                                        handler.removeCallbacks(updater);
+                                        handler.post(updater);
+                                    }
                                 });
                             }
                         }
@@ -847,6 +849,8 @@ public class FloatingFpsService extends Service {
             // addView is asynchronous; allow the first traversal to attach the view.
             if (android.os.SystemClock.uptimeMillis() < interactionAttachDeadline) return;
             removeInteractionWindow();
+            scheduleInteractionRetry();
+            return;
         }
         float scale = overlay.getScaleX();
         int offsetX = Math.round(dp(currentCustomLayout.touchX - customVisualBounds.left) * scale);
@@ -2649,6 +2653,7 @@ public class FloatingFpsService extends Service {
                             }
                         });
                     } else {
+                        activeRecordingRequestGeneration = requestGeneration;
                         // The recorder now owns its file. Complete the pending
                         // request on the main thread, even if frame capture fails.
                         try {
