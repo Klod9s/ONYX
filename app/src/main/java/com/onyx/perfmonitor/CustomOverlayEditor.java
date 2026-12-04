@@ -31,7 +31,8 @@ final class CustomOverlayEditor {
     private Button backgroundType, backgroundReplace, backgroundFit, backgroundMove;
     private LinearLayout frameControls, recordingControls;
     private Button recordingIcon, recordingColorButton, idleColorButton;
-    private CheckBox hideIdle, previewRecordingToggle;
+    private CheckBox hideIdle, previewRecordingToggle, colorizeRecording, colorizeIdle;
+    private HueControl frameHue, backgroundHue, recordingHue, idleHue;
     private boolean previewRecording;
     private android.widget.SeekBar recordingOpacity;
     private TextView recordingOpacityValue;
@@ -381,6 +382,7 @@ final class CustomOverlayEditor {
         add(backgroundImageControls, resetCrop);
         resetCrop.setMinHeight(dp(36));
         resetCrop.setMinimumHeight(dp(36));
+        backgroundHue = new HueControl(backgroundImageControls, "Hue", CustomOverlayLayout.BACKGROUND, 0);
         add(backgroundControls, backgroundImageControls);
         backgroundOpacityValue = text("", 12, Color.WHITE);
         backgroundRadiusValue = text("", 12, Color.WHITE);
@@ -403,6 +405,7 @@ final class CustomOverlayEditor {
         add(frameControls, frameMove);
         frameResizeHint = text("Drag inside the frame to move. Drag side or corner handles to resize.", 12, MUTED);
         add(frameControls, frameResizeHint);
+        frameHue = new HueControl(frameControls, "Hue", CustomOverlayLayout.CUSTOM_FRAME, 0);
         frameOpacityValue = text("", 12, Color.WHITE);
         frameOpacity = frameOpacitySlider(frameOpacityValue);
         add(appearanceCard, frameControls);
@@ -411,9 +414,17 @@ final class CustomOverlayEditor {
         recordingIcon = illustratedAction("Change icon", R.drawable.ic_builder_dot, MUTED);
         recordingIcon.setOnClickListener(v -> chooseRecordingIcon());
         add(recordingControls, recordingIcon);
+        colorizeRecording = guide(recordingControls, "Colorize recording icon", false, value -> {
+            changeStatusColorize(true, value);
+        });
+        recordingHue = new HueControl(recordingControls, "Recording hue", CustomOverlayLayout.RECORDING_STATUS, 1);
         recordingColorButton = illustratedAction("Recording color", R.drawable.ic_builder_palette, Color.WHITE);
         recordingColorButton.setOnClickListener(v -> chooseRecordingColor(true));
         add(recordingControls, recordingColorButton);
+        colorizeIdle = guide(recordingControls, "Colorize idle icon", false, value -> {
+            changeStatusColorize(false, value);
+        });
+        idleHue = new HueControl(recordingControls, "Idle hue", CustomOverlayLayout.RECORDING_STATUS, 2);
         idleColorButton = illustratedAction("Idle color", R.drawable.ic_builder_palette, Color.WHITE);
         idleColorButton.setOnClickListener(v -> chooseRecordingColor(false));
         add(recordingControls, idleColorButton);
@@ -1011,7 +1022,7 @@ final class CustomOverlayEditor {
         CustomOverlayLayout.Element indicator = current();
         BuilderDetailDialog.choose(activity, "Recording status icon", java.util.Arrays.asList(
                 backgroundChoice(0, "Default dot", "Use the circular status indicator", R.drawable.ic_builder_dot),
-                backgroundChoice(1, "Import image", "Tint a custom icon using recording and idle colors", R.drawable.ic_builder_image)),
+                backgroundChoice(1, "Import image", "Keep original colors or adjust each state's hue and color", R.drawable.ic_builder_image)),
                 false, which -> {
                     if (!editorOpen || draft != target || selected != CustomOverlayLayout.RECORDING_STATUS
                             || current() != indicator || !indicator.enabled) return;
@@ -1025,9 +1036,19 @@ final class CustomOverlayEditor {
                         if (data == null || data.isEmpty() || data.length() > CustomOverlayLayout.MAX_ICON_DATA) return;
                         history.end();
                         indicator.imageData = data;
+                        indicator.recordingHue = indicator.idleHue = 0;
+                        indicator.colorizeRecording = indicator.colorizeIdle = false;
                         syncControls();
                     });
                 });
+    }
+
+    private void changeStatusColorize(boolean recording, boolean value) {
+        if (updating || selected != CustomOverlayLayout.RECORDING_STATUS || current().imageData.isEmpty()) return;
+        history.end();
+        if (recording) current().colorizeRecording = value;
+        else current().colorizeIdle = value;
+        syncControls();
     }
 
     private void chooseRecordingColor(boolean recording) {
@@ -1039,8 +1060,13 @@ final class CustomOverlayEditor {
                     if (!editorOpen || draft != target || selected != CustomOverlayLayout.RECORDING_STATUS
                             || current() != indicator || !indicator.enabled) return;
                     history.end();
-                    if (recording) indicator.recordingColor = color | 0xff000000;
-                    else indicator.idleColor = color | 0xff000000;
+                    if (recording) {
+                        indicator.recordingColor = color | 0xff000000;
+                        if (!indicator.imageData.isEmpty()) indicator.colorizeRecording = true;
+                    } else {
+                        indicator.idleColor = color | 0xff000000;
+                        if (!indicator.imageData.isEmpty()) indicator.colorizeIdle = true;
+                    }
                     syncControls();
                 });
     }
@@ -1225,6 +1251,17 @@ final class CustomOverlayEditor {
                     e.recordingColor & 0xffffff), R.drawable.ic_builder_palette, e.recordingColor);
             setIllustratedLabel(idleColorButton, String.format(java.util.Locale.US, "Idle color: #%06X  ›",
                     e.idleColor & 0xffffff), R.drawable.ic_builder_palette, e.idleColor);
+            boolean importedStatus = !e.imageData.isEmpty();
+            colorizeRecording.setVisibility(importedStatus ? View.VISIBLE : View.GONE);
+            colorizeIdle.setVisibility(importedStatus ? View.VISIBLE : View.GONE);
+            colorizeRecording.setChecked(e.colorizeRecording);
+            colorizeIdle.setChecked(e.colorizeIdle);
+            recordingHue.setVisible(importedStatus && !e.colorizeRecording);
+            idleHue.setVisible(importedStatus && !e.colorizeIdle);
+            recordingColorButton.setVisibility(!importedStatus || e.colorizeRecording ? View.VISIBLE : View.GONE);
+            idleColorButton.setVisibility(!importedStatus || e.colorizeIdle ? View.VISIBLE : View.GONE);
+            recordingHue.refresh(e.recordingHue);
+            idleHue.refresh(e.idleHue);
             hideIdle.setChecked(e.hideWhenIdle);
             previewRecordingToggle.setChecked(previewRecording);
             int percent = Math.round(e.opacity * 100f / 255f);
@@ -1232,6 +1269,7 @@ final class CustomOverlayEditor {
         }
         frameControls.setVisibility(frame ? View.VISIBLE : View.GONE);
         if (frame) {
+            frameHue.refresh(e.imageHue);
             int percent = Math.round(e.opacity * 100f / 255f);
             frameOpacity.setProgress(percent); frameOpacityValue.setText(percent + "%");
         }
@@ -1242,6 +1280,7 @@ final class CustomOverlayEditor {
         backgroundImageControls.setVisibility(imageBackground ? View.VISIBLE : View.GONE);
         backgroundType.setText(imageBackground ? "Image  ›" : "Solid color  ›");
         if (imageBackground) {
+            backgroundHue.refresh(e.imageHue);
             backgroundFit.setText(IMAGE_FITS[e.imageFit] + "  ›");
         }
         refreshBackgroundMove();
@@ -1445,6 +1484,65 @@ final class CustomOverlayEditor {
             @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { history.end(seek); }
         });
         return bar;
+    }
+
+    /** Shared slider/stepper with a neutral zero and the same undo grouping as scale. */
+    private final class HueControl {
+        final LinearLayout controls;
+        final TextView value;
+        final android.widget.SeekBar slider;
+        final int element, property;
+
+        HueControl(LinearLayout parent, String title, int element, int property) {
+            this.element = element;
+            this.property = property;
+            controls = column();
+            value = stepper(controls, title, delta -> change(currentHue() + delta));
+            value.setContentDescription("Reset " + title + " to original colors");
+            value.setTooltipText("Reset hue");
+            value.setOnClickListener(v -> { history.end(); change(0); });
+            slider = new android.widget.SeekBar(activity);
+            slider.setMax(360);
+            styleCanvasSlider(slider);
+            slider.setContentDescription(title);
+            controls.addView(slider, new LinearLayout.LayoutParams(-1, dp(30)));
+            slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                    if (fromUser) change(progress - 180);
+                }
+                @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { history.begin(bar); }
+                @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { history.end(bar); }
+            });
+            add(parent, controls);
+        }
+
+        int currentHue() {
+            CustomOverlayLayout.Element e = draft.elements[element];
+            return property == 1 ? e.recordingHue : property == 2 ? e.idleHue : e.imageHue;
+        }
+
+        void change(int amount) {
+            if (updating || selected != element) return;
+            int hue = CustomOverlayLayout.clamp(amount, -180, 180);
+            CustomOverlayLayout.Element e = current();
+            if (property == 1) e.recordingHue = hue;
+            else if (property == 2) e.idleHue = hue;
+            else e.imageHue = hue;
+            refresh(hue);
+            redraw();
+        }
+
+        void refresh(int hue) {
+            boolean previous = updating;
+            updating = true;
+            slider.setProgress(hue + 180);
+            value.setText(hue + "°");
+            updating = previous;
+        }
+
+        void setVisible(boolean visible) {
+            controls.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
     }
 
     private TextView stepper(LinearLayout parent, String title, IntConsumer change) {
