@@ -41,9 +41,16 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 
 ## Screenshots
 
-### In-game overlays
+### Custom overlay in gameplay
 
-**Classic** — a traditional, compact performance panel.
+Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a personalized overlay with an imported neon frame and ONYX background.
+
+[![Custom ONYX overlay displaying 120 FPS during Mobile Legends gameplay](screenshots/gameplay-custom-overlay.jpg)](screenshots/gameplay-custom-overlay.jpg)
+
+<details>
+<summary><b>View Classic & Strip gameplay overlays</b></summary>
+
+**Classic** — a compact performance panel.
 
 ![Classic overlay in gameplay](screenshots/gameplay-overlay.jpeg)
 
@@ -51,29 +58,87 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 
 ![Strip overlay in gameplay](screenshots/gameplay-strip-overlay.jpg)
 
-### Monitor, recordings & comparison
+</details>
+
+### Monitor & session analysis
 
 <div align="center">
 <table>
 <tr>
-<td align="center" width="33%"><b>Monitor</b><br><img src="screenshots/monitor.jpg" alt="Monitor dashboard" width="250"></td>
-<td align="center" width="33%"><b>Session analysis</b><br><img src="screenshots/sessions.png" alt="Session recording and analysis" width="250"></td>
-<td align="center" width="33%"><b>Comparison</b><br><img src="screenshots/comparison.png" alt="Session comparison" width="250"></td>
+<td align="center" valign="top" width="33%"><b>Live monitor</b><br><a href="screenshots/monitor.jpg"><img src="screenshots/monitor.jpg" alt="Real-time hardware telemetry dashboard" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Session analysis</b><br><a href="screenshots/sessions.png"><img src="screenshots/sessions.png" alt="Recorded session analysis" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Stats comparison</b><br><a href="screenshots/stats-comparison.jpg"><img src="screenshots/stats-comparison.jpg" alt="Side-by-side statistics and percentage differences" width="250"></a></td>
 </tr>
 </table>
 </div>
 
-### Appearance & settings
+<details>
+<summary><b>More analysis screenshots</b></summary>
 
 <div align="center">
 <table>
 <tr>
-<td align="center" width="33%"><b>Appearance</b><br><img src="screenshots/appearance.png" alt="Appearance settings" width="250"></td>
-<td align="center" width="33%"><b>Overlay settings</b><br><img src="screenshots/overlay-settings.png" alt="Floating overlay settings" width="250"></td>
-<td align="center" width="33%"><b>About</b><br><img src="screenshots/about.png" alt="About and updates" width="250"></td>
+<td align="center" valign="top" width="33%"><b>Charts mode</b><br><a href="screenshots/comparison.png"><img src="screenshots/comparison.png" alt="Charts mode" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Frame pacing</b><br><a href="screenshots/frame-pacing.jpg"><img src="screenshots/frame-pacing.jpg" alt="Frame pacing summary with 1% lows, hitches and jank" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Frequency residency</b><br><a href="screenshots/frequency-residency.jpg"><img src="screenshots/frequency-residency.jpg" alt="CPU cluster frequency residency comparison" width="250"></a></td>
 </tr>
 </table>
 </div>
+
+</details>
+
+### Design your own overlay
+
+<div align="center">
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><b>Overlay Builder</b><br><a href="screenshots/overlay-builder.jpg"><img src="screenshots/overlay-builder.jpg" alt="Custom layout editor with neon frame and image background" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Layout gallery</b><br><a href="screenshots/overlay-gallery.jpg"><img src="screenshots/overlay-gallery.jpg" alt="Built-in and saved custom overlay layouts" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Polygonal lasso</b><br><a href="screenshots/background-lasso.jpg"><img src="screenshots/background-lasso.jpg" alt="Non-destructive background cutout editing" width="250"></a></td>
+</tr>
+</table>
+</div>
+
+<details>
+<summary><b>Per-app profiles, appearance & fonts</b></summary>
+
+<div align="center">
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><b>Per-app profiles</b><br><a href="screenshots/per-app-profiles.jpg"><img src="screenshots/per-app-profiles.jpg" alt="Per-app profiles" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Profile editor</b><br><a href="screenshots/profile-editor.jpg"><img src="screenshots/profile-editor.jpg" alt="Per-app visibility and interaction controls" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Overlay settings</b><br><a href="screenshots/overlay-settings.jpg"><img src="screenshots/overlay-settings.jpg" alt="Full opacity mode and custom layout settings" width="250"></a></td>
+</tr>
+</table>
+</div>
+
+<div align="center">
+<table>
+<tr>
+<td align="center" valign="top" width="50%"><b>Custom fonts</b><br><a href="screenshots/overlay-fonts.jpg"><img src="screenshots/overlay-fonts.jpg" alt="Custom fonts" width="250"></a></td>
+<td align="center" valign="top" width="50%"><b>Appearance</b><br><a href="screenshots/appearance.png"><img src="screenshots/appearance.png" alt="Appearance" width="250"></a></td>
+</tr>
+</table>
+</div>
+
+</details>
+
+<details>
+<summary><b>Backup, diagnostics & updates</b></summary>
+
+<div align="center">
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><b>Backup & restore</b><br><a href="screenshots/backup-restore.jpg"><img src="screenshots/backup-restore.jpg" alt="Backup & restore" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Hardware diagnostics</b><br><a href="screenshots/hardware-diagnostics.jpg"><img src="screenshots/hardware-diagnostics.jpg" alt="Hardware diagnostics" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>About & updates</b><br><a href="screenshots/about.jpg"><img src="screenshots/about.jpg" alt="About & updates" width="250"></a></td>
+</tr>
+</table>
+</div>
+
+</details>
+
+<sub>Click any gallery screenshot to view it at full size. Screenshots may show development builds and illustrative session data.</sub>
 
 ## Overlay Builder
 
