@@ -1920,6 +1920,7 @@ public class FloatingFpsService extends Service {
             windowManager.addView(overlayRoot, overlayParams);
             setAttached(true);
             syncInteractionWindow();
+            overlayRoot.post(this::syncInteractionWindow);
             reattachAttempts = 0;
             handler.removeCallbacks(updater);
             handler.post(updater);
@@ -2130,6 +2131,7 @@ public class FloatingFpsService extends Service {
 
                 baseOverlayWidth = overlay.getWidth();
                 baseOverlayHeight = overlay.getHeight();
+                syncInteractionWindow();
             });
             handler.post(updater);
         } catch (Exception e) {
