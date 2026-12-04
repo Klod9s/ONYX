@@ -64,4 +64,33 @@ public class BackgroundEraseMaskTest {
         assertEquals(square, history.undo().layout.elements[id].eraseMask);
         assertEquals(square + circle, history.redo().layout.elements[id].eraseMask);
     }
+
+    @Test public void polygonCutoutsPreserveMixedFormatAndRejectInvalidGeometry() {
+        String polygon = BackgroundEraseMask.polygon(new int[]{100,100, 900,100, 800,500, 200,700}, 4);
+        assertEquals("P,100,100,900,100,800,500,200,700;", polygon);
+        String mixed = BackgroundEraseMask.segment(100,200,300,400,20,30)
+                + BackgroundEraseMask.shape(BackgroundEraseMask.SQUARE, 0,0,200,200) + polygon;
+        assertTrue(BackgroundEraseMask.valid(mixed));
+        assertEquals(3, BackgroundEraseMask.count(mixed));
+        assertEquals("", BackgroundEraseMask.polygon(new int[]{0,0,100,100,200,200}, 3));
+        assertEquals("", BackgroundEraseMask.polygon(new int[]{0,0,100,0,0,0}, 3));
+        assertFalse(BackgroundEraseMask.valid("P,0,0,10001,0,0,100;"));
+        assertFalse(BackgroundEraseMask.valid("P,0,0,100,100;"));
+        assertFalse(BackgroundEraseMask.valid("P,0,0,100,100,0,100,10;"));
+        assertTrue(BackgroundEraseMask.valid("P,0,100,100,0,0,0;"));
+    }
+
+    @Test public void closedPolygonIsOneUndoableEdit() {
+        CustomOverlayLayout layout = new CustomOverlayLayout(0);
+        int id = CustomOverlayLayout.BACKGROUND;
+        CustomOverlayHistory history = new CustomOverlayHistory(layout, id);
+        String polygon = BackgroundEraseMask.polygon(new int[]{0,0,500,0,300,500}, 3);
+        Object group = new Object();
+        history.begin(group);
+        layout.elements[id].eraseMask = polygon;
+        history.record(layout, id);
+        history.end(group);
+        assertEquals("", history.undo().layout.elements[id].eraseMask);
+        assertEquals(polygon, history.redo().layout.elements[id].eraseMask);
+    }
 }
