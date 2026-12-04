@@ -795,6 +795,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        long started = android.os.SystemClock.elapsedRealtime();
+        logPickerTiming("pause begin", started);
         super.onPause();
 
         isAppForeground = false;
@@ -802,10 +804,13 @@ public class MainActivity extends Activity {
             samplingController.stop();
             handoffOverlaySampling();
         }
+        logPickerTiming("pause end", started);
     }
 
     @Override
     protected void onStop() {
+        long started = android.os.SystemClock.elapsedRealtime();
+        logPickerTiming("stop begin", started);
         super.onStop();
         // The Activity has really left the screen (not just a dialog or the
         // notification shade), so refresh the overlay window's z-order once.
@@ -814,6 +819,7 @@ public class MainActivity extends Activity {
             brand.stopShine();
         }
         finalizePendingDeletes();
+        logPickerTiming("stop end", started);
     }
 
     boolean isOverlaySession() {
@@ -1151,11 +1157,37 @@ public class MainActivity extends Activity {
                 true);
     }
 
+    // Temporary F6 diagnostics: measure the handoff before any document I/O.
+    private int pendingPickerRequest = -1;
+    private long pickerStartedAt;
+
+    private void launchDocumentPicker(Intent intent, int request) {
+        pendingPickerRequest = request;
+        pickerStartedAt = android.os.SystemClock.elapsedRealtime();
+        android.util.Log.i("OnyxFilePicker", "launch request=" + request + " action=" + intent.getAction());
+        try {
+            startActivityForResult(intent, request);
+            logPickerTiming("launch returned", pickerStartedAt);
+        } catch (RuntimeException error) {
+            logPickerTiming("launch failed", pickerStartedAt);
+            pendingPickerRequest = -1;
+            throw error;
+        }
+    }
+
+    private void logPickerTiming(String phase, long startedAt) {
+        if (pendingPickerRequest >= 0) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            android.util.Log.i("OnyxFilePicker", phase + " request=" + pendingPickerRequest
+                    + " duration=" + (now - startedAt) + "ms sinceLaunch=" + (now - pickerStartedAt) + "ms");
+        }
+    }
+
     void importSession() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
-        startActivityForResult(i, 44);
+        launchDocumentPicker(i, 44);
     }
 
     private void importFromUri(android.net.Uri uri) {
@@ -1185,7 +1217,7 @@ public class MainActivity extends Activity {
         intent.setType("text/csv");
         intent.putExtra(Intent.EXTRA_TITLE, filename);
 
-        startActivityForResult(intent, 43);
+        launchDocumentPicker(intent, 43);
     }
 
     // ---------- Pending deletes (undo) ----------
@@ -1344,7 +1376,7 @@ public class MainActivity extends Activity {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("application/zip");
         intent.putExtra(Intent.EXTRA_TITLE, "onyx-sessions-" + stamp + ".zip");
-        startActivityForResult(intent, 45);
+        launchDocumentPicker(intent, 45);
     }
 
     private void writeAllSessionsZip(Uri uri) {
@@ -1428,7 +1460,7 @@ public class MainActivity extends Activity {
         intent.setType(mimeType);
         if (exporting) intent.putExtra(Intent.EXTRA_TITLE, filename);
         try {
-            startActivityForResult(intent, exporting ? REQUEST_OVERLAY_LAYOUT_EXPORT : REQUEST_OVERLAY_LAYOUT_IMPORT);
+            launchDocumentPicker(intent, exporting ? REQUEST_OVERLAY_LAYOUT_EXPORT : REQUEST_OVERLAY_LAYOUT_IMPORT);
         } catch (android.content.ActivityNotFoundException ex) {
             overlayLayoutResult = null;
             Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
@@ -1445,7 +1477,7 @@ public class MainActivity extends Activity {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
         try {
-            startActivityForResult(intent, REQUEST_OVERLAY_FONT);
+            launchDocumentPicker(intent, REQUEST_OVERLAY_FONT);
         } catch (android.content.ActivityNotFoundException ex) {
             overlayFontResult = null;
             Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
@@ -1472,7 +1504,7 @@ public class MainActivity extends Activity {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("image/*");
         try {
-            startActivityForResult(intent, REQUEST_OVERLAY_ICON);
+            launchDocumentPicker(intent, REQUEST_OVERLAY_ICON);
         } catch (android.content.ActivityNotFoundException ex) {
             overlayIconResult = null;
             Toast.makeText(this, "No image picker available", Toast.LENGTH_SHORT).show();
@@ -1482,6 +1514,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == pendingPickerRequest) {
+            logPickerTiming("result returned", pickerStartedAt);
+            pendingPickerRequest = -1;
+        }
         if (request == REQUEST_OVERLAY_LAYOUT_IMPORT || request == REQUEST_OVERLAY_LAYOUT_EXPORT) {
             java.util.function.Consumer<Uri> callback = overlayLayoutResult;
             overlayLayoutResult = null;
