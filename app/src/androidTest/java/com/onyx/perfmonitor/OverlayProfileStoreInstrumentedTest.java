@@ -173,4 +173,43 @@ public class OverlayProfileStoreInstrumentedTest {
             else global.edit().remove(key).apply();
         }
     }
+
+    @Test public void fullOpacityOverridesAreIndependentAndInheritanceIsLive() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        android.content.SharedPreferences global = c.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE);
+        String key = OverlayInteractionPolicy.FULL_OPACITY;
+        String a = "com.onyx.test.opacity.a", b = "com.onyx.test.opacity.b", inherited = "com.onyx.test.opacity.inherit";
+        boolean existed = global.contains(key), previous = global.getBoolean(key, false);
+        try {
+            global.edit().putBoolean(key, false).apply();
+            Map<String,Object> draft = OverlayProfileStore.global(c).copySettings();
+            OverlayProfileStore.save(c, inherited, false, draft);
+            draft.put(key, true);
+            draft.put(OverlayProfileStore.LOCKED, true);
+            OverlayProfileStore.save(c, a, false, draft);
+            draft.put(key, false);
+            OverlayProfileStore.save(c, b, false, draft);
+            assertTrue(OverlayProfileStore.resolve(c,a).getBoolean(key,false));
+            assertFalse(OverlayProfileStore.resolve(c,b).getBoolean(key,true));
+            assertNull(OverlayProfileStore.resolve(c,inherited).fullOpacityOverride());
+            assertFalse(OverlayProfileStore.resolve(c,inherited).getBoolean(key,false));
+            global.edit().putBoolean(key,true).apply();
+            assertTrue(OverlayProfileStore.resolve(c,inherited).getBoolean(key,false));
+            assertFalse(OverlayProfileStore.resolve(c,b).getBoolean(key,true));
+            Map<String,Object> edit = OverlayProfileStore.resolve(c,a).copySettings();
+            assertEquals(Boolean.TRUE, edit.get(key));
+            edit.put(key,null);
+            OverlayProfileStore.save(c,a,false,edit);
+            assertNull(OverlayProfileStore.resolve(c,a).fullOpacityOverride());
+            assertTrue(OverlayProfileStore.resolve(c,a).getBoolean(OverlayProfileStore.LOCKED,false));
+            global.edit().putBoolean(key,false).apply();
+            assertFalse(OverlayProfileStore.resolve(c,a).getBoolean(key,true));
+        } finally {
+            OverlayProfileStore.remove(c,a);
+            OverlayProfileStore.remove(c,b);
+            OverlayProfileStore.remove(c,inherited);
+            if (existed) global.edit().putBoolean(key,previous).apply();
+            else global.edit().remove(key).apply();
+        }
+    }
 }
