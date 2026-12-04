@@ -216,6 +216,10 @@ final class OverlaySessionRecorder {
         return !writeFailed;
     }
 
+    synchronized boolean hadWriteFailure() {
+        return writeFailed;
+    }
+
     synchronized boolean ownsRows() {
         return activeRecorder == this;
     }
