@@ -566,8 +566,9 @@ final class CustomOverlayView extends View {
 
     private int hitResizeHandle(float x, float y, android.graphics.RectF rect, int count) {
         // Small frames must retain a usable interior drag target.
-        float target = Math.min(24f * getResources().getDisplayMetrics().density,
-                Math.min(rect.width(), rect.height()) * drawScale / 3f);
+        float target = 24f * getResources().getDisplayMetrics().density;
+        if (rect == frameClip)
+            target = Math.min(target, Math.min(rect.width(), rect.height()) * drawScale / 3f);
         float best = target * target;
         int hit = -1;
         for (int corner = 0; corner < count; corner++) {
