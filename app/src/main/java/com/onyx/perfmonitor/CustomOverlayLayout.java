@@ -39,6 +39,45 @@ final class CustomOverlayLayout {
     String name;
     boolean showDefaultOutline = true, recordingStatusBorder = true;
     int width = 180, height = 64;
+    boolean independentInteraction;
+    int touchX, touchY;
+
+    // Workspace coordinates are bounded independently of the interaction rectangle.
+    int workspaceWidth() { return independentInteraction ? MAX_SIDE : width; }
+    int workspaceHeight() { return independentInteraction ? MAX_SIDE : height; }
+
+    void enableIndependentInteraction() { independentInteraction = true; }
+
+    void moveInteraction(int x, int y) {
+        touchX = clamp(x, 0, MAX_SIDE - width);
+        touchY = clamp(y, 0, MAX_SIDE - height);
+    }
+
+    static final class Bounds {
+        final int left, top, right, bottom;
+        Bounds(int left, int top, int right, int bottom) {
+            this.left = left; this.top = top; this.right = right; this.bottom = bottom;
+        }
+        int width() { return right - left; }
+        int height() { return bottom - top; }
+    }
+
+    Bounds visualBounds() {
+        if (!independentInteraction) return new Bounds(0, 0, width, height);
+        int left = touchX, top = touchY, right = touchX + width, bottom = touchY + height;
+        for (Element e : elements) {
+            if (!e.enabled) continue;
+            left = Math.min(left, e.x); top = Math.min(top, e.y);
+            right = Math.max(right, e.x + (int) Math.ceil(e.scaledWidth() - .0001f));
+            bottom = Math.max(bottom, e.y + (int) Math.ceil(e.scaledHeight() - .0001f));
+        }
+        return new Bounds(left, top, right, bottom);
+    }
+
+    boolean needsSeparateTouch(Bounds bounds) {
+        return independentInteraction && (touchX != bounds.left || touchY != bounds.top
+                || width != bounds.width() || height != bounds.height());
+    }
     int accentColor = 0xff45a8f5, textColor = 0xffffffff;
 
     void initAppearance(int accent, int text, int background, int opacity) {
@@ -66,10 +105,11 @@ final class CustomOverlayLayout {
     boolean importBackground(String data) {
         if (data == null || data.isEmpty() || data.length() > MAX_BACKGROUND_DATA) return false;
         Element e = elements[BACKGROUND];
+        boolean wasEnabled = e.enabled;
         e.enabled = true;
         e.imageData = data;
         resetBackgroundCrop();
-        fitBackground();
+        if (!independentInteraction || !wasEnabled) fitBackground();
         return true;
     }
 
@@ -78,6 +118,7 @@ final class CustomOverlayLayout {
         Element e = elements[CUSTOM_FRAME];
         if (!e.enabled) {
             e = elements[CUSTOM_FRAME] = new Element();
+            e.x = touchX; e.y = touchY;
             e.width = width; e.height = height;
             e.imageFit = IMAGE_FREE;
         }
@@ -105,7 +146,7 @@ final class CustomOverlayLayout {
 
     private void fitBackground() {
         Element e = elements[BACKGROUND];
-        e.x = e.y = 0;
+        e.x = touchX; e.y = touchY;
         e.width = width; e.height = height; e.scalePercent = 100;
     }
     final Element[] elements = new Element[COUNT];
@@ -231,7 +272,7 @@ final class CustomOverlayLayout {
 
     void resizeIcon(int id, int delta) {
         Element e = elements[id];
-        int max = Math.min(72, Math.min(width, height));
+        int max = Math.min(72, Math.min(workspaceWidth(), workspaceHeight()));
         int visible = Math.min(e.size, Math.min(e.width, e.height));
         e.size = clamp(visible + delta, Math.min(5, max), max);
         e.width = Math.max(e.width, e.size);
@@ -242,8 +283,8 @@ final class CustomOverlayLayout {
     int maxScale(Element e) {
         // Integer arithmetic avoids rounding a fit limit up by one percent.
         return Math.max(MIN_SCALE, Math.min(MAX_SCALE,
-                Math.min(width * 100 / Math.max(1, e.width),
-                        height * 100 / Math.max(1, e.height))));
+                Math.min(workspaceWidth() * 100 / Math.max(1, e.width),
+                        workspaceHeight() * 100 / Math.max(1, e.height))));
     }
 
     void scaleElement(int id, int percent) {
@@ -255,7 +296,7 @@ final class CustomOverlayLayout {
     int maxGraphDimension(boolean horizontal) {
         Element graph = elements[GRAPH];
         return Math.max(1, Math.min(MAX_SIDE,
-                (horizontal ? width : height) * 100 / Math.max(1, graph.scalePercent)));
+                (horizontal ? workspaceWidth() : workspaceHeight()) * 100 / Math.max(1, graph.scalePercent)));
     }
 
     /** Resize one axis without changing the other axis or proportional scale. */
@@ -333,6 +374,7 @@ final class CustomOverlayLayout {
     CustomOverlayLayout copy() {
         CustomOverlayLayout copy = new CustomOverlayLayout(0);
         copy.name = name; copy.width = width; copy.height = height;
+        copy.independentInteraction = independentInteraction; copy.touchX = touchX; copy.touchY = touchY;
         copy.accentColor = accentColor; copy.textColor = textColor;
         copy.showDefaultOutline = showDefaultOutline; copy.recordingStatusBorder = recordingStatusBorder;
         for (int i = 0; i < COUNT; i++) copy.elements[i] = elements[i].copy();
@@ -341,6 +383,7 @@ final class CustomOverlayLayout {
 
     boolean sameContent(CustomOverlayLayout other) {
         if (other == null || width != other.width || height != other.height
+                || independentInteraction != other.independentInteraction || touchX != other.touchX || touchY != other.touchY
                 || accentColor != other.accentColor || textColor != other.textColor
                 || showDefaultOutline != other.showDefaultOutline || recordingStatusBorder != other.recordingStatusBorder
                 || !java.util.Objects.equals(name, other.name)) return false;
@@ -365,8 +408,12 @@ final class CustomOverlayLayout {
     void resize(int w, int h) {
         width = clamp(w, MIN_SIDE, MAX_SIDE);
         height = clamp(h, MIN_SIDE, MAX_SIDE);
-        for (Element e : elements) constrain(e);
-        fitBackground();
+        if (independentInteraction) {
+            moveInteraction(touchX, touchY);
+        } else {
+            for (Element e : elements) constrain(e);
+            fitBackground();
+        }
     }
 
     void constrain(Element e) {
@@ -374,8 +421,8 @@ final class CustomOverlayLayout {
         e.width = clamp(e.width, 1, MAX_SIDE);
         e.height = clamp(e.height, 1, MAX_SIDE);
         e.scalePercent = clamp(e.scalePercent, MIN_SCALE, maxScale(e));
-        e.x = clamp(e.x, 0, Math.max(0, width - (int) Math.ceil(e.scaledWidth() - 0.0001f)));
-        e.y = clamp(e.y, 0, Math.max(0, height - (int) Math.ceil(e.scaledHeight() - 0.0001f)));
+        e.x = clamp(e.x, 0, Math.max(0, workspaceWidth() - (int) Math.ceil(e.scaledWidth() - 0.0001f)));
+        e.y = clamp(e.y, 0, Math.max(0, workspaceHeight() - (int) Math.ceil(e.scaledHeight() - 0.0001f)));
         e.size = clamp(e.size, e == elements[BACKGROUND] ? 0 : 5, 72);
         e.align = clamp(e.align, 0, 2);
         e.label = clean(e.label, 40);
