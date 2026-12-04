@@ -68,9 +68,9 @@ final class BackgroundEraseMask {
     static boolean valid(String data) {
         if (data == null || data.length() > MAX_DATA) return false;
         if (data.isEmpty()) return true;
-        if (!data.endsWith(";")) return false;
-        String[] segments = data.split(";");
-        if (segments.length > MAX_SEGMENTS) return false;
+        if (!data.endsWith(";") || count(data) > MAX_SEGMENTS) return false;
+        // Retain interior empty tokens and reject redundant trailing separators.
+        String[] segments = data.substring(0, data.length() - 1).split(";", -1);
         try {
             for (String segment : segments) {
                 String[] parts = segment.split(",", -1);
