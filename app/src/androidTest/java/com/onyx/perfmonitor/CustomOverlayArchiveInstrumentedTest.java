@@ -58,6 +58,36 @@ public class CustomOverlayArchiveInstrumentedTest {
         assertTrue(source.sameContent(result.layout));
     }
 
+    @Test public void frameAndOutlinePreferencesRoundTripWithBackground() throws Exception {
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        source.resize(250, 110);
+        assertTrue(source.importBackground(image()));
+        assertTrue(source.importFrame(image()));
+        CustomOverlayLayout.Element frame = source.elements[CustomOverlayLayout.CUSTOM_FRAME];
+        frame.width = 180; frame.height = 70; frame.x = 12; frame.y = 5;
+        frame.imageFit = CustomOverlayLayout.IMAGE_FIT;
+        frame.opacity = 170;
+        source.showDefaultOutline = false;
+        source.recordingStatusBorder = false;
+        byte[] archive = CustomOverlayArchive.exportLayout(context(), source, "default", false);
+        CustomOverlayArchive.Imported result = CustomOverlayArchive.read(context(), new ByteArrayInputStream(archive));
+        assertTrue(source.sameContent(result.layout));
+    }
+
+    @Test public void preFrameLayoutsKeepDefaultOutlineSettings() throws Exception {
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        JSONObject data = CustomOverlayStore.encode(source);
+        data.remove("showDefaultOutline");
+        data.remove("recordingStatusBorder");
+        org.json.JSONArray array = data.getJSONArray("elements");
+        array.remove(CustomOverlayLayout.CUSTOM_FRAME);
+        CustomOverlayLayout restored = CustomOverlayArchive.validateLayout(data);
+        assertTrue(restored.showDefaultOutline);
+        assertTrue(restored.recordingStatusBorder);
+        assertFalse(restored.elements[CustomOverlayLayout.CUSTOM_FRAME].enabled);
+        assertTrue(source.sameContent(restored));
+    }
+
     @Test public void rejectsUnknownEntriesAndOversizedInput() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
