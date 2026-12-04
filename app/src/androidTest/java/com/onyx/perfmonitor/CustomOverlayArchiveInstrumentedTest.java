@@ -185,7 +185,8 @@ public class CustomOverlayArchiveInstrumentedTest {
                 + BackgroundEraseMask.shape(BackgroundEraseMask.SQUARE, 0, 0, 200, 300)
                 + BackgroundEraseMask.shape(BackgroundEraseMask.CIRCLE, 400, 500, 800, 900)
                 + BackgroundEraseMask.shape(BackgroundEraseMask.DIAMOND, 1000, 1100, 2000, 2100)
-                + BackgroundEraseMask.polygon(new int[]{100,100, 900,100, 800,500, 200,700}, 4);
+                + BackgroundEraseMask.polygon(new int[]{-1000,-1000, 900,100, 800,500, 200,700}, 4)
+                + BackgroundEraseMask.shape(BackgroundEraseMask.CIRCLE, 8000,8000,12000,12000);
         CustomOverlayLayout.Element frame = source.elements[CustomOverlayLayout.CUSTOM_FRAME];
         frame.width = 320; frame.height = 180;
         source.constrain(background); source.constrain(frame);
@@ -226,5 +227,26 @@ public class CustomOverlayArchiveInstrumentedTest {
         CustomOverlayLayout restored = CustomOverlayArchive.validateLayout(data);
         assertFalse(restored.elements[CustomOverlayLayout.RECORDING_STATUS].enabled);
         assertTrue(source.sameContent(restored));
+    }
+    @Test public void cutoutsCoverBackgroundCornersFromOutside() {
+        android.graphics.Path path = new android.graphics.Path();
+        android.graphics.Region region = new android.graphics.Region();
+        android.graphics.Region bounds = new android.graphics.Region(0, 0, 100, 100);
+        for (int shape = BackgroundEraseMask.SQUARE; shape <= BackgroundEraseMask.DIAMOND; shape++) {
+            BackgroundEraseMask.build(path, BackgroundEraseMask.shape(shape, -3000,-3000,3000,3000),
+                    0,0,100,100);
+            region.setPath(path, bounds);
+            assertTrue(region.contains(0,0));
+            assertFalse(region.contains(90,90));
+            BackgroundEraseMask.build(path, BackgroundEraseMask.shape(shape,7000,7000,13000,13000),
+                    0,0,100,100);
+            region.setPath(path, bounds);
+            assertTrue(region.contains(99,99));
+        }
+        BackgroundEraseMask.build(path, BackgroundEraseMask.polygon(
+                new int[]{-1000,-1000,11000,-1000,11000,11000,-1000,11000},4), 0,0,100,100);
+        region.setPath(path,bounds);
+        assertTrue(region.contains(0,0));
+        assertTrue(region.contains(99,99));
     }
 }
