@@ -20,15 +20,15 @@ final class OverlayImageColor {
     }
 
     /** Map luminance to the selected color, keeping shadows and highlights rather than
-     * replacing all opaque pixels with a solid silhouette. Alpha is passed through. */
+     * replacing all opaque pixels with a solid silhouette. A small floor also lets black icons take color. Alpha is passed through. */
     static float[] colorizeMatrix(int color) {
         float r = ((color >>> 16) & 255) / 255f;
         float g = ((color >>> 8) & 255) / 255f;
         float b = (color & 255) / 255f;
         return new float[] {
-                .213f*r, .715f*r, .072f*r, 0, 0,
-                .213f*g, .715f*g, .072f*g, 0, 0,
-                .213f*b, .715f*b, .072f*b, 0, 0,
+                .213f*r*.75f, .715f*r*.75f, .072f*r*.75f, 0, 63.75f*r,
+                .213f*g*.75f, .715f*g*.75f, .072f*g*.75f, 0, 63.75f*g,
+                .213f*b*.75f, .715f*b*.75f, .072f*b*.75f, 0, 63.75f*b,
                 0, 0, 0, 1, 0
         };
     }
