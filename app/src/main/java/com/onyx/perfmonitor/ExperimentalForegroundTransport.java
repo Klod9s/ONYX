@@ -107,6 +107,15 @@ final class ExperimentalForegroundTransport {
         return baseline;
     }
 
+    // Called under the engine foreground lookup lock after independent recovery.
+    void invalidate() {
+        verified = "";
+        verifiedAt = 0;
+        retryAt = 0;
+        failures = 0;
+        forceNext = true;
+    }
+
     private void reset(Object connection) {
         source = connection;
         forceNext = false;

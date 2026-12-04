@@ -1,6 +1,6 @@
 package com.onyx.perfmonitor;
 
-/** Per-engine root probe scheduling; a Shizuku loss bypasses the normal backoff. */
+/** Process-wide root probe scheduling; a Shizuku loss bypasses the normal backoff. */
 final class RootAccessProbeState {
     static final long FAST_RETRY_MS = 1_000;
     static final long ROOT_RECHECK_MS = 30_000;

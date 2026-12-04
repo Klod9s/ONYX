@@ -171,9 +171,8 @@ public class FloatingFpsService extends Service {
                                 }
                             });
                         }
-                        boolean accepted = overlayMetricsStore.publishOwnedSampleResolved(
-                                sample, monitoringEngine.getMonitoringMode(), generation, true,
-                                () -> monitoringEngine.overlayForegroundForSample(sample));
+                        boolean accepted = overlayMetricsStore.publishOwnedSample(
+                                sample, monitoringEngine.getMonitoringMode(), generation);
                         if (accepted && sample != null
                                 && OverlayMetricsStore.isCurrentGeneration(generation)
                                 && sessionPrefs.getBoolean("recording", false)
@@ -374,6 +373,11 @@ public class FloatingFpsService extends Service {
             updateGraphEnabled(false, false);
             if (overlayRoot.getVisibility() != View.GONE) {
                 overlayRoot.setVisibility(View.GONE);
+                android.util.Log.i("OnyxOverlayVisibility", "Hidden by app profile: " + confirmed);
+            }
+            if (!OverlayMetricsStore.isAppSamplingNeeded()
+                    && (!backgroundSamplingEnabled || !OverlayMetricsStore.isCurrentGeneration(tickGeneration))) {
+                startBackgroundSampling();
             }
             return;
         }
@@ -556,9 +560,7 @@ public class FloatingFpsService extends Service {
         setTextIfChanged(ramView, "RAM " + ram);
         restoreInteractionPosition();
 
-        if (overlayRoot != null && overlayRoot.getVisibility() != View.VISIBLE) {
-            overlayRoot.setVisibility(View.VISIBLE);
-        }
+        restoreOverlayVisibility();
 
         if (addToGraph
                 && frameTimeGraph != null
@@ -952,8 +954,18 @@ public class FloatingFpsService extends Service {
             }
         }
         customOverlayView.setReadings(readings, frameHistory, graphChanged);
-        if (overlayRoot != null && overlayRoot.getVisibility() != View.VISIBLE) {
-            overlayRoot.setVisibility(View.VISIBLE);
+        restoreOverlayVisibility();
+    }
+
+    private void restoreOverlayVisibility() {
+        if (overlayRoot == null || overlayRoot.getVisibility() == View.VISIBLE) return;
+        overlayRoot.setVisibility(View.VISIBLE);
+        overlayRoot.requestLayout();
+        android.util.Log.i("OnyxOverlayVisibility", "Visible after profile switch: "
+                + OverlayProfileStore.lastConfirmedPackage());
+        if (attached && !overlayRoot.isAttachedToWindow()) {
+            handler.removeCallbacks(reattachOverlayRunnable);
+            handler.post(reattachOverlayRunnable);
         }
     }
 

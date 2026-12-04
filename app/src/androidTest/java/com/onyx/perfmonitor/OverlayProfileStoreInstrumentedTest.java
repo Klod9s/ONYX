@@ -60,6 +60,32 @@ public class OverlayProfileStoreInstrumentedTest {
             OverlayProfileStore.clearForeground();
         }
     }
+    @Test public void lateMetricsSampleCannotRestoreHiddenForeground() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String hidden = "com.onyx.test.stalehidden", visible = "com.onyx.test.newforeground";
+        OverlayProfileStore.clearForeground();
+        OverlayMetricsStore.setAppSamplingNeeded(false);
+        int generation = OverlayMetricsStore.claimServiceSampling();
+        try {
+            OverlayProfileStore.save(context, hidden, true,
+                    OverlayProfileStore.global(context).copySettings());
+            OverlayMetricsStore.publishOwnedForeground(generation, hidden);
+            assertTrue(OverlayProfileStore.resolveForeground(context,
+                    OverlayProfileStore.currentPackage()).hidden);
+            Sample delayed = new Sample();
+            delayed.app = hidden;
+            OverlayMetricsStore.publishOwnedForeground(generation, visible);
+            assertTrue(new OverlayMetricsStore(context).publishOwnedSample(delayed, "ROOT", generation));
+            assertEquals(visible, OverlayProfileStore.lastConfirmedPackage());
+            assertFalse(OverlayProfileStore.resolveForeground(context,
+                    OverlayProfileStore.currentPackage()).hidden);
+        } finally {
+            OverlayMetricsStore.releaseServiceSampling(generation);
+            OverlayProfileStore.remove(context, hidden);
+            OverlayProfileStore.clearForeground();
+        }
+    }
+
     @Test public void interactionUpdatesAreIndependentAndSurviveProfileEdits() {
         Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String a = "com.onyx.test.interaction.a", b = "com.onyx.test.interaction.b";

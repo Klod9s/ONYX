@@ -47,6 +47,17 @@ public class ExperimentalForegroundTransportTest {
         assertEquals(B, t.read(true, this, 36000, () -> B, () -> { throw new AssertionError(); }));
     }
 
+    @Test public void independentRecoveryForcesFreshReadBeforeEagerReuse() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
+        assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
+        t.invalidate();
+        assertEquals("", t.readEager(true, this, 2, () -> { throw new AssertionError(); }));
+        assertEquals(B, t.read(true, this, 3,
+                () -> { throw new AssertionError("must bypass cached task"); },
+                () -> B, () -> B));
+        assertEquals(B, t.readEager(true, this, 4, () -> B));
+    }
+
     @Test public void reconnectRequiresVerification() {
         ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
         assertEquals(A, t.read(true, this, 1, () -> A, () -> A));

@@ -131,6 +131,10 @@ public final class OverlayMetricsStore {
         }
     }
 
+    boolean publishOwnedSample(Sample sample, String mode, int generation) {
+        return publishOwnedSampleResolved(sample, mode, generation, false, () -> "");
+    }
+
     boolean publishOwnedSample(Sample sample, String mode, int generation,
                                boolean overlayActive, String foreground) {
         return publishOwnedSampleResolved(sample, mode, generation, overlayActive, () -> foreground);

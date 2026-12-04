@@ -96,6 +96,7 @@ final class MonitoringEngine {
             new ExperimentalForegroundTransport(message -> logBinderForeground("SHIZUKU", message),
                     ExperimentalForegroundTransport.SHIZUKU_TASK_RECHECK_MS, "structured Binder", "previous lookup");
     private long lastProfileLookupAttemptMs;
+    private long lastHiddenRecoveryMs = -1;
     private String profileLookupMode = "";
     private String profileForeground = "";
     private boolean profileLookupRequired;
@@ -162,8 +163,8 @@ final class MonitoringEngine {
     private long lastThermalReadMs = 0;
     private static final long THERMAL_CACHE_MS = 5000;
     private boolean maliSearchCompleted = false;
-    private final RootAccessProbeState rootAccess = new RootAccessProbeState();
-    private final java.util.concurrent.atomic.AtomicBoolean rootProbeInProgress =
+    private static final RootAccessProbeState rootAccess = new RootAccessProbeState();
+    private static final java.util.concurrent.atomic.AtomicBoolean rootProbeInProgress =
             new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile String cachedMonitoringMode = "";
     private long lastModeCheckMs = 0;
@@ -633,23 +634,23 @@ final class MonitoringEngine {
      * overlay is hidden. Reuse a fresh FPS-loop result; otherwise refresh on the
      * sampling worker at most once per 1.5 seconds. No extra lookup without profiles.
      */
-    String overlayForegroundForSample(Sample sample) {
-        if (eagerEnabled() && OverlayMetricsStore.isCurrentGeneration(eagerOwnerGeneration)
-                && android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs <= 5000
-                && OverlayProfileStore.validPackage(cachedForegroundPackage)) return cachedForegroundPackage;
-        if (profileLookupRequired) return profileForeground;
-        return sample != null && OverlayProfileStore.validPackage(sample.app) ? sample.app : "";
-    }
-
     private String foregroundForOverlayProfiles(String mode) {
         long now = android.os.SystemClock.elapsedRealtime();
         if (!mode.equals(profileLookupMode)) {
             profileLookupMode = mode;
             lastProfileLookupAttemptMs = 0;
+            lastHiddenRecoveryMs = -1;
         }
         if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return "";
         if ("SHIZUKU".equals(mode) && !hasLiveShizukuService()) return "";
-        if (foregroundDue(now, 1500)
+        // Independently verify hidden profiles even if a missed event makes
+        // the privileged task cache appear fresh.
+        boolean hidden = OverlayProfileStore.resolveForeground(context,
+                OverlayProfileStore.currentPackage()).hidden;
+        if (ForegroundLookupPolicy.hiddenRecoveryDue(hidden, lastHiddenRecoveryMs, now)) {
+            refreshForeground(mode, mainRootShell, shizukuService, 1500, -1,
+                    false, 0, 0, true);
+        } else if (foregroundDue(now, 1500)
                 && (lastProfileLookupAttemptMs == 0 || now - lastProfileLookupAttemptMs >= 1500)) {
             lastProfileLookupAttemptMs = now;
             refreshForeground(mode, mainRootShell, shizukuService, 1500, -1);
@@ -1826,16 +1827,28 @@ final class MonitoringEngine {
 
     private boolean refreshForeground(String mode, RootShell sh, IOnyxUserService service,
                                    long interval, long generation, boolean eager, long epoch, int owner) {
+        return refreshForeground(mode, sh, service, interval, generation, eager, epoch, owner, false);
+    }
+
+    private boolean refreshForeground(String mode, RootShell sh, IOnyxUserService service,
+                                       long interval, long generation, boolean eager, long epoch, int owner,
+                                       boolean hiddenRecovery) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (!eager && !foregroundDue(now, interval)) return true;
+        if (!eager && !hiddenRecovery && !foregroundDue(now, interval)) return true;
         if (!foregroundLookupLock.tryLock()) return false;
         long perf = perfStart();
         try {
             now = android.os.SystemClock.elapsedRealtime();
+            final int queryOwner = eagerOwnerGeneration;
+            final long queryEpoch = eagerModeGeneration;
             if (!mode.equals(lastSamplingMode)
+                    || (queryOwner != 0 && !OverlayMetricsStore.isCurrentGeneration(queryOwner))
                     || (eager ? !eagerCurrent(mode, epoch, owner)
-                    : !foregroundDue(now, interval)))
+                    : !hiddenRecovery && !foregroundDue(now, interval)))
                 return true;
+            if (hiddenRecovery && !ForegroundLookupPolicy.hiddenRecoveryDue(
+                    OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden,
+                    lastHiddenRecoveryMs, now)) return true;
             if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return true;
             if (mode.equals(lastForegroundAttemptMode) && lastForegroundAttemptMs > 0
                     && now - lastForegroundAttemptMs < (eager ? 75 : 400)) return !eager;
@@ -1851,7 +1864,19 @@ final class MonitoringEngine {
             boolean pushEnabled = eventsEnabled && preferences.getBoolean(StructuredForegroundQuery.EAGER_PREF, false)
                     && OverlayMetricsStore.isCurrentGeneration(eagerOwnerGeneration);
             String pkg;
-            if ("ROOT".equals(mode)) {
+            if (hiddenRecovery) {
+                lastHiddenRecoveryMs = now;
+                lastProfileLookupAttemptMs = now;
+                pkg = verifyHiddenForeground(mode, sh, service, directEnabled, structuredEnabled);
+                if (timingEnabled) android.util.Log.d("OnyxOverlayVisibility",
+                        mode + " hidden recovery: " + (OverlayProfileStore.validPackage(pkg) ? pkg : "unknown"));
+                // Do not let a previously verified task cache undo a fresh
+                // independent observation. The next normal query cross-checks.
+                if (OverlayProfileStore.validPackage(pkg) && !pkg.equals(cachedForegroundPackage)) {
+                    if ("ROOT".equals(mode)) rootStructuredForeground.invalidate();
+                    else shizukuStructuredForeground.invalidate();
+                }
+            } else if ("ROOT".equals(mode)) {
                 RootShell helper = rootHelperReady ? rootHelperShell : null;
                 ExperimentalForegroundTransport.Read direct =
                         () -> timedRead("OnyxFgPerf", "ROOT/structured-roundtrip",
@@ -1891,6 +1916,8 @@ final class MonitoringEngine {
             boolean changed;
             synchronized (this) {
                 if (!mode.equals(lastSamplingMode) || !OverlayProfileStore.validPackage(pkg)
+                        || queryEpoch != eagerModeGeneration || queryOwner != eagerOwnerGeneration
+                        || (queryOwner != 0 && !OverlayMetricsStore.isCurrentGeneration(queryOwner))
                         || (eager && !eagerCurrent(mode, epoch, owner))
                         || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)))
                     return true;
@@ -1899,10 +1926,12 @@ final class MonitoringEngine {
                 lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
                 if (generation >= 0 || (eager && fpsRunning)) setFpsPackage(pkg);
             }
+            // Only actual foreground queries publish; late metric delivery
+            // must never re-date a cached package or overwrite a newer result.
+            if (eagerOverlayActive && queryOwner != 0) {
+                OverlayMetricsStore.publishOwnedForeground(queryOwner, pkg);
+            }
             if (eager && changed) {
-                if (eagerOverlayActive && eagerCurrent(mode, epoch, owner)) {
-                    OverlayMetricsStore.publishOwnedForeground(owner, pkg);
-                }
                 android.util.Log.i("OnyxTaskEvents", mode + " eager foreground refreshed in "
                         + (android.os.SystemClock.elapsedRealtime() - now) + "ms");
             }
@@ -1910,6 +1939,40 @@ final class MonitoringEngine {
         } finally {
             foregroundLookupLock.unlock();
             if (perf != 0) perfEnd("OnyxFgPerf", mode + (eager ? "/eager" : "/regular"), perf);
+        }
+    }
+
+    private String verifyHiddenForeground(String mode, RootShell sh, IOnyxUserService service,
+                                          boolean directEnabled, boolean structuredEnabled) {
+        try {
+            String candidate = "";
+            if ("ROOT".equals(mode)) {
+                RootShell helper = rootHelperReady ? rootHelperShell : null;
+                if (directEnabled && helper != null) {
+                    try { candidate = helper.execForeground("F"); }
+                    catch (Exception | LinkageError ignored) { }
+                }
+                if (!OverlayProfileStore.validPackage(candidate))
+                    candidate = lookupForegroundRoot(sh, android.os.SystemClock.elapsedRealtime());
+            } else if ("SHIZUKU".equals(mode) && service != null) {
+                // Use actual window focus, not a cached resumed task. SystemUI
+                // remains transient and cannot select a different app profile.
+                if (directEnabled) {
+                    try { candidate = service.getForegroundPackageDirect(true); }
+                    catch (Exception | LinkageError ignored) { }
+                }
+                if (!OverlayProfileStore.validPackage(candidate) && structuredEnabled) {
+                    // This call bypasses the task-event cache. A plain query
+                    // cannot tear down a live owned listener after R9.4.
+                    try { candidate = service.getForegroundPackageStructured(); }
+                    catch (Exception | LinkageError ignored) { }
+                }
+                if (!OverlayProfileStore.validPackage(candidate))
+                    candidate = lookupForegroundShizuku(service);
+            }
+            return OverlayProfileStore.validPackage(candidate) ? candidate : "";
+        } catch (Exception | LinkageError ignored) {
+            return "";
         }
     }
 
