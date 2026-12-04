@@ -688,6 +688,11 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private final SurfaceFlingerBinderDump binderDump = new SurfaceFlingerBinderDump();
 
     @Override
+    public String getSurfaceFlingerLayersDirect() throws RemoteException {
+        return binderDump.layers();
+    }
+
+    @Override
     public String getSurfaceFlingerLatencyDirect(String layerName) throws RemoteException {
         return binderDump.latency(layerName);
     }

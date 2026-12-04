@@ -30,4 +30,5 @@ interface IOnyxUserService {
     // An owner Binder identifies one sampling ownership period even with eager notifications off.
     String getOwnedForegroundPackage(IOnyxTaskChangeCallback owner, boolean notifyChanges, boolean forceFresh);
     oneway void releaseOwnedForegroundEvents(IOnyxTaskChangeCallback owner, long requestedAt, boolean handoff);
+    String getSurfaceFlingerLayersDirect();
 }

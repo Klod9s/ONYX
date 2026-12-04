@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 /** Experimental read-only SurfaceFlinger dump transport. No private SF transaction codes. */
 final class SurfaceFlingerBinderDump {
     private static final int LIMIT = 64 * 1024;
+    private static final int LIST_LIMIT = 512 * 1024;
     private static final int TIMEOUT_MS = 750;
     private IBinder service;
     private final byte[] scratch = new byte[4096];
@@ -23,6 +24,26 @@ final class SurfaceFlingerBinderDump {
 
     synchronized String latency(String layer) {
         if (!safeLayer(layer)) return error("unsupported layer name");
+        return dump(new String[]{"--latency", layer}, LIMIT);
+    }
+
+    synchronized String layers() {
+        String raw = dump(new String[]{"--list"}, LIST_LIMIT);
+        if (raw.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)
+                || raw.toLowerCase(java.util.Locale.ROOT).contains("permission denial")) return raw;
+        StringBuilder filtered = new StringBuilder();
+        for (String line : raw.split("\n")) {
+            String lower = line.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("surfaceview") || lower.contains("vri-") || line.contains("/")) {
+                if (filtered.length() + line.length() + 1 > 100 * 1024)
+                    return error("direct layer list exceeds reply limit");
+                filtered.append(line).append('\n');
+            }
+        }
+        return filtered.toString();
+    }
+
+    private String dump(String[] args, int limit) {
         long identity = Binder.clearCallingIdentity();
         ParcelFileDescriptor[] pipe = null;
         try {
@@ -35,7 +56,7 @@ final class SurfaceFlingerBinderDump {
             if (service == null) return error("SurfaceFlinger service unavailable");
             pipe = ParcelFileDescriptor.createPipe();
             long deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS;
-            service.dumpAsync(pipe[1].getFileDescriptor(), new String[]{"--latency", layer});
+            service.dumpAsync(pipe[1].getFileDescriptor(), args);
             pipe[1].close();
             pipe[1] = null;
 
@@ -52,7 +73,7 @@ final class SurfaceFlingerBinderDump {
                     return error("direct dump pipe poll error " + poll.revents);
                 int n = Os.read(poll.fd, scratch, 0, scratch.length);
                 if (n == 0) break;
-                if (n < 0 || output.size() + n > LIMIT) return error("direct dump exceeds output limit");
+                if (n < 0 || output.size() + n > limit) return error("direct dump exceeds output limit");
                 output.write(scratch, 0, n);
             }
             return new String(output.toByteArray(), StandardCharsets.UTF_8);

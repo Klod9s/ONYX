@@ -2495,10 +2495,44 @@ final class MonitoringEngine {
         ExperimentalLatencyTransport transport = new ExperimentalLatencyTransport(
                 message -> logBinderFps("SHIZUKU", generation, message));
         return new FpsDetector.Shell() {
+            private boolean directListVerified;
+            private long directListRetryAt;
+
             @Override public String surfaceFlingerDump() throws Exception {
                 return timedRead("OnyxFpsPerf", "SHIZUKU/counter-dump", service::getSurfaceFlingerDump);
             }
             @Override public String surfaceFlingerLayers() throws Exception {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (!experimentalBinderFpsEnabled()) {
+                    directListVerified = false;
+                    directListRetryAt = 0;
+                } else if (now >= directListRetryAt) {
+                    String direct = null;
+                    try {
+                        direct = timedRead("OnyxFpsPerf", "SHIZUKU/binder-layer-list",
+                                service::getSurfaceFlingerLayersDirect);
+                    } catch (Exception | LinkageError ignored) {
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                    }
+                    if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                    if (direct != null && !direct.trim().isEmpty()
+                            && !direct.contains(ExperimentalLatencyTransport.ERROR_PREFIX)
+                            && !direct.toLowerCase(java.util.Locale.ROOT).contains("permission denial")) {
+                        if (directListVerified) return direct;
+                        // Verify ordered layer names once per adapter before using
+                        // direct listing. A changing list is not proof of parity.
+                        String legacy = timedRead("OnyxFpsPerf", "SHIZUKU/layer-list", service::getSurfaceFlingerLayers);
+                        if (direct.trim().equals(legacy == null ? "" : legacy.trim())) {
+                            directListVerified = true;
+                            logBinderFps("SHIZUKU", generation, "Verified direct Binder layer list");
+                        } else {
+                            directListRetryAt = now + 5_000;
+                        }
+                        return legacy;
+                    }
+                    directListVerified = false;
+                    directListRetryAt = now + 5_000;
+                }
                 return timedRead("OnyxFpsPerf", "SHIZUKU/layer-list", service::getSurfaceFlingerLayers);
             }
             @Override public boolean preferSharedLayerDiscovery() {

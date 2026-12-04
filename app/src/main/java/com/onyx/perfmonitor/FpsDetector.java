@@ -179,6 +179,54 @@ public class FpsDetector {
     private String pkg = "";
     private boolean discoveryPending = true;
     private long quietUntil = 0;
+    private static final long WARM_LAYER_MS = 15_000;
+    private static final int MAX_RECENT_PACKAGES = 16;
+    private Shell cacheShell;
+    private final java.util.LinkedHashMap<String, RecentPackage> recentPackages =
+            new java.util.LinkedHashMap<>(MAX_RECENT_PACKAGES, .75f, true);
+    private String captureLayer = "";
+
+    // Never retain FPS, raw dumps, frame intervals or counter baselines.
+    private static final class RecentPackage {
+        String layer = "";
+        boolean blast;
+        long seenAt;
+        long latest;
+        long counterRetryAt, statsRetryAt;
+        int counterMisses, statsMisses;
+    }
+
+    private RecentPackage recentPackage() {
+        RecentPackage recent = recentPackages.get(pkg);
+        if (recent == null) {
+            recent = new RecentPackage();
+            recentPackages.put(pkg, recent);
+            if (recentPackages.size() > MAX_RECENT_PACKAGES)
+                recentPackages.remove(recentPackages.keySet().iterator().next());
+        }
+        return recent;
+    }
+
+    private void saveHeavyBackoff() {
+        if (pkg.isEmpty() || cacheShell == null) return;
+        RecentPackage recent = recentPackage();
+        recent.counterRetryAt = retryAt[M_COUNTER];
+        recent.statsRetryAt = retryAt[M_TIMESTATS];
+        recent.counterMisses = misses[M_COUNTER];
+        recent.statsMisses = misses[M_TIMESTATS];
+    }
+
+    private void restoreHeavyBackoff(RecentPackage recent, long now) {
+        if (recent == null) return;
+        if (recent.counterRetryAt > now) {
+            retryAt[M_COUNTER] = recent.counterRetryAt;
+            misses[M_COUNTER] = recent.counterMisses;
+        }
+        if (recent.statsRetryAt > now) {
+            retryAt[M_TIMESTATS] = recent.statsRetryAt;
+            misses[M_TIMESTATS] = recent.statsMisses;
+        }
+    }
 
     // BLAST latency state
     private String blastLayerName = "";
@@ -220,6 +268,13 @@ public class FpsDetector {
     void setLivePacingMode(int mode) { livePacingMode = mode; }
 
     public synchronized void reset() {
+        recentPackages.clear();
+        cacheShell = null;
+        resetDetection();
+    }
+
+    private void resetDetection() {
+        captureLayer = "";
         boolean sessionBaselineNotYetEstablished =
                 frameCaptureActive && frameCaptureBaselinePending;
         pkg = "";
@@ -279,14 +334,24 @@ public class FpsDetector {
             return NONE;
         }
 
-        // A package change clears every layer name, so all sources are unknown
-        // again. reset() sets discoveryPending so the next cycle probes them all.
-        if (!packageName.equals(pkg)) {
+        boolean reuse = shell.preferSharedLayerDiscovery();
+        if (reuse ? cacheShell != shell : cacheShell != null) {
+            // Scope hints to the live adapter. Never cross modes/connections.
             reset();
-            pkg = packageName;
+            cacheShell = reuse ? shell : null;
         }
-
         long now = elapsedRealtime.getAsLong();
+        boolean switched = !packageName.equals(pkg);
+        RecentPackage recent = null;
+        if (switched) {
+            saveHeavyBackoff();
+            resetDetection();
+            pkg = packageName;
+            if (reuse) {
+                recent = recentPackages.get(pkg);
+                restoreHeavyBackoff(recent, now);
+            }
+        }
 
         boolean discovery = discoveryPending;
         discoveryPending = false;
@@ -307,6 +372,21 @@ public class FpsDetector {
         int[] methods = {M_BLAST, M_LATENCY, M_COUNTER, M_TIMESTATS};
         Result idleResult = null;
         DiscoveryPass pass = new DiscoveryPass(shell);
+        if (switched && recent != null && !recent.layer.isEmpty()
+                && now >= recent.seenAt && now - recent.seenAt < WARM_LAYER_MS) {
+            Result warm = tryWarmLayer(shell, pass, recent, now);
+            if (warm != NONE && warm.valid() && warm.fps > 0) {
+                quietUntil = 0;
+                return warm;
+            }
+            // Missing, idle, stale or unchanged cached layer: rediscover now.
+            recent.layer = "";
+            blastLayerName = otherLayerName = "";
+            blastLayerCheckMs = otherLayerCheckMs = 0;
+            blastLookupFailMs = otherLookupFailMs = 0;
+            retryAt[M_BLAST] = retryAt[M_LATENCY] = 0;
+            misses[M_BLAST] = misses[M_LATENCY] = 0;
+        }
 
         for (int method : methods) {
             if (!discovery && now < retryAt[method]) {
@@ -347,7 +427,41 @@ public class FpsDetector {
         boolean anyLayerFound = !blastLayerName.isEmpty()
                 || !otherLayerName.isEmpty();
         quietUntil = anyLayerFound ? 0 : now + 5000;
+        // A returning app whose expensive probes were deliberately deferred
+        // should retry when the original backoff expires, not after a new 5s wait.
+        if (!anyLayerFound && switched && recent != null) {
+            if (recent.counterRetryAt > now) quietUntil = Math.min(quietUntil, recent.counterRetryAt);
+            if (recent.statsRetryAt > now) quietUntil = Math.min(quietUntil, recent.statsRetryAt);
+        }
         return NONE;
+    }
+
+    private Result tryWarmLayer(Shell shell, DiscoveryPass pass, RecentPackage recent, long now) {
+        try {
+            String raw = shell.surfaceFlingerLatency(recent.layer);
+            if (raw == null || raw.isEmpty() || raw.contains("permission")
+                    || raw.contains("does not exist")
+                    || raw.contains(ExperimentalLatencyTransport.ERROR_PREFIX)) return NONE;
+            latencyBuffer.parse(raw);
+            if (latencyBuffer.size < 2 || latencyBuffer.refreshPeriodMs <= 0) return NONE;
+            long latest = latencyBuffer.values[latencyBuffer.size - 1];
+            long age = nanoTime.getAsLong() - latest;
+            if (latest <= recent.latest || age < 0 || age > 1_000_000_000L) return NONE;
+            pass.warmLayer = recent.layer;
+            pass.warmDump = raw;
+            if (recent.blast) {
+                blastLayerName = recent.layer;
+                blastLayerCheckMs = now;
+            } else {
+                otherLayerName = recent.layer;
+                otherLayerCheckMs = now;
+            }
+            return attempt(recent.blast ? M_BLAST : M_LATENCY, shell, now, pass);
+        } catch (Exception | LinkageError ignored) {
+            return NONE;
+        } finally {
+            pass.warmLayer = pass.warmDump = null;
+        }
     }
 
     private Result attempt(int method, Shell shell, long now, DiscoveryPass pass) {
@@ -577,7 +691,8 @@ public class FpsDetector {
         }
 
         if (out == null) {
-            out = shell.surfaceFlingerLatency(selectedLayer);
+            out = selectedLayer.equals(pass.warmLayer)
+                    ? pass.warmDump : shell.surfaceFlingerLatency(selectedLayer);
         }
 
         if (out == null || out.isEmpty()
@@ -628,12 +743,27 @@ public class FpsDetector {
         }
 
         int frameIntervals = endIndex - windowIndex;
-        CapturedIntervals captured = collectNewFrameIntervals(presents, presentCount);
-
         double fps = frameIntervals * 1.0e9 / (last - first);
 
         if (fps <= 0 || fps > 360) {
             return NONE;
+        }
+
+        // A different surface within the SAME package must not inherit the
+        // previous presentation cursor. Do not clear SurfaceFlinger's buffer.
+        if (!captureLayer.isEmpty() && !captureLayer.equals(selectedLayer)) {
+            lastCapturedPresentationNs = 0;
+            frameCaptureBaselinePending = frameCaptureActive;
+            frameCaptureStartNs = Long.MAX_VALUE;
+        }
+        captureLayer = selectedLayer;
+        CapturedIntervals captured = collectNewFrameIntervals(presents, presentCount);
+        if (cacheShell == shell && shell.preferSharedLayerDiscovery()) {
+            RecentPackage recent = recentPackage();
+            recent.layer = selectedLayer;
+            recent.blast = blastOnly;
+            recent.seenAt = now;
+            recent.latest = latest;
         }
 
         // Faster-reacting FPS: only the newest 500 ms, if there are enough frames.
@@ -855,6 +985,7 @@ public class FpsDetector {
     // raw layer list across polls, packages or worker/transport lifetimes.
     private static final class DiscoveryPass {
         final Shell shell;
+        String warmLayer, warmDump;
         private boolean loaded;
         private String layers;
         DiscoveryPass(Shell shell) { this.shell = shell; }

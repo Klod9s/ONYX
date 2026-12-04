@@ -286,6 +286,112 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void warmReturnSkipsListAndDoesNotReuseFrameIntervals() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong lists = new AtomicLong(), reads = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        detector.beginFrameCapture(19_500_000_000L);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                lists.incrementAndGet();
+                return "BLAST SurfaceView com.example.game#1\nBLAST SurfaceView com.example.other#2\n";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                reads.incrementAndGet();
+                return latencyDump(clock, 100_000_000L, 50);
+            }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertTrue(detector.detect(shell, "com.example.game").valid());
+        clock.addAndGet(1_000_000_000L);
+        assertTrue(detector.detect(shell, "com.example.other").valid());
+        clock.addAndGet(1_000_000_000L);
+        long before = reads.get();
+        FpsDetector.Result warm = detector.detect(shell, "com.example.game");
+        assertTrue(warm.valid());
+        assertEquals(2, lists.get());
+        assertEquals(before + 1, reads.get());
+        assertTrue(warm.frameIntervalsMs.isEmpty());
+        assertEquals(0, warm.droppedGapCount);
+    }
+
+    @Test
+    public void warmReturnRejectsNonAdvancingLayerAndRediscovers() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong lists = new AtomicLong();
+        String stale = latencyDump(clock, 100_000_000L, 50);
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                long call = lists.incrementAndGet();
+                return "BLAST SurfaceView com.example.game#" + (call >= 3 ? 3 : 1)
+                        + "\nBLAST SurfaceView com.example.other#2\n";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                return layer.endsWith("#1") ? stale : latencyDump(clock, 100_000_000L, 50);
+            }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertTrue(detector.detect(shell, "com.example.game").valid());
+        clock.addAndGet(200_000_000L);
+        assertTrue(detector.detect(shell, "com.example.other").valid());
+        clock.addAndGet(200_000_000L);
+        assertTrue(detector.detect(shell, "com.example.game").valid());
+        assertEquals(3, lists.get());
+    }
+
+    @Test
+    public void recreatedLayerWithinSamePackageStartsNewCaptureBaseline() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong layerId = new AtomicLong(1);
+        FpsDetector detector = detectorAt(clock);
+        detector.beginFrameCapture(19_500_000_000L);
+        FpsDetector.Shell shell = shell(
+                () -> "",
+                () -> "BLAST SurfaceView com.example.game#" + layerId.get() + "\n",
+                layer -> layer.endsWith("#" + layerId.get())
+                        ? latencyDump(clock, 100_000_000L, 50) : "",
+                () -> "");
+        FpsDetector.Result first = detector.detect(shell, "com.example.game");
+        assertTrue(first.valid());
+        assertFalse(first.frameIntervalsMs.isEmpty());
+        layerId.set(2);
+        clock.addAndGet(31_000_000_000L);
+        FpsDetector.Result next = detector.detect(shell, "com.example.game");
+        assertTrue(next.valid());
+        assertTrue(next.frameIntervalsMs.isEmpty());
+        assertEquals(0, next.droppedGapCount);
+        clock.addAndGet(100_000_000L);
+        FpsDetector.Result resumed = detector.detect(shell, "com.example.game");
+        assertTrue(resumed.valid());
+        assertFalse(resumed.frameIntervalsMs.isEmpty());
+    }
+
+    @Test
+    public void failedHeavyProbeBackoffSurvivesShortPackageSwitch() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong counters = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerLayers() { return "unrelated layer"; }
+            @Override public String surfaceFlingerLatency(String layer) { return ""; }
+            @Override public String surfaceFlingerDump() { counters.incrementAndGet(); return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        detector.detect(shell, "com.example.game");
+        clock.addAndGet(200_000_000L);
+        detector.detect(shell, "com.example.other");
+        clock.addAndGet(200_000_000L);
+        detector.detect(shell, "com.example.game");
+        assertEquals(2, counters.get());
+    }
+
+    @Test
     public void directDiscoverySharesOneListAcrossBlastAndFallback() {
         AtomicLong clock = new AtomicLong(10_000_000_000L);
         AtomicLong lists = new AtomicLong();
