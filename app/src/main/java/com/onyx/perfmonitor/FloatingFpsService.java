@@ -252,7 +252,20 @@ public class FloatingFpsService extends Service {
                                 && sessionPrefs.getBoolean("recording", false)
                                 && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))
                                 && sessionRecorder != null && sessionRecorder.isRecording()) {
-                            sessionRecorder.append(sample, monitoringEngine.getMonitoringMode());
+                            final int request = recordingRequestGeneration;
+                            if (!sessionRecorder.append(sample, monitoringEngine.getMonitoringMode())) {
+                                finishOverlayRecording();
+                                handler.post(() -> {
+                                    if (serviceDestroyed || request != recordingRequestGeneration
+                                            || !SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))) return;
+                                    sessionPrefs.edit().putBoolean("recording", false)
+                                            .putString("owner", SESSION_OWNER_NONE).apply();
+                                    sendRecordingStateChanged(true);
+                                    Toast.makeText(getApplicationContext(),
+                                            "Recording stopped because storage could not be written.",
+                                            Toast.LENGTH_LONG).show();
+                                });
+                            }
                         }
                     } catch (RuntimeException ignored) {
                         // Keep the sampling loop alive after an individual failure.
@@ -2624,12 +2637,12 @@ public class FloatingFpsService extends Service {
     private void finishOverlayRecording() {
         try {
             if (monitoringEngine != null) monitoringEngine.endFrameCapture();
-            if (sessionRecorder != null && sessionRecorder.isRecording()) {
+            if (sessionRecorder != null && sessionRecorder.ownsRows()) {
                 boolean saved = sessionRecorder.finish();
-                if (!saved && sessionRecorder.hasUnfinishedRows()) {
+                if (!saved) {
                     new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
                             Toast.makeText(getApplicationContext(),
-                                    "Could not save session. Temporary data was preserved.",
+                                    "Could not save session. Any available temporary data was retained.",
                                     Toast.LENGTH_LONG).show());
                 }
             }
