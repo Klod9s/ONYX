@@ -62,9 +62,7 @@ final class MonitorPageBuilder {
                 activity.startButton.setAllCaps(false);
                 activity.startButton.setTextColor(Color.WHITE);
         
-                int appAccentColor = activity.getAppAccentColor();
-                activity.startButton.setBackground(
-                        GlassStyle.primaryButton(appAccentColor, activity.dp(14), activity.dp(1)));
+                activity.startButton.setBackground(activity.sessionButtonBackground(false));
                 activity.startButton.setElevation(0f);
                 activity.startButton.setOnClickListener(v -> activity.toggleSessionFromMonitor());
         
@@ -398,7 +396,7 @@ final class MonitorPageBuilder {
                                boolean hasGrid) {
         // wrapper lets the dot grid sit in the bottom-right corner over the content
         android.widget.FrameLayout wrap = new android.widget.FrameLayout(activity);
-        wrap.setBackground(activity.glassBg(16));
+        wrap.setBackground(activity.glassBg(activity.isMaterialUi() ? 24 : 16));
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -430,7 +428,7 @@ final class MonitorPageBuilder {
 
         GlassStyle.TileTag tag = new GlassStyle.TileTag();
         tag.label = title;
-        if (hasGrid) {
+        if (hasGrid && !activity.isMaterialUi()) {
             GlassStyle.DotMatrixView matrix = new GlassStyle.DotMatrixView(activity);
             android.widget.FrameLayout.LayoutParams mp =
                     new android.widget.FrameLayout.LayoutParams(activity.dp(26), activity.dp(40));
