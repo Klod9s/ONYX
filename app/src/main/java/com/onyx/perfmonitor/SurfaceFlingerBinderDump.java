@@ -46,7 +46,7 @@ final class SurfaceFlingerBinderDump {
         if (stack < 0) return error("invalid layer stack");
         String raw = dump(new String[0], 2 * 1024 * 1024);
         if (raw.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) return raw;
-        return DisplayComposition.select(raw, stack);
+        return DisplayComposition.selectOrError(raw, stack);
     }
 
     synchronized String layers() {

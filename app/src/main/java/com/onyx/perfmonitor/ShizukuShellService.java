@@ -767,13 +767,25 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private final SurfaceFlingerBinderDump binderDump = new SurfaceFlingerBinderDump();
 
+    // Heavy composition dumps must not hold the regular latency transport's lock.
+    private final SurfaceFlingerBinderDump displayDump = new SurfaceFlingerBinderDump();
+    private final Object compositionLock = new Object();
+    private long compositionDirectRetryAt = -1;
+
     @Override
     public String getDisplayComposition(int stack, boolean directEnabled) {
-        String compact = directEnabled ? binderDump.displayComposition(stack) : "";
-        if (compact != null && !compact.isEmpty()
-                && !compact.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) return compact;
-        return DisplayComposition.select(run(new String[]{"dumpsys", "SurfaceFlinger"},
-                2, 2 * 1024 * 1024), stack);
+        if (stack < 0) return ExperimentalLatencyTransport.ERROR_PREFIX + "invalid stack";
+        synchronized (compositionLock) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (directEnabled && now >= compositionDirectRetryAt) {
+                String compact = displayDump.displayComposition(stack);
+                // A successfully parsed but empty stack is not a transport error.
+                if (!DisplayComposition.failed(compact)) return compact;
+                compositionDirectRetryAt = android.os.SystemClock.elapsedRealtime() + 15_000;
+            }
+            return DisplayComposition.selectOrError(run(new String[]{"dumpsys", "SurfaceFlinger"},
+                    2, 2 * 1024 * 1024), stack);
+        }
     }
 
     @Override

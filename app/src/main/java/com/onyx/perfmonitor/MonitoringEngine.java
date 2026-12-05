@@ -2897,7 +2897,24 @@ final class MonitoringEngine {
             private int stack = -1;
             private long lastStackAttempt = -1;
             private String snapshot;
-            private long snapshotAt = -1;
+            private long membershipAt = -1;
+            private long retryAt = -1;
+            private long directRetryAt = -1;
+            private Object directLane;
+            private String probePackage = "";
+            private java.util.HashSet<String> membership = new java.util.HashSet<>();
+            private long lastUnavailableLog = -1;
+            private long lastStackRefresh = -1;
+
+            @Override public void beginProbe(String pkg) {
+                snapshot = null; // One fresh counter/discovery dump per detect pass, not a time-based guess.
+                if (!pkg.equals(probePackage)) {
+                    probePackage = pkg;
+                    membershipAt = -1;
+                    retryAt = -1;
+                    membership.clear();
+                }
+            }
 
             private int resolveStack() throws Exception {
                 if (stack >= 0) return stack;
@@ -2919,26 +2936,56 @@ final class MonitoringEngine {
 
             private String composition() throws Exception {
                 long now = android.os.SystemClock.elapsedRealtime();
-                // Share discovery/counter work within the same short probe burst.
-                if (snapshot != null && now - snapshotAt < 80) return snapshot;
+                if (snapshot != null) return snapshot;
+                if (retryAt > now) return "";
                 int target = resolveStack();
                 if (target < 0) return "";
                 String value = null;
-                if ("ROOT".equals(mode)) {
-                    RootShell helper = rootHelperReady ? rootHelperShell : null;
-                    RootForegroundReplies lane = helper == null ? null : helper.heavyFpsReplies;
-                    if (lane != null && directBinderFpsEnabled())
-                        value = helper.execHeavyFps("D\t" + target, lane);
-                    if (value == null || value.isEmpty()
-                            || value.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) {
-                        value = DisplayComposition.select(base.surfaceFlingerDump(), target);
+                long started = perfStart();
+                try {
+                    if ("ROOT".equals(mode)) {
+                        RootShell helper = rootHelperReady ? rootHelperShell : null;
+                        RootForegroundReplies lane = helper == null ? null : helper.heavyFpsReplies;
+                        if (directLane != lane) {
+                            directLane = lane;
+                            directRetryAt = -1;
+                        }
+                        if (lane != null && directBinderFpsEnabled() && now >= directRetryAt) {
+                            base.probeStats().add(FpsProbeStats.Event.COMPOSITION_DIRECT);
+                            value = helper.execHeavyFps("D\t" + target, lane);
+                            if (DisplayComposition.failed(value)) directRetryAt =
+                                    android.os.SystemClock.elapsedRealtime() + 15_000;
+                        }
+                        if (DisplayComposition.failed(value)) {
+                            base.probeStats().add(FpsProbeStats.Event.COMPOSITION_FALLBACK);
+                            value = DisplayComposition.selectOrError(base.surfaceFlingerDump(), target);
+                        }
+                    } else if (service != null) {
+                        value = service.getDisplayComposition(target, directBinderFpsEnabled());
                     }
-                } else if (service != null) {
-                    value = service.getDisplayComposition(target, directBinderFpsEnabled());
+                } finally {
+                    perfEnd("OnyxFpsPerf", mode + "/display-composition", started);
                 }
-                snapshot = value == null || value.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)
-                        ? "" : value;
-                snapshotAt = android.os.SystemClock.elapsedRealtime();
+                long finished = android.os.SystemClock.elapsedRealtime();
+                snapshot = DisplayComposition.failed(value) ? "" : value;
+                membership.clear();
+                for (String layer : DisplayComposition.layers(snapshot).split("\n"))
+                    if (!layer.isEmpty()) membership.add(layer);
+                membershipAt = finished;
+                if (snapshot.isEmpty()) {
+                    retryAt = finished + 1000;
+                    if (timingEnabled && (lastUnavailableLog < 0 || finished - lastUnavailableLog >= 5000)) {
+                        lastUnavailableLog = finished;
+                        android.util.Log.w("OnyxBinderFPS", mode + " display=" + displayId
+                                + " layerStack=" + target + " composition="
+                                + (DisplayComposition.failed(value) ? "unavailable" : "empty"));
+                    }
+                    if (DisplayComposition.failed(value)
+                            && (lastStackRefresh < 0 || finished - lastStackRefresh >= 10_000)) {
+                        stack = -1; // Retry mapping only after a failure, not each poll.
+                        lastStackRefresh = finished;
+                    }
+                }
                 return snapshot;
             }
 
@@ -2950,6 +2997,14 @@ final class MonitoringEngine {
                 return DisplayComposition.layers(composition());
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
+                long now = android.os.SystemClock.elapsedRealtime();
+                // Validate warm returns immediately and steady cached names every
+                // five seconds. Normal latency polling remains lightweight.
+                if (membershipAt < 0 || now - membershipAt >= 5000) {
+                    composition();
+                    base.probeStats().add(FpsProbeStats.Event.COMPOSITION_REVALIDATE);
+                }
+                if (!membership.contains(layerName)) return "";
                 return base.surfaceFlingerLatency(layerName);
             }
             @Override public String surfaceFlingerTimeStatsDump() throws Exception {

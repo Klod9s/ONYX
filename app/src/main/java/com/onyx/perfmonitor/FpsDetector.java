@@ -41,6 +41,7 @@ public class FpsDetector {
         // direct Binder is available. Legacy shells retain batched discovery.
         default boolean preferSharedLayerDiscovery() { return false; }
         default boolean displayScoped() { return false; }
+        default void beginProbe(String pkg) {}
         default FpsProbeStats probeStats() { return null; }
 
         // Compatibility fallback for test shells and alternate implementations.
@@ -392,6 +393,7 @@ public class FpsDetector {
     public synchronized Result detect(Shell shell, String packageName) {
         idleRecheckPass = idleRecheckSparse = false;
         int pacingMode = livePacingMode;
+        shell.beginProbe(packageName == null ? "" : packageName);
         Result result = detectInternal(shell, packageName, pacingMode);
         if (result.valid()) {
             // Zero is a genuine idle reading too. Do not increase polling
