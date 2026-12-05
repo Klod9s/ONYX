@@ -55,12 +55,35 @@ for /f "skip=1 tokens=1,2" %%A in ('"%ADB%" devices') do (
     )
 )
 
-if not "%DEVICE_COUNT%"=="1" (
-    echo.
-    echo ERROR: Connect exactly one authorized device.
-    pause
-    exit /b 1
-)
+:: Prefer the unique USB transport when ADB also lists wireless devices.
+if "%DEVICE_COUNT%"=="1" goto install
+if "%DEVICE_COUNT%"=="0" goto no_device
+
+set "DEVICE_SERIAL="
+for /f "delims=" %%A in ('"%ADB%" -d get-serialno 2^>nul') do set "DEVICE_SERIAL=%%A"
+if not defined DEVICE_SERIAL goto ambiguous
+if /i "%DEVICE_SERIAL%"=="unknown" goto ambiguous
+
+echo Multiple ADB transports detected. Using USB: %DEVICE_SERIAL%
+"%ADB%" -d get-state | findstr /x /c:"device" >nul
+if errorlevel 1 goto ambiguous
+goto install
+
+:no_device
+echo.
+echo ERROR: No authorized ADB device found.
+pause
+exit /b 1
+
+:ambiguous
+echo.
+echo ERROR: Multiple devices detected and no unique authorized USB device.
+echo Disconnect extra devices or connect exactly one device via USB.
+pause
+exit /b 1
+
+:install
+echo Target device: %DEVICE_SERIAL%
 
 echo.
 echo Installing Wireless ADB Probe update...
