@@ -17,6 +17,7 @@ final class MonitorPageBuilder {
     }
 
     void build(LinearLayout page) {
+        final boolean material = activity.isMaterialUi();
         // HEADER
         
                 LinearLayout statusPill = new LinearLayout(activity);
@@ -24,7 +25,8 @@ final class MonitorPageBuilder {
                 statusPill.setGravity(Gravity.CENTER_VERTICAL);
                 statusPill.setPadding(activity.dp(12), activity.dp(7), activity.dp(12), activity.dp(7));
         
-                statusPill.setBackground(activity.glassBg(50));
+                statusPill.setBackground(material ? AppUiStyle.solid(AppUiStyle.SURFACE, activity.dp(24))
+                        : activity.glassBg(50));
         
                 activity.statusDot = new View(activity);
                 activity.statusDotBg = new android.graphics.drawable.GradientDrawable();
@@ -35,14 +37,25 @@ final class MonitorPageBuilder {
                 dotParams.rightMargin = activity.dp(8);
                 statusPill.addView(activity.statusDot, dotParams);
         
-                activity.status = activity.text("CHECKING…", 10, true, Color.rgb(205, 214, 225));
-                activity.status.setLetterSpacing(0.08f);
+                activity.status = activity.text("CHECKING…", material ? 11 : 10, true,
+                        material ? AppUiStyle.MUTED : Color.rgb(205, 214, 225));
+                activity.status.setLetterSpacing(material ? 0f : 0.08f);
                 activity.status.setSingleLine(true);
                 statusPill.addView(activity.status);
         
-                LinearLayout monitorHeader = activity.tabHeader(R.drawable.ic_nav_monitor, "MONITOR");
-                monitorHeader.addView(statusPill);
-                activity.add(page, monitorHeader, 0, 12);
+                if (material) {
+                    // Separate status row avoids squeezing the access state.
+                    LinearLayout monitorHeader = new LinearLayout(activity);
+                    monitorHeader.setOrientation(LinearLayout.VERTICAL);
+                    activity.add(monitorHeader, activity.text("Monitor", 28, true, Color.WHITE), 0, 8);
+                    monitorHeader.addView(statusPill, new LinearLayout.LayoutParams(-2, -2));
+                    activity.add(page, monitorHeader, 0, 12);
+                    buildMaterialFps(page);
+                } else {
+                    LinearLayout monitorHeader = activity.tabHeader(R.drawable.ic_nav_monitor, "MONITOR");
+                    monitorHeader.addView(statusPill);
+                    activity.add(page, monitorHeader, 0, 12);
+                }
         
                 Button shizukuButton = new Button(activity);
                 shizukuButton.setText("CONNECT SHIZUKU");
@@ -82,10 +95,15 @@ final class MonitorPageBuilder {
                 activity.compactButton(activity.startButton);
                 activity.compactButton(shizukuButton);
                 activity.compactButton(activity.overlayButton);
+                if (material) {
+                    styleMaterialAction(activity.startButton, true);
+                    styleMaterialAction(shizukuButton, false);
+                    styleMaterialAction(activity.overlayButton, false);
+                }
         
         // Start Session: full width, on top
                 LinearLayout.LayoutParams startParams = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, activity.dp(52));
+                        LinearLayout.LayoutParams.MATCH_PARENT, activity.dp(material ? 56 : 52));
                 startParams.bottomMargin = activity.dp(8);
                 page.addView(activity.startButton, startParams);
         
@@ -94,12 +112,12 @@ final class MonitorPageBuilder {
                 buttonRow.setOrientation(LinearLayout.HORIZONTAL);
         
                 LinearLayout.LayoutParams leftParams =
-                        new LinearLayout.LayoutParams(0, activity.dp(48), 1f);
+                        new LinearLayout.LayoutParams(0, activity.dp(material ? 52 : 48), 1f);
                 leftParams.rightMargin = activity.dp(4);
                 buttonRow.addView(shizukuButton, leftParams);
         
                 LinearLayout.LayoutParams rightParams =
-                        new LinearLayout.LayoutParams(0, activity.dp(48), 1f);
+                        new LinearLayout.LayoutParams(0, activity.dp(material ? 52 : 48), 1f);
                 rightParams.leftMargin = activity.dp(4);
                 buttonRow.addView(activity.overlayButton, rightParams);
         
@@ -333,6 +351,9 @@ final class MonitorPageBuilder {
                 activity.add(overlaySettings, scaleSlider, 0, 2);
         
                 // LIVE READINGS
+                if (material) {
+                    buildMaterialReadings(page);
+                } else {
                 activity.add(page, activity.section("LIVE READINGS"), 0, 8);
         
                 LinearLayout gridRow1 = new LinearLayout(activity);
@@ -363,14 +384,16 @@ final class MonitorPageBuilder {
                 activity.battery = glassTile(gridRow4, R.drawable.ic_metric_battery, "BATTERY LEVEL", true, true);
                 activity.add(page, gridRow4, 0, 18);
                 equalHeight(gridRow4);
+                }
 
                 // SESSION SUMMARY
-                activity.add(page, activity.section("SESSION SUMMARY"), 0, 8);
+                activity.add(page, material ? activity.text("Session summary", 18, true, Color.WHITE)
+                        : activity.section("SESSION SUMMARY"), 0, 8);
         
                 LinearLayout summaryCard = new LinearLayout(activity);
                 summaryCard.setOrientation(LinearLayout.VERTICAL);
                 summaryCard.setPadding(activity.dp(14), activity.dp(14), activity.dp(14), activity.dp(14));
-                summaryCard.setBackground(activity.glassBg(16));
+                summaryCard.setBackground(activity.glassBg(material ? 24 : 16));
                 summaryCard.setElevation(0f);
         
                 activity.summary = activity.text("No session yet.", 14, false,
@@ -379,6 +402,83 @@ final class MonitorPageBuilder {
                 summaryCard.addView(activity.summary);
         
                 activity.add(page, summaryCard, 0, 22);
+    }
+
+    private void styleMaterialAction(Button button, boolean primary) {
+        button.setTextSize(primary ? 14 : 12);
+        button.setLetterSpacing(0f);
+        button.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        button.setPadding(activity.dp(8), 0, activity.dp(8), 0);
+        button.setAutoSizeTextTypeUniformWithConfiguration(10, primary ? 14 : 12, 1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
+        if (!primary) {
+            Runnable refresh = () -> button.setBackground(AppUiStyle.solid(
+                    AppUiStyle.accentContainer(activity.getAppAccentColor()), activity.dp(28)));
+            refresh.run();
+            activity.appAccentRefreshers.add(refresh);
+        }
+    }
+
+    private void buildMaterialFps(LinearLayout page) {
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(activity.dp(20), activity.dp(16), activity.dp(20), activity.dp(16));
+        card.setBackground(activity.cardBg(28));
+        TextView source = activity.text("FPS · EST", 13, true, AppUiStyle.MUTED);
+        source.setMaxLines(2);
+        activity.add(card, source, 0, 2);
+
+        TextView value = activity.text("—", 48, true, activity.getAppAccentColor());
+        value.setMaxLines(1);
+        activity.appAccentTextViews.add(value);
+        activity.add(card, value, 0, 4);
+        activity.fps = value;
+
+        // Same estimated frame interval history and renderer contract.
+        TextView hint = activity.text("Estimated frame interval · 1000 / FPS", 11, false, AppUiStyle.MUTED);
+        activity.add(card, hint, 0, 8);
+        GlassStyle.FrameGraphView graph = new GlassStyle.FrameGraphView(activity);
+        card.addView(graph, new LinearLayout.LayoutParams(-1, activity.dp(48)));
+        GlassStyle.TileTag tag = new GlassStyle.TileTag();
+        tag.label = source;
+        tag.graph = graph;
+        value.setTag(tag);
+        activity.add(page, card, 0, 12);
+    }
+
+    private LinearLayout materialRow() {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        return row;
+    }
+
+    private void addMaterialRow(LinearLayout page, LinearLayout row) {
+        activity.add(page, row, 0, 8);
+        equalHeight(row);
+    }
+
+    private void buildMaterialReadings(LinearLayout page) {
+        activity.add(page, activity.text("Hardware telemetry", 18, true, Color.WHITE), 0, 10);
+        LinearLayout processors = materialRow();
+        activity.cpuTile = glassTile(processors, R.drawable.ic_metric_cpu, "CPU", false, false);
+        activity.gpuTile = glassTile(processors, R.drawable.ic_metric_gpu, "GPU", true, false);
+        addMaterialRow(page, processors);
+
+        activity.add(page, activity.text("Battery & power", 18, true, Color.WHITE), 0, 10);
+        LinearLayout power = materialRow();
+        activity.power = glassTile(power, R.drawable.ic_metric_bolt, "POWER", true, false);
+        activity.setPowerStateView(addStateBadge(activity.power));
+        addMaterialRow(page, power);
+
+        LinearLayout electrical = materialRow();
+        activity.current = glassTile(electrical, R.drawable.ic_metric_bolt, "CURRENT", false, false);
+        activity.voltage = glassTile(electrical, R.drawable.ic_metric_battery, "BATTERY VOLTAGE", true, false);
+        addMaterialRow(page, electrical);
+
+        LinearLayout battery = materialRow();
+        activity.battery = glassTile(battery, R.drawable.ic_metric_battery, "BATTERY LEVEL", false, false);
+        activity.temperature = glassTile(battery, R.drawable.ic_metric_temp, "TEMP", true, false);
+        addMaterialRow(page, battery);
     }
 
     private void equalHeight(LinearLayout row) {
@@ -401,7 +501,9 @@ final class MonitorPageBuilder {
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(activity.dp(14), activity.dp(11), activity.dp(14), activity.dp(12));
+        boolean material = activity.isMaterialUi();
+        card.setPadding(activity.dp(material ? 16 : 14), activity.dp(material ? 14 : 11),
+                activity.dp(material ? 16 : 14), activity.dp(material ? 14 : 12));
         wrap.addView(card, new android.widget.FrameLayout.LayoutParams(-1, -2));
 
         LinearLayout header = new LinearLayout(activity);
@@ -411,20 +513,26 @@ final class MonitorPageBuilder {
 
         android.widget.ImageView icon = new android.widget.ImageView(activity);
         icon.setImageResource(iconRes);
-        icon.setColorFilter(GlassStyle.MUTED);
+        icon.setColorFilter(material ? AppUiStyle.MUTED : GlassStyle.MUTED);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(activity.dp(14), activity.dp(14));
         ip.rightMargin = activity.dp(6);
         header.addView(icon, ip);
 
-        TextView title = activity.text(label, 10, true, GlassStyle.MUTED);
+        TextView title = activity.text(label, material ? 11 : 10, true,
+                material ? AppUiStyle.MUTED : GlassStyle.MUTED);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setLetterSpacing(0.02f);
         header.addView(title, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView valueView = activity.text("—", 24, true, Color.WHITE);
+        TextView valueView = activity.text("—", material ? 26 : 24, true, Color.WHITE);
         valueView.setMaxLines(1);
+        if (material) {
+            valueView.setAutoSizeTextTypeUniformWithConfiguration(14, 26, 1,
+                    android.util.TypedValue.COMPLEX_UNIT_SP);
+            valueView.setMinHeight(activity.dp(38));
+        }
         valueView.setPadding(0, activity.dp(4), 0, 0);
 
         GlassStyle.TileTag tag = new GlassStyle.TileTag();
