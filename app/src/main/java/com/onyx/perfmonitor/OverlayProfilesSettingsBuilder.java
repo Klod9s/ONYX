@@ -49,15 +49,22 @@ final class OverlayProfilesSettingsBuilder {
 
     View build() {
         LinearLayout card = column();
-        activity.add(card, activity.text(
+        AppAppearanceSettingsBuilder appearance = new AppAppearanceSettingsBuilder(activity);
+        LinearLayout intro = appearance.panel();
+        activity.add(intro, appearance.sectionHeading("App-specific overlays", R.drawable.ic_profile_classic), 0, 6);
+        activity.add(intro, activity.text(
                 "Customize or automatically hide the floating overlay for individual apps. "
                         + "Requires Root or Shizuku. Other apps use your default settings.",
                 12, false, MUTED), 0, 10);
         LinearLayout add = action(R.drawable.ic_profile_add, "Add app");
         add.setOnClickListener(v -> pickApp());
-        activity.add(card, add, 0, 10);
+        activity.add(intro, add, 0, 0);
+        activity.add(card, intro, 0, 10);
+        LinearLayout profilesPanel = appearance.panel();
+        activity.add(profilesPanel, appearance.sectionHeading("Configured apps", R.drawable.ic_profile_edit), 0, 8);
         rows = column();
-        card.addView(rows);
+        profilesPanel.addView(rows);
+        card.addView(profilesPanel);
         refresh();
         return card;
     }

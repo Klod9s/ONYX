@@ -30,16 +30,17 @@ final class AppBackupSettings {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12));
         card.setBackground(a.cardBg(16));
-        ui.addAction(card, "Save preferences, layouts, profiles and optional sessions",
+        AppAppearanceSettingsBuilder appearance = new AppAppearanceSettingsBuilder(a);
+        LinearLayout exportPanel = appearance.panel();
+        a.add(exportPanel, appearance.sectionHeading("Export configuration", R.drawable.ic_backup_export), 0, 6);
+        ui.addAction(exportPanel, "Save preferences, layouts, profiles and optional sessions",
                 R.drawable.ic_backup_export, "Export Backup", ui::chooseExport);
-        android.view.View divider = new android.view.View(a);
-        divider.setBackgroundColor(Color.rgb(43, 52, 65));
-        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(-1, Math.max(1, a.dp(1)));
-        dividerLp.topMargin = a.dp(10);
-        dividerLp.bottomMargin = a.dp(12);
-        card.addView(divider, dividerLp);
-        ui.addAction(card, "Preview and restore an ONYX backup",
+        a.add(card, exportPanel, 0, 10);
+        LinearLayout importPanel = appearance.panel();
+        a.add(importPanel, appearance.sectionHeading("Restore configuration", R.drawable.ic_backup_import), 0, 6);
+        ui.addAction(importPanel, "Preview and restore an ONYX backup",
                 R.drawable.ic_backup_import, "Import Backup", ui::chooseImport);
+        a.add(card, importPanel, 0, 0);
         return card;
     }
 

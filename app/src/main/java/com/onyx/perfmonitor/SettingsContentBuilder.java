@@ -29,12 +29,9 @@ final class SettingsContentBuilder {
 
         activity.add(content, settingsHeader, 0, 12);
 
-        // BACKGROUND ACTIVITY CARD
-        LinearLayout backgroundCard = new LinearLayout(activity);
-        backgroundCard.setOrientation(LinearLayout.VERTICAL);
-        backgroundCard.setPadding(
-                activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(16));
-        backgroundCard.setBackground(activity.cardBg(16));
+        AppAppearanceSettingsBuilder appearance = new AppAppearanceSettingsBuilder(activity);
+        // Each group contains independent, consistently styled panels.
+        LinearLayout backgroundCard = appearance.panel();
 
         addInfoSectionHeader(backgroundCard, "BACKGROUND ACTIVITY",
                 "Allow ONYX to keep monitoring when you're using other apps. "
@@ -55,11 +52,7 @@ final class SettingsContentBuilder {
         activity.add(backgroundCard, batterySettingsButton, 0, 0);
 
         // DEVICE CHECK CARD
-        LinearLayout checkCard = new LinearLayout(activity);
-        checkCard.setOrientation(LinearLayout.VERTICAL);
-        checkCard.setPadding(
-                activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(16));
-        checkCard.setBackground(activity.cardBg(16));
+        LinearLayout checkCard = appearance.panel();
 
         addInfoSectionHeader(checkCard, "DEVICE CHECK",
                 "Scan this device to see which metrics ONYX can actually read. "
@@ -230,30 +223,21 @@ final class SettingsContentBuilder {
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         resultsParams.topMargin = activity.dp(10);
         checkCard.addView(checkResults, resultsParams);
-        addHardwarePathScan(checkCard);
-        LinearLayout.LayoutParams diagnosticsDivider = rowDividerParams();
-        diagnosticsDivider.topMargin = activity.dp(14);
-        diagnosticsDivider.bottomMargin = activity.dp(12);
-        checkCard.addView(rowDivider(), diagnosticsDivider);
-        addInfoSectionHeader(checkCard, "HARDWARE DIAGNOSTICS",
+        LinearLayout pathCard = appearance.panel();
+        addHardwarePathScan(pathCard);
+        LinearLayout diagnosticCard = appearance.panel();
+        addInfoSectionHeader(diagnosticCard, "HARDWARE DIAGNOSTICS",
                 "Generate a read-only CPU/GPU compatibility report with raw sensor values, "
                         + "frequency tables and parser results. Review the report before sharing it "
                         + "with the developer. This does not change the active hardware profile.", false);
-        checkCard.addView(new HardwareDiagnosticsSettings(activity).build());
+        diagnosticCard.addView(new HardwareDiagnosticsSettings(activity).build());
 
-        LinearLayout.LayoutParams experimentDivider = rowDividerParams();
-        experimentDivider.topMargin = activity.dp(14);
-        experimentDivider.bottomMargin = activity.dp(12);
-        checkCard.addView(rowDivider(), experimentDivider);
-        LinearLayout compatibilityHeader = new LinearLayout(activity);
-        compatibilityHeader.setOrientation(LinearLayout.HORIZONTAL);
-        compatibilityHeader.setGravity(Gravity.CENTER_VERTICAL);
-        compatibilityHeader.addView(plainSection("MONITORING COMPATIBILITY"),
-                new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout compatibilityCard = appearance.panel();
+        LinearLayout compatibilityHeader = appearance.sectionHeading("Monitoring compatibility", R.drawable.ic_shield_check);
         TextView compatibilityInfo = createInfoIcon(activity, "Monitoring compatibility", "");
         compatibilityInfo.setOnClickListener(v -> showCompatibilityGuide());
         compatibilityHeader.addView(compatibilityInfo, infoIconParams(activity));
-        activity.add(checkCard, compatibilityHeader, 0, 8);
+        activity.add(compatibilityCard, compatibilityHeader, 0, 8);
         SettingsToggle binderFps = new SettingsToggle(activity);
         binderFps.setText("Direct Binder FPS transport");
         binderFps.setTextColor(Color.WHITE);
@@ -265,7 +249,7 @@ final class SettingsContentBuilder {
         binderFps.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(ExperimentalLatencyTransport.PREF, enabled).apply());
-        activity.add(checkCard, binderFps, 0, 0);
+        activity.add(compatibilityCard, binderFps, 0, 0);
 
         SettingsToggle binderForeground = new SettingsToggle(activity);
         binderForeground.setText("Direct Binder foreground lookup");
@@ -278,7 +262,7 @@ final class SettingsContentBuilder {
         binderForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(ExperimentalForegroundTransport.PREF, enabled).apply());
-        activity.add(checkCard, binderForeground, 0, 0);
+        activity.add(compatibilityCard, binderForeground, 0, 0);
 
         SettingsToggle structuredForeground = new SettingsToggle(activity);
         structuredForeground.setText("Structured foreground lookup");
@@ -291,7 +275,7 @@ final class SettingsContentBuilder {
         structuredForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.PREF, enabled).apply());
-        activity.add(checkCard, structuredForeground, 0, 0);
+        activity.add(compatibilityCard, structuredForeground, 0, 0);
 
         SettingsToggle taskListener = new SettingsToggle(activity);
         taskListener.setText("Task change listener");
@@ -304,7 +288,7 @@ final class SettingsContentBuilder {
         taskListener.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.EVENT_PREF, enabled).apply());
-        activity.add(checkCard, taskListener, 0, 0);
+        activity.add(compatibilityCard, taskListener, 0, 0);
 
         SettingsToggle eagerForeground = new SettingsToggle(activity);
         eagerForeground.setText("Eager foreground refresh");
@@ -317,7 +301,7 @@ final class SettingsContentBuilder {
         eagerForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.EAGER_PREF, enabled).apply());
-        activity.add(checkCard, eagerForeground, 0, 0);
+        activity.add(compatibilityCard, eagerForeground, 0, 0);
 
         SettingsToggle performanceTiming = new SettingsToggle(activity);
         performanceTiming.setText("Performance timing logs (diagnostics)");
@@ -330,9 +314,9 @@ final class SettingsContentBuilder {
         performanceTiming.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(PerformanceTimings.PREF, enabled).apply());
-        activity.add(checkCard, performanceTiming, 0, 0);
+        activity.add(compatibilityCard, performanceTiming, 0, 0);
 
-        AppAppearanceSettingsBuilder appearance = new AppAppearanceSettingsBuilder(activity);
+        addRowDividers(compatibilityCard);
         View appAppearanceCard = appearance.build();
 
         // Keep the legacy palette independent of app appearance and motion.
@@ -372,11 +356,7 @@ final class SettingsContentBuilder {
         activity.add(overlayAppearanceCard, motionPanel, 0, 0);
 
         // ANALYSIS DISPLAY OPTIONS
-        LinearLayout analysisDisplayCard = new LinearLayout(activity);
-        analysisDisplayCard.setOrientation(LinearLayout.VERTICAL);
-        analysisDisplayCard.setPadding(
-                activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(12));
-        analysisDisplayCard.setBackground(activity.cardBg(16));
+        LinearLayout analysisDisplayCard = appearance.panel();
 
         addInfoSectionHeader(analysisDisplayCard, "ANALYSIS DISPLAY",
                 "Choose which visual indicators appear in Session Analysis and Comparison. "
@@ -403,11 +383,9 @@ final class SettingsContentBuilder {
         addAnalysisVisibility(analysisDisplayCard, "Show advanced session metadata", AnalysisDisplayPreferences.METADATA);
 
         // DATA COLLECTION OPTIONS
+        addRowDividers(analysisDisplayCard);
         LinearLayout dataCollectionCard = new LinearLayout(activity);
         dataCollectionCard.setOrientation(LinearLayout.VERTICAL);
-        dataCollectionCard.setPadding(
-                activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(12));
-        dataCollectionCard.setBackground(activity.cardBg(16));
 
         addInfoSectionHeader(dataCollectionCard, "DATA COLLECTION",
                 "Choose exactly which metrics are saved to session files and shown in Session Analysis and Session Comparison. "
@@ -511,7 +489,7 @@ final class SettingsContentBuilder {
                     }
                     return on + " of " + metricOptions.size() + " metrics collected";
                 },
-                dataCollectionCard, analysisDisplayCard);
+                dataCollectionCard, keepPanel(analysisDisplayCard));
 
         addGroup(content, "backup", "BACKUP & RESTORE", false,
                 () -> "Export or restore your ONYX configuration",
@@ -519,7 +497,8 @@ final class SettingsContentBuilder {
 
         addGroup(content, "advanced", "ADVANCED", false,
                 () -> "Device check · Hardware diagnostics · Background activity",
-                checkCard, backgroundCard);
+                keepPanel(checkCard), keepPanel(pathCard), keepPanel(diagnosticCard),
+                keepPanel(compatibilityCard), keepPanel(backgroundCard));
     }
 
     private void addAnalysisVisibility(LinearLayout parent, String label, String key) {
@@ -534,6 +513,50 @@ final class SettingsContentBuilder {
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(key, enabled).apply());
         activity.add(parent, box, 0, 0);
+    }
+
+    // addGroup flattens legacy section wrappers. A plain wrapper preserves
+    // the new panel's inner background and padding.
+    private LinearLayout keepPanel(View panel) {
+        LinearLayout wrapper = new LinearLayout(activity);
+        wrapper.setOrientation(LinearLayout.VERTICAL);
+        wrapper.addView(panel, new LinearLayout.LayoutParams(-1, -2));
+        return wrapper;
+    }
+
+    private int groupIcon(String id) {
+        switch (id) {
+            case "appearance": return R.drawable.ic_builder_palette;
+            case "overlay": return R.drawable.ic_profile_classic;
+            case "overlay_profiles": return R.drawable.ic_profile_add;
+            case "data": return R.drawable.ic_compare_charts;
+            case "backup": return R.drawable.ic_backup_export;
+            default: return R.drawable.ic_nav_settings;
+        }
+    }
+
+    private int sectionIcon(String title) {
+        switch (title) {
+            case "BACKGROUND ACTIVITY": return R.drawable.ic_battery_settings;
+            case "DEVICE CHECK": return R.drawable.ic_shield_check;
+            case "HARDWARE PATH SCAN": return R.drawable.ic_sensor_prune;
+            case "HARDWARE DIAGNOSTICS": return R.drawable.ic_diagnostic_report;
+            case "DATA COLLECTION": return R.drawable.ic_compare_stats;
+            case "ANALYSIS DISPLAY": return R.drawable.ic_compare_charts;
+            case "FPS & FRAME PACING": return R.drawable.ic_metric_fps;
+            case "BATTERY & POWER": return R.drawable.ic_metric_battery;
+            case "CPU": return R.drawable.ic_metric_cpu;
+            case "GPU": return R.drawable.ic_metric_gpu;
+            case "RAM": return R.drawable.ic_metric_ram;
+            default: return R.drawable.ic_builder_info;
+        }
+    }
+
+    private String readableHeading(String title) {
+        if ("CPU".equals(title) || "GPU".equals(title) || "RAM".equals(title)) return title;
+        if ("FPS & FRAME PACING".equals(title)) return "FPS & frame pacing";
+        String lower = title.toLowerCase(java.util.Locale.ROOT);
+        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
     }
 
     // Collapsible card: tappable header (title, chevron, and a one-line summary
@@ -555,6 +578,19 @@ final class SettingsContentBuilder {
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
         if (activity.isMaterialUi()) {
+            android.widget.ImageView icon = new android.widget.ImageView(activity);
+            icon.setImageResource(groupIcon(id));
+            icon.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(8));
+            Runnable refreshIcon = () -> {
+                int accent = activity.getAppAccentColor();
+                icon.setColorFilter(accent);
+                icon.setBackground(AppUiStyle.solid(AppUiStyle.accentContainer(accent), activity.dp(14)));
+            };
+            activity.appAccentRefreshers.add(refreshIcon);
+            refreshIcon.run();
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(activity.dp(38), activity.dp(38));
+            iconParams.setMarginEnd(activity.dp(10));
+            header.addView(icon, iconParams);
             String displayTitle = title.toLowerCase(java.util.Locale.ROOT);
             displayTitle = Character.toUpperCase(displayTitle.charAt(0)) + displayTitle.substring(1);
             titles.addView(activity.text(displayTitle, 16, true, Color.WHITE));
@@ -587,7 +623,8 @@ final class SettingsContentBuilder {
                 card.setElevation(0f);
                 card.setPadding(0, 0, 0, 0);
             }
-            if (i > 0 && "appearance".equals(id)) {
+            if (i > 0 && (activity.isMaterialUi() || "appearance".equals(id)
+                    || "advanced".equals(id) || "data".equals(id))) {
                 View gap = new View(activity);
                 body.addView(gap, new LinearLayout.LayoutParams(-1, activity.dp(10)));
             } else if (i > 0) {
@@ -809,8 +846,12 @@ final class SettingsContentBuilder {
         TextView sectionTitle = whiteTitle
                 ? activity.text(title, isSubHeader ? 12 : 14, true, Color.WHITE)
                 : (showMark ? activity.section(title) : plainSection(title));
-        header.addView(sectionTitle, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (activity.isMaterialUi()) {
+            header.addView(new AppAppearanceSettingsBuilder(activity).sectionHeading(readableHeading(title),
+                    sectionIcon(title)), new LinearLayout.LayoutParams(0, -2, 1f));
+        } else {
+            header.addView(sectionTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
 
         header.addView(createInfoIcon(activity, title, message), infoIconParams(activity));
         activity.add(parent, header, 0, 8);
@@ -899,11 +940,14 @@ final class SettingsContentBuilder {
 
     private void addDataCollectionCategory(
             LinearLayout parent, String category, String[][] options, String legacyCategory) {
-        activity.add(parent, plainSection(category), 0, 6);
+        AppAppearanceSettingsBuilder appearance = new AppAppearanceSettingsBuilder(activity);
+        LinearLayout panel = appearance.panel();
+        activity.add(panel, appearance.sectionHeading(readableHeading(category), sectionIcon(category)), 0, 6);
         for (int i = 0; i < options.length; i++) {
-            if (i > 0) parent.addView(rowDivider(), rowDividerParams());
-            addDataCollectionOption(parent, options[i][0], options[i][1], legacyCategory);
+            if (i > 0) panel.addView(rowDivider(), rowDividerParams());
+            addDataCollectionOption(panel, options[i][0], options[i][1], legacyCategory);
         }
+        activity.add(parent, panel, 0, 0);
     }
 
     private void addDataCollectionSpacer(LinearLayout parent) {
@@ -946,11 +990,6 @@ final class SettingsContentBuilder {
     private TextView scanProgressText;
 
     private void addHardwarePathScan(LinearLayout card) {
-        LinearLayout.LayoutParams dividerParams = rowDividerParams();
-        dividerParams.topMargin = activity.dp(14);
-        dividerParams.bottomMargin = activity.dp(12);
-        card.addView(rowDivider(), dividerParams);
-
         addInfoSectionHeader(card, "HARDWARE PATH SCAN",
                 "The check above shows which metrics ONYX can read. This scan goes one step further: "
                         + "it tests the individual sensor files on your device and saves the ones that work, "

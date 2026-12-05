@@ -139,15 +139,17 @@ final class MonitorPageBuilder {
         
                 activity.add(overlaySettings, activity.section("FLOATING OVERLAY SETTINGS"), 0, 8);
                 overlaySection(overlaySettings, "Interaction & position");
+                LinearLayout interactionRows = overlayPanel();
+                interactionRows.setPadding(activity.dp(9), activity.dp(4), activity.dp(9), activity.dp(8));
 
                 activity.overlayFullOpacityBox = new SettingsToggle(activity);
                 activity.overlayFullOpacityBox.setText("Full opacity mode");
                 activity.styleToggle(activity.overlayFullOpacityBox);
                 activity.overlayFullOpacityBox.setChecked(activity.getPrefs().getBoolean(
                         OverlayInteractionPolicy.FULL_OPACITY, false));
-                SettingsContentBuilder.addInfoRow(activity, overlaySettings, activity.overlayFullOpacityBox,
+                SettingsContentBuilder.addInfoRow(activity, interactionRows, activity.overlayFullOpacityBox,
                         "Full opacity mode", "Entire overlay receives touches at full window opacity. Locking and custom touch areas are unavailable in this mode.", 0);
-                overlayDivider(overlaySettings, 0, 0);
+                overlayDivider(interactionRows, 0, 0);
                 activity.overlayLockBox = new SettingsToggle(activity);
                 activity.overlayLockBox.setText("Lock default overlay (touch-through)");
                 activity.styleToggle(activity.overlayLockBox);
@@ -164,7 +166,7 @@ final class MonitorPageBuilder {
                     activity.refreshOverlayLockBox();
                 });
                 activity.refreshOverlayLockBox();
-                SettingsContentBuilder.addInfoRow(activity, overlaySettings, activity.overlayLockBox,
+                SettingsContentBuilder.addInfoRow(activity, interactionRows, activity.overlayLockBox,
                         "Lock default overlay (touch-through)", "Default for apps without a profile. Use the notification or an individual app profile to change its lock state.", 8);
                 TextView resetPosition = activity.text("Reset default overlay position", 13, true, appAccentColor);
                 resetPosition.setGravity(Gravity.CENTER);
@@ -188,7 +190,8 @@ final class MonitorPageBuilder {
                     OverlayProfileStore.resetGlobalPosition(activity);
                     android.widget.Toast.makeText(activity, "Default overlay positions reset", android.widget.Toast.LENGTH_SHORT).show();
                 });
-                activity.add(overlaySettings, resetPosition, 0, 16);
+                activity.add(interactionRows, resetPosition, 0, 0);
+                activity.add(overlaySettings, interactionRows, 0, 12);
                 overlaySection(overlaySettings, "Visible metrics");
                 LinearLayout metricRows = overlayPanel();
                 activity.add(overlaySettings, metricRows, 0, 0);

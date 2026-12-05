@@ -32,7 +32,7 @@ final class RamFormatRow extends LinearLayout {
         label.setTextColor(Color.WHITE);
         label.setGravity(Gravity.CENTER_VERTICAL);
         label.setMinHeight(activity.dp(36));
-        addView(label, new LayoutParams(-2, -2));
+        addView(label, new LayoutParams(0, -2, 1f));
         gb = new CheckBox(activity);
         gb.setButtonDrawable((android.graphics.drawable.Drawable) null);
         gb.setBackgroundTintList(null);
@@ -49,9 +49,9 @@ final class RamFormatRow extends LinearLayout {
         gb.setContentDescription("Display RAM usage in GB instead of percent");
         gb.setChecked(inGb);
         LayoutParams chipParams = new LayoutParams(activity.dp(34), activity.dp(24));
-        chipParams.setMarginStart(activity.dp(8));
+        chipParams.setMarginStart(activity.dp(6));
+        chipParams.setMarginEnd(activity.dp(8));
         addView(gb, chipParams);
-        addView(new android.view.View(activity), new LayoutParams(0, 1, 1f));
         visibility = new SettingsToggle(activity);
         visibility.setTextSize(textSize);
         visibility.setContentDescription("Show RAM usage");
