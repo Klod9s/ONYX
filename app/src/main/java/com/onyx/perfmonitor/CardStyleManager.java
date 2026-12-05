@@ -21,6 +21,9 @@ final class CardStyleManager {
     }
 
     GradientDrawable createCardBackground(int radiusDp) {
+        if (activity.isMaterialUi()) {
+            return AppUiStyle.solid(AppUiStyle.CONTAINER, activity.dp(radiusDp >= 14 ? 24 : radiusDp));
+        }
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(22, 32, 48), Color.rgb(15, 22, 34)});
@@ -34,6 +37,7 @@ final class CardStyleManager {
     GlassStyle.GlassDrawable createGlassBackground(int radiusDp) {
         GlassStyle.GlassDrawable glass = new GlassStyle.GlassDrawable(
                 activity.dp(radiusDp), activity.dp(1), activity.getAppAccentColor());
+        if (activity.isMaterialUi()) return glass.material();
         glassBackgrounds.add(glass);
         return glass;
     }
@@ -42,7 +46,7 @@ final class CardStyleManager {
     GlassStyle.GlassDrawable createFlatBackground(int radiusDp) {
         GlassStyle.GlassDrawable d = new GlassStyle.GlassDrawable(
                 activity.dp(radiusDp), activity.dp(1), activity.getAppAccentColor()).flat();
-        return d;
+        return activity.isMaterialUi() ? d.material() : d;
     }
 
     void refreshStrokes() {
