@@ -165,8 +165,7 @@ final class MonitorPageBuilder {
                 });
                 activity.refreshOverlayLockBox();
                 SettingsContentBuilder.addInfoRow(activity, overlaySettings, activity.overlayLockBox,
-                        "Lock default overlay (touch-through)", "Default for apps without a profile. Use the notification or an individual app profile to change its lock state.", 0);
-                overlayDivider(overlaySettings, 0, 8);
+                        "Lock default overlay (touch-through)", "Default for apps without a profile. Use the notification or an individual app profile to change its lock state.", 8);
                 TextView resetPosition = activity.text("Reset default overlay position", 13, true, appAccentColor);
                 resetPosition.setGravity(Gravity.CENTER);
                 resetPosition.setMinHeight(activity.dp(40));
@@ -189,8 +188,7 @@ final class MonitorPageBuilder {
                     OverlayProfileStore.resetGlobalPosition(activity);
                     android.widget.Toast.makeText(activity, "Default overlay positions reset", android.widget.Toast.LENGTH_SHORT).show();
                 });
-                activity.add(overlaySettings, resetPosition, 0, 0);
-                overlayDivider(overlaySettings, 12, 12);
+                activity.add(overlaySettings, resetPosition, 0, 16);
                 overlaySection(overlaySettings, "Visible metrics");
         
                 activity.showFps = new SettingsToggle(activity);

@@ -15,7 +15,7 @@ import android.widget.Toast;
 
 final class SettingsContentBuilder {
     private final MainActivity activity;
-    private LinearLayout overlayColors, overlaySecondaryColors;
+    private LinearLayout overlayColors;
 
     SettingsContentBuilder(MainActivity activity) {
         this.activity = activity;
@@ -372,22 +372,20 @@ final class SettingsContentBuilder {
         overlayAppearanceCard.addView(overlayColors);
         activity.addOverlayColorRow(overlayColors, "overlay_accent_color",
                 Color.rgb(69, 168, 245), "Custom Accent Color", 8);
-        activity.addOverlayDivider(overlayAppearanceCard);
-        // App motion is independent of the legacy overlay palette.
-        activity.add(overlayAppearanceCard, appearance.buildMotionRow(), 0, 0);
-        activity.addOverlayDivider(overlayAppearanceCard);
+        activity.addOverlayDivider(overlayColors);
 
-        overlaySecondaryColors = new LinearLayout(activity);
-        overlaySecondaryColors.setOrientation(LinearLayout.VERTICAL);
-        overlayAppearanceCard.addView(overlaySecondaryColors);
-        activity.add(overlaySecondaryColors, plainSection("OVERLAY TEXT COLOR"), 0, 8);
-        activity.addOverlayColorRow(overlaySecondaryColors, "overlay_text_color",
+        activity.add(overlayColors, plainSection("OVERLAY TEXT COLOR"), 0, 8);
+        activity.addOverlayColorRow(overlayColors, "overlay_text_color",
                 Color.WHITE, "Custom Text Color", 8);
-        activity.addOverlayDivider(overlaySecondaryColors);
+        activity.addOverlayDivider(overlayColors);
 
-        activity.add(overlaySecondaryColors, plainSection("OVERLAY BACKGROUND COLOR"), 0, 8);
-        activity.addOverlayColorRow(overlaySecondaryColors, "overlay_background_color",
+        activity.add(overlayColors, plainSection("OVERLAY BACKGROUND COLOR"), 0, 8);
+        activity.addOverlayColorRow(overlayColors, "overlay_background_color",
                 Color.rgb(20, 25, 32), "Custom Background Color", 0);
+
+        // Keep app motion last, outside the disabled legacy palette controls.
+        activity.addOverlayDivider(overlayAppearanceCard);
+        activity.add(overlayAppearanceCard, appearance.buildMotionRow(), 0, 0);
 
         // ANALYSIS DISPLAY OPTIONS
         LinearLayout analysisDisplayCard = new LinearLayout(activity);
@@ -1113,7 +1111,6 @@ final class SettingsContentBuilder {
     private void refreshOverlayMetricAvailability() {
         boolean custom = CustomOverlayLayout.isCustom(activity.getPrefs().getInt("overlay_style", 0));
         if (overlayColors != null) setControlsEnabled(overlayColors, !custom);
-        if (overlaySecondaryColors != null) setControlsEnabled(overlaySecondaryColors, !custom);
         if (activity.overlayOpacityLabel != null) activity.overlayOpacityLabel.setAlpha(custom ? .45f : 1f);
         if (activity.overlayOpacitySlider != null) {
             activity.overlayOpacitySlider.setEnabled(!custom);
