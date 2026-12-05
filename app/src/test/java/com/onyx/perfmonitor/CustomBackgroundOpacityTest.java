@@ -5,7 +5,7 @@ import static org.junit.Assert.*;
 
 public class CustomBackgroundOpacityTest {
     @Test public void overrideReplacesOnlyBackgroundOpacityWithoutMutatingLayout() {
-        CustomOverlayLayout layout = new CustomOverlayLayout();
+        CustomOverlayLayout layout = new CustomOverlayLayout(0);
         layout.initAppearance(0xff45a8f5, 0xffffffff, 0xff141920, 40);
         int original = layout.backgroundColor();
         assertEquals(102, layout.backgroundAlpha(-1));
@@ -18,7 +18,7 @@ public class CustomBackgroundOpacityTest {
     }
 
     @Test public void overrideDoesNotEnableDisabledBackgroundOrIgnoreColorAlpha() {
-        CustomOverlayLayout layout = new CustomOverlayLayout();
+        CustomOverlayLayout layout = new CustomOverlayLayout(0);
         layout.initAppearance(0xff45a8f5, 0xffffffff, 0xff141920, 40);
         CustomOverlayLayout.Element e = layout.elements[CustomOverlayLayout.BACKGROUND];
         e.customColor = 0x80141920;
