@@ -15,8 +15,6 @@ import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.View;
 
-import androidx.core.graphics.PathParser;
-
 /** Crisp Material wordmark, with a clipped crystal sweep and staggered facet reflections. */
 final class MaterialOnyxLogoView extends View {
     // Coordinates of the existing vector, not an approximated replacement logo.
@@ -24,14 +22,14 @@ final class MaterialOnyxLogoView extends View {
     private static final float BAND_W = ART_W * .28f;
     private static final float BAND_SKEW = -.32f;
     // Actual closed contours from the tonal vector trace, in left-to-right order.
-    private static final String[] FACET_DATA = {
-            "M16,13L104,97L78,69L56,38Z",
-            "M123,241L146,243L150,266L160,265L230,232L237,232L280,213L284,209L185,209L165,214Z",
-            "M399,79L397,78L368,108L326,103L311,160L388,111L393,105Z",
-            "M520,71L465,92L414,143Z",
-            "M589,176L581,211L613,249L624,258Z",
-            "M907,91L818,120L787,157L813,145L820,138L829,136Z",
-            "M1104,157L1102,156L1059,200L1102,206L1104,204Z"
+    private static final int[][] FACET_DATA = {
+            {16, 13, 104, 97, 78, 69, 56, 38},
+            {123, 241, 146, 243, 150, 266, 160, 265, 230, 232, 237, 232, 280, 213, 284, 209, 185, 209, 165, 214},
+            {399, 79, 397, 78, 368, 108, 326, 103, 311, 160, 388, 111, 393, 105},
+            {520, 71, 465, 92, 414, 143},
+            {589, 176, 581, 211, 613, 249, 624, 258},
+            {907, 91, 818, 120, 787, 157, 813, 145, 820, 138, 829, 136},
+            {1104, 157, 1102, 156, 1059, 200, 1102, 206, 1104, 204}
     };
 
     private final Drawable artwork;
@@ -50,7 +48,14 @@ final class MaterialOnyxLogoView extends View {
         super(context);
         artwork = context.getDrawable(R.drawable.onyx_logo_material_vector).mutate();
         for (int i = 0; i < facets.length; i++) {
-            facets[i] = PathParser.createPathFromPathData(FACET_DATA[i]);
+            int[] points = FACET_DATA[i];
+            Path path = new Path();
+            path.moveTo(points[0], points[1]);
+            for (int point = 2; point < points.length; point += 2) {
+                path.lineTo(points[point], points[point + 1]);
+            }
+            path.close();
+            facets[i] = path;
         }
         PorterDuffXfermode clip = new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP);
         sweepPaint.setXfermode(clip);
