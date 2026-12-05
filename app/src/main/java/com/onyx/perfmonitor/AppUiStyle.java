@@ -41,12 +41,12 @@ final class AppUiStyle {
 
     /** Static tonal surface: subtle top highlight and outline, no animated shaders. */
     static GradientDrawable raisedSurface(float radius, int tint, boolean featured, int strokePx) {
-        int top = GlassStyle.mix(0xff35323b, tint, featured ? .22f : .07f);
-        int bottom = GlassStyle.mix(0xff25232b, tint, featured ? .10f : .025f);
+        int top = GlassStyle.mix(0xff292630, tint, featured ? .10f : .015f);
+        int bottom = GlassStyle.mix(0xff1e1c23, tint, featured ? .035f : .005f);
         GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{top, bottom});
         d.setCornerRadius(radius);
-        d.setStroke(strokePx, GlassStyle.mix(OUTLINE, tint, featured ? .35f : .09f));
+        d.setStroke(strokePx, GlassStyle.mix(0xff39353f, tint, featured ? .17f : .015f));
         return d;
     }
 
