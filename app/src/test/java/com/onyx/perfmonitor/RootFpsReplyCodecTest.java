@@ -27,6 +27,9 @@ public class RootFpsReplyCodecTest {
 
     @Test public void onlyAllowsCounterAndListCommands() {
         assertTrue(RootFpsReplyCodec.validCommand("S"));
+        assertTrue(RootFpsReplyCodec.validCommand("D\t20"));
+        assertFalse(RootFpsReplyCodec.validCommand("D\t-1"));
+        assertFalse(RootFpsReplyCodec.validCommand("D\t20;id"));
         assertTrue(RootFpsReplyCodec.validCommand("C\tcom.example.game"));
         assertFalse(RootFpsReplyCodec.validCommand("C\tcom.example.game;id"));
         assertFalse(RootFpsReplyCodec.validCommand("C\t"));

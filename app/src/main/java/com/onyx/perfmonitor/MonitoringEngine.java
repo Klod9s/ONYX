@@ -586,7 +586,10 @@ final class MonitoringEngine {
                     if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
                     if (!fpsDemand.accepts(probeDemand)) continue;
                     OverlayMetricsStore.DisplayScope probeScope = foregroundScope;
-                    if (probeScope != OverlayMetricsStore.displayScope()) continue;
+                    if (probeScope != OverlayMetricsStore.displayScope()) {
+                        waitForFpsPoll(generation, probeDemand, 100);
+                        continue;
+                    }
                     String pkg = fpsPackage;
                     FpsDetector.Shell loopShell = null;
                     if (!pkg.isEmpty()) {
@@ -2924,7 +2927,7 @@ final class MonitoringEngine {
                         value = DisplayComposition.select(base.surfaceFlingerDump(), target);
                     }
                 } else if (service != null) {
-                    value = service.getDisplayComposition(target);
+                    value = service.getDisplayComposition(target, directBinderFpsEnabled());
                 }
                 snapshot = value == null || value.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)
                         ? "" : value;

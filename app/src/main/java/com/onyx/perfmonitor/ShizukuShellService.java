@@ -768,8 +768,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private final SurfaceFlingerBinderDump binderDump = new SurfaceFlingerBinderDump();
 
     @Override
-    public String getDisplayComposition(int stack) {
-        String compact = binderDump.displayComposition(stack);
+    public String getDisplayComposition(int stack, boolean directEnabled) {
+        String compact = directEnabled ? binderDump.displayComposition(stack) : "";
         if (compact != null && !compact.isEmpty()
                 && !compact.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) return compact;
         return DisplayComposition.select(run(new String[]{"dumpsys", "SurfaceFlinger"},
