@@ -135,6 +135,7 @@ final class MonitoringEngine {
     // Thermal values change slowly; cache for 5s to skip parsing work every sample.
     private double cachedCpuTempC = -1;
     private double cachedGpuTempC = -1;
+    private final SensorGlitchFilter socTempFilter = new SensorGlitchFilter();
     // BatteryManager calls are Binder IPC; cache for 2s since battery state changes slowly.
     private long cachedBatteryTemp = -1;
     private long lastBatteryManagerReadMs = 0;
@@ -215,6 +216,9 @@ final class MonitoringEngine {
             if (wasInitialized) {
                 cpuTempFilter.reset();
                 gpuTempFilter.reset();
+                socTempFilter.reset();
+                lastThermalReadMs = 0;
+                cachedCpuTempC = cachedGpuTempC = -1;
                 persistLearnedSentinels();
             }
         }
@@ -831,6 +835,10 @@ final class MonitoringEngine {
             sample.ramUsagePercent = -1;
             sample.ramUsedGb = -1;
             if (mask.has(MetricMask.RAM)) readRamUsage(sample);
+            if (mask.has(MetricMask.SOC_TEMP) && sample.socTemperatureC <= 0) {
+                sample.socTemperatureC = Math.max(sample.cpuTemperatureC, sample.gpuTemperatureC);
+                sample.socTemperatureEstimated = sample.socTemperatureC > 0;
+            }
             applyMask(sample, mask);
         }
 
@@ -902,6 +910,7 @@ final class MonitoringEngine {
         if (!m.has(MetricMask.GPU_USAGE)) s.gpuLoadPercent = -1;
         if (!m.has(MetricMask.GPU_FREQUENCY)) s.gpuFreqMHz = -1;
         if (!m.has(MetricMask.GPU_TEMP)) s.gpuTemperatureC = -1;
+        if (!m.has(MetricMask.SOC_TEMP)) { s.socTemperatureC = -1; s.socTemperatureEstimated = false; }
         if (!m.has(MetricMask.THERMAL)) {
             s.thermalStatus = ThermalStatusReader.UNAVAILABLE;
             s.coolingDeviceActive = ThermalCoolingReader.UNAVAILABLE;
@@ -1168,7 +1177,11 @@ final class MonitoringEngine {
                 scanRead = " if [ \"$K\" != \"GPU\" ]; then" + scanRead + "fi; ";
                 cacheSkip = " [ \"$K\" = \"GPU\" ] && { HIT=1; continue; }; ";
             }
-            script.append("CACHE=/data/local/tmp/onyx_thermal_cache; ")
+            if (!mask.has(MetricMask.SOC_TEMP)) {
+                scanRead = " if [ \"$K\" != \"SOC\" ]; then " + scanRead + "fi; ";
+                cacheSkip += " [ \"$K\" = \"SOC\" ] && { HIT=1; continue; }; ";
+            }
+            script.append("CACHE=/data/local/tmp/onyx_thermal_cache_v2; ")
                     .append("set -- /sys/class/thermal/thermal_zone*; ZONES=$#; ")
                     .append("scan_zones() { ")
                     .append(" : > \"$CACHE\"; echo \"$ZONES\" >> \"$CACHE\"; ")
@@ -1176,6 +1189,7 @@ final class MonitoringEngine {
                     .append("  T=; IFS= read -r T < \"$Z/type\" 2>/dev/null; ")
                     .append("  case \"$(printf '%s' \"$T\" | tr '[:upper:]' '[:lower:]')\" in ")
                     .append("   ").append(SensorCandidateRegistry.nonDieShellCasePatterns()).append(") continue;; ")
+                    .append("   ").append(SensorCandidateRegistry.socShellCasePatterns()).append(") K=SOC;; ")
                     .append("   *cpu*) K=CPU;; *gpu*) K=GPU;; ")
                     .append("   *kryo*|*cortex*|*big*|*little*|*cluster*) K=CPU;; ")
                     .append("   ").append(GpuDevfreqMatcher.shellCasePatterns()).append(") K=GPU;; *) continue;; esac; ")
@@ -2522,11 +2536,18 @@ final class MonitoringEngine {
      */
     static void parseThermalTemperatures(String raw, Sample sample,
             SensorGlitchFilter cpuFilter, SensorGlitchFilter gpuFilter) {
+        parseThermalTemperatures(raw, sample, cpuFilter, gpuFilter, null);
+    }
+
+    private static void parseThermalTemperatures(String raw, Sample sample,
+            SensorGlitchFilter cpuFilter, SensorGlitchFilter gpuFilter, SensorGlitchFilter socFilter) {
         if (raw == null || raw.isEmpty() || sample == null) return;
         java.util.List<Double> cpuValues = new java.util.ArrayList<>();
         java.util.List<String> cpuZones = new java.util.ArrayList<>();
         java.util.List<Double> gpuValues = new java.util.ArrayList<>();
         java.util.List<String> gpuZones = new java.util.ArrayList<>();
+        java.util.List<Double> socValues = null;
+        java.util.List<String> socZones = null;
         for (String line : raw.split("\\r?\\n")) {
             // "CPU <milliC>" (older output) or "CPU <milliC> <zone temp path>".
             String[] parts = line.trim().split("\\s+");
@@ -2543,6 +2564,9 @@ final class MonitoringEngine {
                 } else if ("GPU".equals(parts[0])) {
                     gpuValues.add(celsius);
                     gpuZones.add(zone);
+                } else if ("SOC".equals(parts[0]) && celsius >= 10 && celsius <= 125) {
+                    if (socValues == null) { socValues = new java.util.ArrayList<>(); socZones = new java.util.ArrayList<>(); }
+                    socValues.add(celsius); socZones.add(zone);
                 }
             } catch (NumberFormatException ignored) {
             }
@@ -2551,6 +2575,8 @@ final class MonitoringEngine {
                 ? cpuFilter.pick(cpuZones, cpuValues) : SensorGlitchFilter.max(cpuValues);
         sample.gpuTemperatureC = gpuFilter != null
                 ? gpuFilter.pick(gpuZones, gpuValues) : SensorGlitchFilter.max(gpuValues);
+        if (socValues != null) sample.socTemperatureC = socFilter != null
+                ? socFilter.pick(socZones, socValues) : SensorGlitchFilter.max(socValues);
     }
 
     // Add the cached version (instance method, not static)
@@ -2564,7 +2590,7 @@ final class MonitoringEngine {
             return;
         }
 
-        parseThermalTemperatures(raw, sample, cpuTempFilter, gpuTempFilter);
+        parseThermalTemperatures(raw, sample, cpuTempFilter, gpuTempFilter, socTempFilter);
         persistLearnedSentinels();
 
         if (sample.cpuTemperatureC > 0 || sample.gpuTemperatureC > 0) {

@@ -364,6 +364,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                 for (ThermalZoneEntry z : zones) {
                     if ("CPU".equals(z.kind) && !mask.needsCpuTemp()) continue;
                     if ("GPU".equals(z.kind) && !mask.needsGpuTemp()) continue;
+                    if ("SOC".equals(z.kind) && !mask.has(MetricMask.SOC_TEMP)) continue;
                     String temp = readFirstLine(z.tempPath);
                     if (temp.isEmpty()) continue;
                     sb.append(z.kind).append(' ').append(temp).append(' ')
@@ -618,6 +619,9 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append("T=; IFS= read -r T < \"$Z/type\" 2>/dev/null; ")
                     .append("case \"$(printf '%s' \"$T\" | tr '[:upper:]' '[:lower:]')\" in ");
             script.append(" ").append(SensorCandidateRegistry.nonDieShellCasePatterns()).append(") continue;; ");
+            if (mask.has(MetricMask.SOC_TEMP))
+                script.append(" ").append(SensorCandidateRegistry.socShellCasePatterns()).append(") K=SOC;; ");
+            else script.append(" ").append(SensorCandidateRegistry.socShellCasePatterns()).append(") continue;; ");
             if (mask.needsCpuTemp() && mask.needsGpuTemp()) {
                 script.append(" *cpu*) K=CPU;; *gpu*) K=GPU;; ")
                         .append(" *kryo*|*cortex*|*big*|*little*|*cluster*) K=CPU;; ")

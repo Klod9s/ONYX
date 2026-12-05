@@ -26,12 +26,13 @@ final class HardwarePathProfile {
     static final String POWER_VOLTAGE = "power.voltage";
     static final String POWER_CAPACITY = "power.capacity";
     static final String THERMAL_COOLING = "thermal.cooling";
+    static final String SOC_TEMPERATURE = "thermal.soc_temperature";
 
     static final String[] ALL_METRICS = {
             CPU_USAGE, CPU_FREQUENCY, CPU_TEMPERATURE,
             GPU_FREQUENCY, GPU_LOAD, GPU_TEMPERATURE,
             POWER_CURRENT, POWER_VOLTAGE, POWER_CAPACITY,
-            THERMAL_COOLING
+            THERMAL_COOLING, SOC_TEMPERATURE
     };
 
     static final String GROUP_THERMAL = "Thermal";
@@ -48,6 +49,7 @@ final class HardwarePathProfile {
         switch (metric) {
             case CPU_TEMPERATURE:
             case GPU_TEMPERATURE:
+            case SOC_TEMPERATURE:
             case THERMAL_COOLING:
                 return GROUP_THERMAL;
             case CPU_USAGE:

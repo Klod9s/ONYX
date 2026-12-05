@@ -68,6 +68,7 @@ final class ProfiledMetricsScript {
         s.append("echo __THERMAL_BLOCK__; ");
         appendTemps(s, "CPU", spec.cpuTemp);
         appendTemps(s, "GPU", spec.gpuTemp);
+        appendTemps(s, "SOC", spec.socTemp);
 
         s.append("echo __COOLING_BLOCK__; ");
         for (ProfiledReadSpec.Cooling cooling : spec.cooling) {

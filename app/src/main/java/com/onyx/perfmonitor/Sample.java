@@ -30,6 +30,8 @@ final class Sample {
     double ramUsedGb = -1; // Display-only; not a new session CSV metric.
     double cpuTemperatureC = -1;
     double gpuTemperatureC = -1;
+    double socTemperatureC = -1;
+    boolean socTemperatureEstimated;
     int thermalStatus = ThermalStatusReader.UNAVAILABLE;
     int coolingDeviceActive = ThermalCoolingReader.UNAVAILABLE;
     int cpuCoolingState = ThermalCoolingReader.UNAVAILABLE;

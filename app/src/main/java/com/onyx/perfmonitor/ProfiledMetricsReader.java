@@ -88,6 +88,7 @@ final class ProfiledMetricsReader {
         out.append("__THERMAL_BLOCK__\n");
         appendTemps(out, "CPU", spec.cpuTemp, files);
         appendTemps(out, "GPU", spec.gpuTemp, files);
+        appendTemps(out, "SOC", spec.socTemp, files);
 
         out.append("__COOLING_BLOCK__\n");
         for (ProfiledReadSpec.Cooling cooling : spec.cooling) {

@@ -136,6 +136,8 @@ final class SensorCandidateRegistry {
                     add(HardwarePathProfile.CPU_TEMPERATURE, dir + "/temp", type, -1);
                 } else if (kind.equals("GPU")) {
                     add(HardwarePathProfile.GPU_TEMPERATURE, dir + "/temp", type, -1);
+                } else if (kind.equals("SOC")) {
+                    add(HardwarePathProfile.SOC_TEMPERATURE, dir + "/temp", type, -1);
                 }
             } else if (name.startsWith("cooling_device")) {
                 PathReader.Result typeRead = reader.read(dir + "/type");
@@ -161,6 +163,7 @@ final class SensorCandidateRegistry {
         for (String excluded : NON_DIE_ZONE_TOKENS) {
             if (lower.contains(excluded)) return "";
         }
+        if (isSocZone(lower)) return "SOC";
         if (lower.contains("cpu")) return "CPU";
         if (lower.contains("gpu")) return "GPU";
         for (String token : CPU_ZONE_TOKENS) {
@@ -168,6 +171,15 @@ final class SensorCandidateRegistry {
         }
         return GpuDevfreqMatcher.matches(lower) ? "GPU" : "";
     }
+
+    // Never accept bare "soc": on some devices this is battery state of charge.
+    private static final String[] SOC_ZONE_NAMES = {"soc_thermal", "soc-thermal", "soc_max", "soc-max",
+            "soc_temp", "soc-temp", "mtktsap", "mtkts_soc", "ts_soc", "ap_thermal", "ap-thermal"};
+    static boolean isSocZone(String lower) {
+        for (String name : SOC_ZONE_NAMES) if (name.equals(lower)) return true;
+        return false;
+    }
+    static String socShellCasePatterns() { return String.join("|", SOC_ZONE_NAMES); }
 
     // ---- Power ----
 

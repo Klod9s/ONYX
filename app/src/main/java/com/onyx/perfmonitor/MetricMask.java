@@ -31,7 +31,8 @@ final class MetricMask {
 
     // Overlay graph/text needs the average only, not live hitch/variance work.
     static final int FRAME_TIME_AVERAGE = 1 << 16;
-    static final int ALL_BITS = (1 << 17) - 1;
+    static final int SOC_TEMP = 1 << 17;
+    static final int ALL_BITS = (1 << 18) - 1;
 
     static final MetricMask ALL = new MetricMask(ALL_BITS);
     static final MetricMask NONE = new MetricMask(0);
@@ -93,15 +94,15 @@ final class MetricMask {
     }
 
     boolean needsCpuTemp() {
-        return has(CPU_TEMP);
+        return has(CPU_TEMP | SOC_TEMP);
     }
 
     boolean needsGpuTemp() {
-        return has(GPU_TEMP);
+        return has(GPU_TEMP | SOC_TEMP);
     }
 
     boolean needsThermalSysfs() {
-        return has(CPU_TEMP | GPU_TEMP);
+        return has(CPU_TEMP | GPU_TEMP | SOC_TEMP);
     }
 
     boolean needsCoolingSysfs() {
@@ -119,7 +120,7 @@ final class MetricMask {
     boolean needsSysfsMetrics() {
         return needsBatterySysfs()
                 || has(CPU_USAGE | CPU_FREQUENCY | GPU_FREQUENCY | GPU_USAGE
-                | CPU_TEMP | GPU_TEMP | THERMAL);
+                | CPU_TEMP | GPU_TEMP | SOC_TEMP | THERMAL);
     }
 
     /** True when the legacy root shell script (which also reads battery/temp) is needed. */
@@ -171,6 +172,7 @@ final class MetricMask {
                 SessionDataPreferences.GPU, GPU_FREQUENCY);
         b |= flag(context, SessionDataPreferences.RAM_USAGE,
                 SessionDataPreferences.RAM, RAM);
+        b |= flag(context, SessionDataPreferences.SOC_TEMP, SessionDataPreferences.SOC_TEMP, SOC_TEMP);
         if (thermalSettingOn(context)) b |= THERMAL;
         return new MetricMask(b);
     }

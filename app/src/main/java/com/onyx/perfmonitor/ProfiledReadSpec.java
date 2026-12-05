@@ -37,6 +37,7 @@ final class ProfiledReadSpec {
         final List<String> gpuLoad = new ArrayList<>();
         final List<String> cpuTemp = new ArrayList<>();
         final List<String> gpuTemp = new ArrayList<>();
+        final List<String> socTemp = new ArrayList<>();
         final List<String> batteryCurrent = new ArrayList<>();
         final List<String> batteryVoltage = new ArrayList<>();
         final List<String> batteryCapacity = new ArrayList<>();
@@ -93,12 +94,13 @@ final class ProfiledReadSpec {
         if (mask.has(MetricMask.GPU_USAGE)) {
             addAll(tokens, "GL", profile.entries(HardwarePathProfile.GPU_LOAD));
         }
-        if (mask.has(MetricMask.CPU_TEMP)) {
+        if (mask.needsCpuTemp()) {
             addAll(tokens, "CT", profile.entries(HardwarePathProfile.CPU_TEMPERATURE));
         }
-        if (mask.has(MetricMask.GPU_TEMP)) {
+        if (mask.needsGpuTemp()) {
             addAll(tokens, "GT", profile.entries(HardwarePathProfile.GPU_TEMPERATURE));
         }
+        if (mask.has(MetricMask.SOC_TEMP)) addAll(tokens, "ST", profile.entries(HardwarePathProfile.SOC_TEMPERATURE));
         if (mask.needsBatteryCurrent()) {
             addAll(tokens, "BC", profile.entries(HardwarePathProfile.POWER_CURRENT));
         }
@@ -176,6 +178,7 @@ final class ProfiledReadSpec {
                 case "GL": spec.gpuLoad.add(rest); break;
                 case "CT": spec.cpuTemp.add(rest); break;
                 case "GT": spec.gpuTemp.add(rest); break;
+                case "ST": spec.socTemp.add(rest); break;
                 case "BC": spec.batteryCurrent.add(rest); break;
                 case "BV": spec.batteryVoltage.add(rest); break;
                 case "BP": spec.batteryCapacity.add(rest); break;

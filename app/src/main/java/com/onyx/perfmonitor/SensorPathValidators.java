@@ -49,6 +49,8 @@ final class SensorPathValidators {
                 return cpuUsage(text);
             case HardwarePathProfile.CPU_FREQUENCY:
                 return cpuFrequency(text);
+            case HardwarePathProfile.SOC_TEMPERATURE:
+                return temperature(text, true);
             case HardwarePathProfile.CPU_TEMPERATURE:
             case HardwarePathProfile.GPU_TEMPERATURE:
                 return temperature(text, HardwarePathProfile.CPU_TEMPERATURE.equals(metric));

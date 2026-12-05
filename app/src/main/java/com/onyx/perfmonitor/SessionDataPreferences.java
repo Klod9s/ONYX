@@ -36,6 +36,7 @@ final class SessionDataPreferences {
 
     static final String GPU_USAGE = "collect_gpu_usage";
     static final String GPU_TEMP = "collect_gpu_temp";
+    static final String SOC_TEMP = "collect_soc_temp";
     static final String GPU_FREQUENCY = "collect_gpu_frequency";
 
     static final String RAM_USAGE = "collect_ram_usage";
@@ -139,6 +140,8 @@ final class SessionDataPreferences {
         s.gpuFreqMHz = metricEnabled(prefs, GPU_FREQUENCY, GPU) ? source.gpuFreqMHz : -1;
         s.gpuLoadPercent = metricEnabled(prefs, GPU_USAGE, GPU) ? source.gpuLoadPercent : -1;
         s.gpuTemperatureC = metricEnabled(prefs, GPU_TEMP, GPU) ? source.gpuTemperatureC : -1;
+        s.socTemperatureC = metricEnabled(prefs, SOC_TEMP, SOC_TEMP) ? source.socTemperatureC : -1;
+        s.socTemperatureEstimated = s.socTemperatureC > 0 && source.socTemperatureEstimated;
         s.ramUsagePercent = metricEnabled(prefs, RAM_USAGE, RAM) ? source.ramUsagePercent : -1;
     }
 
