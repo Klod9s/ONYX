@@ -47,13 +47,12 @@ final class MonitorSampleRenderer {
             GlassStyle.TileTag tag = (GlassStyle.TileTag) fps.getTag();
             String sourceLabel = compactSourceLabel(s.fpsSource);
             GlassStyle.FrameGraphView g = tag.graph;
-            boolean fpsHistory = g != null && g.usesFpsHistory();
+            // Both themes use the same reciprocal-FPS estimate, not measured frame intervals.
             String title = sourceLabel.isEmpty() ? "FPS" : "FPS · " + sourceLabel;
-            // The original theme retains its reciprocal-FPS estimate.
-            setTextIfChanged(tag.label, fpsHistory ? title : title + " · EST");
+            setTextIfChanged(tag.label, title + " · EST");
             if (g != null) {
                 if (s.fps > 0 && Double.isFinite(s.fps)) {
-                    g.addFrameTime((float) (fpsHistory ? s.fps : 1000.0 / s.fps));
+                    g.addFrameTime((float) (1000.0 / s.fps));
                 } else {
                     g.noData();
                 }

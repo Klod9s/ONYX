@@ -84,7 +84,7 @@ final class GlassStyle {
         TextView label;            // metric title, used for source-aware FPS labeling
     }
 
-    /** Original reciprocal-FPS sparkline or Material FPS history, one point per existing sample. */
+    /** Reciprocal-FPS sparkline shared by both themes, one point per existing sample. */
     static final class FrameGraphView extends View {
         private static final int MAX_POINTS = 15;
         private final float[] history = new float[MAX_POINTS];
@@ -104,7 +104,7 @@ final class GlassStyle {
             materialUi = c instanceof MainActivity && ((MainActivity) c).isMaterialUi();
             float d = c.getResources().getDisplayMetrics().density;
             line.setStyle(Paint.Style.STROKE);
-            line.setStrokeWidth(1.4f * d);
+            line.setStrokeWidth((materialUi ? 2f : 1.4f) * d);
             line.setStrokeCap(Paint.Cap.ROUND);
             line.setStrokeJoin(Paint.Join.ROUND);
             halo.setStyle(Paint.Style.STROKE);
@@ -132,8 +132,6 @@ final class GlassStyle {
             }
         }
 
-        boolean usesFpsHistory() { return materialUi; }
-
         void addFrameTime(float ms) {
             if (!animationsEnabled) return;
             if (ms <= 0 || Float.isNaN(ms) || Float.isInfinite(ms)) return;
@@ -159,7 +157,7 @@ final class GlassStyle {
                         Color.green(accent), Color.blue(accent)));
                 float x = w - pad;
                 float y = h * 0.48f;
-                if (!materialUi) canvas.drawCircle(x, y, 2.2f * getResources().getDisplayMetrics().density, halo);
+                canvas.drawCircle(x, y, 2.2f * getResources().getDisplayMetrics().density, halo);
                 canvas.drawCircle(x, y, 1.2f * getResources().getDisplayMetrics().density, line);
                 return;
             }
@@ -170,7 +168,7 @@ final class GlassStyle {
                 hi = Math.max(hi, history[i]);
                 sum += history[i];
             }
-            float minSpan = materialUi ? 12f : 4f;
+            float minSpan = 4f;
             float span = Math.max(minSpan, hi - lo);
             float mid = (hi - lo < minSpan) ? sum / count : (hi + lo) / 2f;
             float vLo = mid - span / 2f, vHi = mid + span / 2f;
@@ -199,17 +197,15 @@ final class GlassStyle {
 
             int accent = AppColors.accent(getContext());
             int r = Color.red(accent), g = Color.green(accent), b = Color.blue(accent);
-            if (!materialUi) {
-                areaPath.set(linePath);
-                areaPath.lineTo(px[count - 1], h);
-                areaPath.lineTo(px[0], h);
-                areaPath.close();
-                area.setShader(new LinearGradient(0, minY, 0, h,
-                        Color.argb(120, r, g, b), Color.argb(0, r, g, b), Shader.TileMode.CLAMP));
-                canvas.drawPath(areaPath, area);
-                halo.setColor(Color.argb(45, r, g, b));
-                canvas.drawPath(linePath, halo);
-            }
+            areaPath.set(linePath);
+            areaPath.lineTo(px[count - 1], h);
+            areaPath.lineTo(px[0], h);
+            areaPath.close();
+            area.setShader(new LinearGradient(0, minY, 0, h,
+                    Color.argb(materialUi ? 80 : 120, r, g, b), Color.argb(0, r, g, b), Shader.TileMode.CLAMP));
+            canvas.drawPath(areaPath, area);
+            halo.setColor(Color.argb(materialUi ? 35 : 45, r, g, b));
+            canvas.drawPath(linePath, halo);
             line.setColor(accent);
             canvas.drawPath(linePath, line);
         }

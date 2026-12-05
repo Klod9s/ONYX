@@ -43,11 +43,18 @@ final class MonitorPageBuilder {
                 statusPill.addView(activity.status);
         
                 if (material) {
-                    // Separate status row avoids squeezing the access state.
                     LinearLayout monitorHeader = new LinearLayout(activity);
-                    monitorHeader.setOrientation(LinearLayout.VERTICAL);
-                    activity.add(monitorHeader, activity.text("Monitor", 28, true, Color.WHITE), 0, 8);
-                    monitorHeader.addView(statusPill, new LinearLayout.LayoutParams(-2, -2));
+                    monitorHeader.setOrientation(LinearLayout.HORIZONTAL);
+                    monitorHeader.setGravity(Gravity.CENTER_VERTICAL);
+                    TextView monitorTitle = activity.text("Monitor", 28, true, Color.WHITE);
+                    monitorTitle.setSingleLine(true);
+                    monitorTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    monitorHeader.addView(monitorTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+                    activity.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    activity.status.setMaxWidth(activity.dp(160));
+                    LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-2, -2);
+                    statusParams.setMarginStart(activity.dp(8));
+                    monitorHeader.addView(statusPill, statusParams);
                     activity.add(page, monitorHeader, 0, 12);
                     buildMaterialFps(page);
                 } else {
@@ -432,7 +439,7 @@ final class MonitorPageBuilder {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.addView(metricIcon(R.drawable.ic_metric_fps, true),
                 new LinearLayout.LayoutParams(activity.dp(32), activity.dp(32)));
-        TextView source = activity.text("FPS", 13, true, AppUiStyle.MUTED);
+        TextView source = activity.text("FPS · EST", 13, true, AppUiStyle.MUTED);
         source.setMaxLines(2);
         LinearLayout.LayoutParams sourceParams = new LinearLayout.LayoutParams(0, -2, 1f);
         sourceParams.setMarginStart(activity.dp(10));
