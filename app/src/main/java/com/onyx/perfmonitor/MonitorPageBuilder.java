@@ -62,6 +62,7 @@ final class MonitorPageBuilder {
                 activity.startButton.setAllCaps(false);
                 activity.startButton.setTextColor(Color.WHITE);
         
+                int appAccentColor = activity.getAppAccentColor();
                 activity.startButton.setBackground(activity.sessionButtonBackground(false));
                 activity.startButton.setElevation(0f);
                 activity.startButton.setOnClickListener(v -> activity.toggleSessionFromMonitor());
