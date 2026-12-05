@@ -470,7 +470,7 @@ final class OverlayProfilesSettingsBuilder {
         activity.add(metricsPanel, metrics, 0, 0);
         TextView metricHint = activity.text("Custom layouts manage visible metrics in Overlay Builder.",
                 11, false, MUTED);
-        activity.add(metricsPanel, metricHint, 6, 0);
+        addProfileHint(metricsPanel, metricHint);
 
         LinearLayout legacyOpacity = column();
         LinearLayout legacyColors = column();
@@ -536,7 +536,7 @@ final class OverlayProfilesSettingsBuilder {
             if (i + 1 < labels.length) divider(legacyColors);
         }
         colorPanel.addView(legacyColors);
-        activity.add(colorPanel, customHint, 6, 0);
+        addProfileHint(colorPanel, customHint);
         body.addView(controls);
         behavior.setOnCheckedChangeListener((g, id) -> refreshAppearance.run());
         refreshAppearance.run();
@@ -587,6 +587,15 @@ final class OverlayProfilesSettingsBuilder {
             dialog.dismiss();
         });
         new DialogStyleManager(activity).show(dialog, false);
+    }
+
+    private void addProfileHint(LinearLayout parent, TextView hint) {
+        // The third argument of MainActivity.add is a width in pixels, not
+        // a top margin. Explicit full-width layout avoids vertical text wrapping.
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = activity.dp(6);
+        parent.addView(hint, lp);
     }
 
     /** Match the grouped settings surfaces without retaining dialog views in global accent listeners. */
