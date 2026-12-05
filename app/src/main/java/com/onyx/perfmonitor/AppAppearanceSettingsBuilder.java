@@ -43,10 +43,10 @@ final class AppAppearanceSettingsBuilder {
         LinearLayout choices = row();
         LinearLayout onyx = styleCard(AppUiStyle.ONYX, "Original glass design");
         LinearLayout material = styleCard(AppUiStyle.MATERIAL, "Rounded tonal design");
-        LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(0, -1, 1f);
+        LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(0, -2, 1f);
         first.setMarginEnd(dp(8));
         choices.addView(onyx, first);
-        choices.addView(material, new LinearLayout.LayoutParams(0, -1, 1f));
+        choices.addView(material, new LinearLayout.LayoutParams(0, -2, 1f));
         activity.add(body, choices, 0, 8);
         TextView hint = activity.text("", 12, false, muted);
         activity.add(body, hint, 0, 0);
@@ -142,7 +142,7 @@ final class AppAppearanceSettingsBuilder {
         motion.setMinimumHeight(dp(60));
         LinearLayout motionCopy = column();
         motionCopy.addView(activity.text("Allow animations", 14, true, Color.WHITE));
-        activity.add(motionCopy, activity.text("Enable visual animations in the app.", 12, false, muted), 2, 0);
+        addDescription(motionCopy, activity.text("Enable visual animations in the app.", 12, false, muted), 2);
         motion.addView(motionCopy, new LinearLayout.LayoutParams(0, -2, 1f));
         Switch toggle = new Switch(activity);
         toggle.setShowText(false);
@@ -183,7 +183,7 @@ final class AppAppearanceSettingsBuilder {
         card.addView(titleRow);
         card.setTag(mark);
         TextView detail = activity.text(description, 11, false, muted);
-        activity.add(card, detail, 4, 0);
+        addDescription(card, detail, 4);
         return card;
     }
 
@@ -213,6 +213,13 @@ final class AppAppearanceSettingsBuilder {
         d.setShape(GradientDrawable.OVAL);
         d.setColor(color);
         return d;
+    }
+
+    /** Descriptions take the full available width; spacing is a top margin, not a width. */
+    private void addDescription(LinearLayout parent, TextView description, int topMarginDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(topMarginDp);
+        parent.addView(description, lp);
     }
 
     private void heading(LinearLayout body, String label) {
