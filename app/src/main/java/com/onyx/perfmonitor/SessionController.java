@@ -88,10 +88,7 @@ final class SessionController {
         activity.startButton.setText(recording
                 ? "STOP SESSION" : "START SESSION");
 
-        activity.startButton.setBackground(recording
-                ? GlassStyle.recordingButton(activity.dp(14), activity.dp(1))
-                : GlassStyle.primaryButton(activity.getAppAccentColor(),
-                activity.dp(14), activity.dp(1)));
+        activity.startButton.setBackground(activity.sessionButtonBackground(recording));
     }
 
     void startSession() {
