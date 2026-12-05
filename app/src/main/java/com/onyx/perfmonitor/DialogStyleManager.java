@@ -22,9 +22,9 @@ final class DialogStyleManager {
     void show(AlertDialog dialog, boolean destructive) {
         dialog.setOnShowListener(ignored -> {
             GradientDrawable background = new GradientDrawable();
-            background.setColor(Color.rgb(25, 33, 45));
-            background.setCornerRadius(activity.dp(16));
-            background.setStroke(activity.dp(1), Color.rgb(55, 70, 88));
+            background.setColor(activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
+            background.setCornerRadius(activity.dp(activity.isMaterialUi() ? 28 : 16));
+            if (!activity.isMaterialUi()) background.setStroke(activity.dp(1), Color.rgb(55, 70, 88));
 
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setBackgroundDrawable(background);
