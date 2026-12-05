@@ -41,8 +41,8 @@ final class AppAppearanceSettingsBuilder {
         LinearLayout body = column();
         heading(body, "App UI style");
         LinearLayout choices = row();
-        LinearLayout onyx = styleCard(AppUiStyle.ONYX, "Original glass design");
-        LinearLayout material = styleCard(AppUiStyle.MATERIAL, "Rounded tonal design");
+        LinearLayout onyx = styleCard(AppUiStyle.ONYX);
+        LinearLayout material = styleCard(AppUiStyle.MATERIAL);
         LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(0, -2, 1f);
         first.setMarginEnd(dp(8));
         choices.addView(onyx, first);
@@ -169,21 +169,22 @@ final class AppAppearanceSettingsBuilder {
         return body;
     }
 
-    private LinearLayout styleCard(String style, String description) {
-        LinearLayout card = column();
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setMinimumHeight(dp(88));
-        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+    private LinearLayout styleCard(String style) {
+        LinearLayout card = row();
+        card.setMinimumHeight(dp(48));
+        card.setPadding(dp(8), dp(6), dp(8), dp(6));
         card.setFocusable(true);
-        LinearLayout titleRow = row();
-        TextView title = activity.text(AppUiStyle.label(style), 14, true, Color.WHITE);
-        titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView mark = activity.text("✓", 15, true, Color.WHITE);
-        titleRow.addView(mark, new LinearLayout.LayoutParams(-2, -2));
-        card.addView(titleRow);
+        // Reserve equal space on both sides so the label stays centered
+        // when the selected checkmark appears or disappears.
+        card.addView(new View(activity), new LinearLayout.LayoutParams(dp(16), 1));
+        TextView title = activity.text(AppUiStyle.label(style), 13, true, Color.WHITE);
+        title.setGravity(Gravity.CENTER);
+        card.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView mark = activity.text("✓", 14, true, Color.WHITE);
+        mark.setGravity(Gravity.CENTER);
+        card.addView(mark, new LinearLayout.LayoutParams(dp(16), -2));
         card.setTag(mark);
-        TextView detail = activity.text(description, 11, false, muted);
-        addDescription(card, detail, 4);
+        card.setContentDescription(AppUiStyle.label(style));
         return card;
     }
 
