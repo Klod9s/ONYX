@@ -63,6 +63,14 @@ final class OverlayDisplayTarget {
                 ? d.getName() : "Disconnected (phone fallback)");
     }
 
+    // Preserve the framework dialog layout, typography and radio button placement.
+    private static CharSequence whiteText(String text) {
+        android.text.SpannableString styled = new android.text.SpannableString(text);
+        styled.setSpan(new android.text.style.ForegroundColorSpan(android.graphics.Color.WHITE),
+                0, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return styled;
+    }
+
     static void showPicker(MainActivity activity, Runnable refresh) {
         DisplayManager dm = manager(activity);
         if (dm == null) return;
@@ -77,9 +85,11 @@ final class OverlayDisplayTarget {
             labels.add(d.getName() + " (Display " + d.getDisplayId() + ")");
             ids.add(d.getDisplayId());
         }
+        CharSequence[] whiteLabels = new CharSequence[labels.size()];
+        for (int i = 0; i < labels.size(); i++) whiteLabels[i] = whiteText(labels.get(i));
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("Overlay display")
-                .setSingleChoiceItems(labels.toArray(new String[0]), ids.indexOf(selected), (d, which) -> {
+                .setTitle(whiteText("Overlay display"))
+                .setSingleChoiceItems(whiteLabels, ids.indexOf(selected), (d, which) -> {
                     selected = ids.get(which);
                     Display display = selected >= 0 ? dm.getDisplay(selected) : null;
                     selectedName = display == null ? null : display.getName();
