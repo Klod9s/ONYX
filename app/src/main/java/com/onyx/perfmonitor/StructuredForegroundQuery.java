@@ -210,12 +210,16 @@ final class StructuredForegroundQuery {
     private String queryDisplayPackage(int displayId) {
         try {
             // Fast path remains safe when global focus belongs to this display.
-            Object focused = focusedTask.invoke(manager);
-            if (focused != null && focused.getClass().getField("displayId").getInt(focused) == displayId) {
-                Object component = focused.getClass().getField("topActivity").get(focused);
-                if (component instanceof ComponentName
-                        && !"com.android.systemui".equals(((ComponentName) component).getPackageName()))
-                    return ((ComponentName) component).getPackageName();
+            try {
+                Object focused = focusedTask.invoke(manager);
+                if (focused != null && focused.getClass().getField("displayId").getInt(focused) == displayId) {
+                    Object component = focused.getClass().getField("topActivity").get(focused);
+                    if (component instanceof ComponentName
+                            && !"com.android.systemui".equals(((ComponentName) component).getPackageName()))
+                        return ((ComponentName) component).getPackageName();
+                }
+            } catch (Exception | LinkageError ignored) {
+                // OEMs may restrict global focus reflection but allow per-display tasks.
             }
             // Framework returns root tasks in top-to-bottom order for this display.
             if (displayTasks == null)

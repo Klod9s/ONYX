@@ -11,6 +11,29 @@ final class SamplingController {
     private boolean busy;
     private boolean screenInteractive = true;
     private boolean screenReceiverRegistered;
+    private android.hardware.display.DisplayManager displayManager;
+    private final android.hardware.display.DisplayManager.DisplayListener displayListener =
+            new android.hardware.display.DisplayManager.DisplayListener() {
+                @Override public void onDisplayAdded(int id) { onDisplayStateChanged(); }
+                @Override public void onDisplayRemoved(int id) { onDisplayStateChanged(); }
+                @Override public void onDisplayChanged(int id) { onDisplayStateChanged(); }
+            };
+
+    private boolean activityDisplayInteractive() {
+        android.view.Display display = activity.getWindow().getDecorView().getDisplay();
+        int id = display == null ? -1 : display.getDisplayId();
+        // Preserve ordinary phone-only sleep semantics.
+        if (id == 0 && OverlayMetricsStore.displayScope().id < 0) id = -1;
+        return ScreenSamplingState.interactiveForDisplay(activity, id);
+    }
+
+    private void onDisplayStateChanged() {
+        boolean previous = screenInteractive;
+        refreshScreenState();
+        if (previous == screenInteractive) return;
+        if (activity.isAppForeground) activity.syncSamplingOwner();
+        else if (isNeeded()) wake();
+    }
     private final android.content.BroadcastReceiver screenReceiver = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context context, android.content.Intent intent) {
             boolean previous = screenInteractive;
@@ -33,11 +56,17 @@ final class SamplingController {
         androidx.core.content.ContextCompat.registerReceiver(activity, screenReceiver, filter,
                 androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
         screenReceiverRegistered = true;
-        screenInteractive = ScreenSamplingState.interactive(activity);
+        displayManager = activity.getSystemService(android.hardware.display.DisplayManager.class);
+        if (displayManager != null) displayManager.registerDisplayListener(displayListener, activity.handler);
+        screenInteractive = activityDisplayInteractive();
         syncScreenGate();
     }
 
     void unregisterScreenReceiver() {
+        if (displayManager != null) {
+            displayManager.unregisterDisplayListener(displayListener);
+            displayManager = null;
+        }
         if (screenReceiverRegistered) {
             activity.unregisterReceiver(screenReceiver);
             screenReceiverRegistered = false;
@@ -45,7 +74,7 @@ final class SamplingController {
     }
 
     void refreshScreenState() {
-        screenInteractive = ScreenSamplingState.interactive(activity);
+        screenInteractive = activityDisplayInteractive();
         syncScreenGate();
     }
 
@@ -123,7 +152,7 @@ final class SamplingController {
                         scheduleAt(sampleStartMs + 500L);
                         return;
                     }
-                    if (sample != null) {
+                    if (OverlayMetricsStore.acceptsDisplaySample(sample)) {
                         if (activity.running && !activity.isOverlaySession()) {
                             if (!activity.samples.isEmpty()) {
                                 Sample previous = activity.samples.get(

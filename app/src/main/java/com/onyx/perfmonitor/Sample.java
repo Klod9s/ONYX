@@ -14,6 +14,8 @@ final class Sample {
 
     long timeMs;
     String app;
+    // Runtime-only epoch; never serialized into sessions.
+    OverlayMetricsStore.DisplayScope displayScope;
 
     double fps = -1;
     double currentMa;

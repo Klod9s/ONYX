@@ -46,8 +46,17 @@ public final class OverlayMetricsStore {
         synchronized (SAMPLE_LOCK) {
             if (displayScope.id == id) return;
             displayScope = new DisplayScope(id);
+            latestSampleSnapshot = null;
+            synchronized (SNAPSHOT_LOCK) {
+                latestSnapshot = emptySnapshot();
+                Arrays.fill(lastPublished, null);
+            }
             OverlayProfileStore.clearForeground();
         }
+    }
+
+    static boolean acceptsDisplaySample(Sample sample) {
+        return sample != null && (sample.displayScope == null || sample.displayScope == displayScope);
     }
 
     static void publishDisplayForeground(int generation, DisplayScope scope, String foreground) {
@@ -187,7 +196,7 @@ public final class OverlayMetricsStore {
     boolean publishOwnedSampleResolved(Sample sample, String mode, int generation,
                                boolean overlayActive, java.util.function.Supplier<String> foreground) {
         synchronized (SAMPLE_LOCK) {
-            if (!isCurrentGeneration(generation)) return false;
+            if (!isCurrentGeneration(generation) || (sample != null && !acceptsDisplaySample(sample))) return false;
             if (overlayActive) OverlayProfileStore.publishForeground(foreground.get());
             if (sample == null) return true;
             publish(sample.fps, sample.fpsSource, sample.temperatureC,
@@ -206,7 +215,7 @@ public final class OverlayMetricsStore {
 
     static void publishSample(Sample sample, String mode, int generation, long timestampMs) {
         synchronized (SAMPLE_LOCK) {
-            if (generation != activeSampleGeneration) return;
+            if (generation != activeSampleGeneration || (sample != null && !acceptsDisplaySample(sample))) return;
             if (sample == null) {
                 latestSampleSnapshot = null;
                 return;

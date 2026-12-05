@@ -147,7 +147,8 @@ public class FloatingFpsService extends Service {
         if (serviceDestroyed || monitoringEngine == null) return;
         boolean wasInteractive = screenInteractive;
         boolean wasSuspended = monitoringEngine.isScreenSuspended();
-        screenInteractive = ScreenSamplingState.interactive(this);
+        screenInteractive = ScreenSamplingState.interactiveForDisplay(this,
+                OverlayMetricsStore.displayScope().id);
         boolean suspended = !screenAllowsSampling();
         monitoringEngine.setScreenSuspended(suspended);
         if ((wasInteractive != screenInteractive || wasSuspended != suspended)
@@ -250,7 +251,7 @@ public class FloatingFpsService extends Service {
                         boolean accepted = sample != null && monitoringEngine.acceptsScreenSample(screen)
                                 && overlayMetricsStore.publishOwnedSample(
                                 sample, monitoringEngine.getMonitoringMode(), generation);
-                        if (accepted && sample != null
+                        if (accepted && OverlayMetricsStore.acceptsDisplaySample(sample)
                                 && OverlayMetricsStore.isCurrentGeneration(generation)
                                 && sessionPrefs.getBoolean("recording", false)
                                 && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))
@@ -341,16 +342,16 @@ public class FloatingFpsService extends Service {
     private int displayWidth, displayHeight, displayDensityDpi;
     private final android.hardware.display.DisplayManager.DisplayListener geometryListener =
             new android.hardware.display.DisplayManager.DisplayListener() {
-                @Override public void onDisplayAdded(int id) { updateMonitoringDisplay(); }
+                @Override public void onDisplayAdded(int id) { updateMonitoringDisplay(); syncScreenState(); }
                 @Override public void onDisplayRemoved(int id) {
                     if (id == activityDisplayHint) activityDisplayHint = android.view.Display.DEFAULT_DISPLAY;
                     if (id == overlayDisplayId && overlayEnabled()) {
                         android.util.Log.i("OnyxDisplay", "removed display=" + id);
                         migrateOverlay(android.view.Display.DEFAULT_DISPLAY);
-                    } else updateMonitoringDisplay();
+                    } else { updateMonitoringDisplay(); syncScreenState(); }
                 }
                 @Override public void onDisplayChanged(int id) {
-                    if (id == overlayDisplayId) refreshDisplayGeometry();
+                    if (id == overlayDisplayId) { refreshDisplayGeometry(); syncScreenState(); }
                 }
             };
 
@@ -874,6 +875,7 @@ public class FloatingFpsService extends Service {
                 return;
             }
         }
+        syncScreenState();
         android.util.Log.i("OnyxDisplay", "migration " + previous + " -> " + overlayDisplayId
                 + " recording=" + sessionPrefs.getBoolean("recording", false));
     }

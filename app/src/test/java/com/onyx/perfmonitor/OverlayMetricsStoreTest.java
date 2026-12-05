@@ -61,6 +61,31 @@ public class OverlayMetricsStoreTest {
         }
     }
 
+    @Test public void displayRoundTripRejectsOldSamplesWithoutChangingOwner() {
+        OverlayMetricsStore.setDisplayScope(0);
+        int gen = OverlayMetricsStore.nextSampleGeneration();
+        try {
+            Sample old = new Sample();
+            old.displayScope = OverlayMetricsStore.displayScope();
+            OverlayMetricsStore.publishSample(old, "ROOT", gen, 1000L);
+            assertNotNull(OverlayMetricsStore.readSampleSnapshot());
+            OverlayMetricsStore.setDisplayScope(15);
+            assertNull(OverlayMetricsStore.readSampleSnapshot());
+            OverlayMetricsStore.setDisplayScope(0);
+            org.junit.Assert.assertFalse(OverlayMetricsStore.acceptsDisplaySample(old));
+            org.junit.Assert.assertFalse(new OverlayMetricsStore(null).publishOwnedSample(old, "ROOT", gen));
+            OverlayMetricsStore.publishSample(old, "ROOT", gen, 2000L);
+            assertNull(OverlayMetricsStore.readSampleSnapshot());
+            org.junit.Assert.assertTrue(OverlayMetricsStore.isCurrentGeneration(gen));
+            Sample fresh = new Sample();
+            fresh.displayScope = OverlayMetricsStore.displayScope();
+            OverlayMetricsStore.publishSample(fresh, "ROOT", gen, 3000L);
+            assertSame(fresh, OverlayMetricsStore.readSampleSnapshot().sample);
+        } finally {
+            OverlayMetricsStore.setDisplayScope(-1);
+        }
+    }
+
     @Test public void ramGbSharesExistingSnapshotAndUpdatesIndependentlyOfPercent() {
         OverlayMetricsStore store = new OverlayMetricsStore(null);
         store.publish(60, "SF Counter", 35, 16.7, null, null, -1, -1, 50,

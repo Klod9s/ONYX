@@ -11,6 +11,15 @@ public class ScreenSamplingStateTest {
         assertTrue(ScreenSamplingState.shouldSuspend(false, false));
     }
 
+    @Test public void externalScreenRemainsActiveIndependentlyOfPhone() {
+        assertTrue(ScreenSamplingState.displayInteractive(17, android.view.Display.STATE_ON, false));
+        assertFalse(ScreenSamplingState.displayInteractive(0, android.view.Display.STATE_OFF, true));
+        assertFalse(ScreenSamplingState.displayInteractive(17, android.view.Display.STATE_OFF, true));
+        assertFalse(ScreenSamplingState.displayInteractive(17, android.view.Display.STATE_UNKNOWN, true));
+        assertTrue(ScreenSamplingState.displayInteractive(-1, android.view.Display.STATE_OFF, true));
+        assertFalse(ScreenSamplingState.displayInteractive(-1, android.view.Display.STATE_ON, false));
+    }
+
     @Test public void repeatedStateKeepsEpoch() {
         ScreenSamplingState state = new ScreenSamplingState();
         ScreenSamplingState.Snapshot active = state.snapshot();

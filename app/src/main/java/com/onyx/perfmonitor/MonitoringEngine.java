@@ -46,7 +46,12 @@ final class MonitoringEngine {
         cachedForegroundPackage = "";
         lastForegroundCheckMs = 0;
         lastRegularForegroundCheckMs = 0;
+        lastProfileLookupAttemptMs = 0;
+        lastHiddenRecoveryMs = -1;
         setFpsPackage("");
+        latestFps = null;
+        latestFpsAtMs = 0;
+        synchronized (pendingFrames) { pendingFrames.clear(); }
         foregroundScope = scope;
     }
     private volatile long lastForegroundCheckMs = 0;
@@ -706,7 +711,7 @@ final class MonitoringEngine {
 
     FpsDetector.Result getLatestFps() {
         FpsDetector.Result r = latestFps;
-        if (r != null && r.valid()
+        if (foregroundScope == OverlayMetricsStore.displayScope() && r != null && r.valid()
                 && android.os.SystemClock.elapsedRealtime() - latestFpsAtMs < 1500) {
             return r;
         }
@@ -889,6 +894,7 @@ final class MonitoringEngine {
             applyMask(sample, mask);
         }
 
+        if (sample != null) sample.displayScope = sampleScope;
         return screenSampling.accepts(screen) && sampleScope == OverlayMetricsStore.displayScope()
                 ? sample : null;
     }
@@ -2139,7 +2145,8 @@ final class MonitoringEngine {
             final long queryEpoch = eagerModeGeneration;
             final OverlayMetricsStore.DisplayScope queryScope = foregroundScope;
             if (queryScope != OverlayMetricsStore.displayScope()) return true;
-            if (lastQueryScope != queryScope) {
+            boolean newScope = lastQueryScope != queryScope;
+            if (newScope) {
                 lastQueryScope = queryScope;
                 rootStructuredForeground.invalidate();
                 shizukuStructuredForeground.invalidate();
@@ -2191,7 +2198,7 @@ final class MonitoringEngine {
                     lastProfileLookupAttemptMs = now;
                 }
                 pkg = readDisplayForeground(queryScope.id, mode, sh, service, eventsEnabled,
-                        pushEnabled, hiddenRecovery || wakeRecovery);
+                        pushEnabled, newScope || hiddenRecovery || wakeRecovery);
             } else if (hiddenRecovery) {
                 lastHiddenRecoveryMs = now;
                 lastProfileLookupAttemptMs = now;
