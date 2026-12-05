@@ -14,6 +14,8 @@ public class SessionEfficiencyTest {
         assertEquals(4d/3600, e.energyWh, 1e-9);
         assertEquals(30d, e.fpsPerWatt, 1e-9);
         assertEquals(1000d/30, e.milliJoulesPerFrame, 1e-9);
+        assertEquals("Battery discharge data: 100% of recorded time\n"
+                + "Matched FPS + power data: 100% of recorded time", e.coverage());
     }
 
     @Test public void excludesGapsChargingMissingAndSourceChanges() {
@@ -25,6 +27,8 @@ public class SessionEfficiencyTest {
                 Arrays.asList(false,false,false,false,false,false,false));
         assertEquals(2d, e.powerSeconds, 1e-9);
         assertEquals(1d, e.pairedSeconds, 1e-9);
+        assertEquals("Battery discharge data: 14% of recorded time\n"
+                + "Matched FPS + power data: 7% of recorded time", e.coverage());
         assertEquals(30d, e.fpsPerWatt, 1e-9);
     }
 

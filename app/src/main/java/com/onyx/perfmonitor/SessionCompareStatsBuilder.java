@@ -138,8 +138,8 @@ final class SessionCompareStatsBuilder {
         hasEfficiency |= addPercentRow(efficiencyCard, "Est. mJ/frame",
                 ea.milliJoulesPerFrame, eb.milliJoulesPerFrame, "%.2f", "", sameSource ? LOWER_BETTER : POLARITY_NEUTRAL);
         if (hasEfficiency) {
-            TextView note = makeText("Whole-device discharge estimates. Compare matched workloads and FPS sources.\nA: "
-                    + ea.coverage() + "\nB: " + eb.coverage(), 10, false, MUTED);
+            TextView note = makeText("Session A — data coverage\n"
+                    + ea.coverage() + "\n\nSession B — data coverage\n" + eb.coverage(), 11, false, MUTED);
             note.setPadding(0, dp(6), 0, 0);
             efficiencyCard.addView(note);
             page.addView(efficiencyCard, cardMargin());

@@ -1098,10 +1098,7 @@ public class AnalysisContentBuilder {
         extraLine(card, "Estimated FPS per watt", efficiencyValue(e.fpsPerWatt, "%.2f FPS/W"));
         extraLine(card, "Estimated energy per frame", efficiencyValue(e.milliJoulesPerFrame, "%.2f mJ/frame"));
         extraLine(card, "Coverage", e.coverage());
-        extraLine(card, "Method", "Whole-device battery discharge, not app/GPU power. "
-                + "Uses adjacent precise timestamps; excludes charging, missing readings, gaps over 2 s and incompatible FPS intervals. "
-                + "Energy is for covered intervals only. FPS-based results are estimates, not counted frames."
-                + (e.source.isEmpty() ? "" : " Source: " + e.source + "."));
+
     }
 
     private static String efficiencyValue(double value, String format) {

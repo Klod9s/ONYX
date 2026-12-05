@@ -79,7 +79,15 @@ final class SessionEfficiency {
     private static boolean flag(List<Boolean> list, int i) { return i < list.size() && Boolean.TRUE.equals(list.get(i)); }
 
     String coverage() {
-        return String.format(Locale.US, "Discharge coverage: %.1f s / %.1f s · FPS + power: %.1f s",
-                powerSeconds, duration, pairedSeconds);
+        return "Battery discharge data: " + coveragePercent(powerSeconds)
+                + "\nMatched FPS + power data: " + coveragePercent(pairedSeconds);
+    }
+
+    private String coveragePercent(double seconds) {
+        if (duration <= 0 || !Double.isFinite(duration)) return "N/A";
+        double percent = Math.max(0, Math.min(100, seconds / duration * 100));
+        if (percent > 0 && percent < 1) return "<1% of recorded time";
+        if (percent < 100 && percent > 99) return ">99% of recorded time";
+        return String.format(Locale.US, "%.0f%% of recorded time", percent);
     }
 }
