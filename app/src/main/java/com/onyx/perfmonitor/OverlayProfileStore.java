@@ -18,6 +18,7 @@ final class OverlayProfileStore {
     private static final String PREFS = "overlay_profiles";
     private static final String COUNT = "__count";
     static final String FONT = "overlay_font";
+    static final String RAM_GB = "overlay_ram_gb";
     static final String LOCKED = "overlay_locked";
     static final String PORTRAIT_POSITION = "overlay_position_portrait";
     static final String LANDSCAPE_POSITION = "overlay_position_landscape";
@@ -93,6 +94,7 @@ final class OverlayProfileStore {
                 result.put(INT_KEYS[i], getInt(INT_KEYS[i], INT_DEFAULTS[i]));
             }
             result.put(FONT, getString(FONT, OverlayFonts.DEFAULT));
+            result.put(RAM_GB, getBoolean(RAM_GB, false));
             Boolean opacityOverride = fullOpacityOverride();
             if (opacityOverride != null) result.put(OverlayInteractionPolicy.FULL_OPACITY, opacityOverride);
             return result;
@@ -177,6 +179,7 @@ final class OverlayProfileStore {
                 if (json.has(key)) values.put(key, json.getInt(key));
             }
             if (json.has(FONT)) values.put(FONT, json.getString(FONT));
+            if (json.has(RAM_GB)) values.put(RAM_GB, json.getBoolean(RAM_GB));
             if (json.has(LOCKED)) values.put(LOCKED, json.getBoolean(LOCKED));
             if (json.has(OverlayInteractionPolicy.FULL_OPACITY))
                 values.put(OverlayInteractionPolicy.FULL_OPACITY, json.getBoolean(OverlayInteractionPolicy.FULL_OPACITY));
@@ -215,6 +218,7 @@ final class OverlayProfileStore {
             for (String key : BOOLEAN_KEYS) json.put(key, settings.get(key));
             for (String key : INT_KEYS) json.put(key, settings.get(key));
             if (settings.get(FONT) instanceof String) json.put(FONT, settings.get(FONT));
+            if (settings.get(RAM_GB) instanceof Boolean) json.put(RAM_GB, settings.get(RAM_GB));
             if (settings.get(LOCKED) instanceof Boolean) json.put(LOCKED, settings.get(LOCKED));
             else if (!json.has(LOCKED)) json.put(LOCKED, false);
             if (settings.containsKey(OverlayInteractionPolicy.FULL_OPACITY)) {

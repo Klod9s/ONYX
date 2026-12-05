@@ -14,6 +14,7 @@ public final class OverlayMetricsStore {
 
     static final int BATTERY_LEVEL_INDEX = 14;
     static final int POWER_INDEX = 15;
+    static final int RAM_GB_INDEX = 16;
     private static volatile String[] latestSnapshot = emptySnapshot();
     static final class SampleSnapshot {
         final Sample sample;
@@ -36,9 +37,9 @@ public final class OverlayMetricsStore {
     private static volatile boolean appSamplingNeeded;
 
     private static final Object SNAPSHOT_LOCK = new Object();
-    private static final String[] lastPublished = new String[11];
-    private static final RoundedMetricText[] metricText = new RoundedMetricText[8];
-    private static final String[] candidateValues = new String[11];
+    private static final String[] lastPublished = new String[12];
+    private static final RoundedMetricText[] metricText = new RoundedMetricText[9];
+    private static final String[] candidateValues = new String[12];
     private static final String[] batteryText = new String[101];
     private static long lastRoundedFps = Long.MIN_VALUE;
     private static String roundedFpsText;
@@ -74,7 +75,8 @@ public final class OverlayMetricsStore {
                 "-- GHz",
                 "-- MHz",
                 "--%",
-                "-- W"
+                "-- W",
+                "-- GB"
         };
     }
 
@@ -158,7 +160,7 @@ public final class OverlayMetricsStore {
                     sample.averageFrameTimeMs, sample.cpu, sample.cpuFreqMHz,
                     sample.gpuLoadPercent, sample.gpuFreqMHz, sample.ramUsagePercent,
                     sample.thermalStatus, sample.cpuCoolingState, sample.cpuCoolingMaxState,
-                    sample.gpuCoolingState, sample.gpuCoolingMaxState, sample.battery, sample.power);
+                    sample.gpuCoolingState, sample.gpuCoolingMaxState, sample.battery, sample.power, sample.ramUsedGb);
             publishSample(sample, mode, generation);
             return true;
         }
@@ -251,6 +253,17 @@ public final class OverlayMetricsStore {
             double ramUsagePercent, int thermalStatus, int cpuCoolingState, int cpuCoolingMaxState,
             int gpuCoolingState, int gpuCoolingMaxState, int batteryLevel, double powerWatts
     ) {
+        publish(fps, fpsSource, temperatureC, averageFrameTimeMs, cpu, cpuFreqMHz,
+                gpuLoadPercent, gpuFreqMHz, ramUsagePercent, thermalStatus, cpuCoolingState,
+                cpuCoolingMaxState, gpuCoolingState, gpuCoolingMaxState, batteryLevel, powerWatts, -1);
+    }
+
+    void publish(
+            double fps, String fpsSource, double temperatureC, double averageFrameTimeMs,
+            double[] cpu, double[] cpuFreqMHz, double gpuLoadPercent, double gpuFreqMHz,
+            double ramUsagePercent, int thermalStatus, int cpuCoolingState, int cpuCoolingMaxState,
+            int gpuCoolingState, int gpuCoolingMaxState, int batteryLevel, double powerWatts, double ramUsedGb
+    ) {
         double cpuTotal = 0;
         int cpuCount = 0;
 
@@ -296,6 +309,8 @@ public final class OverlayMetricsStore {
             // Match the existing signed battery-power convention and unavailable sentinel.
             values[10] = !Double.isFinite(powerWatts) || powerWatts == -1
                     ? "-- W" : metricText[7].get(powerWatts, 2, " W");
+            values[11] = !Double.isFinite(ramUsedGb) || ramUsedGb < 0
+                    ? "-- GB" : metricText[8].get(ramUsedGb, 1, " GB");
 
             if (Arrays.equals(values, lastPublished)
                     && thermalStatus == lastThermalStatus
@@ -327,7 +342,8 @@ public final class OverlayMetricsStore {
                     values[7],
                     values[8],
                     values[9],
-                    values[10]
+                    values[10],
+                    values[11]
             };
         }
     }

@@ -108,6 +108,15 @@ final class CustomOverlayView extends View {
     private CustomOverlayLayout.Bounds visualBounds;
     private int liveOutlineColor;
     private String[] readings;
+    private boolean ramGb;
+
+    void setRamGb(boolean enabled) {
+        if (ramGb != enabled) { ramGb = enabled; invalidate(); }
+    }
+
+    private int displayReadingIndex(int id) {
+        return id == CustomOverlayLayout.RAM && ramGb ? OverlayMetricsStore.RAM_GB_INDEX : CustomOverlayLayout.readingIndex(id);
+    }
     private List<Float> history;
     private int accent = 0xff45a8f5, text = Color.WHITE, bg = 0xff141920;
     private int selection = -1;
@@ -620,8 +629,8 @@ final class CustomOverlayView extends View {
         if (layout != null) {
             for (int i = 0; i < CustomOverlayLayout.GRAPH; i++) {
                 if (!layout.elements[i].enabled) continue;
-                int index = CustomOverlayLayout.READING_INDEX[i];
-                if (readings == null || !java.util.Objects.equals(readings[index], values[index])) {
+                int index = displayReadingIndex(i);
+                if (readings == null || !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index))) {
                     dirty = true;
                     break;
                 }
@@ -815,8 +824,8 @@ final class CustomOverlayView extends View {
                 }
             } else {
                 String value = CustomOverlayLayout.isLabel(i) ? e.label
-                        : editor ? CustomOverlayLayout.previewValue(i)
-                        : readingAt(readings, CustomOverlayLayout.readingIndex(i));
+                        : editor ? (i == CustomOverlayLayout.RAM && ramGb ? "6.2 GB" : CustomOverlayLayout.previewValue(i))
+                        : readingAt(readings, displayReadingIndex(i));
                 if (value != null) {
                     Typeface font = fonts[(e.bold ? 1 : 0) + (e.italic ? 2 : 0)];
                     paint.setTypeface(font);

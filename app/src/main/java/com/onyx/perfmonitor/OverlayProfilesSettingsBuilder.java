@@ -379,12 +379,11 @@ final class OverlayProfilesSettingsBuilder {
         LinearLayout controls = column();
         section(controls, "STATUS & POSITION");
         final String opacityKey = OverlayInteractionPolicy.FULL_OPACITY;
-        final boolean globalFullOpacity = activity.getPrefs().getBoolean(opacityKey, false);
         activity.add(controls, activity.text("Interaction mode", 13, true, Color.WHITE), 0, 4);
         RadioGroup interaction = new RadioGroup(activity);
         interaction.setOrientation(RadioGroup.VERTICAL);
-        String[] modeLabels = {"Use global setting", "Full opacity", "Custom interaction area"};
-        int[] modeIds = new int[3];
+        String[] modeLabels = {"Full opacity", "Custom interaction area"};
+        int[] modeIds = new int[2];
         for (int i = 0; i < modeLabels.length; i++) {
             RadioButton choice = new RadioButton(activity);
             choice.setId(View.generateViewId());
@@ -396,8 +395,9 @@ final class OverlayProfilesSettingsBuilder {
             choice.setMinHeight(activity.dp(36));
             interaction.addView(choice, new RadioGroup.LayoutParams(-1, -2));
         }
-        Boolean savedMode = original.fullOpacityOverride();
-        interaction.check(modeIds[savedMode == null ? 0 : savedMode ? 1 : 2]);
+        boolean savedMode = original.getBoolean(opacityKey, false);
+        draft.put(opacityKey, savedMode);
+        interaction.check(modeIds[savedMode ? 0 : 1]);
         activity.add(controls, interaction, 0, 4);
         SettingsToggle lock = profileCheck("Locked (touch-through)");
         final boolean originalLock = existing && original.getBoolean(OverlayProfileStore.LOCKED, false);
@@ -407,7 +407,7 @@ final class OverlayProfilesSettingsBuilder {
         boolean[] updatingLock = {false};
         Runnable refreshLock = () -> {
             int mode = interaction.getCheckedRadioButtonId();
-            boolean full = mode == modeIds[1] || (mode == modeIds[0] && globalFullOpacity);
+            boolean full = mode == modeIds[0];
             boolean enabled = behavior.getCheckedRadioButtonId() != hide.getId() && !full;
             updatingLock[0] = true;
             boolean savedLock = draft.containsKey(OverlayProfileStore.LOCKED)
@@ -423,7 +423,7 @@ final class OverlayProfilesSettingsBuilder {
             if (!updatingLock[0]) draft.put(OverlayProfileStore.LOCKED, value);
         });
         interaction.setOnCheckedChangeListener((group, id) -> {
-            draft.put(opacityKey, id == modeIds[0] ? null : id == modeIds[1]);
+            draft.put(opacityKey, id == modeIds[0]);
             refreshLock.run();
         });
         refreshLock.run();
@@ -455,6 +455,10 @@ final class OverlayProfilesSettingsBuilder {
         TextView metricHint = activity.text("Custom layouts manage visible metrics in Overlay Builder.",
                 11, false, MUTED);
         activity.add(controls, metricHint, 0, 8);
+        SettingsToggle ramFormat = profileCheck("RAM usage in GB");
+        ramFormat.setChecked(Boolean.TRUE.equals(draft.get(OverlayProfileStore.RAM_GB)));
+        ramFormat.setOnCheckedChangeListener((v, value) -> draft.put(OverlayProfileStore.RAM_GB, value));
+        activity.add(controls, ramFormat, 0, 4);
 
         LinearLayout legacyOpacity = column();
         LinearLayout legacyColors = column();
@@ -492,7 +496,7 @@ final class OverlayProfilesSettingsBuilder {
         controls.addView(pickers, new LinearLayout.LayoutParams(-1, -2));
         addSlider(legacyOpacity, draft, "overlay_opacity", "Overlay opacity", 0, 100, 1);
         controls.addView(legacyOpacity);
-        addSlider(controls, draft, "overlay_scale", "Overlay scale", 70, 130, 5);
+        addSlider(controls, draft, "overlay_scale", "Overlay scale", 50, 150, 5);
 
         section(controls, "COLOR PRESETS");
         OverlayColorRowBuilder colors = new OverlayColorRowBuilder(activity);
@@ -639,7 +643,7 @@ final class OverlayProfilesSettingsBuilder {
 
     private void addSlider(LinearLayout parent, Map<String, Object> draft, String key,
                            String title, int min, int max, int step) {
-        int saved = (Integer) draft.get(key);
+        int saved = Math.max(min, Math.min(max, (Integer) draft.get(key)));
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = activity.text(title + "   " + saved + "%", 12, false, Color.WHITE);

@@ -21,6 +21,7 @@ final class Sample {
     double power;
     double temperatureC;
     double ramUsagePercent = -1;
+    double ramUsedGb = -1; // Display-only; not a new session CSV metric.
     double cpuTemperatureC = -1;
     double gpuTemperatureC = -1;
     int thermalStatus = ThermalStatusReader.UNAVAILABLE;

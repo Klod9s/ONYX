@@ -544,7 +544,9 @@ public class FloatingFpsService extends Service {
         String frameTime = readings[2];
         String cpu = readings[3];
         String gpu = readings[4];
-        String ram = readings[5];
+        boolean ramGb = effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false);
+        String ram = ramGb ? (readings.length > OverlayMetricsStore.RAM_GB_INDEX
+                ? readings[OverlayMetricsStore.RAM_GB_INDEX] : "-- GB") : readings[5];
         String cpuFreq = readings.length > 12 ? readings[12] : "-- GHz";
         String gpuFreq = readings.length > 13 ? readings[13] : "-- MHz";
         int thermalStatus;
@@ -585,7 +587,8 @@ public class FloatingFpsService extends Service {
                         | (showGpu ? 16 : 0)
                         | (showRam ? 32 : 0)
                         | (showCpuFreq ? 64 : 0)
-                        | (showGpuFreq ? 128 : 0);
+                        | (showGpuFreq ? 128 : 0)
+                        | (showRam && ramGb ? 256 : 0);
 
         boolean scaleChanged = scalePercent != currentScale
                 || scaleScreenWidth != getResources().getDisplayMetrics().widthPixels
@@ -1227,6 +1230,7 @@ public class FloatingFpsService extends Service {
             graphChanged = OverlayRenderState.appendGraphPoint(
                     frameHistory, ms, CustomOverlayView.GRAPH_CAPACITY);
         }
+        customOverlayView.setRamGb(effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false));
         customOverlayView.setReadings(readings, frameHistory, graphChanged);
         restoreOverlayVisibility();
     }
@@ -1341,7 +1345,7 @@ public class FloatingFpsService extends Service {
 
         cpuView = createMetricView("CPU --%");
         gpuView = createMetricView("GPU --%");
-        ramView = createMetricView("RAM --%");
+        ramView = createMetricView(effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false) ? "RAM -- GB" : "RAM --%");
         setOverlayTextSize(cpuView, 8);
         setOverlayTextSize(gpuView, 8);
         setOverlayTextSize(ramView, 8);
@@ -1389,7 +1393,7 @@ public class FloatingFpsService extends Service {
         int slot = (int) Math.ceil(Math.max(
                 cpuView.getPaint().measureText("CPU 100%"),
                 Math.max(gpuView.getPaint().measureText("GPU 100%"),
-                        ramView.getPaint().measureText("RAM 100%")))) + dpScaled(2);
+                        ramView.getPaint().measureText(effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false) ? "RAM 99.9 GB" : "RAM 100%")))) + dpScaled(2);
         if (showCpuFreq || showGpuFreq) {
             int freqSlot = (int) Math.ceil(Math.max(
                     cpuFreqView.getPaint().measureText("@ 4.80 GHz"),
@@ -1634,7 +1638,7 @@ public class FloatingFpsService extends Service {
             gpuView.setText("GPU");
             gpuView.setGravity(Gravity.START);
         }
-        ramView = createMetricView("RAM --%");
+        ramView = createMetricView(effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false) ? "RAM -- GB" : "RAM --%");
         cpuView.setGravity(Gravity.CENTER);
         gpuView.setGravity(Gravity.CENTER);
         ramView.setGravity(Gravity.CENTER);
@@ -1659,7 +1663,7 @@ public class FloatingFpsService extends Service {
                 temperatureView.getPaint().measureText("88.8°C")) + dpScaled(2);
         int tempRowW = dpScaled(11) + dpScaled(1) + tempTextW;
 
-        int ramW = (int) Math.ceil(ramView.getPaint().measureText("RAM 100%"))
+        int ramW = (int) Math.ceil(ramView.getPaint().measureText(effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false) ? "RAM 99.9 GB" : "RAM 100%"))
                 + dpScaled(2);
         int freqSlot = (int) Math.ceil(Math.max(
                 cpuFreqView.getPaint().measureText("@ 4.80 GHz"),

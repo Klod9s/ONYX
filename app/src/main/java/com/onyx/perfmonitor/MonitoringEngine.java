@@ -828,7 +828,9 @@ final class MonitoringEngine {
         if (sample != null) {
             sample.thermalStatus = mask.has(MetricMask.THERMAL)
                     ? ThermalStatusReader.read(context) : ThermalStatusReader.UNAVAILABLE;
-            sample.ramUsagePercent = mask.has(MetricMask.RAM) ? readRamUsagePercent() : -1;
+            sample.ramUsagePercent = -1;
+            sample.ramUsedGb = -1;
+            if (mask.has(MetricMask.RAM)) readRamUsage(sample);
             applyMask(sample, mask);
         }
 
@@ -964,25 +966,24 @@ final class MonitoringEngine {
         return ProfiledMetricsReader.read(ProfiledReadSpec.EMPTY, NO_FILES);
     }
 
-    private double readRamUsagePercent() {
+    private void readRamUsage(Sample sample) {
         try {
             android.app.ActivityManager manager =
                     (android.app.ActivityManager) context.getSystemService(
                             Context.ACTIVITY_SERVICE);
-            if (manager == null) return -1;
+            if (manager == null) return;
 
             android.app.ActivityManager.MemoryInfo memoryInfo =
                     new android.app.ActivityManager.MemoryInfo();
             manager.getMemoryInfo(memoryInfo);
 
-            if (memoryInfo.totalMem <= 0 || memoryInfo.availMem < 0) return -1;
+            if (memoryInfo.totalMem <= 0 || memoryInfo.availMem < 0) return;
 
             double used = Math.max(0,
                     memoryInfo.totalMem - Math.min(memoryInfo.availMem, memoryInfo.totalMem));
-            return Math.max(0, Math.min(100, used * 100.0 / memoryInfo.totalMem));
-        } catch (RuntimeException ignored) {
-            return -1;
-        }
+            sample.ramUsagePercent = Math.max(0, Math.min(100, used * 100.0 / memoryInfo.totalMem));
+            sample.ramUsedGb = used / (1024.0 * 1024 * 1024);
+        } catch (RuntimeException ignored) { /* unavailable */ }
     }
 
 

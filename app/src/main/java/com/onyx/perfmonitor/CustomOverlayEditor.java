@@ -155,6 +155,7 @@ final class CustomOverlayEditor {
         add(shell, header);
 
         preview = new CustomOverlayView(activity);
+        preview.setRamGb(activity.getPrefs().getBoolean(OverlayProfileStore.RAM_GB, false));
         previewFont = OverlayFonts.resolve(activity,
                 activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT));
         preview.setOverlayFont(previewFont);

@@ -240,6 +240,17 @@ final class MonitorPageBuilder {
                         activity.getPrefs().edit().putBoolean("show_ram", checked).apply());
                 activity.add(overlaySettings, showRam, 0, 0);
 
+                // This display preference also applies to custom layouts, so keep it
+                // outside the legacy metric switches disabled by the style picker.
+                LinearLayout ramFormatRow = new LinearLayout(activity);
+                SettingsToggle ramFormat = new SettingsToggle(activity);
+                ramFormat.setText("RAM usage in GB");
+                activity.styleToggle(ramFormat);
+                ramFormat.setChecked(activity.getPrefs().getBoolean(OverlayProfileStore.RAM_GB, false));
+                ramFormat.setOnCheckedChangeListener((button, checked) ->
+                        activity.getPrefs().edit().putBoolean(OverlayProfileStore.RAM_GB, checked).apply());
+                ramFormatRow.addView(ramFormat, new LinearLayout.LayoutParams(-1, -2));
+                activity.add(overlaySettings, ramFormatRow, 0, 4);
                 activity.addStylePicker(overlaySettings);
         
                 android.widget.TextView opacityLabel = new android.widget.TextView(activity);
@@ -304,15 +315,15 @@ final class MonitorPageBuilder {
                 android.widget.SeekBar scaleSlider =
                         new android.widget.SeekBar(activity);
         
-                scaleSlider.setMax(12);
+                scaleSlider.setMax(20);
                 scaleSlider.setProgressTintList(
                         android.content.res.ColorStateList.valueOf(appAccentColor));
                 scaleSlider.setThumbTintList(
                         android.content.res.ColorStateList.valueOf(appAccentColor));
                 activity.appAccentSeekBars.add(scaleSlider);
         
-                int savedScale = activity.getPrefs().getInt("overlay_scale", 100);
-                scaleSlider.setProgress((savedScale - 70) / 5);
+                int savedScale = Math.max(50, Math.min(150, activity.getPrefs().getInt("overlay_scale", 100)));
+                scaleSlider.setProgress((savedScale - 50) / 5);
         
                 scaleLabel.setText("Overlay scale: " + savedScale + "%");
         
@@ -324,7 +335,7 @@ final class MonitorPageBuilder {
                                     int progress,
                                     boolean fromUser) {
         
-                                int scale = 70 + (progress * 5);
+                                int scale = 50 + (progress * 5);
         
                                 scaleLabel.setText("Overlay scale: " + scale + "%");
         
