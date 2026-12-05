@@ -67,7 +67,7 @@ final class AppBackup {
         for (Map.Entry<String,Object> e : config.copySettings().entrySet()) j.put(e.getKey(), e.getValue());
         j.put("hidden", config.hidden);
         j.put(OverlayProfileStore.LOCKED, config.getBoolean(OverlayProfileStore.LOCKED, false));
-        for (String key : new String[]{OverlayProfileStore.PORTRAIT_POSITION, OverlayProfileStore.LANDSCAPE_POSITION}) {
+        for (String key : OverlayProfileStore.POSITION_KEYS) {
             int v = config.getInt(key, OverlayPosition.UNSET);
             if (OverlayPosition.valid(v)) j.put(key, v);
         }
@@ -339,7 +339,7 @@ final class AppBackup {
         String font = j.getString(OverlayProfileStore.FONT);
         if (!Arrays.asList(OverlayFonts.IDS).contains(font) && (fonts == null || !fonts.has(font)))
             throw new IOException("Missing font");
-        for (String key : new String[]{OverlayProfileStore.PORTRAIT_POSITION, OverlayProfileStore.LANDSCAPE_POSITION})
+        for (String key : OverlayProfileStore.POSITION_KEYS)
             if (j.has(key) && !OverlayPosition.valid(j.getInt(key))) throw new IOException("Invalid position");
     }
 
@@ -424,7 +424,7 @@ final class AppBackup {
             oe.putBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, p.optBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, false));
             oe.putString(OverlayProfileStore.FONT, p.getString(OverlayProfileStore.FONT));
             oe.putBoolean(OverlayProfileStore.LOCKED, p.getBoolean(OverlayProfileStore.LOCKED));
-            for (String key : new String[]{OverlayProfileStore.PORTRAIT_POSITION, OverlayProfileStore.LANDSCAPE_POSITION}) {
+            for (String key : OverlayProfileStore.POSITION_KEYS) {
                 if (p.has(key)) oe.putInt(key, p.getInt(key)); else oe.remove(key);
             }
         }
@@ -486,7 +486,7 @@ final class AppBackup {
             result.put(OverlayInteractionPolicy.FULL_OPACITY, j.getBoolean(OverlayInteractionPolicy.FULL_OPACITY));
         String font = j.getString(OverlayProfileStore.FONT);
         result.put(OverlayProfileStore.FONT, ids.containsKey(font) ? ids.get(font) : font);
-        for (String key : new String[]{OverlayProfileStore.PORTRAIT_POSITION, OverlayProfileStore.LANDSCAPE_POSITION})
+        for (String key : OverlayProfileStore.POSITION_KEYS)
             if (j.has(key)) result.put(key, j.getInt(key));
         return result;
     }

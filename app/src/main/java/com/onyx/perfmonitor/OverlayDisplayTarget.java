@@ -46,7 +46,7 @@ final class OverlayDisplayTarget {
         int hint = intent == null ? Display.DEFAULT_DISPLAY
                 : intent.getIntExtra(EXTRA_DISPLAY_ID, Display.DEFAULT_DISPLAY);
         int choice = selected;
-        Display explicit = dm.getDisplay(choice);
+        Display explicit = choice == AUTOMATIC ? null : dm.getDisplay(choice);
         if (choice != AUTOMATIC && (!usable(explicit) || !explicit.getName().equals(selectedName))) {
             choice = Display.DEFAULT_DISPLAY;
         }

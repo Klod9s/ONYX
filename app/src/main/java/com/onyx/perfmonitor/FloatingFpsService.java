@@ -335,6 +335,16 @@ public class FloatingFpsService extends Service {
     private WindowManager windowManager;
     private Context overlayWindowContext;
     private int overlayDisplayId = android.view.Display.DEFAULT_DISPLAY;
+    private android.hardware.display.DisplayManager overlayDisplayManager;
+    private int displayWidth, displayHeight, displayDensityDpi;
+    private final android.hardware.display.DisplayManager.DisplayListener geometryListener =
+            new android.hardware.display.DisplayManager.DisplayListener() {
+                @Override public void onDisplayAdded(int id) {}
+                @Override public void onDisplayRemoved(int id) {}
+                @Override public void onDisplayChanged(int id) {
+                    if (id == overlayDisplayId) refreshDisplayGeometry();
+                }
+            };
 
     private Context overlayContext() { return overlayWindowContext != null ? overlayWindowContext : this; }
     private WindowManager.LayoutParams overlayParams;
@@ -596,8 +606,8 @@ public class FloatingFpsService extends Service {
                         | (showRam && ramGb ? 256 : 0);
 
         boolean scaleChanged = scalePercent != currentScale
-                || scaleScreenWidth != overlayContext().getResources().getDisplayMetrics().widthPixels
-                || scaleScreenHeight != overlayContext().getResources().getDisplayMetrics().heightPixels;
+                || scaleScreenWidth != displayWidth
+                || scaleScreenHeight != displayHeight;
 
         if (!selectedOverlayFont().equals(currentFontId)
                 || style != currentStyle
@@ -763,23 +773,87 @@ public class FloatingFpsService extends Service {
     private void bindOverlayDisplay(Intent intent) {
         android.view.Display display = OverlayDisplayTarget.resolve(this, intent);
         overlayDisplayId = display == null ? android.view.Display.DEFAULT_DISPLAY : display.getDisplayId();
-        overlayWindowContext = this;
-        if (overlayDisplayId != android.view.Display.DEFAULT_DISPLAY) {
-            try {
-                Context displayContext = createDisplayContext(display);
-                overlayWindowContext = Build.VERSION.SDK_INT >= 30
-                        ? displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
-                        : displayContext;
-            } catch (RuntimeException error) {
-                android.util.Log.w("OnyxDisplay", "Secondary context unavailable; using phone", error);
-                overlayDisplayId = android.view.Display.DEFAULT_DISPLAY;
+        overlayDisplayManager = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+        try {
+            overlayWindowContext = createOverlayContext(display);
+        } catch (RuntimeException error) {
+            android.util.Log.w("OnyxDisplay", "Target context unavailable; trying phone", error);
+            overlayDisplayId = android.view.Display.DEFAULT_DISPLAY;
+            android.view.Display phone = overlayDisplayManager == null ? null
+                    : overlayDisplayManager.getDisplay(overlayDisplayId);
+            try { overlayWindowContext = createOverlayContext(phone); }
+            catch (RuntimeException fallback) {
+                android.util.Log.w("OnyxDisplay", "Phone context unavailable", fallback);
                 overlayWindowContext = this;
             }
         }
         windowManager = (WindowManager) overlayContext().getSystemService(WINDOW_SERVICE);
+        readDisplayGeometry();
+        if (overlayDisplayManager != null) overlayDisplayManager.registerDisplayListener(geometryListener, handler);
         android.util.Log.i("OnyxDisplay", "attach display=" + overlayDisplayId
-                + " density=" + overlayContext().getResources().getDisplayMetrics().densityDpi);
+                + " density=" + displayDensityDpi + " bounds=" + displayWidth + "x" + displayHeight);
+    }
 
+    private Context createOverlayContext(android.view.Display display) {
+        if (display == null) return this;
+        // A service can inherit the process's current Activity configuration.
+        // Bind even Display 0 explicitly, never rely on that configuration.
+        if (Build.VERSION.SDK_INT >= 31)
+            return createWindowContext(display, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+        Context displayContext = createDisplayContext(display);
+        return Build.VERSION.SDK_INT >= 30
+                ? displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+                : displayContext;
+    }
+
+    private void readDisplayGeometry() {
+        android.util.DisplayMetrics metrics = overlayContext().getResources().getDisplayMetrics();
+        displayDensityDpi = metrics.densityDpi;
+        int width = metrics.widthPixels, height = metrics.heightPixels;
+        if (windowManager != null && Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Rect bounds = windowManager.getCurrentWindowMetrics().getBounds();
+            if (bounds.width() > 0 && bounds.height() > 0) {
+                width = bounds.width(); height = bounds.height();
+            }
+        } else if (overlayDisplayManager != null) {
+            android.view.Display d = overlayDisplayManager.getDisplay(overlayDisplayId);
+            if (d != null) {
+                android.graphics.Point size = new android.graphics.Point();
+                d.getRealSize(size);
+                if (size.x > 0 && size.y > 0) { width = size.x; height = size.y; }
+            }
+        }
+        displayWidth = Math.max(1, width);
+        displayHeight = Math.max(1, height);
+    }
+
+    private void refreshDisplayGeometry() {
+        if (serviceDestroyed || !attached || overlayRoot == null) return;
+        int width = displayWidth, height = displayHeight, density = displayDensityDpi;
+        try { readDisplayGeometry(); }
+        catch (RuntimeException error) { return; }
+        if (width == displayWidth && height == displayHeight && density == displayDensityDpi) return;
+        dragActive = false;
+        moved = true;
+        positionDirty = true;
+        if (density != displayDensityDpi) {
+            currentLayoutConfig = -1;
+            currentStyle = -1;
+            currentCustomLayout = null;
+        }
+        android.util.Log.i("OnyxDisplay", "geometry display=" + overlayDisplayId
+                + " density=" + displayDensityDpi + " bounds=" + displayWidth + "x" + displayHeight);
+        if (screenInteractive) {
+            handler.removeCallbacks(prefRefresh);
+            prefRefreshPending = false;
+            handler.post(prefRefresh);
+        }
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        // Display and resource configuration callbacks can arrive in either order.
+        refreshDisplayGeometry();
     }
 
     private PendingIntent notificationAction(String action, int requestCode) {
@@ -1010,9 +1084,8 @@ public class FloatingFpsService extends Service {
     }
 
     private String positionKey() {
-        return overlayContext().getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                ? OverlayProfileStore.LANDSCAPE_POSITION : OverlayProfileStore.PORTRAIT_POSITION;
+        return OverlayProfileStore.positionKey(overlayDisplayId != android.view.Display.DEFAULT_DISPLAY,
+                displayWidth > displayHeight);
     }
 
     private void updateInteractionContext() {
@@ -1029,12 +1102,12 @@ public class FloatingFpsService extends Service {
     }
 
     private int travelX() {
-        return Math.max(0, overlayContext().getResources().getDisplayMetrics().widthPixels
+        return Math.max(0, displayWidth
                 - Math.round(overlay.getMeasuredWidth() * overlay.getScaleX()));
     }
 
     private int travelY() {
-        return Math.max(0, overlayContext().getResources().getDisplayMetrics().heightPixels
+        return Math.max(0, displayHeight
                 - Math.round(overlay.getMeasuredHeight() * overlay.getScaleY()));
     }
 
@@ -1239,8 +1312,8 @@ public class FloatingFpsService extends Service {
             buildCustomLayout(layout);
             applyScale(scale);
         } else if (scale != currentScale
-                || scaleScreenWidth != overlayContext().getResources().getDisplayMetrics().widthPixels
-                || scaleScreenHeight != overlayContext().getResources().getDisplayMetrics().heightPixels) {
+                || scaleScreenWidth != displayWidth
+                || scaleScreenHeight != displayHeight) {
             applyScale(scale);
         }
         int opacityOverride = effectiveOverlay.customBackgroundOpacity();
@@ -2422,8 +2495,8 @@ public class FloatingFpsService extends Service {
         if (naturalW <= 0 || naturalH <= 0) return;
 
         float scale = overlay.getScaleX();
-        int screenW = overlayContext().getResources().getDisplayMetrics().widthPixels;
-        int screenH = overlayContext().getResources().getDisplayMetrics().heightPixels;
+        int screenW = displayWidth;
+        int screenH = displayHeight;
         int scaledW = Math.round(naturalW * scale);
         int scaledH = Math.round(naturalH * scale);
         x = Math.max(0, Math.min(x, Math.max(0, screenW - scaledW)));
@@ -2433,8 +2506,8 @@ public class FloatingFpsService extends Service {
     private void applyScale(int percent) {
         positionDirty = true;
         currentScale = percent;
-        scaleScreenWidth = overlayContext().getResources().getDisplayMetrics().widthPixels;
-        scaleScreenHeight = overlayContext().getResources().getDisplayMetrics().heightPixels;
+        scaleScreenWidth = displayWidth;
+        scaleScreenHeight = displayHeight;
         float s = percent / 100f;
 
         // Shrink further if the overlay is wider than the screen
@@ -2443,14 +2516,14 @@ public class FloatingFpsService extends Service {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int naturalW = overlay.getMeasuredWidth();
         int naturalH = overlay.getMeasuredHeight();
-        int screenW = overlayContext().getResources().getDisplayMetrics().widthPixels;
+        int screenW = displayWidth;
         if (naturalW > 0) {
             int availableW = CustomOverlayLayout.isCustom(currentStyle) ? screenW : screenW - dp(8);
             float maxScale = Math.max(0.01f, availableW / (float) naturalW);
             s = Math.min(s, maxScale);
         }
         if (naturalH > 0 && CustomOverlayLayout.isCustom(currentStyle)) {
-            s = Math.min(s, overlayContext().getResources().getDisplayMetrics().heightPixels / (float) naturalH);
+            s = Math.min(s, displayHeight / (float) naturalH);
         }
 
         overlay.setScaleX(s);
@@ -2467,7 +2540,7 @@ public class FloatingFpsService extends Service {
 
         // Keep the complete scaled overlay inside the display bounds.
         if (naturalW > 0 && naturalH > 0) {
-            int screenH = overlayContext().getResources().getDisplayMetrics().heightPixels;
+            int screenH = displayHeight;
             int scaledW = Math.round(naturalW * s);
             int scaledH = Math.round(naturalH * s);
             x = Math.max(0, Math.min(x, screenW - scaledW));
@@ -2888,6 +2961,10 @@ public class FloatingFpsService extends Service {
         recordingRequestGeneration++;
         completeRecordingStart(pendingRecordingStart);
         serviceDestroyed = true;
+        if (overlayDisplayManager != null) {
+            overlayDisplayManager.unregisterDisplayListener(geometryListener);
+            overlayDisplayManager = null;
+        }
         if (screenReceiverRegistered) {
             unregisterReceiver(screenReceiver);
             screenReceiverRegistered = false;

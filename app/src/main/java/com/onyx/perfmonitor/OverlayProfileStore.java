@@ -23,7 +23,21 @@ final class OverlayProfileStore {
     static final String LOCKED = "overlay_locked";
     static final String PORTRAIT_POSITION = "overlay_position_portrait";
     static final String LANDSCAPE_POSITION = "overlay_position_landscape";
+    static final String EXTERNAL_PORTRAIT_POSITION = "overlay_position_external_portrait";
+    static final String EXTERNAL_LANDSCAPE_POSITION = "overlay_position_external_landscape";
+    static final String[] POSITION_KEYS = {PORTRAIT_POSITION, LANDSCAPE_POSITION,
+            EXTERNAL_PORTRAIT_POSITION, EXTERNAL_LANDSCAPE_POSITION};
     static final String RESET_POSITION = "reset_position";
+
+    static String positionKey(boolean external, boolean landscape) {
+        return external ? (landscape ? EXTERNAL_LANDSCAPE_POSITION : EXTERNAL_PORTRAIT_POSITION)
+                : (landscape ? LANDSCAPE_POSITION : PORTRAIT_POSITION);
+    }
+
+    static boolean isPositionKey(String key) {
+        for (String candidate : POSITION_KEYS) if (candidate.equals(key)) return true;
+        return false;
+    }
     private static final java.util.regex.Pattern PACKAGE_PATTERN =
             java.util.regex.Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
     static final String[] BOOLEAN_KEYS = {
@@ -191,7 +205,7 @@ final class OverlayProfileStore {
             if (json.has(LOCKED)) values.put(LOCKED, json.getBoolean(LOCKED));
             if (json.has(OverlayInteractionPolicy.FULL_OPACITY))
                 values.put(OverlayInteractionPolicy.FULL_OPACITY, json.getBoolean(OverlayInteractionPolicy.FULL_OPACITY));
-            for (String key : new String[]{PORTRAIT_POSITION, LANDSCAPE_POSITION}) {
+            for (String key : POSITION_KEYS) {
                 if (json.has(key)) values.put(key, json.getInt(key));
             }
             Config result = new Config(global(context).defaults, values, json.optBoolean("hidden"), pkg);
@@ -237,8 +251,7 @@ final class OverlayProfileStore {
                 else json.remove(OverlayInteractionPolicy.FULL_OPACITY);
             }
             if (Boolean.TRUE.equals(settings.get(RESET_POSITION))) {
-                json.remove(PORTRAIT_POSITION);
-                json.remove(LANDSCAPE_POSITION);
+                for (String key : POSITION_KEYS) json.remove(key);
             }
         } catch (org.json.JSONException e) {
             throw new IllegalArgumentException(e);
@@ -251,7 +264,7 @@ final class OverlayProfileStore {
     // Interaction changes merge into the latest profile rather than overwriting its settings.
     // A removed profile is never recreated by a delayed drag or notification action.
     static synchronized void saveInteraction(Context context, String pkg, String key, Object value) {
-        if (!LOCKED.equals(key) && !PORTRAIT_POSITION.equals(key) && !LANDSCAPE_POSITION.equals(key))
+        if (!LOCKED.equals(key) && !isPositionKey(key))
             throw new IllegalArgumentException("Unknown interaction key");
         if (pkg == null || pkg.isEmpty()) {
             SharedPreferences.Editor edit = global(context).defaults.edit();
@@ -272,7 +285,9 @@ final class OverlayProfileStore {
     }
 
     static void resetGlobalPosition(Context context) {
-        global(context).defaults.edit().remove(PORTRAIT_POSITION).remove(LANDSCAPE_POSITION).apply();
+        SharedPreferences.Editor edit = global(context).defaults.edit();
+        for (String key : POSITION_KEYS) edit.remove(key);
+        edit.apply();
     }
 
     /** Preserve all other per-app fields when a custom layout is deleted. */
