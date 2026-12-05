@@ -50,7 +50,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB2.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB2.2.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         Button settings = button(layout, "Open Developer options");
         settings.setOnClickListener(v -> {
@@ -101,15 +101,36 @@ public final class ProbeActivity extends Activity {
             return;
         }
         run("Discover local ADB", () -> {
-            int port = LocalAdbDiscovery.findPort(getApplicationContext(), () -> destroyed);
-            if (destroyed) throw new IOException("Discovery cancelled");
-            runOnUiThread(() -> {
-                if (!destroyed) {
-                    connectPort.setText(Integer.toString(port));
-                    append("Discovered local port: " + port);
+            // Prefer the daemon's current port property when readable by this app.
+            // Never scan ports or use a remote service address.
+            int propertyPort = LocalAdbDiscovery.readCurrentPort();
+            if (propertyPort > 0 && !destroyed) {
+                report("Current port property: " + propertyPort);
+                try {
+                    return connectDiscovered(propertyPort);
+                } catch (Exception failure) {
+                    if (failure instanceof InterruptedException) throw failure;
+                    report("Property port connection failed: " + failure.getClass().getSimpleName()
+                            + "; trying mDNS.");
                 }
-            });
-            return connectTo(port);
+            } else {
+                report("Current port property unavailable; trying mDNS.");
+            }
+            int port;
+            try {
+                port = LocalAdbDiscovery.findPort(getApplicationContext(), () -> destroyed, this::report);
+            } catch (IOException failure) {
+                report("Discovery: " + failure.getMessage());
+                throw failure;
+            }
+            if (destroyed) throw new IOException("Discovery cancelled");
+            report("Discovered local port: " + port);
+            try {
+                return connectDiscovered(port);
+            } catch (Exception failure) {
+                report("Discovered port connection failed: " + failure.getClass().getSimpleName());
+                throw failure;
+            }
         });
     }
 
@@ -118,6 +139,19 @@ public final class ProbeActivity extends Activity {
         if (requestCode != LOCAL_NETWORK_REQUEST || destroyed) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startAutoConnect();
         else append("Local network permission denied. Use manual connection.");
+    }
+
+    private void report(String message) {
+        runOnUiThread(() -> { if (!destroyed) append(message); });
+    }
+
+    private String connectDiscovered(int port) throws Exception {
+        if (destroyed) throw new IOException("Discovery cancelled");
+        String result = connectTo(port);
+        runOnUiThread(() -> {
+            if (!destroyed) connectPort.setText(Integer.toString(port));
+        });
+        return result;
     }
 
     private String connectTo(int port) throws Exception {
