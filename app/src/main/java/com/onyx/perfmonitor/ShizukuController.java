@@ -10,15 +10,26 @@ import rikka.shizuku.Shizuku;
 /** Owns Shizuku permission, binder, and user-service lifecycle. */
 final class ShizukuController {
     private static final int REQUEST_CODE = 1001;
-    static final int USER_SERVICE_VERSION = 16;
+    static final int USER_SERVICE_VERSION = 17;
+    private static final String USER_SERVICE_TAG = "onyx-monitor-v17";
     private static final IBinder CLIENT_TOKEN = new android.os.Binder();
 
     static IOnyxUserService registerClient(IBinder binder) {
         if (binder == null || !binder.pingBinder()) return null;
         IOnyxUserService service = IOnyxUserService.Stub.asInterface(binder);
         try {
-            if (service.registerClient(CLIENT_TOKEN)) return service;
-        } catch (Exception | LinkageError ignored) {
+            int protocol = service.getProtocolVersion();
+            if (protocol != USER_SERVICE_VERSION) {
+                android.util.Log.w("OnyxHelperLifecycle", "Shizuku protocol mismatch: expected="
+                        + USER_SERVICE_VERSION + " actual=" + protocol);
+                return null;
+            }
+            if (service.registerClient(CLIENT_TOKEN)) {
+                android.util.Log.i("OnyxHelperLifecycle", "Shizuku protocol verified: " + protocol);
+                return service;
+            }
+        } catch (Exception | LinkageError error) {
+            android.util.Log.w("OnyxHelperLifecycle", "Shizuku protocol/registration failed", error);
             // Never publish an unowned or incompatible privileged service.
         }
         android.util.Log.w("OnyxHelperLifecycle", "Shizuku client registration failed");
@@ -79,12 +90,14 @@ final class ShizukuController {
                     this.activity.setStatus("SHIZUKU · DISCONNECTED", true));
         };
 
-        serviceArgs = new Shizuku.UserServiceArgs(
-                new ComponentName(
-                        activity.getPackageName(),
-                        ShizukuShellService.class.getName()
-                )
-        )
+        serviceArgs = createUserServiceArgs(activity.getPackageName());
+    }
+
+    // Activity and overlay must use exactly the same service identity.
+    static Shizuku.UserServiceArgs createUserServiceArgs(String packageName) {
+        return new Shizuku.UserServiceArgs(new ComponentName(packageName,
+                ShizukuShellService.class.getName()))
+                .tag(USER_SERVICE_TAG)
                 .daemon(false)
                 .processNameSuffix("onyx")
                 .debuggable(false)

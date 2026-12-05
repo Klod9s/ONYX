@@ -2999,13 +2999,7 @@ public class FloatingFpsService extends Service {
         boolean acquiredHere = false;
         try {
             if (backgroundShizukuArgs == null) {
-                backgroundShizukuArgs = new Shizuku.UserServiceArgs(
-                        new ComponentName(getPackageName(),
-                                ShizukuShellService.class.getName()))
-                        .daemon(false)
-                        .processNameSuffix("onyx")
-                        .debuggable(false)
-                        .version(ShizukuController.USER_SERVICE_VERSION);
+                backgroundShizukuArgs = ShizukuController.createUserServiceArgs(getPackageName());
             }
             if (!holdsShizukuClient) {
                 holdsShizukuClient = true;

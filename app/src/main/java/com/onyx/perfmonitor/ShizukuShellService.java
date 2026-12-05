@@ -41,6 +41,11 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     }
 
     @Override
+    public int getProtocolVersion() {
+        return ShizukuController.USER_SERVICE_VERSION;
+    }
+
+    @Override
     public boolean registerClient(android.os.IBinder token) throws RemoteException {
         if (clientLifetime == null || token == null) return false;
         try {

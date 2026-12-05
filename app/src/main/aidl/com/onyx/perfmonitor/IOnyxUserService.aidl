@@ -36,6 +36,7 @@ interface IOnyxUserService {
     boolean registerClient(IBinder token) = 24;
     String getForegroundPackageForDisplay(int displayId, IOnyxTaskChangeCallback owner,
             boolean useEvents, boolean notifyChanges, boolean forceFresh, boolean fallback) = 25;
+    int getProtocolVersion() = 26;
     // Reserved Shizuku removal/version-change transaction.
     void destroyForShizuku() = 16777114;
 }
