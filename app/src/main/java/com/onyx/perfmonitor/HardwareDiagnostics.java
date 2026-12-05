@@ -211,7 +211,8 @@ final class HardwareDiagnostics {
             String kind = SensorCandidateRegistry.classifyZone(raw);
             line("  classification: " + (kind.isEmpty() ? "unclassified" : kind));
             node(dir + "/temp", "CPU".equals(kind) ? HardwarePathProfile.CPU_TEMPERATURE
-                    : "GPU".equals(kind) ? HardwarePathProfile.GPU_TEMPERATURE : null);
+                    : "GPU".equals(kind) ? HardwarePathProfile.GPU_TEMPERATURE
+                    : "SOC".equals(kind) ? HardwarePathProfile.SOC_TEMPERATURE : null);
         }
     }
 }

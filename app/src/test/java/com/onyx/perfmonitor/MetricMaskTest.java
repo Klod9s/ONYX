@@ -44,6 +44,8 @@ public class MetricMaskTest {
                 Collections.singletonList(e("/sys/gpu/load", -1, "")));
         m.put(HardwarePathProfile.GPU_TEMPERATURE,
                 Collections.singletonList(e("/sys/thermal/gpu", -1, "gpu")));
+        m.put(HardwarePathProfile.SOC_TEMPERATURE,
+                Collections.singletonList(e("/sys/thermal/soc", -1, "soc_thermal")));
         m.put(HardwarePathProfile.POWER_CURRENT,
                 Collections.singletonList(e("/sys/bat/current_now", -1, "")));
         m.put(HardwarePathProfile.POWER_VOLTAGE,
@@ -88,6 +90,16 @@ public class MetricMaskTest {
         assertTrue(spec.batteryCurrent.isEmpty());
         assertTrue(spec.cooling.isEmpty());
         assertTrue(spec.cpuFreq.get(0).isEmpty());
+    }
+
+    @Test
+    public void socMaskEncodesDedicatedAndFallbackSensors() {
+        ProfiledReadSpec.Spec spec = ProfiledReadSpec.parse(ProfiledReadSpec.encode(
+                fullProfile(), new MetricMask(MetricMask.SOC_TEMP)));
+        assertEquals(Collections.singletonList("/sys/thermal/soc"), spec.socTemp);
+        assertEquals(1, spec.cpuTemp.size());
+        assertEquals(1, spec.gpuTemp.size());
+        assertTrue(spec.batteryCurrent.isEmpty());
     }
 
     @Test

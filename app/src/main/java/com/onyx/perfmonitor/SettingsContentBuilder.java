@@ -551,6 +551,7 @@ final class SettingsContentBuilder {
             case "BATTERY & POWER": return R.drawable.ic_metric_battery;
             case "CPU": return R.drawable.ic_metric_cpu;
             case "GPU": return R.drawable.ic_metric_gpu;
+            case "SoC": return R.drawable.ic_metric_temp;
             case "RAM": return R.drawable.ic_metric_ram;
             default: return R.drawable.ic_builder_info;
         }

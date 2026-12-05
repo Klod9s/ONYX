@@ -53,6 +53,8 @@ final class DeviceCapabilityCheck {
         rows.add(row(samples, "GPU load", sample -> sample.gpuLoadPercent >= 0));
         rows.add(row(samples, "GPU frequency", sample -> sample.gpuFreqMHz >= 0));
         rows.add(row(samples, "GPU temperature", sample -> sample.gpuTemperatureC >= 0));
+        rows.add(row(samples, "SoC temperature (sensor)", sample -> sample.socTemperatureC > 0 && !sample.socTemperatureEstimated));
+        rows.add(row(samples, "SoC hotspot (estimated)", sample -> sample.socTemperatureC > 0 && sample.socTemperatureEstimated));
         rows.add(row(samples, "RAM usage", sample -> sample.ramUsagePercent >= 0));
         rows.add(row(samples, "Battery level", sample -> sample.battery >= 0));
         rows.add(row(samples, "Battery current", sample -> sample.currentMa != -1));

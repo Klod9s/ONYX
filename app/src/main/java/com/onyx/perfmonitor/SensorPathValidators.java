@@ -50,7 +50,7 @@ final class SensorPathValidators {
             case HardwarePathProfile.CPU_FREQUENCY:
                 return cpuFrequency(text);
             case HardwarePathProfile.SOC_TEMPERATURE:
-                return temperature(text, true);
+                return socTemperature(text);
             case HardwarePathProfile.CPU_TEMPERATURE:
             case HardwarePathProfile.GPU_TEMPERATURE:
                 return temperature(text, HardwarePathProfile.CPU_TEMPERATURE.equals(metric));
@@ -153,6 +153,17 @@ final class SensorPathValidators {
             return inconclusive("empty counter window");
         }
         return fail("rejected by parser");
+    }
+
+    private static Outcome socTemperature(String text) {
+        String line = firstLine(text);
+        Outcome numeric = requireNumber(line);
+        if (numeric != null) return numeric;
+        long value = parseLong(line);
+        if (value == 0) return inconclusive("zero reading");
+        Sample probe = new Sample();
+        MonitoringEngine.parseThermalTemperatures("SOC " + value, probe);
+        return probe.socTemperatureC > 0 ? pass() : fail("rejected by SoC parser");
     }
 
     private static Outcome temperature(String text, boolean cpu) {

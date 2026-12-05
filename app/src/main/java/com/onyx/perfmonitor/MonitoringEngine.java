@@ -737,6 +737,9 @@ final class MonitoringEngine {
         if (!mode.equals(lastSamplingMode)) {
             stopFpsLoop();
             resetBaselines();
+            lastThermalReadMs = 0;
+            cachedCpuTempC = cachedGpuTempC = -1;
+            socTempFilter.reset();
             // Publish the new mode before clearing so an in-flight old-mode
             // probe cannot repopulate the cache after invalidation.
             if (timingEnabled && directBinderFpsEnabled()) {
@@ -790,6 +793,12 @@ final class MonitoringEngine {
         if (!mask.needsCoolingSysfs() || !activeMask.needsCoolingSysfs()) {
             lastCoolingReading = null;
             lastCoolingReadMs = 0;
+        }
+        if (mask.needsCpuTemp() != activeMask.needsCpuTemp()
+                || mask.needsGpuTemp() != activeMask.needsGpuTemp()
+                || mask.has(MetricMask.SOC_TEMP) != activeMask.has(MetricMask.SOC_TEMP)) {
+            lastThermalReadMs = 0;
+            cachedCpuTempC = cachedGpuTempC = -1;
         }
         activeMask = mask;
         updateFpsDemandForSample(baseMask, mask, profileLookupRequired,
