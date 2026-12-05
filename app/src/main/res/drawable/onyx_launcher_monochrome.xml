@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A solid O-and-arrow silhouette for system-themed icons. -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M24,32 L58,54 L24,76 L40,54 Z M53,36 L78,36 L84,42 L79,66 L71,72 L45,72 L42,68 L51,62 L68,62 L72,46 L52,46 L45,42 Z"/>
+</vector>
