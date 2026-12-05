@@ -913,8 +913,8 @@ public class MainActivity extends Activity {
         view.setTextColor(color);
 
         if (bold) {
-            view.setTypeface(materialUi ? Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    : Typeface.DEFAULT_BOLD);
+            if (materialUi) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            else view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         }
 
         return view;
