@@ -86,6 +86,7 @@ public class AppBackupInstrumentedTest {
                     .putBoolean("overlay_engine_active", true).commit();
             source.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit()
                     .putInt("app_accent_color", 0xff123456).putBoolean("allow_animations", false)
+                    .putString(AppUiStyle.PREF, AppUiStyle.MATERIAL)
                     .putBoolean("show_thermal_throttling", false).putInt("chart_zoom_percent", 110).commit();
             SessionDataPreferences.get(source).edit().putBoolean(SessionDataPreferences.BATTERY_LEVEL, false).commit();
             Map<String,Object> config = OverlayProfileStore.global(source).copySettings();
@@ -138,6 +139,7 @@ public class AppBackupInstrumentedTest {
             assertEquals("monospace", OverlayProfileStore.resolve(target, "example.game").getString(OverlayProfileStore.FONT, ""));
             SharedPreferences app = target.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
             assertEquals(0xff123456, app.getInt("app_accent_color", 0));
+            assertEquals(AppUiStyle.MATERIAL, AppUiStyle.selected(target));
             assertFalse(app.getBoolean("allow_animations", true));
             assertTrue(app.getBoolean("unrelated", false));
             assertEquals(110, app.getInt("chart_zoom_percent", 0));
