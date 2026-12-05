@@ -333,6 +333,10 @@ public class FloatingFpsService extends Service {
     private int overlayBackgroundColor = Color.rgb(20, 25, 32);
 
     private WindowManager windowManager;
+    private Context overlayWindowContext;
+    private int overlayDisplayId = android.view.Display.DEFAULT_DISPLAY;
+
+    private Context overlayContext() { return overlayWindowContext != null ? overlayWindowContext : this; }
     private WindowManager.LayoutParams overlayParams;
     private LinearLayout overlay;
     private ScaleFrame overlayRoot;
@@ -592,8 +596,8 @@ public class FloatingFpsService extends Service {
                         | (showRam && ramGb ? 256 : 0);
 
         boolean scaleChanged = scalePercent != currentScale
-                || scaleScreenWidth != getResources().getDisplayMetrics().widthPixels
-                || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels;
+                || scaleScreenWidth != overlayContext().getResources().getDisplayMetrics().widthPixels
+                || scaleScreenHeight != overlayContext().getResources().getDisplayMetrics().heightPixels;
 
         if (!selectedOverlayFont().equals(currentFontId)
                 || style != currentStyle
@@ -752,14 +756,30 @@ public class FloatingFpsService extends Service {
         }
 
         foregroundNotificationStarted = true;
-        windowManager =
-                (WindowManager) getSystemService(WINDOW_SERVICE);
+        // The start intent carries the initiating Activity's display. Wait for
+        // onStartCommand rather than creating a phone window in onCreate.
+    }
 
-        // A stop-recording command may start the service only to clean up
-        // stale session state. Never recreate the window when the user disabled it.
-        if (overlayPrefs.getBoolean("overlay_enabled", false)) {
-            attachOverlay();
+    private void bindOverlayDisplay(Intent intent) {
+        android.view.Display display = OverlayDisplayTarget.resolve(this, intent);
+        overlayDisplayId = display == null ? android.view.Display.DEFAULT_DISPLAY : display.getDisplayId();
+        overlayWindowContext = this;
+        if (overlayDisplayId != android.view.Display.DEFAULT_DISPLAY) {
+            try {
+                Context displayContext = createDisplayContext(display);
+                overlayWindowContext = Build.VERSION.SDK_INT >= 30
+                        ? displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+                        : displayContext;
+            } catch (RuntimeException error) {
+                android.util.Log.w("OnyxDisplay", "Secondary context unavailable; using phone", error);
+                overlayDisplayId = android.view.Display.DEFAULT_DISPLAY;
+                overlayWindowContext = this;
+            }
         }
+        windowManager = (WindowManager) overlayContext().getSystemService(WINDOW_SERVICE);
+        android.util.Log.i("OnyxDisplay", "attach display=" + overlayDisplayId
+                + " density=" + overlayContext().getResources().getDisplayMetrics().densityDpi);
+
     }
 
     private PendingIntent notificationAction(String action, int requestCode) {
@@ -866,7 +886,7 @@ public class FloatingFpsService extends Service {
         int tx = overlayParams.x + offsetX, ty = overlayParams.y + offsetY;
         try {
             if (interactionWindow == null) {
-                View view = new View(this);
+                View view = new View(overlayContext());
                 view.setBackgroundColor(Color.TRANSPARENT);
                 view.setOnTouchListener(overlayTouchListener);
                 WindowManager.LayoutParams params = new WindowManager.LayoutParams(w, h,
@@ -990,7 +1010,7 @@ public class FloatingFpsService extends Service {
     }
 
     private String positionKey() {
-        return getResources().getConfiguration().orientation
+        return overlayContext().getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 ? OverlayProfileStore.LANDSCAPE_POSITION : OverlayProfileStore.PORTRAIT_POSITION;
     }
@@ -1009,12 +1029,12 @@ public class FloatingFpsService extends Service {
     }
 
     private int travelX() {
-        return Math.max(0, getResources().getDisplayMetrics().widthPixels
+        return Math.max(0, overlayContext().getResources().getDisplayMetrics().widthPixels
                 - Math.round(overlay.getMeasuredWidth() * overlay.getScaleX()));
     }
 
     private int travelY() {
-        return Math.max(0, getResources().getDisplayMetrics().heightPixels
+        return Math.max(0, overlayContext().getResources().getDisplayMetrics().heightPixels
                 - Math.round(overlay.getMeasuredHeight() * overlay.getScaleY()));
     }
 
@@ -1085,11 +1105,11 @@ public class FloatingFpsService extends Service {
         view.setTextSize(
                 android.util.TypedValue.COMPLEX_UNIT_PX,
                 baseDp * overlayContentScale
-                        * getResources().getDisplayMetrics().density);
+                        * overlayContext().getResources().getDisplayMetrics().density);
     }
 
     private LinearLayout makeColumn(int width, int height) {
-        LinearLayout column = new LinearLayout(this);
+        LinearLayout column = new LinearLayout(overlayContext());
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_VERTICAL);
         column.setClipChildren(false);
@@ -1100,7 +1120,7 @@ public class FloatingFpsService extends Service {
 
     // Fixed-height slot; child positioned by gravity
     private FrameLayout cell(View child, int height, int gravity) {
-        FrameLayout cell = new FrameLayout(this);
+        FrameLayout cell = new FrameLayout(overlayContext());
         cell.setClipChildren(false);
         cell.setClipToPadding(false);
         cell.addView(child, new FrameLayout.LayoutParams(
@@ -1119,7 +1139,7 @@ public class FloatingFpsService extends Service {
     // Same, but with a thin horizontal divider along the bottom edge
     private FrameLayout cellWithBottomLine(View child, int height, int gravity) {
         FrameLayout c = cell(child, height, gravity);
-        View line = new View(this);
+        View line = new View(overlayContext());
         line.setBackgroundColor(DIVIDER);
         c.addView(line, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1129,7 +1149,7 @@ public class FloatingFpsService extends Service {
     }
 
     private TextView createMetricView(String text) {
-        TextView view = new TextView(this);
+        TextView view = new TextView(overlayContext());
 
         view.setText(text);
         setOverlayTextSize(view, 10);
@@ -1187,7 +1207,7 @@ public class FloatingFpsService extends Service {
         currentCustomOpacityOverride = effectiveOverlay.customBackgroundOpacity();
         overlayBackgroundColor = layout.backgroundColor(currentCustomOpacityOverride);
         currentOpacity = -1;
-        customOverlayView = new CustomOverlayView(this);
+        customOverlayView = new CustomOverlayView(overlayContext());
         customOverlayView.setOverlayFont(overlayFont);
         customOverlayView.setWindowOpacity(renderWindowAlpha());
         customOverlayView.setBackgroundOpacityOverride(currentCustomOpacityOverride);
@@ -1219,8 +1239,8 @@ public class FloatingFpsService extends Service {
             buildCustomLayout(layout);
             applyScale(scale);
         } else if (scale != currentScale
-                || scaleScreenWidth != getResources().getDisplayMetrics().widthPixels
-                || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels) {
+                || scaleScreenWidth != overlayContext().getResources().getDisplayMetrics().widthPixels
+                || scaleScreenHeight != overlayContext().getResources().getDisplayMetrics().heightPixels) {
             applyScale(scale);
         }
         int opacityOverride = effectiveOverlay.customBackgroundOpacity();
@@ -1345,14 +1365,14 @@ public class FloatingFpsService extends Service {
         temperatureView = createMetricView("--°C");
         temperatureView.setGravity(Gravity.CENTER);
 
-        batteryIconView = new ImageView(this);
+        batteryIconView = new ImageView(overlayContext());
         batteryIconView.setImageResource(R.drawable.ic_battery_temp);
         batteryIconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
         frameTimeView = createMetricView("--.- ms");
         setOverlayTextSize(frameTimeView, 7);
         frameTimeView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        frameTimeGraph = new FrameTimeGraphView(this);
+        frameTimeGraph = new FrameTimeGraphView(overlayContext());
 
         cpuView = createMetricView("CPU --%");
         gpuView = createMetricView("GPU --%");
@@ -1412,7 +1432,7 @@ public class FloatingFpsService extends Service {
             slot = Math.max(slot, freqSlot);
         }
 
-        overlayContent = new LinearLayout(this);
+        overlayContent = new LinearLayout(overlayContext());
         overlayContent.setOrientation(LinearLayout.HORIZONTAL);
         overlayContent.setGravity(Gravity.CENTER_VERTICAL);
         overlayContent.setClipChildren(false);
@@ -1421,13 +1441,13 @@ public class FloatingFpsService extends Service {
 
         // section 1: FPS + temp
         if (showFps || showTemperature) {
-            LinearLayout left = new LinearLayout(this);
+            LinearLayout left = new LinearLayout(overlayContext());
             left.setOrientation(LinearLayout.HORIZONTAL);
             left.setGravity(Gravity.CENTER_VERTICAL);
             left.setClipChildren(false);
 
             if (showFps) {
-                LinearLayout fpsRow = new LinearLayout(this);
+                LinearLayout fpsRow = new LinearLayout(overlayContext());
                 fpsRow.setOrientation(LinearLayout.HORIZONTAL);
                 fpsRow.setGravity(Gravity.CENTER_VERTICAL);
                 fpsRow.setClipChildren(false);
@@ -1444,7 +1464,7 @@ public class FloatingFpsService extends Service {
             }
 
             if (showTemperature) {
-                LinearLayout tempRow = new LinearLayout(this);
+                LinearLayout tempRow = new LinearLayout(overlayContext());
                 tempRow.setOrientation(LinearLayout.HORIZONTAL);
                 tempRow.setGravity(Gravity.CENTER_VERTICAL);
                 tempRow.addView(batteryIconView, new LinearLayout.LayoutParams(
@@ -1466,7 +1486,7 @@ public class FloatingFpsService extends Service {
         // section 2: graph with ms on top
         if (showGraph) {
             int graphW = dpScaled(80);
-            FrameLayout graphBlock = new FrameLayout(this);
+            FrameLayout graphBlock = new FrameLayout(overlayContext());
             graphBlock.setClipChildren(false);
             graphBlock.addView(frameTimeGraph, new FrameLayout.LayoutParams(
                     graphW, dpScaled(18), Gravity.BOTTOM));
@@ -1479,7 +1499,7 @@ public class FloatingFpsService extends Service {
 
         // section 3: CPU · GPU
         if (hasCpu || hasGpu || showRam) {
-            LinearLayout stats = new LinearLayout(this);
+            LinearLayout stats = new LinearLayout(overlayContext());
             stats.setOrientation(LinearLayout.HORIZONTAL);
             stats.setGravity(Gravity.CENTER_VERTICAL);
             stats.setClipChildren(false);
@@ -1545,7 +1565,7 @@ public class FloatingFpsService extends Service {
     // Adds a section, with a thin divider before it if it isn't the first
     private void addStripSection(View section) {
         if (overlayContent.getChildCount() > 0) {
-            View d = new View(this);
+            View d = new View(overlayContext());
             d.setBackgroundColor(DIVIDER);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     Math.max(1, dpScaled(1)), dpScaled(18));
@@ -1559,7 +1579,7 @@ public class FloatingFpsService extends Service {
     private View makeMetricSlot(
             TextView primary, TextView freq, boolean showLoad, boolean showFreq) {
         if (!showFreq) return primary;
-        LinearLayout col = new LinearLayout(this);
+        LinearLayout col = new LinearLayout(overlayContext());
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(showLoad
                 ? Gravity.CENTER
@@ -1614,13 +1634,13 @@ public class FloatingFpsService extends Service {
         temperatureView = createMetricView("--°C");
         temperatureView.setGravity(Gravity.CENTER);
 
-        batteryIconView = new ImageView(this);
+        batteryIconView = new ImageView(overlayContext());
         batteryIconView.setImageResource(R.drawable.ic_battery_temp);
         batteryIconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
         frameTimeView = createMetricView("--.- ms");
         frameTimeView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        frameTimeGraph = new FrameTimeGraphView(this);
+        frameTimeGraph = new FrameTimeGraphView(overlayContext());
 
         cpuView = createMetricView("CPU --%");
         gpuView = createMetricView("GPU --%");
@@ -1737,7 +1757,7 @@ public class FloatingFpsService extends Service {
                 rightTwo ? 0 : rightSingleH));
 
         // ---------- left column: FPS over temp ----------
-        FrameLayout fpsRow = new FrameLayout(this);
+        FrameLayout fpsRow = new FrameLayout(overlayContext());
         fpsRow.setClipChildren(false);
         fpsRow.setClipToPadding(false);
         if (!compactFps) {
@@ -1748,7 +1768,7 @@ public class FloatingFpsService extends Service {
                     ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         }
 
-        LinearLayout tempRow = new LinearLayout(this);
+        LinearLayout tempRow = new LinearLayout(overlayContext());
         tempRow.setOrientation(LinearLayout.HORIZONTAL);
         tempRow.setGravity(Gravity.CENTER_VERTICAL);
         tempRow.setClipChildren(false);
@@ -1804,7 +1824,7 @@ public class FloatingFpsService extends Service {
         FrameLayout graphBlock = null;
 
         if (showGraph) {
-            graphBlock = new FrameLayout(this);
+            graphBlock = new FrameLayout(overlayContext());
             graphBlock.setClipChildren(false);
             graphBlock.addView(frameTimeGraph,
                     new FrameLayout.LayoutParams(rightW, graphH));
@@ -1814,7 +1834,7 @@ public class FloatingFpsService extends Service {
         }
 
         if (showCpuGpu) {
-            cpuGpuRow = new LinearLayout(this);
+            cpuGpuRow = new LinearLayout(overlayContext());
             cpuGpuRow.setClipChildren(false);
             cpuGpuRow.setClipToPadding(false);
 
@@ -1860,7 +1880,7 @@ public class FloatingFpsService extends Service {
                 }
 
                 if (hasCpu && hasGpu) {
-                    View line = new View(this);
+                    View line = new View(overlayContext());
                     line.setBackgroundColor(DIVIDER);
                     LinearLayout.LayoutParams lineParams =
                             new LinearLayout.LayoutParams(slot, lineH);
@@ -1888,7 +1908,7 @@ public class FloatingFpsService extends Service {
         }
 
         // ---------- assemble ----------
-        overlayContent = new LinearLayout(this);
+        overlayContent = new LinearLayout(overlayContext());
         overlayContent.setOrientation(LinearLayout.HORIZONTAL);
         overlayContent.setGravity(Gravity.CENTER_VERTICAL);
         overlayContent.setClipChildren(false);
@@ -1902,8 +1922,8 @@ public class FloatingFpsService extends Service {
         }
 
         if (hasLeft && hasRight) {
-            FrameLayout divider = new FrameLayout(this);
-            View vLine = new View(this);
+            FrameLayout divider = new FrameLayout(overlayContext());
+            View vLine = new View(overlayContext());
             vLine.setBackgroundColor(DIVIDER);
             divider.addView(vLine, new FrameLayout.LayoutParams(
                     Math.max(1, dpScaled(1)),
@@ -2093,7 +2113,7 @@ public class FloatingFpsService extends Service {
 
         effectiveOverlay = OverlayProfileStore.resolveForeground(this, OverlayProfileStore.currentPackage());
         fullOpacity = effectiveOverlay.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
-        overlay = new LinearLayout(this);
+        overlay = new LinearLayout(overlayContext());
         overlay.setOrientation(LinearLayout.VERTICAL);
         overlay.setGravity(Gravity.TOP | Gravity.START);
         overlay.setClipChildren(false);
@@ -2206,7 +2226,7 @@ public class FloatingFpsService extends Service {
         overlay.setOnTouchListener(overlayTouchListener);
 
         try {
-            overlayRoot = new ScaleFrame(this);
+            overlayRoot = new ScaleFrame(overlayContext());
             overlayRoot.setClipChildren(false);
             overlayRoot.addOnLayoutChangeListener((view, left, top, right, bottom,
                                                     oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -2237,6 +2257,7 @@ public class FloatingFpsService extends Service {
             });
             handler.post(updater);
         } catch (Exception e) {
+            android.util.Log.w("OnyxDisplay", "Overlay attachment failed on display=" + overlayDisplayId, e);
             failOverlayAttachment();
         }
     }
@@ -2401,8 +2422,8 @@ public class FloatingFpsService extends Service {
         if (naturalW <= 0 || naturalH <= 0) return;
 
         float scale = overlay.getScaleX();
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int screenW = overlayContext().getResources().getDisplayMetrics().widthPixels;
+        int screenH = overlayContext().getResources().getDisplayMetrics().heightPixels;
         int scaledW = Math.round(naturalW * scale);
         int scaledH = Math.round(naturalH * scale);
         x = Math.max(0, Math.min(x, Math.max(0, screenW - scaledW)));
@@ -2412,8 +2433,8 @@ public class FloatingFpsService extends Service {
     private void applyScale(int percent) {
         positionDirty = true;
         currentScale = percent;
-        scaleScreenWidth = getResources().getDisplayMetrics().widthPixels;
-        scaleScreenHeight = getResources().getDisplayMetrics().heightPixels;
+        scaleScreenWidth = overlayContext().getResources().getDisplayMetrics().widthPixels;
+        scaleScreenHeight = overlayContext().getResources().getDisplayMetrics().heightPixels;
         float s = percent / 100f;
 
         // Shrink further if the overlay is wider than the screen
@@ -2422,14 +2443,14 @@ public class FloatingFpsService extends Service {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int naturalW = overlay.getMeasuredWidth();
         int naturalH = overlay.getMeasuredHeight();
-        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenW = overlayContext().getResources().getDisplayMetrics().widthPixels;
         if (naturalW > 0) {
             int availableW = CustomOverlayLayout.isCustom(currentStyle) ? screenW : screenW - dp(8);
             float maxScale = Math.max(0.01f, availableW / (float) naturalW);
             s = Math.min(s, maxScale);
         }
         if (naturalH > 0 && CustomOverlayLayout.isCustom(currentStyle)) {
-            s = Math.min(s, getResources().getDisplayMetrics().heightPixels / (float) naturalH);
+            s = Math.min(s, overlayContext().getResources().getDisplayMetrics().heightPixels / (float) naturalH);
         }
 
         overlay.setScaleX(s);
@@ -2446,7 +2467,7 @@ public class FloatingFpsService extends Service {
 
         // Keep the complete scaled overlay inside the display bounds.
         if (naturalW > 0 && naturalH > 0) {
-            int screenH = getResources().getDisplayMetrics().heightPixels;
+            int screenH = overlayContext().getResources().getDisplayMetrics().heightPixels;
             int scaledW = Math.round(naturalW * s);
             int scaledH = Math.round(naturalH * s);
             x = Math.max(0, Math.min(x, screenW - scaledW));
@@ -2477,17 +2498,22 @@ public class FloatingFpsService extends Service {
     }
 
     private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+        return (int) (value * overlayContext().getResources().getDisplayMetrics().density + 0.5f);
     }
 
     private int dpScaled(float value) {
         return (int) (value * overlayContentScale
-                * getResources().getDisplayMetrics().density + 0.5f);
+                * overlayContext().getResources().getDisplayMetrics().density + 0.5f);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
+        if (overlayRoot == null && overlayPrefs.getBoolean("overlay_enabled", false)) {
+            bindOverlayDisplay(intent);
+            attachOverlay();
+            if (!attached) return START_NOT_STICKY;
+        }
         if (ACTION_ENGINE_HANDOFF.equals(action)
                 || (intent == null && overlayPrefs.getBoolean(
                 "overlay_enabled", false))) {

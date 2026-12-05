@@ -191,6 +191,21 @@ final class MonitorPageBuilder {
                     android.widget.Toast.makeText(activity, "Default overlay positions reset", android.widget.Toast.LENGTH_SHORT).show();
                 });
                 activity.add(interactionRows, resetPosition, 0, 0);
+                overlayDivider(interactionRows, 8, 4);
+                TextView displayChoice = activity.text(OverlayDisplayTarget.label(activity), 13, true, appAccentColor);
+                displayChoice.setGravity(Gravity.CENTER);
+                displayChoice.setMinHeight(activity.dp(40));
+                displayChoice.setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8));
+                displayChoice.setFocusable(true);
+                Runnable refreshDisplay = () -> {
+                    displayChoice.setText(OverlayDisplayTarget.label(activity));
+                    displayChoice.setTextColor(activity.getAppAccentColor());
+                    displayChoice.setBackground(resetPosition.getBackground().getConstantState().newDrawable().mutate());
+                };
+                refreshDisplay.run();
+                activity.appAccentRefreshers.add(refreshDisplay);
+                displayChoice.setOnClickListener(v -> OverlayDisplayTarget.showPicker(activity, refreshDisplay));
+                activity.add(interactionRows, displayChoice, 0, 0);
                 activity.add(overlaySettings, interactionRows, 0, 12);
                 overlaySection(overlaySettings, "Visible metrics");
                 LinearLayout metricRows = overlayPanel();

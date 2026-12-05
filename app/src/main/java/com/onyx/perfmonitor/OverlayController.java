@@ -44,6 +44,7 @@ final class OverlayController {
                 .apply();
 
         Intent intent = new Intent(activity, FloatingFpsService.class);
+        OverlayDisplayTarget.putActivityHint(activity, intent);
         intent.setAction(FloatingFpsService.ACTION_ENGINE_HANDOFF);
         intent.putExtra(FloatingFpsService.EXTRA_REATTACH, reattachWindow);
         try {
@@ -97,6 +98,7 @@ final class OverlayController {
             if (Settings.canDrawOverlays(activity)) {
                 Intent serviceIntent =
                         new Intent(activity, FloatingFpsService.class);
+                OverlayDisplayTarget.putActivityHint(activity, serviceIntent);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     activity.startForegroundService(serviceIntent);
                 } else {
@@ -150,6 +152,7 @@ final class OverlayController {
 
         Intent serviceIntent =
                 new Intent(activity, FloatingFpsService.class);
+        OverlayDisplayTarget.putActivityHint(activity, serviceIntent);
 
         // Persist user intent before service creation so onCreate() can safely
         // decide whether the overlay window should be attached.
