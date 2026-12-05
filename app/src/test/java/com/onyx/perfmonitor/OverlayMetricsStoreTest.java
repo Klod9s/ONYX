@@ -60,4 +60,20 @@ public class OverlayMetricsStoreTest {
             OverlayMetricsStore.setAppSamplingNeeded(false);
         }
     }
+
+    @Test public void ramGbSharesExistingSnapshotAndUpdatesIndependentlyOfPercent() {
+        OverlayMetricsStore store = new OverlayMetricsStore(null);
+        store.publish(60, "SF Counter", 35, 16.7, null, null, -1, -1, 50,
+                -1, -1, -1, -1, -1, 50, -2, 6.2);
+        String[] first = OverlayMetricsStore.renderSnapshot();
+        assertEquals("50%", first[5]);
+        assertEquals("6.2 GB", first[OverlayMetricsStore.RAM_GB_INDEX]);
+        store.publish(60, "SF Counter", 35, 16.7, null, null, -1, -1, 50,
+                -1, -1, -1, -1, -1, 50, -2, 6.3);
+        assertEquals("6.3 GB", OverlayMetricsStore.renderSnapshot()[OverlayMetricsStore.RAM_GB_INDEX]);
+        assertEquals("6.2 GB", first[OverlayMetricsStore.RAM_GB_INDEX]);
+        store.publish(60, "SF Counter", 35, 16.7, null, null, -1, -1, 50,
+                -1, -1, -1, -1, -1, 50, -2, -1);
+        assertEquals("-- GB", OverlayMetricsStore.renderSnapshot()[OverlayMetricsStore.RAM_GB_INDEX]);
+    }
 }
