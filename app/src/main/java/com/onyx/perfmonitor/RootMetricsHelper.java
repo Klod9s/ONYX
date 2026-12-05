@@ -95,6 +95,8 @@ public final class RootMetricsHelper {
                             String reply;
                             try {
                                 reply = command.equals("S") ? heavyDump.layers()
+                                        : command.startsWith("D\t")
+                                        ? heavyDump.displayComposition(Integer.parseInt(command.substring(2)))
                                         : heavyDump.counter(command.substring(2));
                             } catch (Exception | LinkageError error) {
                                 reply = ExperimentalLatencyTransport.ERROR_PREFIX + error.getClass().getSimpleName();

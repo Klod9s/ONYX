@@ -189,6 +189,8 @@ final class MonitoringEngine {
     private static final long COOLING_CACHE_MS = 2000;
     private ThermalCoolingReader.Reading lastCoolingReading;
 
+    private double phoneMaxDisplayFps;
+
     MonitoringEngine(Context context) {
         this.context = context.getApplicationContext();
         this.appSettings = this.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
@@ -204,6 +206,7 @@ final class MonitoringEngine {
             for (android.view.Display.Mode m : d.getSupportedModes()) {
                 max = Math.max(max, m.getRefreshRate());
             }
+            phoneMaxDisplayFps = max;
             if (max > 0) fpsDetector.setMaxDisplayFps(max);
         } catch (Exception ignored) {
         }
@@ -530,6 +533,8 @@ final class MonitoringEngine {
             IOnyxUserService adapterService = null;
             FpsDemandState.Snapshot previousProbeDemand = null;
             FpsDemandState.Snapshot parkedDemand = null;
+            OverlayMetricsStore.DisplayScope previousScope = null;
+            FpsDetector.Shell scopedShell = null, scopedBase = null;
             while (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) {
                 FpsDemandState.Snapshot probeDemand = fpsDemand.snapshot();
                 int probeOwner = 0;
@@ -580,6 +585,8 @@ final class MonitoringEngine {
                     }
                     if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
                     if (!fpsDemand.accepts(probeDemand)) continue;
+                    OverlayMetricsStore.DisplayScope probeScope = foregroundScope;
+                    if (probeScope != OverlayMetricsStore.displayScope()) continue;
                     String pkg = fpsPackage;
                     FpsDetector.Shell loopShell = null;
                     if (!pkg.isEmpty()) {
@@ -595,6 +602,17 @@ final class MonitoringEngine {
                         }
                     }
                     if (loopShell != null) {
+                        if (previousScope != probeScope || scopedBase != loopShell) {
+                            scopedBase = loopShell;
+                            scopedShell = probeScope.id < 0 ? loopShell
+                                    : displayFpsShell(loopShell, probeScope.id, loopMode, adapterService);
+                            previousScope = probeScope;
+                            synchronized (fpsDetector) {
+                                fpsDetector.reset();
+                                fpsDetector.setMaxDisplayFps(probeScope.id > 0 ? 0 : phoneMaxDisplayFps);
+                            }
+                        }
+                        loopShell = scopedShell;
                         FpsDetector.Result r;
                         synchronized (fpsDetector) {
                             if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
@@ -619,6 +637,7 @@ final class MonitoringEngine {
                         synchronized (MonitoringEngine.this) {
                             if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
                                     && fpsDemand.accepts(probeDemand)
+                                    && probeScope == OverlayMetricsStore.displayScope()
                                     && probeOwner == fpsDemandOwner
                                     && (probeOwner == 0
                                         || OverlayMetricsStore.isCurrentGeneration(probeOwner))
@@ -2860,6 +2879,74 @@ final class MonitoringEngine {
                     + Integer.toHexString(System.identityHashCode(this))
                     + ", worker=" + generation + "]: " + message);
         }
+    }
+
+    private FpsDetector.Shell displayFpsShell(FpsDetector.Shell base, int displayId,
+                                             String mode, IOnyxUserService service) {
+        return new FpsDetector.Shell() {
+            private int stack = -1;
+            private long lastStackAttempt = -1;
+            private String snapshot;
+            private long snapshotAt = -1;
+
+            private int resolveStack() throws Exception {
+                if (stack >= 0) return stack;
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (lastStackAttempt >= 0 && now - lastStackAttempt < 1500) return -1;
+                lastStackAttempt = now;
+                if ("ROOT".equals(mode)) {
+                    stack = DisplayComposition.layerStack(fpsRootShell.exec(
+                            "dumpsys display 2>/dev/null | grep 'DisplayInfo{'"), displayId);
+                } else if (service != null) {
+                    String value = service.getDisplayLayerStack(displayId);
+                    if (value != null && value.matches("[0-9]{1,10}"))
+                        stack = Integer.parseInt(value);
+                }
+                if (timingEnabled) android.util.Log.i("OnyxBinderFPS", mode + " display="
+                        + displayId + " layerStack=" + stack);
+                return stack;
+            }
+
+            private String composition() throws Exception {
+                long now = android.os.SystemClock.elapsedRealtime();
+                // Share discovery/counter work within the same short probe burst.
+                if (snapshot != null && now - snapshotAt < 80) return snapshot;
+                int target = resolveStack();
+                if (target < 0) return "";
+                String value = null;
+                if ("ROOT".equals(mode)) {
+                    RootShell helper = rootHelperReady ? rootHelperShell : null;
+                    RootForegroundReplies lane = helper == null ? null : helper.heavyFpsReplies;
+                    if (lane != null && directBinderFpsEnabled())
+                        value = helper.execHeavyFps("D\t" + target, lane);
+                    if (value == null || value.isEmpty()
+                            || value.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) {
+                        value = DisplayComposition.select(base.surfaceFlingerDump(), target);
+                    }
+                } else if (service != null) {
+                    value = service.getDisplayComposition(target);
+                }
+                snapshot = value == null || value.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)
+                        ? "" : value;
+                snapshotAt = android.os.SystemClock.elapsedRealtime();
+                return snapshot;
+            }
+
+            @Override public boolean displayScoped() { return true; }
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public FpsProbeStats probeStats() { return base.probeStats(); }
+            @Override public String surfaceFlingerDump() throws Exception { return composition(); }
+            @Override public String surfaceFlingerLayers() throws Exception {
+                return DisplayComposition.layers(composition());
+            }
+            @Override public String surfaceFlingerLatency(String layerName) throws Exception {
+                return base.surfaceFlingerLatency(layerName);
+            }
+            @Override public String surfaceFlingerTimeStatsDump() throws Exception {
+                return base.surfaceFlingerTimeStatsDump();
+            }
+            // Default counter and TimeStats snapshot use only scoped composition.
+        };
     }
 
     private FpsDetector.Shell rootFpsShell(final RootShell sh, long generation) {

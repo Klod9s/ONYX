@@ -768,6 +768,25 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private final SurfaceFlingerBinderDump binderDump = new SurfaceFlingerBinderDump();
 
     @Override
+    public String getDisplayComposition(int stack) {
+        String compact = binderDump.displayComposition(stack);
+        if (compact != null && !compact.isEmpty()
+                && !compact.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) return compact;
+        return DisplayComposition.select(run(new String[]{"dumpsys", "SurfaceFlinger"},
+                2, 2 * 1024 * 1024), stack);
+    }
+
+    @Override
+    public String getDisplayLayerStack(int displayId) {
+        if (displayId < 0) return "";
+        String raw = run(new String[]{"sh", "-c",
+                "dumpsys display 2>/dev/null | grep 'DisplayInfo{'"},
+                2, 128 * 1024);
+        int stack = DisplayComposition.layerStack(raw, displayId);
+        return stack < 0 ? "" : Integer.toString(stack);
+    }
+
+    @Override
     public String getSurfaceFlingerCounterDirect(String packageName) throws RemoteException {
         return binderDump.counter(packageName);
     }

@@ -40,6 +40,7 @@ public class FpsDetector {
         // Prefer one shared layer list and the normal latency transport when
         // direct Binder is available. Legacy shells retain batched discovery.
         default boolean preferSharedLayerDiscovery() { return false; }
+        default boolean displayScoped() { return false; }
         default FpsProbeStats probeStats() { return null; }
 
         // Compatibility fallback for test shells and alternate implementations.
@@ -1249,6 +1250,8 @@ public class FpsDetector {
                 return new LayerLatencySnapshot(layer, null);
             }
         }
+        if (shell.displayScoped())
+            return new LayerLatencySnapshot(findLayer(pass.layers(), blastOnly), null);
         count(shell, FpsProbeStats.Event.BATCH);
         LayerLatencySnapshot snapshot = readLayerLatencySnapshot(shell, pkg, blastOnly);
         if (snapshot != null) return snapshot;

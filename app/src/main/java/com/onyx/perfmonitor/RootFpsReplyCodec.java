@@ -29,7 +29,7 @@ final class RootFpsReplyCodec {
     }
 
     static boolean validCommand(String command) {
-        return "S".equals(command) || (command != null && command.startsWith("C\t")
+        return "S".equals(command) || (command != null && command.matches("D\\t[0-9]{1,10}")) || (command != null && command.startsWith("C\t")
                 && command.length() <= 258 && command.substring(2).matches("[A-Za-z0-9_.]+"));
     }
 }

@@ -37,6 +37,8 @@ interface IOnyxUserService {
     String getForegroundPackageForDisplay(int displayId, IOnyxTaskChangeCallback owner,
             boolean useEvents, boolean notifyChanges, boolean forceFresh, boolean fallback) = 25;
     int getProtocolVersion() = 26;
+    String getDisplayComposition(int layerStack) = 27;
+    String getDisplayLayerStack(int displayId) = 28;
     // Reserved Shizuku removal/version-change transaction.
     void destroyForShizuku() = 16777114;
 }

@@ -42,6 +42,13 @@ final class SurfaceFlingerBinderDump {
         return encoded.isEmpty() ? error("counter reading exceeds compact reply constraints") : encoded;
     }
 
+    synchronized String displayComposition(int stack) {
+        if (stack < 0) return error("invalid layer stack");
+        String raw = dump(new String[0], 2 * 1024 * 1024);
+        if (raw.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)) return raw;
+        return DisplayComposition.select(raw, stack);
+    }
+
     synchronized String layers() {
         String raw = dump(new String[]{"--list"}, LIST_LIMIT);
         if (raw.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX)
