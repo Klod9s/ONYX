@@ -116,6 +116,24 @@ final class ShizukuController {
         Shizuku.removeRequestPermissionResultListener(permissionListener);
     }
 
+    /** Only a deliberate button tap may launch another app. Binder callbacks never do. */
+    void connectFromUser() {
+        if (Shizuku.pingBinder()) {
+            startService();
+            return;
+        }
+        try {
+            android.content.Intent launch = activity.getPackageManager()
+                    .getLaunchIntentForPackage("moe.shizuku.privileged.api");
+            if (launch != null) {
+                activity.startActivity(launch);
+                return;
+            }
+        } catch (RuntimeException ignored) {}
+        Toast.makeText(activity, "Shizuku is not running. Install or open Shizuku first.",
+                Toast.LENGTH_LONG).show();
+    }
+
     void startService() {
         if (activity.isFinishing() || activity.isDestroyed()) return;
         if (!Shizuku.pingBinder()) {

@@ -41,6 +41,7 @@ final class Sample {
     double secondsPerPercent = -1;
 
     boolean charging;
+    int batteryStatus = -1;
     boolean batteryUnplugged;
 
     double[] cpu = new double[CpuTopology.MAX_CORES];

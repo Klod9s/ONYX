@@ -1515,6 +1515,7 @@ final class MonitoringEngine {
                         ? powerIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) : -1;
 
                 sample.batteryUnplugged = unplugged;
+                sample.batteryStatus = status;
                 sample.charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                         || status == BatteryManager.BATTERY_STATUS_FULL;
                 sample.currentMa = mask.needsBatteryCurrent() && batteryValues.hasCurrent()
@@ -1550,6 +1551,7 @@ final class MonitoringEngine {
                         sample.temperatureC = fallback.temperatureC;
                     }
                     if (!sample.charging) sample.charging = fallback.charging;
+                    if (sample.batteryStatus < 0) sample.batteryStatus = fallback.batteryStatus;
                     sample.batteryUnplugged = fallback.batteryUnplugged;
                     setPowerWatts(sample, sample.currentMa, sample.voltage,
                             sample.currentMa != -1 && sample.voltage > 0);
@@ -1898,6 +1900,7 @@ final class MonitoringEngine {
             sample.battery = (level >= 0 && scale > 0) ? Math.round(level * 100f / scale) : -1;
 
             int status = batteryIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            sample.batteryStatus = status;
             sample.charging =
                     status == BatteryManager.BATTERY_STATUS_CHARGING
                             || status == BatteryManager.BATTERY_STATUS_FULL;

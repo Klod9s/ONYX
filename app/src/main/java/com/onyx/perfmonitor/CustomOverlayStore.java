@@ -85,7 +85,7 @@ final class CustomOverlayStore {
             if (e.decoration != 0) o.put("decoration", e.decoration);
             if (e.customColor != null) o.put("customColor", e.customColor);
             if (e == l.elements[CustomOverlayLayout.CUSTOM_FRAME]) o.put("imageFit", e.imageFit);
-            if (e == l.elements[CustomOverlayLayout.RECORDING_STATUS]) {
+            if (e == l.elements[CustomOverlayLayout.RECORDING_STATUS] || e == l.elements[CustomOverlayLayout.CHARGING_STATUS]) {
                 o.put("recordingColor", e.recordingColor);
                 o.put("idleColor", e.idleColor);
                 o.put("hideWhenIdle", e.hideWhenIdle);
@@ -156,10 +156,10 @@ final class CustomOverlayStore {
                 String image = o.optString("imageData", "");
                 e.imageData = image.length() <= CustomOverlayLayout.MAX_ICON_DATA ? image : "";
                 if (e.imageData.isEmpty()) e.enabled = false;
-            } else if (i == CustomOverlayLayout.RECORDING_STATUS) {
+            } else if (CustomOverlayLayout.isStatus(i)) {
                 String image = o.optString("imageData", "");
                 e.imageData = image.length() <= CustomOverlayLayout.MAX_ICON_DATA ? image : "";
-                e.recordingColor = o.optInt("recordingColor", CustomOverlayLayout.DEFAULT_RECORDING_COLOR);
+                e.recordingColor = o.optInt("recordingColor", i == CustomOverlayLayout.CHARGING_STATUS ? 0xff65d6a5 : CustomOverlayLayout.DEFAULT_RECORDING_COLOR);
                 e.idleColor = o.optInt("idleColor", CustomOverlayLayout.DEFAULT_IDLE_COLOR);
                 e.hideWhenIdle = o.optBoolean("hideWhenIdle", false);
                 e.recordingHue = o.optInt("recordingHue", 0);

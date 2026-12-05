@@ -5,7 +5,7 @@ final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
-            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, RECORDING_STATUS = 47, COUNT = 48;
+            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, RECORDING_STATUS = 47, CPU_TEMP = 48, GPU_TEMP = 49, CHARGING_STATUS = 50, COUNT = 51;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -22,16 +22,20 @@ final class CustomOverlayLayout {
             "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5",
             "Thermal status (automatic)",
             "Separator", "Separator", "Separator", "Separator", "Separator", "Separator",
-            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background", "Battery level", "Power consumption", "Imported frame", "Recording status"};
+            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background", "Battery level", "Power consumption", "Imported frame", "Recording status", "CPU temperature", "GPU temperature", "Charging status"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
     static final int[] READING_INDEX = {0, 1, 2, 3, 4, 5, 12, 13};
     static int readingIndex(int id) {
         return id == BATTERY_LEVEL ? OverlayMetricsStore.BATTERY_LEVEL_INDEX
-                : id == POWER ? OverlayMetricsStore.POWER_INDEX : READING_INDEX[id];
+                : id == POWER ? OverlayMetricsStore.POWER_INDEX
+                : id == CPU_TEMP ? OverlayMetricsStore.CPU_TEMP_INDEX
+                : id == GPU_TEMP ? OverlayMetricsStore.GPU_TEMP_INDEX
+                : id == CHARGING_STATUS ? OverlayMetricsStore.CHARGING_STATUS_INDEX : READING_INDEX[id];
     }
-    static String previewValue(int id) { return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : PREVIEW[id]; }
+    static String previewValue(int id) { return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
+    static boolean isStatus(int id) { return id == RECORDING_STATUS || id == CHARGING_STATUS; }
     static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
             MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
             MetricMask.CPU_FREQUENCY, MetricMask.GPU_FREQUENCY, MetricMask.FRAME_PACING};
@@ -310,7 +314,7 @@ final class CustomOverlayLayout {
 
     void removeElement(int id) {
         elements[id].enabled = false;
-        if (isImportedIcon(id) || id == BACKGROUND || id == CUSTOM_FRAME || id == RECORDING_STATUS) elements[id].imageData = "";
+        if (isImportedIcon(id) || id == BACKGROUND || id == CUSTOM_FRAME || isStatus(id)) elements[id].imageData = "";
         if (id == BACKGROUND) { elements[id].eraseMask = ""; elements[id].fitToFrame = false; resetBackgroundCrop(); }
         if (id == CUSTOM_FRAME) elements[BACKGROUND].fitToFrame = false;
     }
@@ -518,6 +522,7 @@ final class CustomOverlayLayout {
             if (isIcon(i)) { e.width = 12; e.height = 12; e.size = 12; }
             if (i == CUSTOM_FRAME) e.imageFit = IMAGE_FREE;
             if (i == RECORDING_STATUS) { e.width = e.height = 10; e.size = 10; }
+            if (i == CHARGING_STATUS) { e.width = 66; e.height = 14; e.size = 10; e.recordingColor = 0xff65d6a5; }
         }
         place(FPS, 0, 0, 50, 29, 24, true, true);
         place(LABEL_START, 0, 29, 50, 12, 9, true, false);
@@ -607,7 +612,7 @@ final class CustomOverlayLayout {
         e.imageHue = clamp(e.imageHue, -180, 180);
         e.recordingHue = clamp(e.recordingHue, -180, 180);
         e.idleHue = clamp(e.idleHue, -180, 180);
-        if (e == elements[RECORDING_STATUS]) {
+        if (e == elements[RECORDING_STATUS] || e == elements[CHARGING_STATUS]) {
             if (e.imageData == null || e.imageData.length() > MAX_ICON_DATA) e.imageData = "";
             e.recordingColor |= 0xff000000;
             e.idleColor |= 0xff000000;
@@ -642,6 +647,9 @@ final class CustomOverlayLayout {
         if (elements[THERMAL_ICON].enabled) bits |= MetricMask.THERMAL;
         if (elements[BATTERY_LEVEL].enabled) bits |= MetricMask.BATTERY_LEVEL;
         if (elements[POWER].enabled) bits |= MetricMask.BATTERY_POWER;
+        if (elements[CPU_TEMP].enabled) bits |= MetricMask.CPU_TEMP;
+        if (elements[GPU_TEMP].enabled) bits |= MetricMask.GPU_TEMP;
+        if (elements[CHARGING_STATUS].enabled) bits |= MetricMask.BATTERY_LEVEL;
         return bits;
     }
 

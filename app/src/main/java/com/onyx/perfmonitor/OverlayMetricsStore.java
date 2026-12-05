@@ -15,6 +15,7 @@ public final class OverlayMetricsStore {
     static final int BATTERY_LEVEL_INDEX = 14;
     static final int POWER_INDEX = 15;
     static final int RAM_GB_INDEX = 16;
+    static final int CPU_TEMP_INDEX = 17, GPU_TEMP_INDEX = 18, CHARGING_STATUS_INDEX = 19;
     private static volatile String[] latestSnapshot = emptySnapshot();
     static final class SampleSnapshot {
         final Sample sample;
@@ -37,9 +38,9 @@ public final class OverlayMetricsStore {
     private static volatile boolean appSamplingNeeded;
 
     private static final Object SNAPSHOT_LOCK = new Object();
-    private static final String[] lastPublished = new String[12];
-    private static final RoundedMetricText[] metricText = new RoundedMetricText[9];
-    private static final String[] candidateValues = new String[12];
+    private static final String[] lastPublished = new String[15];
+    private static final RoundedMetricText[] metricText = new RoundedMetricText[11];
+    private static final String[] candidateValues = new String[15];
     private static final String[] batteryText = new String[101];
     private static long lastRoundedFps = Long.MIN_VALUE;
     private static String roundedFpsText;
@@ -56,6 +57,16 @@ public final class OverlayMetricsStore {
 
     public OverlayMetricsStore(Context context) {
         // Context kept for constructor compatibility; storage is in-memory.
+    }
+
+    static String chargingText(int status) {
+        switch (status) {
+            case android.os.BatteryManager.BATTERY_STATUS_CHARGING: return "Charging";
+            case android.os.BatteryManager.BATTERY_STATUS_FULL: return "Full";
+            case android.os.BatteryManager.BATTERY_STATUS_DISCHARGING: return "Discharging";
+            case android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING: return "Not charging";
+            default: return "--";
+        }
     }
 
     private static String[] emptySnapshot() {
@@ -76,7 +87,7 @@ public final class OverlayMetricsStore {
                 "-- MHz",
                 "--%",
                 "-- W",
-                "-- GB"
+                "-- GB", "--°C", "--°C", "--"
         };
     }
 
@@ -160,7 +171,7 @@ public final class OverlayMetricsStore {
                     sample.averageFrameTimeMs, sample.cpu, sample.cpuFreqMHz,
                     sample.gpuLoadPercent, sample.gpuFreqMHz, sample.ramUsagePercent,
                     sample.thermalStatus, sample.cpuCoolingState, sample.cpuCoolingMaxState,
-                    sample.gpuCoolingState, sample.gpuCoolingMaxState, sample.battery, sample.power, sample.ramUsedGb, sample.hasPower());
+                    sample.gpuCoolingState, sample.gpuCoolingMaxState, sample.battery, sample.power, sample.ramUsedGb, sample.hasPower(), sample.cpuTemperatureC, sample.gpuTemperatureC, sample.batteryStatus);
             publishSample(sample, mode, generation);
             return true;
         }
@@ -277,6 +288,16 @@ public final class OverlayMetricsStore {
             int gpuCoolingState, int gpuCoolingMaxState, int batteryLevel, double powerWatts,
             double ramUsedGb, boolean powerValid
     ) {
+        publish(fps, fpsSource, temperatureC, averageFrameTimeMs, cpu, cpuFreqMHz, gpuLoadPercent,
+                gpuFreqMHz, ramUsagePercent, thermalStatus, cpuCoolingState, cpuCoolingMaxState,
+                gpuCoolingState, gpuCoolingMaxState, batteryLevel, powerWatts, ramUsedGb, powerValid, -1, -1, -1);
+    }
+
+    private void publish(double fps, String fpsSource, double temperatureC, double averageFrameTimeMs,
+            double[] cpu, double[] cpuFreqMHz, double gpuLoadPercent, double gpuFreqMHz,
+            double ramUsagePercent, int thermalStatus, int cpuCoolingState, int cpuCoolingMaxState,
+            int gpuCoolingState, int gpuCoolingMaxState, int batteryLevel, double powerWatts,
+            double ramUsedGb, boolean powerValid, double cpuTemp, double gpuTemp, int batteryStatus) {
         double cpuTotal = 0;
         int cpuCount = 0;
 
@@ -325,6 +346,9 @@ public final class OverlayMetricsStore {
             values[11] = !Double.isFinite(ramUsedGb) || ramUsedGb < 0
                     ? "-- GB" : metricText[8].get(ramUsedGb, 1, " GB");
 
+            values[12] = Double.isFinite(cpuTemp) && cpuTemp > 0 ? metricText[9].get(cpuTemp, 1, "°C") : "--°C";
+            values[13] = Double.isFinite(gpuTemp) && gpuTemp > 0 ? metricText[10].get(gpuTemp, 1, "°C") : "--°C";
+            values[14] = chargingText(batteryStatus);
             if (Arrays.equals(values, lastPublished)
                     && thermalStatus == lastThermalStatus
                     && cpuCoolingState == lastCpuCoolingState
@@ -356,7 +380,7 @@ public final class OverlayMetricsStore {
                     values[8],
                     values[9],
                     values[10],
-                    values[11]
+                    values[11], values[12], values[13], values[14]
             };
         }
     }

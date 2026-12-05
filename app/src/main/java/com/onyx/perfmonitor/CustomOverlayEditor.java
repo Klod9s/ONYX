@@ -33,7 +33,8 @@ final class CustomOverlayEditor {
     private Button recordingIcon, recordingColorButton, idleColorButton;
     private CheckBox hideIdle, previewRecordingToggle, colorizeRecording, colorizeIdle;
     private HueControl frameHue, backgroundHue, recordingHue, idleHue;
-    private boolean previewRecording;
+    private boolean previewRecording, previewCharging;
+    private TextView activeStatusHeading, idleStatusHeading;
     private android.widget.SeekBar recordingOpacity;
     private TextView recordingOpacityValue;
     private Button canvasFrameAction, frameMove;
@@ -540,7 +541,8 @@ final class CustomOverlayEditor {
         recordingIcon = illustratedAction("Change icon", R.drawable.ic_builder_dot, MUTED);
         recordingIcon.setOnClickListener(v -> chooseRecordingIcon());
         add(recordingControls, recordingIcon);
-        add(recordingControls, sectionLabel("Recording appearance"));
+        activeStatusHeading = sectionLabel("Recording appearance");
+        add(recordingControls, activeStatusHeading);
         colorizeRecording = guide(recordingControls, "Colorize recording icon", false, value -> {
             changeStatusColorize(true, value);
         });
@@ -548,7 +550,8 @@ final class CustomOverlayEditor {
         recordingColorButton = illustratedAction("Recording color", R.drawable.ic_builder_palette, Color.WHITE);
         recordingColorButton.setOnClickListener(v -> chooseRecordingColor(true));
         add(recordingControls, recordingColorButton);
-        add(recordingControls, sectionLabel("Idle appearance"));
+        idleStatusHeading = sectionLabel("Idle appearance");
+        add(recordingControls, idleStatusHeading);
         colorizeIdle = guide(recordingControls, "Colorize idle icon", false, value -> {
             changeStatusColorize(false, value);
         });
@@ -558,15 +561,20 @@ final class CustomOverlayEditor {
         add(recordingControls, idleColorButton);
         add(recordingControls, sectionLabel("Visibility & preview"));
         hideIdle = guide(recordingControls, "Hide when idle", false, value -> {
-            if (updating || selected != CustomOverlayLayout.RECORDING_STATUS) return;
+            if (updating || !CustomOverlayLayout.isStatus(selected)) return;
             history.end();
             current().hideWhenIdle = value;
             syncControls();
         });
         previewRecordingToggle = guide(recordingControls, "Preview recording", false, value -> {
             if (updating) return;
-            previewRecording = value;
-            preview.setRecordingStatus(value);
+            if (selected == CustomOverlayLayout.CHARGING_STATUS) {
+                previewCharging = value;
+                preview.setPreviewCharging(value);
+            } else {
+                previewRecording = value;
+                preview.setRecordingStatus(value);
+            }
         });
         add(recordingControls, sectionLabel("Icon opacity"));
         recordingOpacityValue = stepper(recordingControls, "Opacity", delta ->
@@ -1182,6 +1190,12 @@ final class CustomOverlayEditor {
         if (id >= 0 && id < CustomOverlayLayout.GRAPH)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title, descriptions[id],
                     CustomOverlayLayout.PREVIEW[id], icons[id], colors[id], false);
+        if (id == CustomOverlayLayout.CPU_TEMP || id == CustomOverlayLayout.GPU_TEMP)
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title, "Device thermal sensor (when available)",
+                    CustomOverlayLayout.previewValue(id), R.drawable.ic_metric_temp, red, false);
+        if (id == CustomOverlayLayout.CHARGING_STATUS)
+            return new BuilderDetailDialog.Item(id, "Graphics & system", "System", title,
+                    "Live battery charging state with optional imported icon", "Charging", R.drawable.ic_metric_bolt, green, false);
         if (id == CustomOverlayLayout.BATTERY_LEVEL)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
                     "Remaining battery percentage", CustomOverlayLayout.previewValue(id),
@@ -1229,27 +1243,28 @@ final class CustomOverlayEditor {
     }
 
     private void changeRecordingOpacity(int percent) {
-        if (updating || selected != CustomOverlayLayout.RECORDING_STATUS) return;
+        if (updating || !CustomOverlayLayout.isStatus(selected)) return;
         current().opacity = Math.round(CustomOverlayLayout.clamp(percent, 0, 100) * 255f / 100f);
         syncControls();
     }
 
     private void chooseRecordingIcon() {
-        if (selected != CustomOverlayLayout.RECORDING_STATUS || !current().enabled) return;
+        if (!CustomOverlayLayout.isStatus(selected) || !current().enabled) return;
         CustomOverlayLayout target = draft;
         CustomOverlayLayout.Element indicator = current();
-        BuilderDetailDialog.choose(activity, "Recording status icon", java.util.Arrays.asList(
-                backgroundChoice(0, "Default dot", "Use the circular status indicator", R.drawable.ic_builder_dot),
+        boolean charging = selected == CustomOverlayLayout.CHARGING_STATUS;
+        BuilderDetailDialog.choose(activity, charging ? "Charging status icon" : "Recording status icon", java.util.Arrays.asList(
+                backgroundChoice(0, charging ? "Default text" : "Default dot", charging ? "Show battery charging state as text" : "Use the circular status indicator", R.drawable.ic_builder_dot),
                 backgroundChoice(1, "Import image", "Keep original colors or adjust each state's hue and color", R.drawable.ic_builder_image)),
                 false, which -> {
-                    if (!editorOpen || draft != target || selected != CustomOverlayLayout.RECORDING_STATUS
+                    if (!editorOpen || draft != target || !CustomOverlayLayout.isStatus(selected)
                             || current() != indicator || !indicator.enabled) return;
                     if (which == 0) {
                         history.end();
                         indicator.imageData = "";
                         syncControls();
                     } else activity.pickOverlayIcon(data -> {
-                        if (!editorOpen || draft != target || selected != CustomOverlayLayout.RECORDING_STATUS
+                        if (!editorOpen || draft != target || !CustomOverlayLayout.isStatus(selected)
                                 || current() != indicator || !indicator.enabled) return;
                         if (data == null || data.isEmpty() || data.length() > CustomOverlayLayout.MAX_ICON_DATA) return;
                         history.end();
@@ -1262,7 +1277,7 @@ final class CustomOverlayEditor {
     }
 
     private void changeStatusColorize(boolean recording, boolean value) {
-        if (updating || selected != CustomOverlayLayout.RECORDING_STATUS || current().imageData.isEmpty()) return;
+        if (updating || !CustomOverlayLayout.isStatus(selected) || current().imageData.isEmpty()) return;
         history.end();
         if (recording) current().colorizeRecording = value;
         else current().colorizeIdle = value;
@@ -1270,12 +1285,13 @@ final class CustomOverlayEditor {
     }
 
     private void chooseRecordingColor(boolean recording) {
-        if (selected != CustomOverlayLayout.RECORDING_STATUS || !current().enabled) return;
+        if (!CustomOverlayLayout.isStatus(selected) || !current().enabled) return;
         CustomOverlayLayout target = draft;
         CustomOverlayLayout.Element indicator = current();
-        activity.showCustomColorPicker(recording ? "Recording color" : "Idle color",
+        boolean charging = selected == CustomOverlayLayout.CHARGING_STATUS;
+        activity.showCustomColorPicker(recording ? (charging ? "Charging color" : "Recording color") : (charging ? "Discharging color" : "Idle color"),
                 indicator.statusColor(recording), color -> {
-                    if (!editorOpen || draft != target || selected != CustomOverlayLayout.RECORDING_STATUS
+                    if (!editorOpen || draft != target || !CustomOverlayLayout.isStatus(selected)
                             || current() != indicator || !indicator.enabled) return;
                     history.end();
                     if (recording) {
@@ -1487,7 +1503,7 @@ final class CustomOverlayEditor {
 
     private boolean supportsElementOpacity() {
         return selected != CustomOverlayLayout.BACKGROUND && selected != CustomOverlayLayout.CUSTOM_FRAME
-                && selected != CustomOverlayLayout.RECORDING_STATUS && selected != CustomOverlayLayout.THERMAL_ICON
+                && !CustomOverlayLayout.isStatus(selected) && selected != CustomOverlayLayout.THERMAL_ICON
                 && !CustomOverlayLayout.isImportedIcon(selected);
     }
 
@@ -1572,7 +1588,7 @@ final class CustomOverlayEditor {
             if (!e.enabled || i == CustomOverlayLayout.CUSTOM_FRAME || i == CustomOverlayLayout.THERMAL_ICON
                     || (i == CustomOverlayLayout.BACKGROUND && draft.hasBackgroundImage())
                     || (CustomOverlayLayout.isImportedIcon(i) && e.customColor == null)) continue;
-            if (i == CustomOverlayLayout.RECORDING_STATUS) {
+            if (CustomOverlayLayout.isStatus(i)) {
                 if (e.imageData.isEmpty() || e.colorizeRecording) colors.putIfAbsent(e.recordingColor | 0xff000000, "Recording status");
                 if (e.imageData.isEmpty() || e.colorizeIdle) colors.putIfAbsent(e.idleColor | 0xff000000, "Idle status");
             } else {
@@ -1615,7 +1631,8 @@ final class CustomOverlayEditor {
     private static boolean supportsPrefix(int id) {
         return id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
                 || id == CustomOverlayLayout.RAM || id == CustomOverlayLayout.CPU_FREQ
-                || id == CustomOverlayLayout.GPU_FREQ || id == CustomOverlayLayout.POWER;
+                || id == CustomOverlayLayout.GPU_FREQ || id == CustomOverlayLayout.POWER
+                || id == CustomOverlayLayout.CPU_TEMP || id == CustomOverlayLayout.GPU_TEMP;
     }
 
     private void syncControls() {
@@ -1641,14 +1658,21 @@ final class CustomOverlayEditor {
         boolean visible = e.enabled;
         boolean background = selected == CustomOverlayLayout.BACKGROUND;
         boolean frame = selected == CustomOverlayLayout.CUSTOM_FRAME;
-        boolean status = selected == CustomOverlayLayout.RECORDING_STATUS;
+        boolean status = CustomOverlayLayout.isStatus(selected);
         recordingControls.setVisibility(status ? View.VISIBLE : View.GONE);
         if (status) {
-            setIllustratedLabel(recordingIcon, e.imageData.isEmpty() ? "Icon: Default dot  ›" : "Icon: Imported image  ›",
+            boolean charge = selected == CustomOverlayLayout.CHARGING_STATUS;
+            activeStatusHeading.setText(charge ? "Charging appearance" : "Recording appearance");
+            idleStatusHeading.setText(charge ? "Discharging appearance" : "Idle appearance");
+            colorizeRecording.setText(charge ? "Colorize charging icon" : "Colorize recording icon");
+            colorizeIdle.setText(charge ? "Colorize discharging icon" : "Colorize idle icon");
+            hideIdle.setText(charge ? "Hide when not charging" : "Hide when idle");
+            previewRecordingToggle.setText(charge ? "Preview charging" : "Preview recording");
+            setIllustratedLabel(recordingIcon, e.imageData.isEmpty() ? (charge ? "Icon: Default text  ›" : "Icon: Default dot  ›") : "Icon: Imported image  ›",
                     e.imageData.isEmpty() ? R.drawable.ic_builder_dot : R.drawable.ic_builder_image, MUTED);
-            setIllustratedLabel(recordingColorButton, String.format(java.util.Locale.US, "Recording color: #%06X  ›",
+            setIllustratedLabel(recordingColorButton, String.format(java.util.Locale.US, charge ? "Charging color: #%06X  ›" : "Recording color: #%06X  ›",
                     e.recordingColor & 0xffffff), R.drawable.ic_builder_palette, e.recordingColor);
-            setIllustratedLabel(idleColorButton, String.format(java.util.Locale.US, "Idle color: #%06X  ›",
+            setIllustratedLabel(idleColorButton, String.format(java.util.Locale.US, charge ? "Discharging color: #%06X  ›" : "Idle color: #%06X  ›",
                     e.idleColor & 0xffffff), R.drawable.ic_builder_palette, e.idleColor);
             boolean importedStatus = !e.imageData.isEmpty();
             colorizeRecording.setVisibility(importedStatus ? View.VISIBLE : View.GONE);
@@ -1662,7 +1686,7 @@ final class CustomOverlayEditor {
             recordingHue.refresh(e.recordingHue);
             idleHue.refresh(e.idleHue);
             hideIdle.setChecked(e.hideWhenIdle);
-            previewRecordingToggle.setChecked(previewRecording);
+            previewRecordingToggle.setChecked(charge ? previewCharging : previewRecording);
             int percent = Math.round(e.opacity * 100f / 255f);
             recordingOpacity.setProgress(percent); recordingOpacityValue.setText(percent + "%");
         }
@@ -1676,7 +1700,7 @@ final class CustomOverlayEditor {
         backgroundGeometry.setVisibility(background ? View.VISIBLE : View.GONE);
         backgroundTypeRow.setVisibility(background ? View.VISIBLE : View.GONE);
         appearanceHeading.setText(background ? "Background appearance" : frame ? "Frame appearance"
-                : status ? "Recording status" : "Appearance");
+                : status ? (selected == CustomOverlayLayout.CHARGING_STATUS ? "Charging status" : "Recording status") : "Appearance");
         positionControls.setVisibility(fittedBackground ? View.GONE : View.VISIBLE);
         backgroundControls.setVisibility(background ? View.VISIBLE : View.GONE);
         fitBackgroundToFrame.setVisibility(draft.hasImportedFrame() ? View.VISIBLE : View.GONE);
@@ -1749,6 +1773,7 @@ final class CustomOverlayEditor {
         }
         preview.configure(draft, draft.accentColor, draft.textColor, draft.backgroundColor());
         preview.setRecordingStatus(previewRecording);
+        preview.setPreviewCharging(previewCharging);
         preview.setSyncElements(syncElements);
         preview.edit(grid, snap, current().enabled ? selected : -1, new CustomOverlayView.EditorListener() {
             @Override public void beginDrag() { history.begin(dragGroup); }
@@ -1949,12 +1974,12 @@ final class CustomOverlayEditor {
         }
 
         int currentHue() {
-            CustomOverlayLayout.Element e = draft.elements[element];
+            CustomOverlayLayout.Element e = draft.elements[property != 0 && CustomOverlayLayout.isStatus(selected) ? selected : element];
             return property == 1 ? e.recordingHue : property == 2 ? e.idleHue : e.imageHue;
         }
 
         void change(int amount) {
-            if (updating || selected != element) return;
+            if (updating || (selected != element && !(property != 0 && CustomOverlayLayout.isStatus(selected)))) return;
             int hue = CustomOverlayLayout.clamp(amount, -180, 180);
             CustomOverlayLayout.Element e = current();
             if (property == 1) e.recordingHue = hue;

@@ -109,6 +109,7 @@ final class CustomOverlayArchive {
         JSONArray elements = data.getJSONArray("elements");
         // New fixed slots are appended. Accept both older layout shapes.
         if (elements.length() != CustomOverlayLayout.COUNT
+                && elements.length() != CustomOverlayLayout.CPU_TEMP
                 && elements.length() != CustomOverlayLayout.RECORDING_STATUS
                 && elements.length() != CustomOverlayLayout.CUSTOM_FRAME
                 && elements.length() != CustomOverlayLayout.POWER
@@ -129,7 +130,7 @@ final class CustomOverlayArchive {
             if (i == CustomOverlayLayout.BACKGROUND || i == CustomOverlayLayout.CUSTOM_FRAME) {
                 if (image.length() > CustomOverlayLayout.MAX_BACKGROUND_DATA) throw new IOException("Image too large");
                 bitmap = OverlayIconImporter.decodeBackground(image);
-            } else if (CustomOverlayLayout.isImportedIcon(i) || i == CustomOverlayLayout.RECORDING_STATUS) {
+            } else if (CustomOverlayLayout.isImportedIcon(i) || CustomOverlayLayout.isStatus(i)) {
                 if (image.length() > CustomOverlayLayout.MAX_ICON_DATA) throw new IOException("Icon too large");
                 bitmap = OverlayIconImporter.decode(image);
             } else throw new IOException("Unexpected image");

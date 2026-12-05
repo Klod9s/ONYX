@@ -35,7 +35,11 @@ final class CustomOverlayView extends View {
     private final String[] importedData = new String[imported.length];
     private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.RectF imageRect = new android.graphics.RectF();
-    private android.graphics.Bitmap statusBitmap;
+    private android.graphics.Bitmap statusBitmap, chargingBitmap;
+    private String chargingImageData;
+    private boolean previewCharging;
+    private final OverlayImageColor.Cache chargingFilter = new OverlayImageColor.Cache(), dischargingFilter = new OverlayImageColor.Cache();
+    private android.graphics.ColorFilter chargingTint, dischargingTint;
     private String statusImageData;
     private boolean statusRecording;
     private final OverlayImageColor.Cache statusRecordingFilter = new OverlayImageColor.Cache();
@@ -619,6 +623,14 @@ final class CustomOverlayView extends View {
                 status.recordingHue, status.colorizeRecording, status.recordingColor);
         statusIdleTint = statusBitmap == null ? null : statusIdleFilter.get(
                 status.idleHue, status.colorizeIdle, status.idleColor);
+        CustomOverlayLayout.Element charge = model.elements[CustomOverlayLayout.CHARGING_STATUS];
+        String nextChargeImage = charge.enabled ? charge.imageData : "";
+        if (!java.util.Objects.equals(chargingImageData, nextChargeImage)) {
+            chargingImageData = nextChargeImage;
+            chargingBitmap = OverlayIconImporter.renderImage(nextChargeImage, false);
+        }
+        chargingTint = chargingBitmap == null ? null : chargingFilter.get(charge.recordingHue, charge.colorizeRecording, charge.recordingColor);
+        dischargingTint = chargingBitmap == null ? null : dischargingFilter.get(charge.idleHue, charge.colorizeIdle, charge.idleColor);
         for (int i = 0; i < imported.length; i++) {
             CustomOverlayLayout.Element e = model.elements[CustomOverlayLayout.IMPORT_START + i];
             String data = e.enabled ? e.imageData : "";
@@ -657,6 +669,12 @@ final class CustomOverlayView extends View {
             if (layout.elements[CustomOverlayLayout.POWER].enabled) {
                 int index = OverlayMetricsStore.POWER_INDEX;
                 dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
+            }
+            for (int id = CustomOverlayLayout.CPU_TEMP; id <= CustomOverlayLayout.CHARGING_STATUS; id++) {
+                if (layout.elements[id].enabled) {
+                    int index = CustomOverlayLayout.readingIndex(id);
+                    dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
+                }
             }
             int count = frames == null ? 0 : frames.size();
             dirty |= layout.elements[CustomOverlayLayout.GRAPH].enabled
@@ -796,6 +814,8 @@ final class CustomOverlayView extends View {
                 drawGraph(c, e);
             } else if (i == CustomOverlayLayout.RECORDING_STATUS) {
                 drawRecordingStatus(c, e);
+            } else if (i == CustomOverlayLayout.CHARGING_STATUS) {
+                drawChargingStatus(c, e);
             } else if (CustomOverlayLayout.isDecoration(i)) {
                 paint.setStyle(Paint.Style.FILL);
                 if (e.decoration == CustomOverlayLayout.DOT) {
@@ -958,6 +978,42 @@ final class CustomOverlayView extends View {
         if (statusRecording == recording) return;
         statusRecording = recording;
         if (layout != null && layout.elements[CustomOverlayLayout.RECORDING_STATUS].enabled) invalidate();
+    }
+
+    void setPreviewCharging(boolean value) {
+        if (previewCharging == value) return;
+        previewCharging = value;
+        invalidate();
+    }
+
+    private void drawChargingStatus(Canvas canvas, CustomOverlayLayout.Element e) {
+        String value = editor ? (previewCharging ? "Charging" : "Discharging")
+                : readingAt(readings, OverlayMetricsStore.CHARGING_STATUS_INDEX);
+        boolean known = !"--".equals(value);
+        boolean charging = "Charging".equals(value) || "Full".equals(value);
+        if (known && !charging && e.hideWhenIdle) return;
+        int alpha = OverlayInteractionPolicy.compensateAlpha(e.opacity, windowOpacity);
+        if (alpha == 0) return;
+        if (chargingBitmap != null && known) {
+            float factor = Math.min(e.width / (float) chargingBitmap.getWidth(), e.height / (float) chargingBitmap.getHeight());
+            float w = chargingBitmap.getWidth() * factor, h = chargingBitmap.getHeight() * factor;
+            float left = e.x + (e.width - w) / 2f, top = e.y + (e.height - h) / 2f;
+            statusImageRect.set(left, top, left + w, top + h);
+            statusImagePaint.setAlpha(alpha);
+            statusImagePaint.setColorFilter(charging ? chargingTint : dischargingTint);
+            canvas.drawBitmap(chargingBitmap, null, statusImageRect, statusImagePaint);
+            return;
+        }
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor((e.statusColor(charging) & 0xffffff) | (alpha << 24));
+        paint.setTypeface(fonts[(e.bold ? 1 : 0) + (e.italic ? 2 : 0)]);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(e.size);
+        float fit = Math.min(1f, Math.min(e.width / Math.max(1f, paint.measureText(value) + 1),
+                e.height / Math.max(1f, paint.descent() - paint.ascent())));
+        paint.setTextSize(e.size * fit);
+        canvas.drawText(value, e.x + e.width / 2f,
+                e.y + e.height / 2f - (paint.ascent() + paint.descent()) / 2f, paint);
     }
 
     private void drawRecordingStatus(Canvas canvas, CustomOverlayLayout.Element e) {
@@ -1138,13 +1194,13 @@ final class CustomOverlayView extends View {
     void releasePreviewResources() {
         listener = null;
         layout = null;
-        backgroundBitmap = frameBitmap = statusBitmap = null;
+        backgroundBitmap = frameBitmap = statusBitmap = chargingBitmap = null;
         fittedMaskSource = null;
         sourceFrameMask = null;
         fittedFrameMask = null;
         java.util.Arrays.fill(imported, null);
         java.util.Arrays.fill(importedData, null);
-        backgroundData = frameData = statusImageData = null;
+        backgroundData = frameData = statusImageData = chargingImageData = null;
         invalidate();
     }
 

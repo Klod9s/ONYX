@@ -294,7 +294,7 @@ public class MainActivity extends Activity {
     }
 
     void startShizukuService() {
-        shizukuController.startService();
+        shizukuController.connectFromUser();
     }
 
     private void requestNotificationPermissionIfNeeded() {
