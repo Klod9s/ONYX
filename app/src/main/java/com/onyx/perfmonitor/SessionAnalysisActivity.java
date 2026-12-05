@@ -43,9 +43,16 @@ public class SessionAnalysisActivity extends Activity {
     private SessionData currentData;
     private AnalysisContentBuilder.PrecomputedSummary currentSummary;
 
+    private boolean material;
+
+    private int pageBackground() {
+        return material ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(this));
 
         String filename = getIntent().getStringExtra("session_filename");
 
@@ -80,7 +87,7 @@ public class SessionAnalysisActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(Color.rgb(13, 18, 26));
+        root.setBackgroundColor(pageBackground());
 
         ProgressBar progress = new ProgressBar(this);
         root.addView(progress, new LinearLayout.LayoutParams(dp(36), dp(36)));
@@ -88,7 +95,7 @@ public class SessionAnalysisActivity extends Activity {
         TextView label = new TextView(this);
         label.setText("Loading session…");
         label.setTextSize(13);
-        label.setTextColor(Color.rgb(180, 194, 210));
+        label.setTextColor(material ? AppUiStyle.MUTED : Color.rgb(180, 194, 210));
         label.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -107,7 +114,7 @@ public class SessionAnalysisActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(13, 18, 26));
+        root.setBackgroundColor(pageBackground());
 
         // ---- header: back arrow, title, export action ----
         float hs = ChartZoomControl.headerScale(this);
@@ -124,10 +131,11 @@ public class SessionAnalysisActivity extends Activity {
         header.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(21, 29, 41), Color.rgb(14, 20, 29)}));
-        header.setElevation(dp(6));
+        if (material) header.setBackgroundColor(AppUiStyle.SURFACE);
+        header.setElevation(material ? 0 : dp(6));
 
         TextView back = new TextView(this);
-        back.setText("✕");
+        back.setText(material ? "‹" : "✕");
         back.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 18f * hs);
         back.setTextColor(Color.WHITE);
         back.setGravity(Gravity.CENTER);
@@ -138,7 +146,7 @@ public class SessionAnalysisActivity extends Activity {
                 ChartZoomControl.headerDp(this, 38)));
 
         TextView title = new TextView(this);
-        title.setText("SESSION ANALYSIS");
+        title.setText(material ? "Session analysis" : "SESSION ANALYSIS");
         ChartZoomControl.styleHeaderTitle(title, this);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -154,10 +162,10 @@ public class SessionAnalysisActivity extends Activity {
         header.addView(zoomBtn, zoomParams);
 
         TextView export = new TextView(this);
-        export.setText("EXPORT PNG");
+        export.setText(material ? "Export PNG" : "EXPORT PNG");
         export.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 9.5f * hs);
         export.setTypeface(null, android.graphics.Typeface.BOLD);
-        export.setLetterSpacing(0.05f);
+        export.setLetterSpacing(material ? 0f : 0.05f);
         export.setTextColor(Color.WHITE);
         export.setGravity(Gravity.CENTER);
         export.setSingleLine(true);
@@ -167,7 +175,9 @@ public class SessionAnalysisActivity extends Activity {
         exportBackground.setColor(Color.rgb(31, 48, 65));
         exportBackground.setCornerRadius(ChartZoomControl.headerDp(this, 8));
         exportBackground.setStroke(dp(1), accent);
-        export.setBackground(exportBackground);
+        export.setBackground(material
+                ? AppUiStyle.solid(AppUiStyle.actionColor(accent), actionHeight / 2f)
+                : exportBackground);
         export.setContentDescription("Export full session analysis as PNG");
         export.setOnClickListener(v -> requestImageExport());
         header.addView(export, new LinearLayout.LayoutParams(
@@ -186,13 +196,14 @@ public class SessionAnalysisActivity extends Activity {
                         Color.argb(0, r, g, b),
                         Color.argb(210, r, g, b),
                         Color.argb(0, r, g, b)}));
+        if (material) line.setBackgroundColor(AppUiStyle.OUTLINE);
         root.addView(line, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
 
         // ---- content ----
         analysisScroll = new ScrollView(this);
         analysisScroll.setFillViewport(true);
-        analysisScroll.setBackgroundColor(Color.rgb(13, 18, 26));
+        analysisScroll.setBackgroundColor(pageBackground());
         analysisScroll.addView(new AnalysisContentBuilder(this, data)
                 .showHeader(false)
                 .precomputedSummary(summary)
@@ -272,7 +283,7 @@ public class SessionAnalysisActivity extends Activity {
             bitmap = Bitmap.createBitmap(
                     bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
-            canvas.drawColor(Color.rgb(13, 18, 26));
+            canvas.drawColor(pageBackground());
             canvas.scale((float) scale, (float) scale);
             content.draw(canvas);
         } catch (OutOfMemoryError | RuntimeException e) {
@@ -325,7 +336,7 @@ public class SessionAnalysisActivity extends Activity {
         view.setTextSize(17);
         view.setTextColor(Color.WHITE);
         view.setPadding(24, 32, 24, 24);
-        view.setBackgroundColor(Color.rgb(18, 18, 18));
+        view.setBackgroundColor(material ? AppUiStyle.BACKGROUND : Color.rgb(18, 18, 18));
         setContentView(view);
     }
 }
