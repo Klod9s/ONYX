@@ -75,7 +75,7 @@ final class MonitorSampleRenderer {
         setLevel(gpuTile, s.gpuLoadPercent < 0 ? 0f : (float) (s.gpuLoadPercent / 100.0));
 
         setTextIfChanged(power,
-                s.power == -1
+                !s.hasPower()
                         ? "—"
                         : String.format(Locale.US, "%.2f W", s.power));
 

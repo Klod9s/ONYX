@@ -160,7 +160,7 @@ public final class OverlayMetricsStore {
                     sample.averageFrameTimeMs, sample.cpu, sample.cpuFreqMHz,
                     sample.gpuLoadPercent, sample.gpuFreqMHz, sample.ramUsagePercent,
                     sample.thermalStatus, sample.cpuCoolingState, sample.cpuCoolingMaxState,
-                    sample.gpuCoolingState, sample.gpuCoolingMaxState, sample.battery, sample.power, sample.ramUsedGb);
+                    sample.gpuCoolingState, sample.gpuCoolingMaxState, sample.battery, sample.power, sample.ramUsedGb, sample.hasPower());
             publishSample(sample, mode, generation);
             return true;
         }
@@ -264,6 +264,19 @@ public final class OverlayMetricsStore {
             double ramUsagePercent, int thermalStatus, int cpuCoolingState, int cpuCoolingMaxState,
             int gpuCoolingState, int gpuCoolingMaxState, int batteryLevel, double powerWatts, double ramUsedGb
     ) {
+        publish(fps, fpsSource, temperatureC, averageFrameTimeMs, cpu, cpuFreqMHz,
+                gpuLoadPercent, gpuFreqMHz, ramUsagePercent, thermalStatus, cpuCoolingState,
+                cpuCoolingMaxState, gpuCoolingState, gpuCoolingMaxState, batteryLevel, powerWatts,
+                ramUsedGb, Double.isFinite(powerWatts) && powerWatts != -1);
+    }
+
+    void publish(
+            double fps, String fpsSource, double temperatureC, double averageFrameTimeMs,
+            double[] cpu, double[] cpuFreqMHz, double gpuLoadPercent, double gpuFreqMHz,
+            double ramUsagePercent, int thermalStatus, int cpuCoolingState, int cpuCoolingMaxState,
+            int gpuCoolingState, int gpuCoolingMaxState, int batteryLevel, double powerWatts,
+            double ramUsedGb, boolean powerValid
+    ) {
         double cpuTotal = 0;
         int cpuCount = 0;
 
@@ -306,8 +319,8 @@ public final class OverlayMetricsStore {
                     ? metricText[6].get(gpuFreqMHz / 1000, 2, " GHz") : metricText[6].get(gpuFreqMHz, 0, " MHz");
             values[9] = batteryLevel >= 0 && batteryLevel <= 100
                     ? batteryText[batteryLevel] : "--%";
-            // Match the existing signed battery-power convention and unavailable sentinel.
-            values[10] = !Double.isFinite(powerWatts) || powerWatts == -1
+            // Explicit validity keeps a real -1 W reading visible.
+            values[10] = !powerValid || !Double.isFinite(powerWatts)
                     ? "-- W" : metricText[7].get(powerWatts, 2, " W");
             values[11] = !Double.isFinite(ramUsedGb) || ramUsedGb < 0
                     ? "-- GB" : metricText[8].get(ramUsedGb, 1, " GB");

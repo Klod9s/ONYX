@@ -44,7 +44,8 @@ public class RecordingBufferTest {
         source.battery = 80;
         source.currentMa = 300;
         source.voltage = 4;
-        source.power = 1.2;
+        source.power = -1;
+        source.powerValid = true;
         source.temperatureC = 32;
         source.secondsPerPercent = 20;
         source.cpuTemperatureC = 55;
@@ -56,6 +57,7 @@ public class RecordingBufferTest {
         source.coolingDeviceActive = 1;
         SessionDataPreferences.copyForSession(source, prefs, true, target);
         assertEquals(120, target.fps, 0);
+        assertTrue(target.hasPower());
         assertEquals(source.frameIntervalsMs, target.frameIntervalsMs);
         assertNotSame(source.frameIntervalsMs, target.frameIntervalsMs);
         assertNotSame(source.cpu, target.cpu);
@@ -83,6 +85,7 @@ public class RecordingBufferTest {
         assertEquals(-1, target.currentMa, 0);
         assertEquals(-1, target.voltage, 0);
         assertEquals(-1, target.power, 0);
+        assertFalse(target.hasPower());
         assertEquals(-1, target.temperatureC, 0);
         assertEquals(-1, target.secondsPerPercent, 0);
         assertEquals(-1, target.cpuTemperatureC, 0);

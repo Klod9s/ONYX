@@ -42,6 +42,15 @@ public class OverlayPowerTest {
         }
     }
 
+    @Test public void explicitValidityDisplaysExactlyOneWattDischarge() {
+        OverlayMetricsStore store = new OverlayMetricsStore(null);
+        store.publish(-1, "", -1, -1, null, null, -1, -1, -1,
+                -1, -1, -1, -1, -1, 85, -1, -1, true);
+        assertEquals("-1.00 W", OverlayMetricsStore.read()[OverlayMetricsStore.POWER_INDEX]);
+        publish(store, -1);
+        assertEquals("-- W", OverlayMetricsStore.read()[OverlayMetricsStore.POWER_INDEX]);
+    }
+
     @Test public void unchangedRoundedPowerReusesImmutableSnapshot() {
         OverlayMetricsStore store = new OverlayMetricsStore(null);
         publish(store, 3.821);
