@@ -20,7 +20,7 @@ final class SessionsPageBuilder {
     View build() {
         LinearLayout page = new LinearLayout(activity);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(Color.rgb(13, 18, 26));
+        page.setBackgroundColor(activity.pageColor());
         page.setPadding(activity.dp(18), activity.dp(8), activity.dp(18), 0);
 
         LinearLayout sessionsHeader = activity.tabHeader(R.drawable.ic_nav_sessions, "SESSIONS");
