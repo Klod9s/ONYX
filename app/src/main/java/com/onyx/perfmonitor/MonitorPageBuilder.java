@@ -496,9 +496,10 @@ final class MonitorPageBuilder {
         button.setAutoSizeTextTypeUniformWithConfiguration(10, primary ? 14 : 12, 1,
                 android.util.TypedValue.COMPLEX_UNIT_SP);
         button.setBackgroundTintList(null);
+        button.setElevation(activity.dp(primary ? 3 : 2));
         if (!primary) {
-            Runnable refresh = () -> button.setBackground(AppUiStyle.actionRipple(
-                    AppUiStyle.accentContainer(activity.getAppAccentColor()), activity.dp(28)));
+            Runnable refresh = () -> button.setBackground(AppUiStyle.monitorAction(
+                    activity.getAppAccentColor(), false, activity.dp(26), activity.dp(1)));
             refresh.run();
             activity.appAccentRefreshers.add(refresh);
         }

@@ -55,6 +55,17 @@ final class AppUiStyle {
                 solid(color, radius), solid(Color.WHITE, radius));
     }
 
+    /** Static raised tonal action for the three Monitor buttons. */
+    static RippleDrawable monitorAction(int tint, boolean primary, float radius, int strokePx) {
+        int top = GlassStyle.mix(BACKGROUND, tint, primary ? .40f : .22f);
+        int bottom = GlassStyle.mix(BACKGROUND, tint, primary ? .25f : .11f);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        bg.setCornerRadius(radius);
+        bg.setStroke(strokePx, GlassStyle.mix(OUTLINE, tint, primary ? .62f : .37f));
+        return new RippleDrawable(ColorStateList.valueOf(0x28ffffff), bg, solid(Color.WHITE, radius));
+    }
+
     static int accentContainer(int accent) {
         return GlassStyle.mix(CONTAINER, accent, .24f);
     }

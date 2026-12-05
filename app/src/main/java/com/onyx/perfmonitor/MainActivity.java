@@ -108,8 +108,8 @@ public class MainActivity extends Activity {
 
     android.graphics.drawable.Drawable sessionButtonBackground(boolean recording) {
         if (materialUi) {
-            return AppUiStyle.actionRipple(recording ? 0xff8c3349
-                    : AppUiStyle.actionColor(getAppAccentColor()), dp(28));
+            return AppUiStyle.monitorAction(recording ? 0xfff16b75
+                    : getAppAccentColor(), true, dp(28), dp(1));
         }
         return recording ? GlassStyle.recordingButton(dp(14), dp(1))
                 : GlassStyle.primaryButton(getAppAccentColor(), dp(14), dp(1));
@@ -393,11 +393,10 @@ public class MainActivity extends Activity {
 
         if (materialUi) {
             android.widget.ImageView wordmark = new android.widget.ImageView(this);
-            wordmark.setImageResource(R.drawable.onyx_logo_material_faceted);
+            wordmark.setImageResource(R.drawable.onyx_logo_material_vector);
             wordmark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
             wordmark.setContentDescription("ONYX Performance Monitor");
-            // Multiply the grayscale artwork by the selected accent instead of
-            // replacing every pixel with one flat color. The facets and alpha remain.
+            // Tint the grayscale vector artwork while retaining the faceted shading.
             Runnable refreshWordmark = () -> wordmark.setColorFilter(
                     new android.graphics.LightingColorFilter(
                             GlassStyle.mix(getAppAccentColor(), Color.WHITE, .35f), 0));
