@@ -373,7 +373,7 @@ final class OverlayProfilesSettingsBuilder {
         appHeader.bind(pkg, appLabel(pkg), pkg, 0);
         appHeader.setBackground(actionBackground(false));
         activity.add(body, appHeader, 0, 10);
-        section(body, "OVERLAY BEHAVIOR");
+        LinearLayout behaviorPanel = profilePanel(body, "Overlay behavior", R.drawable.ic_profile_show);
         RadioGroup behavior = new RadioGroup(activity);
         behavior.setOrientation(RadioGroup.HORIZONTAL);
         RadioButton show = radio("Show overlay", R.drawable.ic_profile_show);
@@ -381,12 +381,12 @@ final class OverlayProfilesSettingsBuilder {
         addChoice(behavior, show, true);
         addChoice(behavior, hide, false);
         behavior.check(original.hidden ? hide.getId() : show.getId());
-        activity.add(body, behavior, 0, 10);
+        activity.add(behaviorPanel, behavior, 0, 0);
 
         LinearLayout controls = column();
-        section(controls, "STATUS & POSITION");
+        LinearLayout positionPanel = profilePanel(controls, "Status & position", R.drawable.ic_profile_edit);
         final String opacityKey = OverlayInteractionPolicy.FULL_OPACITY;
-        activity.add(controls, activity.text("Interaction mode", 13, true, Color.WHITE), 0, 4);
+        activity.add(positionPanel, activity.text("Interaction mode", 13, true, Color.WHITE), 0, 4);
         RadioGroup interaction = new RadioGroup(activity);
         interaction.setOrientation(RadioGroup.VERTICAL);
         String[] modeLabels = {"Full opacity", "Custom interaction area"};
@@ -405,12 +405,12 @@ final class OverlayProfilesSettingsBuilder {
         boolean savedMode = original.getBoolean(opacityKey, false);
         draft.put(opacityKey, savedMode);
         interaction.check(modeIds[savedMode ? 0 : 1]);
-        activity.add(controls, interaction, 0, 4);
+        activity.add(positionPanel, interaction, 0, 4);
         SettingsToggle lock = profileCheck("Locked (touch-through)");
         final boolean originalLock = existing && original.getBoolean(OverlayProfileStore.LOCKED, false);
-        activity.add(controls, lock, 0, 0);
+        activity.add(positionPanel, lock, 0, 0);
         TextView lockHint = activity.text("", 11, false, MUTED);
-        activity.add(controls, lockHint, 0, 6);
+        activity.add(positionPanel, lockHint, 0, 6);
         boolean[] updatingLock = {false};
         Runnable refreshLock = () -> {
             int mode = interaction.getCheckedRadioButtonId();
@@ -443,9 +443,9 @@ final class OverlayProfilesSettingsBuilder {
             draft.put(OverlayProfileStore.RESET_POSITION, true);
             resetPosition.setText("Position will reset on save");
         });
-        activity.add(controls, resetPosition, 0, 10);
+        activity.add(positionPanel, resetPosition, 0, 0);
 
-        section(controls, "OVERLAY METRICS");
+        LinearLayout metricsPanel = profilePanel(controls, "Overlay metrics", R.drawable.ic_metric_fps);
         LinearLayout metrics = column();
         // The stored key order is preserved; only the visual ordering changes.
         int[][] order = {{0, 1}, {3, 4}, {5, 6}, {7, 2}};
@@ -467,10 +467,10 @@ final class OverlayProfilesSettingsBuilder {
                 metrics.addView(box, new LinearLayout.LayoutParams(-1, -2));
             }
         }
-        activity.add(controls, metrics, 0, 12);
+        activity.add(metricsPanel, metrics, 0, 0);
         TextView metricHint = activity.text("Custom layouts manage visible metrics in Overlay Builder.",
                 11, false, MUTED);
-        activity.add(controls, metricHint, 0, 8);
+        activity.add(metricsPanel, metricHint, 6, 0);
 
         LinearLayout legacyOpacity = column();
         LinearLayout legacyColors = column();
@@ -494,6 +494,7 @@ final class OverlayProfilesSettingsBuilder {
             customHint.setVisibility(custom ? View.VISIBLE : View.GONE);
         };
 
+        LinearLayout layoutPanel = profilePanel(controls, "Layout & size", R.drawable.ic_profile_classic);
         LinearLayout pickers = new LinearLayout(activity);
         pickers.setBaselineAligned(false);
         pickers.setGravity(Gravity.TOP);
@@ -511,12 +512,13 @@ final class OverlayProfilesSettingsBuilder {
                 }, false, true);
         OverlayFontPicker.add(activity, fontColumn, (String) draft.get(OverlayProfileStore.FONT),
                 value -> draft.put(OverlayProfileStore.FONT, value), true);
-        controls.addView(pickers, new LinearLayout.LayoutParams(-1, -2));
+        activity.add(layoutPanel, pickers, 0, 8);
         addSlider(legacyOpacity, draft, "overlay_opacity", "Overlay opacity", 0, 100, 1);
-        controls.addView(legacyOpacity);
-        addSlider(controls, draft, "overlay_scale", "Overlay scale", 50, 150, 5);
+        divider(layoutPanel);
+        layoutPanel.addView(legacyOpacity);
+        addSlider(layoutPanel, draft, "overlay_scale", "Overlay scale", 50, 150, 5);
 
-        section(controls, "COLOR PRESETS");
+        LinearLayout colorPanel = profilePanel(controls, "Color presets", R.drawable.ic_builder_palette);
         OverlayColorRowBuilder colors = new OverlayColorRowBuilder(activity);
         String[] labels = {"Accent", "Text", "Background"};
         for (int i = 0; i < labels.length; i++) {
@@ -533,8 +535,8 @@ final class OverlayProfilesSettingsBuilder {
             legacyColors.addView(row, new LinearLayout.LayoutParams(-1, -2));
             if (i + 1 < labels.length) divider(legacyColors);
         }
-        controls.addView(legacyColors);
-        activity.add(controls, customHint, 0, 4);
+        colorPanel.addView(legacyColors);
+        activity.add(colorPanel, customHint, 6, 0);
         body.addView(controls);
         behavior.setOnCheckedChangeListener((g, id) -> refreshAppearance.run());
         refreshAppearance.run();
@@ -587,8 +589,29 @@ final class OverlayProfilesSettingsBuilder {
         new DialogStyleManager(activity).show(dialog, false);
     }
 
-    private void section(LinearLayout parent, String title) {
-        activity.add(parent, activity.text(title, activity.isMaterialUi() ? 13 : 11, true, MUTED), 0, 4);
+    /** Match the grouped settings surfaces without retaining dialog views in global accent listeners. */
+    private LinearLayout profilePanel(LinearLayout parent, String title, int iconRes) {
+        boolean material = activity.isMaterialUi();
+        int accent = activity.getAppAccentColor();
+        LinearLayout panel = column();
+        panel.setBackground(surface(material ? GlassStyle.mix(AppUiStyle.CONTAINER, accent, .035f)
+                        : 0xff141c26,
+                material ? AppUiStyle.OUTLINE : 0xff374658, material ? 18 : 12));
+        panel.setPadding(activity.dp(10), activity.dp(10), activity.dp(10), activity.dp(8));
+
+        LinearLayout heading = new LinearLayout(activity);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(activity);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(accent);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(activity.dp(18), activity.dp(18));
+        iconLp.setMarginEnd(activity.dp(8));
+        heading.addView(icon, iconLp);
+        heading.addView(activity.text(title, 13, true, accent),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        activity.add(panel, heading, 0, 6);
+        activity.add(parent, panel, 0, 10);
+        return panel;
     }
 
     private SettingsToggle profileCheck(String label) {
