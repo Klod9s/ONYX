@@ -29,10 +29,11 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 | | Capability | What you can do |
 | :--: | :-- | :-- |
 | ⚡ | **Live telemetry** | Track FPS, frametime, CPU/GPU utilization and clocks, temperatures, RAM and battery power. |
-| 🎨 | **Custom overlays** | Design your own layout with images, custom frames, fonts, icons, graphs and interactive canvas tools. |
+| 🎨 | **Custom overlays** | Design your own layout with images, custom frames, fonts, icons, graphs and synchronized element transforms. |
+| ✨ | **Two app styles** | Choose the original ONYX interface or the Material 3-inspired design, with custom accents and optional animations. |
 | 🎮 | **Per-app profiles** | Automatically switch styles, visibility, interaction modes, lock state and screen position. |
 | ⏺️ | **Session recording** | Capture performance while playing; export CSV recordings and recover interrupted sessions. |
-| 📊 | **Analysis & comparison** | Inspect interactive charts, frame pacing, 1% lows and frequency residency; compare two sessions. |
+| 📊 | **Analysis & comparison** | Inspect frame pacing, 1% lows, frequency residency and estimated FPS/W, mJ/frame and energy use. Compare two sessions. |
 | 🛠️ | **Hardware diagnostics** | Discover sensor paths and generate diagnostic reports for missing or incorrect readings. |
 | 📦 | **Portable customization** | Share layouts, import fonts and back up preferences, profiles and recordings. |
 
@@ -40,6 +41,8 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 > The feature overview reflects the current source. Check the release notes for availability in your installed version.
 
 ## Screenshots
+
+The app offers two independent interface styles: **ONYX** and **Material 3**. Your floating overlay layout is configured separately. The gallery below includes existing screenshots; some may show the original interface.
 
 ### Custom overlay in gameplay
 
@@ -152,6 +155,7 @@ Go beyond preset FPS counters. Create up to five custom layouts and choose exact
 | Adjustable recording and idle indicators | Non-destructive shape eraser and polygonal lasso |
 | Grid guides, 5 dp snapping, up to 400% zoom | Precision magnifier, image resizing and hue adjustment |
 | Drag, resize, duplicate, undo and redo | Independent colors, opacity and text styles |
+| Select elements to move or scale together | Reuse element colors for a consistent palette |
 
 **Create → Customize → Save → Share**
 
@@ -231,7 +235,7 @@ Expand a section for detailed features, setup and measurement methodology.
 - **Frame pacing** based on individual frame presentation timestamps when available, including frametime, frame-time variation, and hitch detection.
 - **CPU telemetry** with per-core utilization and frequency for up to 10 CPU cores, plus CPU temperature when exposed by the device.
 - **GPU telemetry** with utilization, frequency, and temperature when supported. Expanded frequency discovery and parsing for MediaTek, Mali, Xclipse, PowerVR, Tegra and OMAP interfaces.
-- **Memory monitoring** with RAM usage.
+- **Memory monitoring** with RAM usage, including a percentage or GB display option for the floating overlay.
 - **Battery and power telemetry** including battery level, current, voltage, power, and temperature.
 - **Thermal diagnostics** using Android thermal status and CPU/GPU cooling-device activity when available.
 
@@ -294,7 +298,7 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 - Add custom text labels, editable metric prefixes, built-in icons, imported icons, and an automatic thermal-status icon.
 - Find elements and icons through searchable, categorized Add Element, Add Icon, and Select Element dialogs with illustrated rows, descriptions, and example readings, including a line-graph preview for frame time.
 - Add decorative dots and horizontal or vertical separator lines, with adjustable line length and thickness.
-- Customize individual element colors, bold/italic text styling, and icon tint; imported icons can retain their original colors. Choose color sources using visual swatches and hex values, or use the custom color picker.
+- Customize individual element colors, opacity, bold/italic text styling, and icon tint; imported icons can retain their original colors. Choose color sources using visual swatches and hex values, reuse existing element colors, or use the custom color picker.
 - Choose a solid-color or custom image background, including the bundled high-resolution ONYX background, adjust opacity and corner radius, or remove the background for a transparent overlay.
 - Import a background image and choose **Crop to fill**, **Fit inside**, **Stretch**, or **Free resize**. The interactive crop editor opens after importing an image and supports direct dragging, proportional corner resizing in preset modes, and independent width and height adjustment with eight handles in Free resize mode. The visible overlay area and dimmed cropped-out portions are shown while editing.
 - Replace an image or reset its crop; image settings are retained when saving and duplicating layouts.
@@ -303,7 +307,7 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 - Adjust hue for background images, frames and recording/idle icons without modifying the source images.
 - Erase background regions non-destructively using square, circle, diamond or polygonal lasso cutouts. Use the optional precision magnifier, undo changes, or restore erased areas.
 - Add a recording status indicator with separate idle and recording icons, optional colorization and a hide-when-idle option. Toggle the default outline and recording status border separately.
-- Adjust canvas dimensions, drag elements, use directional nudges, and enable grid guides or 5 dp snapping.
+- Adjust canvas dimensions, drag elements, use directional nudges, and enable grid guides or 5 dp snapping. Select **Sync move / scale** to move or proportionally scale a group of elements together, including their relative spacing.
 - Zoom the preview up to **400%**, pan around the canvas, or reset the preview to fit without changing the actual overlay size.
 - Undo and redo up to 50 editing steps, including element changes, canvas resizing, and image crop adjustments.
 - Save layouts with independent appearance settings and use them in global or per-app overlay profiles.
@@ -337,7 +341,7 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 
 ### Session recording and recovery
 - Record performance sessions from the Monitor dashboard, floating overlay, or ongoing overlay notification, including while the overlay is locked.
-- Save sessions as CSV files with device information, hardware readings, and individual frame intervals when available.
+- Save sessions as CSV files with device information, hardware readings, and individual frame intervals when available. New recordings distinguish valid signed power readings (including −1 W) from unavailable power using an appended validity field, without moving existing CSV columns.
 - Browse, import, export, and delete saved recordings.
 - Export individual CSV files or multiple sessions in a ZIP archive.
 - Recover available data from interrupted or unsuccessfully saved overlay recordings. Recording stops on a detected write failure, retaining available temporary rows for recovery; incomplete trailing CSV records are excluded during recovery.
@@ -354,6 +358,8 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 - Explore charts for FPS, RAM, per-core CPU load and frequency, GPU load and frequency, CPU/GPU temperatures, and battery metrics.
 - Toggle thermal-throttling indicators on the FPS chart and review recorded thermal periods and battery drain intervals.
 - Identify frame capture gaps and source limitations through analysis warnings, including panel-rate warnings for older imported recordings.
+- **Performance efficiency:** estimate recorded discharge energy (Wh), time-weighted average discharge power, FPS/W and mJ/frame using timestamp-aligned samples. Data coverage is shown; unavailable readings, charging and long sampling gaps are excluded.
+- **Advanced session metadata:** inspect recording-start ONYX version, SoC, ROM build, build fingerprint, kernel and display mode when available, alongside summaries of foreground apps and FPS sources. Efficiency and metadata display can be independently disabled.
 - **Charts Mode:** compare two recordings in stacked chart panes with optional linked scrolling.
 - **Stats Mode:** compare Session B against Session A using summary statistics and color-coded percentage differences for frame pacing, CPU/GPU, thermal, and battery metrics, including hitches per minute and battery drain per hour.
 - Adjust analysis and comparison content scaling from 75% to 125%, with the preference saved.
@@ -361,6 +367,16 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 - Read metric definitions in the Frame Pacing Summary information dialog and the illustrated **Metric Calculation Guide** on the About page, with individual explanation cards for frame lows, hitches, jank, FPS stability, capture gaps, frequency residency, and measurement limitations.
 
 
+
+### Performance efficiency definitions
+
+- **Recorded energy (Wh):** integrate valid discharge power over adjacent sample timestamps (trapezoidal integration), without bridging intervals longer than two seconds.
+- **Average discharge power (W):** estimated discharge energy divided by covered discharge time.
+- **Estimated FPS/W:** estimated frames divided by discharge energy in joules across matched FPS and power intervals. **mJ/frame** is the reciprocal expressed in millijoules.
+- **Coverage:** the percentage of recorded time with usable discharge data or matched FPS and power data. FPS efficiency excludes app/source transitions, capture gaps and mixed FPS sources.
+- **Comparison:** efficiency deltas are color-coded only when both sessions have a matching single foreground app and FPS source, at least 80% matched coverage, and no more than a 10-percentage-point coverage difference. Other deltas remain neutral. Matching these conditions does not guarantee identical workloads.
+
+These are estimates of whole-device battery discharge, not isolated GPU/CPU power. For meaningful comparisons, match gameplay, graphics settings, brightness, refresh rate and thermal conditions. Older sessions may not contain precise timestamps or metadata; ambiguous legacy −1 W readings remain unavailable.
 
 ### Frame-pacing metric definitions
 
@@ -387,7 +403,7 @@ Refresh periods are stored per captured batch so analysis can account for displa
 
 ### Backup & restore
 - Export selected preferences and data to a portable **`.onyxbackup`** file.
-- Include appearance preferences, custom overlay layouts, imported fonts, per-app profiles, data collection and analysis preferences, monitoring compatibility settings, automatic update preferences, and optionally recorded sessions.
+- Include appearance preferences (including the selected app UI style), custom overlay layouts, imported fonts, per-app profiles, data collection and analysis preferences, monitoring compatibility settings, automatic update preferences, and optionally recorded sessions. Older backups without an app UI style leave the current selection unchanged.
 - Automatically include layout and font dependencies when exporting appearance or profiles.
 - Preview backup contents and validate the archive before restoring.
 - Merge imported fonts and recordings, preserving existing session files. Content-based SHA-256 matching skips byte-identical recordings even when filenames differ; different recordings with colliding names are saved separately.
@@ -433,6 +449,7 @@ Open **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Re
 
 
 ### Customization and data controls
+- Choose the original **ONYX** or **Material 3** app UI style in Appearance settings. Reopen the app after finishing any active recording if prompted to apply the style. This does not change the selected floating overlay or sampling configuration.
 - Choose an app accent preset: **ONYX**, **Emerald**, **Violet**, or **Crimson**, or use a custom color.
 - Configure which overlay metrics are displayed and which metrics are collected in session files.
 - Control thermal data collection separately from thermal-throttling visibility in analysis and comparison.
