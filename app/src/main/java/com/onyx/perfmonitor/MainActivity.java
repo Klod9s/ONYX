@@ -841,6 +841,15 @@ public class MainActivity extends Activity {
         overlayController.toggle();
     }
 
+    void requestOverlayDisplayUpdate() {
+        overlayController.requestDisplayUpdate(true);
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (isAppForeground) overlayController.requestDisplayUpdate(false);
+    }
+
     TextView section(String value) {
         TextView heading = text(value, 13, true, getAppAccentColor());
         heading.setCompoundDrawablesRelativeWithIntrinsicBounds(

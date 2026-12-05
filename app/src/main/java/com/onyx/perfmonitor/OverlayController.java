@@ -30,6 +30,23 @@ final class OverlayController {
     private static final String PREFS = "overlay_settings";
 
     private final MainActivity activity;
+    private int lastActivityDisplay = -1;
+
+    void requestDisplayUpdate(boolean force) {
+        if (!getPrefs().getBoolean("overlay_enabled", false)) {
+            lastActivityDisplay = -1;
+            return;
+        }
+        Intent intent = new Intent(activity, FloatingFpsService.class)
+                .setAction(FloatingFpsService.ACTION_DISPLAY_TARGET);
+        OverlayDisplayTarget.putActivityHint(activity, intent);
+        int display = intent.getIntExtra(OverlayDisplayTarget.EXTRA_DISPLAY_ID, 0);
+        if (!force && display == lastActivityDisplay) return;
+        try {
+            activity.startService(intent);
+            lastActivityDisplay = display;
+        } catch (RuntimeException ignored) {}
+    }
 
     OverlayController(MainActivity activity) {
         this.activity = activity;
@@ -113,6 +130,9 @@ final class OverlayController {
             }
         }
 
+        if (wanted && running) requestDisplayUpdate(false);
+        else lastActivityDisplay = -1;
+
         if (activity.overlayButton != null) {
             activity.overlayButton.setText(running
                     ? "TURN OFF OVERLAY"
@@ -125,6 +145,7 @@ final class OverlayController {
                 || isServiceRunning();
 
         if (enabled) {
+            lastActivityDisplay = -1;
             activity.stopService(
                     new Intent(activity, FloatingFpsService.class));
             FloatingFpsService.isOverlayAttached = false;
@@ -165,6 +186,7 @@ final class OverlayController {
         if (activity.overlayButton != null) {
             activity.overlayButton.setText("TURN OFF OVERLAY");
         }
+        lastActivityDisplay = serviceIntent.getIntExtra(OverlayDisplayTarget.EXTRA_DISPLAY_ID, 0);
         // Overlay just turned on: let the right engine (app or service) feed it.
         activity.syncSamplingOwner();
 

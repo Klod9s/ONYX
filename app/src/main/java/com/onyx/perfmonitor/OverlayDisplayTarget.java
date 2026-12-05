@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.hardware.display.DisplayManager;
 import android.view.Display;
-import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,11 +39,9 @@ final class OverlayDisplayTarget {
         return Display.DEFAULT_DISPLAY;
     }
 
-    static Display resolve(Context context, Intent intent) {
+    static Display resolve(Context context, int hint) {
         DisplayManager dm = manager(context);
         if (dm == null) return null;
-        int hint = intent == null ? Display.DEFAULT_DISPLAY
-                : intent.getIntExtra(EXTRA_DISPLAY_ID, Display.DEFAULT_DISPLAY);
         int choice = selected;
         Display explicit = choice == AUTOMATIC ? null : dm.getDisplay(choice);
         if (choice != AUTOMATIC && (!usable(explicit) || !explicit.getName().equals(selectedName))) {
@@ -67,15 +64,11 @@ final class OverlayDisplayTarget {
     }
 
     static void showPicker(MainActivity activity, Runnable refresh) {
-        if (activity.getPrefs().getBoolean("overlay_enabled", false) || FloatingFpsService.isOverlayAttached) {
-            Toast.makeText(activity, "Turn off overlay before changing its display", Toast.LENGTH_SHORT).show();
-            return;
-        }
         DisplayManager dm = manager(activity);
         if (dm == null) return;
         List<String> labels = new ArrayList<>();
         List<Integer> ids = new ArrayList<>();
-        labels.add("Automatic (display where ONYX starts)");
+        labels.add("Automatic (follow ONYX)");
         ids.add(AUTOMATIC);
         labels.add("Phone display");
         ids.add(Display.DEFAULT_DISPLAY);
@@ -87,14 +80,11 @@ final class OverlayDisplayTarget {
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("Overlay display")
                 .setSingleChoiceItems(labels.toArray(new String[0]), ids.indexOf(selected), (d, which) -> {
-                    if (activity.getPrefs().getBoolean("overlay_enabled", false) || FloatingFpsService.isOverlayAttached) {
-                        d.dismiss();
-                        return;
-                    }
                     selected = ids.get(which);
                     Display display = selected >= 0 ? dm.getDisplay(selected) : null;
                     selectedName = display == null ? null : display.getName();
                     refresh.run();
+                    activity.requestOverlayDisplayUpdate();
                     d.dismiss();
                 })
                 .setNegativeButton("Cancel", null)
