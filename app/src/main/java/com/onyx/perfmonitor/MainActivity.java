@@ -172,6 +172,7 @@ public class MainActivity extends Activity {
 
     LinearLayout overlaySettingsCard;
     TextView overlayOpacityLabel;
+    SettingsToggle useLayoutOpacity;
     android.widget.SeekBar overlayOpacitySlider;
     TextView sessionsCancel;
 

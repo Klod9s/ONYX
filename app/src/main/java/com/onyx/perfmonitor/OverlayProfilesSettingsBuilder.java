@@ -474,8 +474,10 @@ final class OverlayProfilesSettingsBuilder {
 
         LinearLayout legacyOpacity = column();
         LinearLayout legacyColors = column();
-        TextView customHint = activity.text("Colors and opacity are managed in Overlay Builder for custom layouts.",
+        TextView customHint = activity.text("Colors are managed in Overlay Builder for custom layouts.",
                 11, false, MUTED);
+        SettingsToggle useLayoutOpacity = profileCheck("Use layout opacity");
+        useLayoutOpacity.setChecked(!Boolean.TRUE.equals(draft.get(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE)));
         Runnable refreshAppearance = () -> {
             boolean enabled = behavior.getCheckedRadioButtonId() != hide.getId();
             boolean custom = CustomOverlayLayout.isCustom((Integer) draft.get("overlay_style"));
@@ -488,12 +490,17 @@ final class OverlayProfilesSettingsBuilder {
                     ((RamFormatRow) child).setAvailability(enabled && !custom, enabled);
                 else SettingsContentBuilder.setControlsEnabled(child, enabled && !custom);
             }
-            SettingsContentBuilder.setControlsEnabled(legacyOpacity, enabled && !custom);
+            useLayoutOpacity.setVisibility(custom ? View.VISIBLE : View.GONE);
+            SettingsContentBuilder.setControlsEnabled(legacyOpacity, enabled && (!custom || !useLayoutOpacity.isChecked()));
             SettingsContentBuilder.setControlsEnabled(legacyColors, enabled && !custom);
             metricHint.setVisibility(custom ? View.VISIBLE : View.GONE);
             customHint.setVisibility(custom ? View.VISIBLE : View.GONE);
         };
 
+        useLayoutOpacity.setOnCheckedChangeListener((button, checked) -> {
+            draft.put(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, !checked);
+            refreshAppearance.run();
+        });
         LinearLayout layoutPanel = profilePanel(controls, "Layout & size", R.drawable.ic_profile_classic);
         LinearLayout pickers = new LinearLayout(activity);
         pickers.setBaselineAligned(false);
@@ -515,6 +522,7 @@ final class OverlayProfilesSettingsBuilder {
         activity.add(layoutPanel, pickers, 0, 8);
         addSlider(legacyOpacity, draft, "overlay_opacity", "Overlay opacity", 0, 100, 1);
         divider(layoutPanel);
+        activity.add(layoutPanel, useLayoutOpacity, 0, 0);
         layoutPanel.addView(legacyOpacity);
         addSlider(layoutPanel, draft, "overlay_scale", "Overlay scale", 50, 150, 5);
 

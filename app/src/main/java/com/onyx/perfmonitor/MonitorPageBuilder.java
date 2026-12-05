@@ -338,6 +338,19 @@ final class MonitorPageBuilder {
                 activity.overlayOpacitySlider = opacitySlider;
                 LinearLayout sizeRows = overlayPanel();
                 sizeRows.setPadding(activity.dp(10), activity.dp(10), activity.dp(10), activity.dp(4));
+                activity.useLayoutOpacity = new SettingsToggle(activity);
+                activity.useLayoutOpacity.setText("Use layout opacity");
+                activity.styleToggle(activity.useLayoutOpacity);
+                activity.useLayoutOpacity.setChecked(!activity.getPrefs().getBoolean(
+                        OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, false));
+                activity.useLayoutOpacity.setVisibility(CustomOverlayLayout.isCustom(
+                        activity.getPrefs().getInt("overlay_style", 0)) ? View.VISIBLE : View.GONE);
+                activity.useLayoutOpacity.setOnCheckedChangeListener((button, checked) -> {
+                    activity.getPrefs().edit().putBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, !checked).apply();
+                    if (activity.settingsContentBuilder != null)
+                        activity.settingsContentBuilder.refreshHardwareProfileUi();
+                });
+                activity.add(sizeRows, activity.useLayoutOpacity, 0, 4);
                 activity.add(sizeRows, opacityLabel, 0, 2);
                 activity.add(sizeRows, opacitySlider, 0, 6);
                 activity.add(overlaySettings, sizeRows, 0, 0);

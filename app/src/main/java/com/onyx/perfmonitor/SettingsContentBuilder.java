@@ -326,7 +326,7 @@ final class SettingsContentBuilder {
         LinearLayout paletteHeader = appearance.sectionHeading("Overlay colors", R.drawable.ic_profile_classic);
         paletteHeader.addView(createInfoIcon(activity, "Overlay colors",
                 "These colors apply to Classic and Strip. Custom layout colors and background opacity "
-                        + "are edited in Overlay Builder."), infoIconParams(activity));
+                        + "are edited in Overlay Builder. Background opacity can also be overridden in Floating Overlay settings."), infoIconParams(activity));
         activity.add(palettePanel, paletteHeader, 0, 4);
         activity.add(palettePanel, activity.text("Customize the Classic and Strip overlays.",
                 11, false, activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff9baec2), 0, 6);
@@ -1175,10 +1175,19 @@ final class SettingsContentBuilder {
     private void refreshOverlayMetricAvailability() {
         boolean custom = CustomOverlayLayout.isCustom(activity.getPrefs().getInt("overlay_style", 0));
         if (overlayColors != null) setControlsEnabled(overlayColors, !custom);
-        if (activity.overlayOpacityLabel != null) activity.overlayOpacityLabel.setAlpha(custom ? .45f : 1f);
+        boolean overrideOpacity = activity.getPrefs().getBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, false);
+        if (activity.useLayoutOpacity != null)
+            activity.useLayoutOpacity.setVisibility(custom ? View.VISIBLE : View.GONE);
+        boolean opacityEnabled = !custom || overrideOpacity;
+        if (activity.overlayOpacityLabel != null) {
+            activity.overlayOpacityLabel.setAlpha(opacityEnabled ? 1f : .45f);
+            int opacity = activity.getPrefs().getInt("overlay_opacity", 85);
+            activity.overlayOpacityLabel.setText(custom && !overrideOpacity
+                    ? "Overlay opacity: layout" : "Overlay opacity: " + opacity + "%");
+        }
         if (activity.overlayOpacitySlider != null) {
-            activity.overlayOpacitySlider.setEnabled(!custom);
-            activity.overlayOpacitySlider.setAlpha(custom ? .45f : 1f);
+            activity.overlayOpacitySlider.setEnabled(opacityEnabled);
+            activity.overlayOpacitySlider.setAlpha(opacityEnabled ? 1f : .45f);
         }
         LinearLayout card = overlayMetricRows();
         if (card != null) {

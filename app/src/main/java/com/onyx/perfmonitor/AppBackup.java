@@ -331,6 +331,7 @@ final class AppBackup {
         for (String key : OverlayProfileStore.INT_KEYS) j.getInt(key);
         j.getBoolean("hidden"); j.getBoolean(OverlayProfileStore.LOCKED);
         if (j.has(OverlayProfileStore.RAM_GB)) requireBoolean(j, OverlayProfileStore.RAM_GB);
+        if (j.has(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE)) requireBoolean(j, OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE);
         if (j.has(OverlayInteractionPolicy.FULL_OPACITY)) j.getBoolean(OverlayInteractionPolicy.FULL_OPACITY);
         int style = j.getInt("overlay_style"), opacity = j.getInt("overlay_opacity"), scale = j.getInt("overlay_scale");
         if (style < 0 || (style > 1 && !layouts.containsKey(style)) || opacity < 0 || opacity > 100
@@ -420,6 +421,7 @@ final class AppBackup {
             for (String key : OverlayProfileStore.BOOLEAN_KEYS) oe.putBoolean(key, p.getBoolean(key));
             for (String key : OverlayProfileStore.INT_KEYS) oe.putInt(key, p.getInt(key));
             if (p.has(OverlayProfileStore.RAM_GB)) oe.putBoolean(OverlayProfileStore.RAM_GB, p.getBoolean(OverlayProfileStore.RAM_GB));
+            oe.putBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, p.optBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, false));
             oe.putString(OverlayProfileStore.FONT, p.getString(OverlayProfileStore.FONT));
             oe.putBoolean(OverlayProfileStore.LOCKED, p.getBoolean(OverlayProfileStore.LOCKED));
             for (String key : new String[]{OverlayProfileStore.PORTRAIT_POSITION, OverlayProfileStore.LANDSCAPE_POSITION}) {
@@ -478,6 +480,7 @@ final class AppBackup {
         for (String key : OverlayProfileStore.INT_KEYS) result.put(key, j.getInt(key));
         result.put("hidden", j.getBoolean("hidden"));
         if (j.has(OverlayProfileStore.RAM_GB)) result.put(OverlayProfileStore.RAM_GB, j.getBoolean(OverlayProfileStore.RAM_GB));
+        if (j.has(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE)) result.put(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, j.getBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE));
         result.put(OverlayProfileStore.LOCKED, j.getBoolean(OverlayProfileStore.LOCKED));
         if (j.has(OverlayInteractionPolicy.FULL_OPACITY))
             result.put(OverlayInteractionPolicy.FULL_OPACITY, j.getBoolean(OverlayInteractionPolicy.FULL_OPACITY));

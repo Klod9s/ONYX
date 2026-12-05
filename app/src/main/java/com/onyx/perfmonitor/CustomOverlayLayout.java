@@ -95,6 +95,21 @@ final class CustomOverlayLayout {
         return e.enabled ? e.color(accentColor, textColor) : 0;
     }
 
+    /** Render-time override only; never mutate the shared saved layout. */
+    int backgroundColor(int overridePercent) {
+        if (overridePercent < 0) return backgroundColor();
+        Element e = elements[BACKGROUND];
+        if (!e.enabled) return 0;
+        int color = e.customColor != null ? e.customColor : e.accent ? accentColor : textColor;
+        return (color & 0xffffff) | (((color >>> 24) * backgroundAlpha(overridePercent) / 255) << 24);
+    }
+
+    int backgroundAlpha(int overridePercent) {
+        Element e = elements[BACKGROUND];
+        if (!e.enabled) return 0;
+        return overridePercent < 0 ? e.opacity : Math.round(clamp(overridePercent, 0, 100) * 255f / 100f);
+    }
+
     int backgroundRadius() { return elements[BACKGROUND].size; }
 
     boolean hasBackgroundImage() {

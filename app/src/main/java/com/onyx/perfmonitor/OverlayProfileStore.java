@@ -19,6 +19,7 @@ final class OverlayProfileStore {
     private static final String COUNT = "__count";
     static final String FONT = "overlay_font";
     static final String RAM_GB = "overlay_ram_gb";
+    static final String CUSTOM_OPACITY_OVERRIDE = "custom_background_opacity_override";
     static final String LOCKED = "overlay_locked";
     static final String PORTRAIT_POSITION = "overlay_position_portrait";
     static final String LANDSCAPE_POSITION = "overlay_position_landscape";
@@ -64,7 +65,7 @@ final class OverlayProfileStore {
             if (value instanceof Boolean) return (Boolean) value;
             // An existing profile without a remembered lock starts unlocked,
             // independent of the global overlay's last lock state.
-            if (LOCKED.equals(key) && !profilePackage.isEmpty()) return false;
+            if ((LOCKED.equals(key) || CUSTOM_OPACITY_OVERRIDE.equals(key)) && !profilePackage.isEmpty()) return false;
             return defaults.getBoolean(key, fallback);
         }
 
@@ -83,6 +84,11 @@ final class OverlayProfileStore {
             return value instanceof String ? (String) value : defaults.getString(key, fallback);
         }
 
+        int customBackgroundOpacity() {
+            return getBoolean(CUSTOM_OPACITY_OVERRIDE, false)
+                    ? Math.max(0, Math.min(100, getInt("overlay_opacity", 85))) : -1;
+        }
+
         CustomOverlayLayout customLayout() {
             return CustomOverlayStore.load(defaults, getInt("overlay_style", 0));
         }
@@ -95,6 +101,7 @@ final class OverlayProfileStore {
             }
             result.put(FONT, getString(FONT, OverlayFonts.DEFAULT));
             result.put(RAM_GB, getBoolean(RAM_GB, false));
+            result.put(CUSTOM_OPACITY_OVERRIDE, getBoolean(CUSTOM_OPACITY_OVERRIDE, false));
             Boolean opacityOverride = fullOpacityOverride();
             if (opacityOverride != null) result.put(OverlayInteractionPolicy.FULL_OPACITY, opacityOverride);
             return result;
@@ -180,6 +187,7 @@ final class OverlayProfileStore {
             }
             if (json.has(FONT)) values.put(FONT, json.getString(FONT));
             if (json.has(RAM_GB)) values.put(RAM_GB, json.getBoolean(RAM_GB));
+            if (json.has(CUSTOM_OPACITY_OVERRIDE)) values.put(CUSTOM_OPACITY_OVERRIDE, json.getBoolean(CUSTOM_OPACITY_OVERRIDE));
             if (json.has(LOCKED)) values.put(LOCKED, json.getBoolean(LOCKED));
             if (json.has(OverlayInteractionPolicy.FULL_OPACITY))
                 values.put(OverlayInteractionPolicy.FULL_OPACITY, json.getBoolean(OverlayInteractionPolicy.FULL_OPACITY));
@@ -219,6 +227,8 @@ final class OverlayProfileStore {
             for (String key : INT_KEYS) json.put(key, settings.get(key));
             if (settings.get(FONT) instanceof String) json.put(FONT, settings.get(FONT));
             if (settings.get(RAM_GB) instanceof Boolean) json.put(RAM_GB, settings.get(RAM_GB));
+            if (settings.get(CUSTOM_OPACITY_OVERRIDE) instanceof Boolean)
+                json.put(CUSTOM_OPACITY_OVERRIDE, settings.get(CUSTOM_OPACITY_OVERRIDE));
             if (settings.get(LOCKED) instanceof Boolean) json.put(LOCKED, settings.get(LOCKED));
             else if (!json.has(LOCKED)) json.put(LOCKED, false);
             if (settings.containsKey(OverlayInteractionPolicy.FULL_OPACITY)) {

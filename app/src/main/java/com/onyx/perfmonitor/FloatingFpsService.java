@@ -352,6 +352,7 @@ public class FloatingFpsService extends Service {
     private FrameTimeGraphView frameTimeGraph;
     private CustomOverlayView customOverlayView;
     private CustomOverlayLayout currentCustomLayout;
+    private int currentCustomOpacityOverride = -1;
     private CustomOverlayLayout.Bounds customVisualBounds;
     private boolean separateTouch;
     private boolean fullOpacity;
@@ -1183,11 +1184,13 @@ public class FloatingFpsService extends Service {
         frameTimeGraph = null;
         overlayAccentColor = layout.accentColor;
         overlayTextColor = layout.textColor;
-        overlayBackgroundColor = layout.backgroundColor();
+        currentCustomOpacityOverride = effectiveOverlay.customBackgroundOpacity();
+        overlayBackgroundColor = layout.backgroundColor(currentCustomOpacityOverride);
         currentOpacity = -1;
         customOverlayView = new CustomOverlayView(this);
         customOverlayView.setOverlayFont(overlayFont);
         customOverlayView.setWindowOpacity(renderWindowAlpha());
+        customOverlayView.setBackgroundOpacityOverride(currentCustomOpacityOverride);
         customOverlayView.configure(layout, overlayAccentColor, overlayTextColor, overlayBackgroundColor);
         customOverlayView.setRecordingStatus(sessionPrefs.getBoolean("recording", false));
         overlay.addView(customOverlayView, new LinearLayout.LayoutParams(dp(customVisualBounds.width()), dp(customVisualBounds.height())));
@@ -1219,6 +1222,14 @@ public class FloatingFpsService extends Service {
                 || scaleScreenWidth != getResources().getDisplayMetrics().widthPixels
                 || scaleScreenHeight != getResources().getDisplayMetrics().heightPixels) {
             applyScale(scale);
+        }
+        int opacityOverride = effectiveOverlay.customBackgroundOpacity();
+        if (opacityOverride != currentCustomOpacityOverride) {
+            currentCustomOpacityOverride = opacityOverride;
+            overlayBackgroundColor = layout.backgroundColor(opacityOverride);
+            customOverlayView.setBackgroundOpacityOverride(opacityOverride);
+            if (overlayBackground != null && !layout.hasBackgroundImage())
+                overlayBackground.setColor(compensatedColor(overlayBackgroundColor));
         }
         recording = sessionPrefs.getBoolean("recording", false);
         customOverlayView.setRecordingStatus(recording);

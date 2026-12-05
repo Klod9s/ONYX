@@ -524,7 +524,7 @@ final class CustomOverlayView extends View {
         float radius = layout.backgroundFollowsFrame() ? 0f : Math.max(0f, layout.backgroundRadius() - inset);
         backgroundImageClip.addRoundRect(e.x + inset, e.y + inset, e.x + bw - inset, e.y + bh - inset,
                 radius, radius, Path.Direction.CW);
-        int alpha = OverlayInteractionPolicy.compensateAlpha(e.opacity, windowOpacity);
+        int alpha = OverlayInteractionPolicy.compensateAlpha(layout.backgroundAlpha(backgroundOpacityOverride), windowOpacity);
         backgroundImagePaint.setAlpha(alpha);
         // Extend the bundled black backdrop into the letterbox area without stretching the logo.
         // Do not paint under the bitmap: that would increase opacity when the overlay is translucent.
@@ -550,7 +550,19 @@ final class CustomOverlayView extends View {
         }
     }
 
+    private int backgroundOpacityOverride = -1;
     private float windowOpacity = 1f;
+
+    void setBackgroundOpacityOverride(int percent) {
+        if (backgroundOpacityOverride == percent) return;
+        backgroundOpacityOverride = percent;
+        if (layout != null && backgroundBitmap != null) {
+            int alpha = OverlayInteractionPolicy.compensateAlpha(layout.backgroundAlpha(percent), windowOpacity);
+            backgroundImagePaint.setAlpha(alpha);
+            backgroundExtensionPaint.setAlpha(alpha);
+        }
+        invalidate();
+    }
 
     void setWindowOpacity(float value) {
         if (windowOpacity == value) return;
@@ -726,7 +738,7 @@ final class CustomOverlayView extends View {
         } else if (editor || layout.hasBackgroundImage() || layout.independentInteraction) {
             // Corrupt/unsupported images fall back to the saved solid color.
             paint.setStyle(Paint.Style.FILL);
-            int color = layout.backgroundColor();
+            int color = layout.backgroundColor(editor ? -1 : backgroundOpacityOverride);
             if (!editor) color = (color & 0xffffff) | (OverlayInteractionPolicy.compensateAlpha(color >>> 24, windowOpacity) << 24);
             paint.setColor(color);
             float radius = fitted ? 0f : layout.backgroundRadius();
