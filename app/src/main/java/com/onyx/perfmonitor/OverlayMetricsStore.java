@@ -43,6 +43,10 @@ public final class OverlayMetricsStore {
     static DisplayScope displayScope() { return displayScope; }
 
     static void setDisplayScope(int id) {
+        setDisplayScope(id, android.os.SystemClock.elapsedRealtime());
+    }
+
+    static void setDisplayScope(int id, long now) {
         synchronized (SAMPLE_LOCK) {
             if (displayScope.id == id) return;
             displayScope = new DisplayScope(id);
@@ -51,7 +55,7 @@ public final class OverlayMetricsStore {
                 latestSnapshot = emptySnapshot();
                 Arrays.fill(lastPublished, null);
             }
-            OverlayProfileStore.clearForeground();
+            OverlayProfileStore.clearForeground(now);
         }
     }
 

@@ -62,16 +62,16 @@ public class OverlayMetricsStoreTest {
     }
 
     @Test public void displayRoundTripRejectsOldSamplesWithoutChangingOwner() {
-        OverlayMetricsStore.setDisplayScope(0);
+        OverlayMetricsStore.setDisplayScope(0, 1000L);
         int gen = OverlayMetricsStore.nextSampleGeneration();
         try {
             Sample old = new Sample();
             old.displayScope = OverlayMetricsStore.displayScope();
             OverlayMetricsStore.publishSample(old, "ROOT", gen, 1000L);
             assertNotNull(OverlayMetricsStore.readSampleSnapshot());
-            OverlayMetricsStore.setDisplayScope(15);
+            OverlayMetricsStore.setDisplayScope(15, 2000L);
             assertNull(OverlayMetricsStore.readSampleSnapshot());
-            OverlayMetricsStore.setDisplayScope(0);
+            OverlayMetricsStore.setDisplayScope(0, 3000L);
             org.junit.Assert.assertFalse(OverlayMetricsStore.acceptsDisplaySample(old));
             org.junit.Assert.assertFalse(new OverlayMetricsStore(null).publishOwnedSample(old, "ROOT", gen));
             OverlayMetricsStore.publishSample(old, "ROOT", gen, 2000L);
@@ -82,7 +82,7 @@ public class OverlayMetricsStoreTest {
             OverlayMetricsStore.publishSample(fresh, "ROOT", gen, 3000L);
             assertSame(fresh, OverlayMetricsStore.readSampleSnapshot().sample);
         } finally {
-            OverlayMetricsStore.setDisplayScope(-1);
+            OverlayMetricsStore.setDisplayScope(-1, 4000L);
         }
     }
 

@@ -158,7 +158,11 @@ final class OverlayProfileStore {
     static void clearCache() { CACHE.clear(); }
 
     static void clearForeground() {
-        FOREGROUND.clear(SystemClock.elapsedRealtime());
+        clearForeground(SystemClock.elapsedRealtime());
+    }
+
+    static void clearForeground(long now) {
+        FOREGROUND.clear(now);
     }
 
     static String currentPackage() {
