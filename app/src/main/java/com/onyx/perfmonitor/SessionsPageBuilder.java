@@ -23,7 +23,18 @@ final class SessionsPageBuilder {
         page.setBackgroundColor(activity.pageColor());
         page.setPadding(activity.dp(18), activity.dp(8), activity.dp(18), 0);
 
-        LinearLayout sessionsHeader = activity.tabHeader(R.drawable.ic_nav_sessions, "SESSIONS");
+        boolean material = activity.isMaterialUi();
+        LinearLayout sessionsHeader;
+        if (material) {
+            sessionsHeader = new LinearLayout(activity);
+            sessionsHeader.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = activity.text("Sessions", 28, true, Color.WHITE);
+            title.setSingleLine(true);
+            sessionsHeader.addView(title, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        } else {
+            sessionsHeader = activity.tabHeader(R.drawable.ic_nav_sessions, "SESSIONS");
+        }
 
         // count pill, same style as the status pill on Monitor
         LinearLayout countPill = new LinearLayout(activity);
@@ -32,13 +43,14 @@ final class SessionsPageBuilder {
 
         android.graphics.drawable.GradientDrawable countBg =
                 new android.graphics.drawable.GradientDrawable();
-        countBg.setColor(Color.rgb(25, 33, 45));
+        countBg.setColor(material ? AppUiStyle.SURFACE : Color.rgb(25, 33, 45));
         countBg.setCornerRadius(activity.dp(50));
-        countBg.setStroke(activity.dp(1), Color.rgb(43, 52, 65));
+        if (!material) countBg.setStroke(activity.dp(1), Color.rgb(43, 52, 65));
         countPill.setBackground(countBg);
 
-        activity.sessionsCount = activity.text("0 SAVED", 10, true, Color.rgb(205, 214, 225));
-        activity.sessionsCount.setLetterSpacing(0.08f);
+        activity.sessionsCount = activity.text(material ? "0 saved" : "0 SAVED",
+                material ? 12 : 10, true, material ? AppUiStyle.MUTED : Color.rgb(205, 214, 225));
+        activity.sessionsCount.setLetterSpacing(material ? 0f : 0.08f);
         activity.sessionsCount.setSingleLine(true);
         countPill.addView(activity.sessionsCount);
 
@@ -46,20 +58,42 @@ final class SessionsPageBuilder {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         countParams.rightMargin = activity.dp(4);
-        sessionsHeader.addView(countPill, countParams);
+        if (!material) sessionsHeader.addView(countPill, countParams);
 
         activity.sessionsActions = new LinearLayout(activity);
         activity.sessionsActions.setOrientation(LinearLayout.HORIZONTAL);
-        activity.sessionsActions.addView(activity.headerIcon(R.drawable.ic_import, "Import CSV",
-                v -> activity.importSession()), new LinearLayout.LayoutParams(activity.dp(44), activity.dp(44)));
-        activity.sessionsActions.addView(activity.headerIcon(R.drawable.ic_more_vert, "More options",
-                v -> activity.showTopMenu(v)), new LinearLayout.LayoutParams(activity.dp(44), activity.dp(44)));
+        android.widget.ImageButton importButton = activity.headerIcon(R.drawable.ic_import, "Import CSV",
+                v -> activity.importSession());
+        android.widget.ImageButton moreButton = activity.headerIcon(R.drawable.ic_more_vert, "More options",
+                v -> activity.showTopMenu(v));
+        if (material) {
+            importButton.setColorFilter(Color.WHITE);
+            moreButton.setColorFilter(AppUiStyle.MUTED);
+            importButton.setBackground(AppUiStyle.solid(
+                    AppUiStyle.actionColor(activity.getAppAccentColor()), activity.dp(24)));
+            moreButton.setBackground(AppUiStyle.solid(AppUiStyle.SURFACE, activity.dp(24)));
+        }
+        int actionSize = activity.dp(material ? 48 : 44);
+        LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(actionSize, actionSize);
+        if (material) importParams.rightMargin = activity.dp(8);
+        activity.sessionsActions.addView(importButton, importParams);
+        activity.sessionsActions.addView(moreButton, new LinearLayout.LayoutParams(actionSize, actionSize));
         sessionsHeader.addView(activity.sessionsActions);
 
         activity.sessionsCancel = activity.text("CANCEL", 13, true, activity.getAppAccentColor());
         activity.sessionsCancel.setPadding(activity.dp(12), activity.dp(10), activity.dp(4), activity.dp(10));
 
-        activity.add(page, sessionsHeader, 0, 12);
+        activity.add(page, sessionsHeader, 0, material ? 8 : 12);
+        if (material) {
+            LinearLayout statusRow = new LinearLayout(activity);
+            statusRow.setGravity(Gravity.CENTER_VERTICAL);
+            statusRow.addView(countPill, countParams);
+            TextView hint = activity.text("Tap to open · Swipe to compare or delete", 11, false, AppUiStyle.MUTED);
+            hint.setPadding(activity.dp(4), 0, 0, 0);
+            statusRow.addView(hint, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            activity.add(page, statusRow, 0, 16);
+        }
         page.setClipToPadding(false);
 
         activity.pinBanner = new LinearLayout(activity);
@@ -69,11 +103,11 @@ final class SessionsPageBuilder {
         activity.pinBanner.setVisibility(View.GONE);
 
         activity.pinBannerBg = new android.graphics.drawable.GradientDrawable();
-        activity.pinBannerBg.setCornerRadius(activity.dp(10));
+        activity.pinBannerBg.setCornerRadius(activity.dp(material ? 20 : 10));
         activity.pinBanner.setBackground(activity.pinBannerBg);
 
         activity.pinBannerText = activity.text("Pinned as A · swipe or tap another to compare",
-                13, false, activity.getAppAccentColor());
+                13, false, material ? Color.WHITE : activity.getAppAccentColor());
         activity.pinBanner.addView(activity.pinBannerText, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -86,7 +120,9 @@ final class SessionsPageBuilder {
         activity.pinBanner.addView(activity.pinBannerCancel);
 
         LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, activity.dp(40));
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                material ? LinearLayout.LayoutParams.WRAP_CONTENT : activity.dp(40));
+        if (material) activity.pinBanner.setMinimumHeight(activity.dp(48));
         bannerParams.bottomMargin = activity.dp(12);
         page.addView(activity.pinBanner, bannerParams);
 
@@ -100,9 +136,10 @@ final class SessionsPageBuilder {
 
         android.graphics.drawable.GradientDrawable recoveryBg =
                 new android.graphics.drawable.GradientDrawable();
-        recoveryBg.setColor(Color.argb(30, 245, 158, 11));
-        recoveryBg.setCornerRadius(activity.dp(10));
-        recoveryBg.setStroke(activity.dp(1), Color.argb(110, 245, 158, 11));
+        recoveryBg.setColor(material ? GlassStyle.mix(AppUiStyle.CONTAINER, 0xfff59e0b, .16f)
+                : Color.argb(30, 245, 158, 11));
+        recoveryBg.setCornerRadius(activity.dp(material ? 20 : 10));
+        if (!material) recoveryBg.setStroke(activity.dp(1), Color.argb(110, 245, 158, 11));
         activity.recoveryBanner.setBackground(recoveryBg);
 
         activity.recoveryBannerText = activity.text(
@@ -137,11 +174,13 @@ final class SessionsPageBuilder {
         // Empty-state card
         activity.sessionsEmpty = activity.text(
                 "No saved sessions yet.\nStart a session on the Monitor tab and it will show up here.",
-                13, false, Color.rgb(145, 160, 180));
+                material ? 15 : 13, false, material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
         activity.sessionsEmpty.setLineSpacing(activity.dp(3), 1f);
-        activity.sessionsEmpty.setPadding(activity.dp(14), activity.dp(16), activity.dp(14), activity.dp(16));
+        activity.sessionsEmpty.setPadding(activity.dp(material ? 20 : 14), activity.dp(material ? 28 : 16),
+                activity.dp(material ? 20 : 14), activity.dp(material ? 28 : 16));
+        if (material) activity.sessionsEmpty.setGravity(Gravity.CENTER);
         activity.sessionsEmpty.setBackground(activity.cardBg(14));
-        activity.sessionsEmpty.setElevation(activity.dp(3));
+        activity.sessionsEmpty.setElevation(material ? 0 : activity.dp(3));
         activity.add(page, activity.sessionsEmpty, 0, 8);
 
         // The list
