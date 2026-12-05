@@ -393,10 +393,15 @@ public class MainActivity extends Activity {
         header.setElevation(materialUi ? 0f : dp(6));
 
         if (materialUi) {
-            TextView wordmark = text("ONYX", 24, true, Color.WHITE);
-            wordmark.setGravity(Gravity.CENTER);
-            wordmark.setLetterSpacing(.12f);
-            header.addView(wordmark, new LinearLayout.LayoutParams(-1, dp(42)));
+            android.widget.ImageView wordmark = new android.widget.ImageView(this);
+            wordmark.setImageResource(R.drawable.onyx_logo_material);
+            wordmark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            wordmark.setContentDescription("ONYX Performance Monitor");
+            Runnable refreshWordmark = () -> wordmark.setColorFilter(
+                    GlassStyle.mix(getAppAccentColor(), Color.WHITE, .35f));
+            refreshWordmark.run();
+            appAccentRefreshers.add(refreshWordmark);
+            header.addView(wordmark, new LinearLayout.LayoutParams(dp(190), dp(54)));
         } else {
             header.addView(brand, new LinearLayout.LayoutParams(
                     dp(190), LinearLayout.LayoutParams.WRAP_CONTENT));
