@@ -24,14 +24,7 @@ final class AppAccentManager {
         }
 
         // Navigation
-        for (int i = 0; i < activity.navLabels.length; i++) {
-            activity.navLabels[i].setTextColor(
-                    i == activity.selectedTab ? color : Color.rgb(145, 158, 175));
-            activity.navIcons[i].setColorFilter(
-                    i == activity.selectedTab ? color : Color.rgb(145, 158, 175));
-            activity.navIndicators[i].setBackgroundColor(
-                    i == activity.selectedTab ? color : Color.TRANSPARENT);
-        }
+        activity.refreshNavigationAppearance();
 
         // Section headings
         for (TextView heading : activity.appAccentTextViews) {
@@ -89,7 +82,7 @@ final class AppAccentManager {
         // Start Session button
         if (activity.startButton != null && !activity.running) {
             activity.startButton.setBackground(
-                    GlassStyle.primaryButton(color, activity.dp(14), activity.dp(1)));
+                    activity.sessionButtonBackground(false));
         }
         if (activity.customColorButtonBg != null) {
             activity.customColorButtonBg.setStroke(activity.dp(1), color);
