@@ -83,6 +83,7 @@ final class CustomOverlayView extends View {
     private boolean moveFrame, draggingFrame, resizeSolid;
     private final android.graphics.RectF solidRect = new android.graphics.RectF();
     private boolean[] syncElements;
+    private float editorCenterX = Float.NaN, editorCenterY = Float.NaN;
     private int[] groupStartX, groupStartY;
     private int frameStartLeft, frameStartTop, frameStartWidth, frameStartHeight, frameStartScale;
     private int startImageX, startImageY, startImageScale, resizeCorner = -1;
@@ -131,6 +132,7 @@ final class CustomOverlayView extends View {
     void resetPreviewZoom() {
         previewZoom = 1f;
         panX = panY = 0f;
+        editorCenterX = editorCenterY = Float.NaN;
         updateViewport();
         invalidate();
     }
@@ -156,10 +158,13 @@ final class CustomOverlayView extends View {
                 float bottom = Math.min(CustomOverlayLayout.MAX_SIDE, Math.max(140, visualBounds.bottom + 80));
                 float left = 0f, top = 0f;
                 if (!isCropping()) {
-                    float cx = (visualBounds.left + visualBounds.right) / 2f;
-                    float cy = (visualBounds.top + visualBounds.bottom) / 2f;
-                    float halfW = Math.max(120f, visualBounds.width() / 2f + 40f);
-                    float halfH = Math.max(70f, visualBounds.height() / 2f + 40f);
+                    if (Float.isNaN(editorCenterX) || Float.isNaN(editorCenterY)) {
+                        editorCenterX = (visualBounds.left + visualBounds.right) / 2f;
+                        editorCenterY = (visualBounds.top + visualBounds.bottom) / 2f;
+                    }
+                    float cx = editorCenterX, cy = editorCenterY;
+                    float halfW = Math.max(120f, Math.max(cx - visualBounds.left, visualBounds.right - cx) + 40f);
+                    float halfH = Math.max(70f, Math.max(cy - visualBounds.top, visualBounds.bottom - cy) + 40f);
                     left = cx - halfW; right = cx + halfW;
                     top = cy - halfH; bottom = cy + halfH;
                 }
@@ -843,7 +848,7 @@ final class CustomOverlayView extends View {
             }
             c.restore();
         }
-        if (editor && !eraseMode && !cropping && !isFrameResizing() && layout.groupMember(syncElements, selection < 0 ? 0 : selection) && selection >= 0) {
+        if (editor && !eraseMode && !cropping && !isFrameResizing() && selection >= 0 && layout.groupMember(syncElements, selection)) {
             paint.setColor(accent); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(.8f);
             for (int i = 0; i < layout.elements.length; i++) {
                 if (i == selection || !layout.groupMember(syncElements, i)) continue;
