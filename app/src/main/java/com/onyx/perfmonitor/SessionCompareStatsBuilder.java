@@ -107,6 +107,10 @@ final class SessionCompareStatsBuilder {
                 statsA.cpuTemp, statsB.cpuTemp, "%.1f", "\u00B0C", LOWER_BETTER);
         hasThermal |= addPercentRow(thermalCard, "Avg GPU Temp",
                 statsA.gpuTemp, statsB.gpuTemp, "%.1f", "\u00B0C", LOWER_BETTER);
+        hasThermal |= addPercentRow(thermalCard, "Avg SoC Temp",
+                statsA.socTemp, statsB.socTemp, "%.1f", "\u00B0C", LOWER_BETTER);
+        hasThermal |= addPercentRow(thermalCard, "Avg SoC Hotspot (est.)",
+                statsA.socHotspotEstimate, statsB.socHotspotEstimate, "%.1f", "\u00B0C", POLARITY_NEUTRAL);
         hasThermal |= addPercentRow(thermalCard, "Avg Battery Temp",
                 statsA.batteryTemp, statsB.batteryTemp, "%.1f", "\u00B0C", LOWER_BETTER);
         hasThermal |= addPercentRow(thermalCard, "Avg Power Draw",

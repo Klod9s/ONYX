@@ -746,6 +746,9 @@ public class AnalysisContentBuilder {
             addChart(layout, "GPU TEMPERATURE", d.gpuTemperature, "\u00B0C");
         }
 
+        if (hasAny(d.socTemperature)) addChart(layout, "SOC TEMPERATURE", d.socTemperature, "\u00B0C");
+        if (hasAny(d.socHotspotEstimate)) addChart(layout, "SOC HOTSPOT (ESTIMATED)", d.socHotspotEstimate, "\u00B0C");
+
         // CPU chart data
         List<List<Double>> cpuSeries = new ArrayList<>();
         List<String> cpuNames = new ArrayList<>();
@@ -1776,6 +1779,7 @@ public class AnalysisContentBuilder {
 
                 boolean minMaxOnly = title.equals("CPU TEMPERATURE")
                         || title.equals("GPU TEMPERATURE")
+                        || title.equals("SOC TEMPERATURE") || title.equals("SOC HOTSPOT (ESTIMATED)")
                         || title.equals("GPU FREQUENCY")
                         || title.equals("BATTERY TEMPERATURE")
                         || title.equals("BATTERY VOLTAGE")

@@ -62,6 +62,7 @@ public class SessionCsvRoundTripTest {
         sample.gpuTemperatureC = 46.7;
         sample.thermalStatus = 2;
         sample.coolingDeviceActive = 1;
+        sample.socTemperatureC = 54.3;
 
         StringBuilder csv = new StringBuilder();
         SessionCsvFormatter.appendHeader(csv);
@@ -69,7 +70,7 @@ public class SessionCsvRoundTripTest {
 
         String[] lines = csv.toString().split("\\n");
         assertEquals(2, lines.length);
-        assertEquals(40, lines[0].split(",", -1).length);
+        assertEquals(42, lines[0].split(",", -1).length);
         org.junit.Assert.assertTrue(lines[0].contains("Hitch Count (sampled window)"));
 
         File file = temporaryFolder.newFile("round_trip.csv");
@@ -107,6 +108,8 @@ public class SessionCsvRoundTripTest {
         assertEquals(64.2, data.ramUsage.get(0), 0.0001);
         assertEquals(52.1, data.cpuTemperature.get(0), 0.0001);
         assertEquals(46.7, data.gpuTemperature.get(0), 0.0001);
+        assertEquals(54.3, data.socTemperature.get(0), 0.0001);
+        assertEquals(-1, data.socHotspotEstimate.get(0), 0.0001);
         assertEquals(2.0, data.thermalStatus.get(0), 0.0001);
         assertEquals(1.0, data.coolingDeviceActive.get(0), 0.0001);
     }
@@ -125,7 +128,7 @@ public class SessionCsvRoundTripTest {
         String[] lines = csv.toString().split("\\n");
         String[] columns = lines[1].split(",", -1);
 
-        assertEquals(40, columns.length);
+        assertEquals(42, columns.length);
         assertEquals("", columns[35]);
         assertEquals("", columns[36]);
         assertEquals("", columns[38]);
@@ -138,6 +141,7 @@ public class SessionCsvRoundTripTest {
         SessionCsvFormatter.appendHeader(csv);
         SessionCsvFormatter.appendSample(csv, sample);
         sample.timeMs = 1000; sample.powerValid = false;
+        sample.socTemperatureC = 61.2; sample.socTemperatureEstimated = true;
         SessionCsvFormatter.appendSample(csv, sample);
         sample.timeMs = 2000; sample.power = -0.999;
         SessionCsvFormatter.appendSample(csv, sample);
@@ -150,11 +154,15 @@ public class SessionCsvRoundTripTest {
         assertEquals(-1d, data.power.get(0), 0);
         org.junit.Assert.assertTrue(Double.isNaN(data.power.get(1)));
         assertEquals(-1d, data.power.get(2), 0);
+        assertEquals(-1d, data.socTemperature.get(1), 0);
+        assertEquals(61.2, data.socHotspotEstimate.get(1), 0.0001);
         File legacy = temporaryFolder.newFile("legacy_power.csv");
         try (FileWriter writer = new FileWriter(legacy)) {
             writer.write("PERFORMANCE READINGS\n");
             for (String line : csv.toString().split("\\n")) {
-                writer.write(line.substring(0, line.lastIndexOf(',')) + "\n");
+                String legacyLine = line;
+                for (int i = 0; i < 3; i++) legacyLine = legacyLine.substring(0, legacyLine.lastIndexOf(','));
+                writer.write(legacyLine + "\n");
             }
         }
         org.junit.Assert.assertTrue(Double.isNaN(SessionData.load(legacy).power.get(0)));

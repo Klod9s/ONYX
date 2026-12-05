@@ -443,6 +443,7 @@ final class OverlaySessionRecorder {
         }
         SessionCsvFormatter.appendExtraCpuCells(row, s.cpu, s.cpuFreqMHz);
         SessionCsvFormatter.appendPowerValidity(row, s);
+        SessionCsvFormatter.appendSocTemperature(row, s);
         row.append('\n');
     }
 

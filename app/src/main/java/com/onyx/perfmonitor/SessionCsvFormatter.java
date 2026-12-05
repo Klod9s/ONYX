@@ -66,7 +66,7 @@ final class SessionCsvFormatter {
         for (int core = CpuTopology.LEGACY_CORES; core < csvCoreCount; core++) {
             header.append(",CPU ").append(core).append(" Frequency (MHz)");
         }
-        return header.append(",Power Valid\n").toString();
+        return header.append(",Power Valid,SoC Temperature (°C),SoC Temperature Source\n").toString();
     }
 
     /** Appends cores [from, to) as ",value" cells; unavailable or missing cores are empty. */
@@ -164,6 +164,7 @@ final class SessionCsvFormatter {
 
         appendExtraCpuCells(row, sample.cpu, sample.cpuFreqMHz);
         appendPowerValidity(row, sample);
+        appendSocTemperature(row, sample);
 
         row.append('\n');
     }
@@ -231,6 +232,14 @@ final class SessionCsvFormatter {
         row.append(minutes).append(':');
         if (seconds < 10) row.append('0');
         row.append(seconds);
+    }
+
+    static void appendSocTemperature(StringBuilder row, Sample sample) {
+        row.append(',');
+        boolean valid = Double.isFinite(sample.socTemperatureC) && sample.socTemperatureC > 0;
+        if (valid) FastDecimal.append(row, sample.socTemperatureC, 1);
+        row.append(',');
+        if (valid) row.append(sample.socTemperatureEstimated ? "estimated" : "sensor");
     }
 
     static void appendPowerValidity(StringBuilder row, Sample sample) {

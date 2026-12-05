@@ -61,14 +61,14 @@ public class CpuCoreCountTest {
     public void eightCoreDeviceWritesTheClassicLayout() {
         CpuTopology.setCoreCountForTesting(8);
         String header = SessionCsvFormatter.headerLine();
-        assertEquals(LEGACY_COLUMNS + 1, header.trim().split(",", -1).length);
+        assertEquals(LEGACY_COLUMNS + 3, header.trim().split(",", -1).length);
         assertFalse(header.contains("CPU 8"));
     }
 
     @Test
     public void smallerDeviceKeepsEightCpuColumns() {
         CpuTopology.setCoreCountForTesting(4);
-        assertEquals(LEGACY_COLUMNS + 1,
+        assertEquals(LEGACY_COLUMNS + 3,
                 SessionCsvFormatter.headerLine().trim().split(",", -1).length);
     }
 
@@ -76,7 +76,7 @@ public class CpuCoreCountTest {
     public void tenCoreDeviceAppendsExtraColumnsAtTheEnd() {
         CpuTopology.setCoreCountForTesting(10);
         String[] header = SessionCsvFormatter.headerLine().trim().split(",", -1);
-        assertEquals(LEGACY_COLUMNS + 5, header.length);
+        assertEquals(LEGACY_COLUMNS + 7, header.length);
         assertEquals("Frame Refresh Period (ms)", header[LEGACY_COLUMNS - 2]);
         assertEquals("Frame Capture Gaps", header[LEGACY_COLUMNS - 1]);
         assertEquals("CPU 8 (%)", header[LEGACY_COLUMNS]);
@@ -99,8 +99,8 @@ public class CpuCoreCountTest {
 
         String[] legacyRow = eight.toString().trim().split(",", -1);
         String[] tenRow = ten.toString().trim().split(",", -1);
-        assertEquals(LEGACY_COLUMNS + 1, legacyRow.length);
-        assertEquals(LEGACY_COLUMNS + 5, tenRow.length);
+        assertEquals(LEGACY_COLUMNS + 3, legacyRow.length);
+        assertEquals(LEGACY_COLUMNS + 7, tenRow.length);
         // Older readers address columns by position: the first 38 must be identical.
         assertEquals(Arrays.asList(legacyRow).subList(0, LEGACY_COLUMNS),
                 Arrays.asList(tenRow).subList(0, LEGACY_COLUMNS));

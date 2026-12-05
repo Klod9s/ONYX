@@ -5,7 +5,7 @@ import java.util.List;
 /** Comparison aggregates computed on the loader thread, using Analysis frame statistics. */
 final class SessionCompareSummary {
     final double fps, low, frameTime, variation, hitches, legacyStutters, hitchesPerMinute;
-    final double cpu, gpu, cpuFreq, gpuFreq, ram, cpuTemp, gpuTemp, batteryTemp, power;
+    final double cpu, gpu, cpuFreq, gpuFreq, ram, cpuTemp, gpuTemp, socTemp, socHotspotEstimate, batteryTemp, power;
     final double batteryDrop, batteryDrainPerHour;
     final SessionEfficiency efficiency;
     private SessionCompareSummary(SessionData d, FramePacingSummaryCalculator.Result frame, double onePercentLow, SessionEfficiency efficiency) {
@@ -26,6 +26,8 @@ final class SessionCompareSummary {
         ram = avgNonNegative(d.ramUsage);
         cpuTemp = avgPositive(d.cpuTemperature);
         gpuTemp = avgPositive(d.gpuTemperature);
+        socTemp = avgPositive(d.socTemperature);
+        socHotspotEstimate = avgPositive(d.socHotspotEstimate);
         batteryTemp = avgPositive(d.temperature);
         power = avgAbsPower(d.power);
         double[] battery = batteryStats(d.battery, d.times);

@@ -66,6 +66,8 @@ public class SessionData {
     public final List<Double> ramUsage = new ArrayList<>();
     public final List<Double> cpuTemperature = new ArrayList<>();
     public final List<Double> gpuTemperature = new ArrayList<>();
+    public final List<Double> socTemperature = new ArrayList<>();
+    public final List<Double> socHotspotEstimate = new ArrayList<>();
     public final List<Double> thermalStatus = new ArrayList<>();
     public final List<Double> coolingDeviceActive = new ArrayList<>();
 
@@ -218,6 +220,7 @@ public class SessionData {
             int frameCaptureGapsColumn = -1;
             int timeMsColumn = -1;
             int powerValidColumn = -1;
+            int socTempColumn = -1, socSourceColumn = -1;
 
             List<String> rowColumns = new ArrayList<>(48);
             StringBuilder cellBuf = new StringBuilder(128);
@@ -261,6 +264,10 @@ public class SessionData {
                             frameCaptureGapsColumn = i;
                         } else if ("Power Valid".equalsIgnoreCase(name)) {
                             powerValidColumn = i;
+                        } else if ("SoC Temperature (°C)".equalsIgnoreCase(name)) {
+                            socTempColumn = i;
+                        } else if ("SoC Temperature Source".equalsIgnoreCase(name)) {
+                            socSourceColumn = i;
                         } else if ("Time (ms)".equalsIgnoreCase(name)) {
                             timeMsColumn = i;
                         } else {
@@ -277,7 +284,8 @@ public class SessionData {
 
                 parseCsvLineInto(line, rowColumns, cellBuf);
                 data.addRow(rowColumns, hasSecondsPerPercentColumn,
-                        frameRefreshPeriodColumn, frameCaptureGapsColumn, timeMsColumn, powerValidColumn);
+                        frameRefreshPeriodColumn, frameCaptureGapsColumn, timeMsColumn, powerValidColumn,
+                        socTempColumn, socSourceColumn);
             }
 
             return data;
@@ -293,7 +301,7 @@ public class SessionData {
 
     private void addRow(List<String> columns, boolean hasSecondsPerPercentColumn,
                         int frameRefreshPeriodColumn, int frameCaptureGapsColumn,
-                        int timeMsColumn, int powerValidColumn) {
+                        int timeMsColumn, int powerValidColumn, int socTempColumn, int socSourceColumn) {
         if (columns.size() < 8) return;
 
         // Files without the drain column are one shorter from that point on;
@@ -357,6 +365,11 @@ public class SessionData {
         ramUsage.add(number(columns, 32 + offset));
         cpuTemperature.add(number(columns, 33 + offset));
         gpuTemperature.add(number(columns, 34 + offset));
+        double soc = number(columns, socTempColumn);
+        String socSource = socSourceColumn >= 0 && socSourceColumn < columns.size()
+                ? columns.get(socSourceColumn).trim() : "";
+        socTemperature.add(soc > 0 && "sensor".equals(socSource) ? soc : -1);
+        socHotspotEstimate.add(soc > 0 && "estimated".equals(socSource) ? soc : -1);
         thermalStatus.add(number(columns, 35 + offset));
         coolingDeviceActive.add(number(columns, 36 + offset));
     }
