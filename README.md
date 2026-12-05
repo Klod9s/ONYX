@@ -18,7 +18,7 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 
 [**Download APK**](https://github.com/Klod9s/ONYX/releases/latest) · [All releases](https://github.com/Klod9s/ONYX/releases) · [Report an issue](https://github.com/Klod9s/ONYX/issues)
 
-[Highlights](#highlights) · [Screenshots](#screenshots) · [Overlay Builder](#overlay-builder) · [Performance](#performance-by-design) · [Getting started](#getting-started) · [Documentation](#documentation)
+[Highlights](#highlights) · [Screenshots](#screenshots) · [Overlay Builder](#overlay-builder) · [Multi-display](#multi-display-support-beta) · [Performance](#performance-by-design) · [Getting started](#getting-started) · [Documentation](#documentation)
 
 </div>
 
@@ -28,9 +28,10 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 
 | | Capability | What you can do |
 | :--: | :-- | :-- |
-| ⚡ | **Live telemetry** | Track FPS, frametime, CPU/GPU utilization and clocks, temperatures, RAM and battery power. |
+| ⚡ | **Live telemetry** | Track FPS, frametime, CPU/GPU utilization and clocks, CPU/GPU/SoC temperatures, RAM and battery power. |
 | 🎨 | **Custom overlays** | Design your own layout with images, custom frames, fonts, icons, graphs and synchronized element transforms. |
 | ✨ | **Two app styles** | Choose the original ONYX interface or the Material 3-inspired design, with custom accents and optional animations. |
+| 🖥️ | **Multi-display (Beta)** | Choose a phone or external display, migrate the overlay live and monitor the foreground app on the selected display. |
 | 🎮 | **Per-app profiles** | Automatically switch styles, visibility, interaction modes, lock state and screen position. |
 | ⏺️ | **Session recording** | Capture performance while playing; export CSV recordings and recover interrupted sessions. |
 | 📊 | **Analysis & comparison** | Inspect frame pacing, 1% lows, frequency residency and estimated FPS/W, mJ/frame and energy use. Compare two sessions. |
@@ -42,7 +43,7 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 
 ## Screenshots
 
-The app offers two independent interface styles: **ONYX** and **Material 3**. Your floating overlay layout is configured separately. The gallery below includes existing screenshots; some may show the original interface.
+Choose between the original **ONYX** interface and the optional **Material 3** design in Appearance settings. Both offer the same core monitoring features; the floating overlay layout is configured independently.
 
 ### Custom overlay in gameplay
 
@@ -63,7 +64,57 @@ Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a person
 
 </details>
 
-### Monitor & session analysis
+### Material 3 — Dashboard, sessions & appearance
+
+<div align="center">
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><b>Live monitor</b><br><a href="screenshots/material-monitor.jpg"><img src="screenshots/material-monitor.jpg" alt="Material 3 live performance dashboard" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Session history</b><br><a href="screenshots/material-sessions.jpg"><img src="screenshots/material-sessions.jpg" alt="Material 3 session history" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Appearance</b><br><a href="screenshots/material-appearance.jpg"><img src="screenshots/material-appearance.jpg" alt="UI style, accent and appearance settings" width="250"></a></td>
+</tr>
+</table>
+</div>
+
+### Session analysis & efficiency
+
+<div align="center">
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><b>Session analysis</b><br><a href="screenshots/material-analysis.jpg"><img src="screenshots/material-analysis.jpg" alt="Material 3 recorded session analysis" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Session comparison</b><br><a href="screenshots/material-comparison.jpg"><img src="screenshots/material-comparison.jpg" alt="Material 3 comparison of recorded sessions" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Performance efficiency</b><br><a href="screenshots/session-efficiency.jpg"><img src="screenshots/session-efficiency.jpg" alt="Estimated session energy and performance efficiency" width="250"></a></td>
+</tr>
+</table>
+</div>
+
+### Customization & settings
+
+<div align="center">
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><b>Overlay gallery</b><br><a href="screenshots/material-overlay-gallery.jpg"><img src="screenshots/material-overlay-gallery.jpg" alt="Material 3 overlay layout gallery" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Sync elements</b><br><a href="screenshots/material-sync-elements.jpg"><img src="screenshots/material-sync-elements.jpg" alt="Multi-element selection and synchronized transforms" width="250"></a></td>
+<td align="center" valign="top" width="33%"><b>Per-app profiles</b><br><a href="screenshots/material-profiles.jpg"><img src="screenshots/material-profiles.jpg" alt="Material 3 per-app overlay profiles" width="250"></a></td>
+</tr>
+</table>
+</div>
+
+<div align="center">
+<table>
+<tr>
+<td align="center" valign="top" width="50%"><b>Overlay settings</b><br><a href="screenshots/material-overlay-settings.jpg"><img src="screenshots/material-overlay-settings.jpg" alt="Grouped floating overlay settings" width="250"></a></td>
+<td align="center" valign="top" width="50%"><b>About</b><br><a href="screenshots/material-about.jpg"><img src="screenshots/material-about.jpg" alt="Material 3 About and release information" width="250"></a></td>
+</tr>
+</table>
+</div>
+
+### Original ONYX interface & additional tools
+
+<details>
+<summary><b>View original ONYX screenshots and additional features</b></summary>
+
+#### Monitor & session analysis
 
 <div align="center">
 <table>
@@ -75,8 +126,7 @@ Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a person
 </table>
 </div>
 
-<details>
-<summary><b>More analysis screenshots</b></summary>
+**More analysis screenshots**
 
 <div align="center">
 <table>
@@ -88,9 +138,8 @@ Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a person
 </table>
 </div>
 
-</details>
 
-### Design your own overlay
+#### Design your own overlay
 
 <div align="center">
 <table>
@@ -102,8 +151,7 @@ Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a person
 </table>
 </div>
 
-<details>
-<summary><b>Per-app profiles, appearance & fonts</b></summary>
+**Per-app profiles, appearance & fonts**
 
 <div align="center">
 <table>
@@ -124,10 +172,8 @@ Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a person
 </table>
 </div>
 
-</details>
 
-<details>
-<summary><b>Backup, diagnostics & updates</b></summary>
+**Backup, diagnostics & updates**
 
 <div align="center">
 <table>
@@ -138,6 +184,7 @@ Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a person
 </tr>
 </table>
 </div>
+
 
 </details>
 
@@ -163,13 +210,31 @@ Export layouts as `.onyx` files, optionally including your custom font. Import t
 
 Open **Settings → Floating Overlay → Open Overlay Builder** to get started.
 
+## Multi-display support (Beta)
+
+ONYX can attach its floating performance overlay to a secondary display, including compatible Android desktop environments such as Samsung DeX.
+
+- **Automatic (follow ONYX):** choose the display where ONYX is opened; the overlay can migrate as the active target changes.
+- **Manual selection:** choose Phone display or an available external display.
+- Live overlay migration, display-aware density and geometry, and independent external display positions.
+- Display-scoped foreground app and FPS detection, including per-app profiles and auto-hide.
+- Session recording can continue through display transitions; disconnection triggers fallback to the phone display.
+- Available with ROOT or Shizuku.
+
+Open **Settings → Floating Overlay → Overlay display** to choose a target display.
+
+> [!IMPORTANT]
+> Multi-display support is **Beta**. Internal regression testing passed with ROOT and Shizuku on the development device; actual Samsung DeX hardware compatibility is still being validated. Wired and wireless DeX behavior may vary by device and Android/One UI version.
+>
+> If you encounter problems, [open an issue](https://github.com/Klod9s/ONYX/issues) with your device model, Android/One UI version, access method, wired/wireless connection type and steps to reproduce.
+
 ## Performance by design
 
 ONYX is designed to minimize the cost of measuring performance, including when custom overlays and session recording are active.
 
 | Layer | Optimization |
 | :-- | :-- |
-| **FPS & foreground detection** | Verified direct Binder transports, structured queries, adaptive polling and event-driven refresh. |
+| **FPS & foreground detection** | Verified direct Binder transports, structured queries, adaptive polling, event-driven refresh and periodic display-composition revalidation. |
 | **Hardware sampling** | Collect only demanded metrics; cache sensor metadata and readings; optionally prune unsupported hardware paths. |
 | **Rendering** | Reuse render snapshots, formatted text, graph paths, decoded images and frame masks. Skip redundant updates. |
 | **Recording** | Reuse sample and CSV buffers, batch writes and recover complete records after interrupted saves. |
@@ -235,6 +300,7 @@ Expand a section for detailed features, setup and measurement methodology.
 - **Frame pacing** based on individual frame presentation timestamps when available, including frametime, frame-time variation, and hitch detection.
 - **CPU telemetry** with per-core utilization and frequency for up to 10 CPU cores, plus CPU temperature when exposed by the device.
 - **GPU telemetry** with utilization, frequency, and temperature when supported. Expanded frequency discovery and parsing for MediaTek, Mali, Xclipse, PowerVR, Tegra and OMAP interfaces.
+- **SoC temperature** from a dedicated sensor where available, with a clearly labeled estimated CPU/GPU hotspot fallback. Recorded values retain their source; measured and estimated readings are distinguished in analysis, comparison and CSV exports.
 - **Memory monitoring** with RAM usage, including a percentage or GB display option for the floating overlay.
 - **Battery and power telemetry** including battery level, current, voltage, power, and temperature.
 - **Thermal diagnostics** using Android thermal status and CPU/GPU cooling-device activity when available.
@@ -449,7 +515,7 @@ Open **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Re
 
 
 ### Customization and data controls
-- Choose the original **ONYX** or **Material 3** app UI style in Appearance settings. Reopen the app after finishing any active recording if prompted to apply the style. This does not change the selected floating overlay or sampling configuration.
+- Choose the original **ONYX** or **Material 3** app UI style in Appearance settings. Settings are organized into grouped panels with compact switches, color selectors and consolidated monitoring compatibility information. Reopen the app after finishing any active recording if prompted to apply the style. This does not change the selected floating overlay or sampling configuration.
 - Choose an app accent preset: **ONYX**, **Emerald**, **Violet**, or **Crimson**, or use a custom color.
 - Configure which overlay metrics are displayed and which metrics are collected in session files.
 - Control thermal data collection separately from thermal-throttling visibility in analysis and comparison.
@@ -475,6 +541,7 @@ The optional update checker uses Android's Internet permission to retrieve publi
 - Coalesce task changes and use event-driven foreground refresh on supported Android versions (Android 12+).
 - Suspend sampling when the display is off, refresh baselines on wake and avoid full frame-pacing calculations when the overlay only needs average frametime.
 - Adapt FPS polling frequency to rendering activity.
+- Scope foreground and FPS discovery to the target display during multi-display monitoring, reuse verified layer mappings and periodically revalidate composition instead of querying it on every stable FPS detection pass.
 - Cache battery readings, thermal data, and static sensor metadata to reduce repeated I/O.
 - Minimize redundant UI updates; reuse render snapshots, graph geometry, formatted text, decoded images and frame masks.
 - Use reusable recording samples and CSV buffers with batched writes.
