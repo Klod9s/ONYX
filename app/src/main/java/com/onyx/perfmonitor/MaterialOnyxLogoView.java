@@ -24,12 +24,12 @@ final class MaterialOnyxLogoView extends View {
     // Actual closed contours from the tonal vector trace, in left-to-right order.
     private static final int[][] FACET_DATA = {
             {16, 13, 104, 97, 78, 69, 56, 38},
-            {123, 241, 146, 243, 150, 266, 160, 265, 230, 232, 237, 232, 280, 213, 284, 209, 185, 209, 165, 214},
-            {399, 79, 397, 78, 368, 108, 326, 103, 311, 160, 388, 111, 393, 105},
-            {520, 71, 465, 92, 414, 143},
-            {589, 176, 581, 211, 613, 249, 624, 258},
-            {907, 91, 818, 120, 787, 157, 813, 145, 820, 138, 829, 136},
-            {1104, 157, 1102, 156, 1059, 200, 1102, 206, 1104, 204}
+            {146, 67, 147, 69, 301, 70, 311, 67, 317, 70, 317, 78, 321, 83, 321, 96, 331, 98, 398, 73, 368, 34, 361, 37, 360, 32, 189, 33},
+            {123, 240, 137, 247, 146, 246, 149, 268, 168, 261, 174, 262, 163, 271, 299, 271, 293, 267, 252, 257, 247, 253, 214, 252, 211, 258, 183, 264, 178, 259, 201, 247, 208, 248, 215, 241, 231, 233, 238, 233, 265, 219, 283, 213, 285, 209, 176, 210, 163, 215},
+            {436, 36, 409, 133, 408, 146, 453, 128, 467, 119, 485, 114, 564, 157, 582, 164, 571, 137, 533, 67, 521, 69, 464, 91},
+            {686, 31, 628, 31, 626, 33, 593, 159, 593, 165, 599, 164, 633, 142, 635, 144, 633, 258, 637, 252, 688, 43, 655, 104, 651, 100, 643, 55},
+            {826, 109, 907, 47, 957, 37, 968, 37, 983, 48, 976, 55, 985, 66, 990, 78, 1001, 93, 1004, 104, 1011, 110, 1017, 122, 1020, 122, 1023, 90, 1022, 66, 1024, 64, 1049, 85, 1064, 93, 1036, 45, 1025, 33, 920, 31, 919, 33, 894, 33},
+            {1208, 36, 1196, 33, 1137, 34, 1078, 94, 1078, 97, 1082, 99, 1068, 104, 1028, 137, 907, 254, 1000, 187, 1010, 177, 1016, 176, 1034, 164, 1039, 164, 1041, 172, 1051, 178, 1052, 190, 1055, 192, 1057, 190, 1056, 177, 1044, 167, 1043, 163, 1046, 160, 1057, 159, 1055, 153, 1059, 154, 1076, 148, 1095, 126, 1117, 92, 1141, 90, 1167, 84, 1208, 39}
     };
 
     private final Drawable artwork;
@@ -69,7 +69,7 @@ final class MaterialOnyxLogoView extends View {
         artwork.setColorFilter(new LightingColorFilter(
                 GlassStyle.mix(accent, Color.WHITE, .35f), 0));
         int light = GlassStyle.mix(accent, Color.WHITE, .82f);
-        facetPaint.setColor(light);
+        facetPaint.setColor(GlassStyle.mix(accent, Color.WHITE, .96f));
         sweepShader = new LinearGradient(0, 0, BAND_W, 0,
                 new int[]{light & 0x00ffffff, (light & 0x00ffffff) | 0x28000000,
                         (light & 0x00ffffff) | 0xA6000000,
@@ -172,7 +172,7 @@ final class MaterialOnyxLogoView extends View {
         for (int i = 0; i < facets.length; i++) {
             float amount = MaterialLogoMotion.facetAmount(phaseMs, i);
             if (amount <= 0f) continue;
-            facetPaint.setAlpha(Math.round(92f * amount));
+            facetPaint.setAlpha(Math.round(215f * amount));
             canvas.drawPath(facets[i], facetPaint);
         }
         if (phaseMs < MaterialLogoMotion.SWEEP_MS) {

@@ -4,10 +4,10 @@ package com.onyx.perfmonitor;
 final class MaterialLogoMotion {
     static final long PERIOD_MS = 5200;
     static final long SWEEP_MS = 1850;
-    static final long FACET_MS = 1050;
+    static final long FACET_MS = 1200;
     // Stagger the existing crystalline faces from left to right.
-    static final int[] FACET_START_MS = {0, 180, 370, 600, 830, 1080, 1350};
-    static final long ACTIVE_MS = 2400;
+    static final int[] FACET_START_MS = {1850, 2025, 2200, 2375, 2550, 2725, 2900};
+    static final long ACTIVE_MS = 4100;
 
     private MaterialLogoMotion() {}
 
@@ -23,8 +23,9 @@ final class MaterialLogoMotion {
         long elapsed = phaseMs - FACET_START_MS[index];
         if (elapsed <= 0 || elapsed >= FACET_MS) return 0f;
         // Smooth isolated reflections, with no brightness jump at either end.
-        double wave = Math.sin(Math.PI * elapsed / FACET_MS);
-        return (float) (wave * wave);
+        // A broad bright peak makes the facets readable at normal logo size.
+        float ramp = Math.min(1f, Math.min(elapsed, FACET_MS - elapsed) / 360f);
+        return ramp * ramp * (3f - 2f * ramp);
     }
 
     static long idleDelay(long phaseMs) {
