@@ -94,11 +94,13 @@ final class GlassStyle {
         private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint area = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final boolean materialUi;
         private final Path linePath = new Path();
         private final Path areaPath = new Path();
 
         FrameGraphView(android.content.Context c) {
             super(c);
+            materialUi = c instanceof MainActivity && ((MainActivity) c).isMaterialUi();
             float d = c.getResources().getDisplayMetrics().density;
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeWidth(1.4f * d);
@@ -154,7 +156,7 @@ final class GlassStyle {
                         Color.green(accent), Color.blue(accent)));
                 float x = w - pad;
                 float y = h * 0.48f;
-                canvas.drawCircle(x, y, 2.2f * getResources().getDisplayMetrics().density, halo);
+                if (!materialUi) canvas.drawCircle(x, y, 2.2f * getResources().getDisplayMetrics().density, halo);
                 canvas.drawCircle(x, y, 1.2f * getResources().getDisplayMetrics().density, line);
                 return;
             }
@@ -185,15 +187,17 @@ final class GlassStyle {
 
             int accent = AppColors.accent(getContext());
             int r = Color.red(accent), g = Color.green(accent), b = Color.blue(accent);
-            areaPath.set(linePath);
-            areaPath.lineTo(px[count - 1], h);
-            areaPath.lineTo(px[0], h);
-            areaPath.close();
-            area.setShader(new LinearGradient(0, minY, 0, h,
-                    Color.argb(120, r, g, b), Color.argb(0, r, g, b), Shader.TileMode.CLAMP));
-            canvas.drawPath(areaPath, area);
-            halo.setColor(Color.argb(45, r, g, b));
-            canvas.drawPath(linePath, halo);
+            if (!materialUi) {
+                areaPath.set(linePath);
+                areaPath.lineTo(px[count - 1], h);
+                areaPath.lineTo(px[0], h);
+                areaPath.close();
+                area.setShader(new LinearGradient(0, minY, 0, h,
+                        Color.argb(120, r, g, b), Color.argb(0, r, g, b), Shader.TileMode.CLAMP));
+                canvas.drawPath(areaPath, area);
+                halo.setColor(Color.argb(45, r, g, b));
+                canvas.drawPath(linePath, halo);
+            }
             line.setColor(accent);
             canvas.drawPath(linePath, line);
         }
@@ -471,6 +475,13 @@ final class GlassStyle {
         private int accent;
 
         private boolean flat = false;
+        private boolean material = false;
+
+        GlassDrawable material() {
+            material = true;
+            rebuild();
+            return this;
+        }
         private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         GlassDrawable flat() {
@@ -498,6 +509,14 @@ final class GlassStyle {
             float w = getBounds().width();
             float h = getBounds().height();
 
+            if (material) {
+                fill.setShader(null);
+                fill.setColor(AppUiStyle.CONTAINER);
+                stroke.setShader(null);
+                stroke.setColor(AppUiStyle.OUTLINE);
+                glow.setShader(null);
+                return;
+            }
             if (flat) {
                 // plain dark button: solid fill, one thin even slate border
                 fill.setShader(new LinearGradient(0, 0, 0, h,
@@ -547,10 +566,10 @@ final class GlassStyle {
             if (rect.isEmpty()) return;
             float r = r();
             canvas.drawRoundRect(rect, r, r, fill);
-            if (!flat) {
+            if (!flat && !material) {
                 canvas.drawRoundRect(rect, r, r, glow);
             }
-            canvas.drawRoundRect(strokeRect, r, r, stroke);
+            if (!material || flat) canvas.drawRoundRect(strokeRect, r, r, stroke);
 
         }
 
