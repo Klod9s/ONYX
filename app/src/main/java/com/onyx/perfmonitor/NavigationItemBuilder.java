@@ -51,11 +51,11 @@ final class NavigationItemBuilder {
             }
 
             item.addView(iconHolder, new LinearLayout.LayoutParams(
-                    activity.dp(40), activity.dp(24)));
+                    activity.dp(activity.isMaterialUi() ? 64 : 40), activity.dp(activity.isMaterialUi() ? 32 : 24)));
     
             TextView text = new TextView(activity);
             text.setText(label);
-            text.setTextSize(10);
+            text.setTextSize(activity.isMaterialUi() ? 11 : 10);
             text.setGravity(Gravity.CENTER);
             text.setTypeface(null, android.graphics.Typeface.BOLD);
     
@@ -71,8 +71,9 @@ final class NavigationItemBuilder {
             LinearLayout.LayoutParams indicatorParams =
                     new LinearLayout.LayoutParams(activity.dp(32), activity.dp(2));
             indicatorParams.topMargin = activity.dp(3);
-            item.addView(indicator, indicatorParams);
-            activity.registerNavigationViews(tab, icon, text, indicator);
+            if (!activity.isMaterialUi()) item.addView(indicator, indicatorParams);
+            activity.registerNavigationViews(tab, icon, text,
+                    activity.isMaterialUi() ? iconHolder : indicator);
     
             item.setOnClickListener(v -> activity.showTab(tab));
     
