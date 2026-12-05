@@ -111,7 +111,7 @@ public final class RootMetricsHelper {
                     String[] request = line.split("\\t", 3);
                     if (request.length != 3 || !request[1].matches("[0-9]+")) continue;
                     final String id = request[1], command = request[2];
-                    if (!command.matches("[FTEQVW]")) {
+                    if (!command.matches("[FTEQVW]|D:[0-9]{1,10}:[FTEQVW]")) {
                         writeForeground(out, id, "");
                         continue;
                     }
@@ -207,6 +207,15 @@ public final class RootMetricsHelper {
     private static String handle(ShizukuShellService service, String line,
                                  IOnyxTaskChangeCallback taskCallback) {
         try {
+            if (line.matches("D:[0-9]{1,10}:[FTEQVW]")) {
+                String[] parts = line.split(":");
+                String command = parts[2];
+                boolean events = !"T".equals(command) && !"F".equals(command);
+                boolean notify = "Q".equals(command) || "W".equals(command);
+                return service.getForegroundPackageForDisplay(Integer.parseInt(parts[1]),
+                        notify ? taskCallback : null, events, notify,
+                        "V".equals(command) || "W".equals(command), "F".equals(command));
+            }
             if (line.equals("PING")) return "OK";
             if (line.equals("F")) return service.getForegroundPackageDirect(true);
             if (line.equals("T")) return service.getForegroundPackageStructured();

@@ -35,6 +35,28 @@ public final class OverlayMetricsStore {
     private static volatile SampleSnapshot latestSampleSnapshot;
     private static volatile int activeSampleGeneration = 0;
     private static final Object SAMPLE_LOCK = new Object();
+    static final class DisplayScope {
+        final int id;
+        DisplayScope(int id) { this.id = id; }
+    }
+    private static volatile DisplayScope displayScope = new DisplayScope(-1);
+    static DisplayScope displayScope() { return displayScope; }
+
+    static void setDisplayScope(int id) {
+        synchronized (SAMPLE_LOCK) {
+            if (displayScope.id == id) return;
+            displayScope = new DisplayScope(id);
+            OverlayProfileStore.clearForeground();
+        }
+    }
+
+    static void publishDisplayForeground(int generation, DisplayScope scope, String foreground) {
+        synchronized (SAMPLE_LOCK) {
+            if (scope == displayScope && isCurrentGeneration(generation))
+                OverlayProfileStore.publishForeground(foreground);
+        }
+    }
+
     private static volatile boolean monitorVisible;
     private static volatile boolean appSamplingNeeded;
 

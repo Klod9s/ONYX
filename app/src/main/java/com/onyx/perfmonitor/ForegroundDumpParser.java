@@ -10,7 +10,33 @@ final class ForegroundDumpParser {
     private static final Pattern ROOT_FOCUS = Pattern.compile(
             "mCurrentFocus=Window[^\\r\\n]*?\\s+u[0-9]+\\s+([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)/");
 
+    private static final Pattern DISPLAY_HEADER = Pattern.compile("^\\s*Display:\\s*mDisplayId=(\\d+)\\b.*");
     private ForegroundDumpParser() {}
+
+    /** Only inspect the requested WindowManager display section. */
+    static String parseDisplay(String dump, int displayId) {
+        if (dump == null || displayId < 0) return "";
+        boolean target = false;
+        String focusedApp = "", focusedWindow = "";
+        for (String line : dump.split("\\n")) {
+            Matcher header = DISPLAY_HEADER.matcher(line);
+            if (header.matches()) {
+                if (target) break;
+                target = Integer.toString(displayId).equals(header.group(1));
+            } else if (target) {
+                String value = line.trim();
+                if (value.startsWith("mCurrentFocus=")) {
+                    Matcher m = COMPONENT.matcher(value);
+                    if (m.find()) focusedWindow = m.group(1);
+                } else if (value.startsWith("mFocusedApp=")) {
+                    Matcher m = COMPONENT.matcher(value);
+                    if (m.find()) focusedApp = m.group(1);
+                }
+            }
+        }
+        return !focusedWindow.isEmpty() && !"com.android.systemui".equals(focusedWindow)
+                ? focusedWindow : focusedApp;
+    }
 
     static String parse(String dump, boolean rootFocus) {
         if (dump == null || dump.isEmpty()) return "";

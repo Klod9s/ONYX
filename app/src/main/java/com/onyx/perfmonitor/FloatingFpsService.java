@@ -341,13 +341,13 @@ public class FloatingFpsService extends Service {
     private int displayWidth, displayHeight, displayDensityDpi;
     private final android.hardware.display.DisplayManager.DisplayListener geometryListener =
             new android.hardware.display.DisplayManager.DisplayListener() {
-                @Override public void onDisplayAdded(int id) {}
+                @Override public void onDisplayAdded(int id) { updateMonitoringDisplay(); }
                 @Override public void onDisplayRemoved(int id) {
                     if (id == activityDisplayHint) activityDisplayHint = android.view.Display.DEFAULT_DISPLAY;
                     if (id == overlayDisplayId && overlayEnabled()) {
                         android.util.Log.i("OnyxDisplay", "removed display=" + id);
                         migrateOverlay(android.view.Display.DEFAULT_DISPLAY);
-                    }
+                    } else updateMonitoringDisplay();
                 }
                 @Override public void onDisplayChanged(int id) {
                     if (id == overlayDisplayId) refreshDisplayGeometry();
@@ -797,8 +797,22 @@ public class FloatingFpsService extends Service {
         overlayWindowContext = createOverlayContext(display);
         windowManager = (WindowManager) overlayContext().getSystemService(WINDOW_SERVICE);
         readDisplayGeometry();
+        updateMonitoringDisplay();
         android.util.Log.i("OnyxDisplay", "attach display=" + overlayDisplayId
                 + " density=" + displayDensityDpi + " bounds=" + displayWidth + "x" + displayHeight);
+    }
+
+    private void updateMonitoringDisplay() {
+        if (!overlayEnabled() || overlayDisplayManager == null) return;
+        boolean multiple = overlayDisplayId != android.view.Display.DEFAULT_DISPLAY;
+        for (android.view.Display display : overlayDisplayManager.getDisplays()) {
+            if (display.getDisplayId() != android.view.Display.DEFAULT_DISPLAY && display.isValid()
+                    && (display.getFlags() & android.view.Display.FLAG_PRIVATE) == 0) {
+                multiple = true;
+                break;
+            }
+        }
+        OverlayMetricsStore.setDisplayScope(multiple ? overlayDisplayId : -1);
     }
 
     // Only window/UI state is replaced; sampling generations, helpers and the
@@ -3036,6 +3050,7 @@ public class FloatingFpsService extends Service {
         recordingRequestGeneration++;
         completeRecordingStart(pendingRecordingStart);
         serviceDestroyed = true;
+        OverlayMetricsStore.setDisplayScope(-1);
         if (overlayDisplayManager != null) {
             overlayDisplayManager.unregisterDisplayListener(geometryListener);
             overlayDisplayManager = null;

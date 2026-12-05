@@ -35,6 +35,20 @@ final class MonitoringEngine {
     private long startElapsedMs = android.os.SystemClock.elapsedRealtime();
     private final CpuUsageTracker cpuUsageTracker = new CpuUsageTracker();
     private volatile String cachedForegroundPackage = "";
+    private volatile OverlayMetricsStore.DisplayScope foregroundScope = OverlayMetricsStore.displayScope();
+    // Only accessed under foregroundLookupLock.
+    private OverlayMetricsStore.DisplayScope lastQueryScope;
+
+    private synchronized void syncForegroundScope(OverlayMetricsStore.DisplayScope scope) {
+        if (foregroundScope == scope) return;
+        ++eagerModeGeneration;
+        eagerForeground.reset();
+        cachedForegroundPackage = "";
+        lastForegroundCheckMs = 0;
+        lastRegularForegroundCheckMs = 0;
+        setFpsPackage("");
+        foregroundScope = scope;
+    }
     private volatile long lastForegroundCheckMs = 0;
     private volatile long lastRegularForegroundCheckMs = 0;
     private volatile boolean timingEnabled;
@@ -730,6 +744,8 @@ final class MonitoringEngine {
             timings.clear();
             timingEnabled = diagnostic;
         }
+        final OverlayMetricsStore.DisplayScope sampleScope = OverlayMetricsStore.displayScope();
+        syncForegroundScope(sampleScope);
         if (mask == null) mask = MetricMask.ALL;
         String mode = detectMonitoringMode();
         // CPU counters and FPS frame baselines are source-dependent. Do not
@@ -851,7 +867,8 @@ final class MonitoringEngine {
             applyMask(sample, mask);
         }
 
-        return screenSampling.accepts(screen) ? sample : null;
+        return screenSampling.accepts(screen) && sampleScope == OverlayMetricsStore.displayScope()
+                ? sample : null;
     }
 
     /**
@@ -2090,7 +2107,7 @@ final class MonitoringEngine {
                                        long interval, long generation, boolean eager, long epoch, int owner,
                                        boolean hiddenRecovery) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (isScreenSuspended()) return true;
+        if (isScreenSuspended() || foregroundScope != OverlayMetricsStore.displayScope()) return true;
         if (!eager && !hiddenRecovery && !foregroundDue(now, interval)) return true;
         if (!foregroundLookupLock.tryLock()) return false;
         long perf = perfStart();
@@ -2098,6 +2115,16 @@ final class MonitoringEngine {
             now = android.os.SystemClock.elapsedRealtime();
             final int queryOwner = eagerOwnerGeneration;
             final long queryEpoch = eagerModeGeneration;
+            final OverlayMetricsStore.DisplayScope queryScope = foregroundScope;
+            if (queryScope != OverlayMetricsStore.displayScope()) return true;
+            if (lastQueryScope != queryScope) {
+                lastQueryScope = queryScope;
+                rootStructuredForeground.invalidate();
+                shizukuStructuredForeground.invalidate();
+                rootForegroundTransport.invalidate();
+                shizukuForegroundTransport.invalidate();
+                lastForegroundAttemptMs = 0;
+            }
             if (isScreenSuspended() || !mode.equals(lastSamplingMode)
                     || (queryOwner != 0 && !OverlayMetricsStore.isCurrentGeneration(queryOwner))
                     || (eager ? !eagerCurrent(mode, epoch, owner)
@@ -2136,7 +2163,14 @@ final class MonitoringEngine {
                     cachedForegroundPackage, wakeForegroundUntilMs, lastWakeForegroundAttemptMs, now);
             if (wakeRecovery) lastWakeForegroundAttemptMs = now;
             String pkg;
-            if (hiddenRecovery) {
+            if (queryScope.id >= 0) {
+                if (hiddenRecovery) {
+                    lastHiddenRecoveryMs = now;
+                    lastProfileLookupAttemptMs = now;
+                }
+                pkg = readDisplayForeground(queryScope.id, mode, service, eventsEnabled,
+                        pushEnabled, hiddenRecovery || wakeRecovery);
+            } else if (hiddenRecovery) {
                 lastHiddenRecoveryMs = now;
                 lastProfileLookupAttemptMs = now;
                 pkg = verifyHiddenForeground(mode, sh, service, directEnabled, structuredEnabled,
@@ -2206,7 +2240,7 @@ final class MonitoringEngine {
             // Keyguard/SystemUI can temporarily win focus at SCREEN_ON. Ask
             // the resumed task directly on the existing worker, not the UI
             // thread, and never substitute a cached pre-sleep package.
-            if (wakeRecovery && !ForegroundLookupPolicy.realApp(pkg)
+            if (queryScope.id < 0 && wakeRecovery && !ForegroundLookupPolicy.realApp(pkg)
                     && screenSampling.accepts(screen)) {
                 try {
                     String fresh = "ROOT".equals(mode)
@@ -2227,7 +2261,8 @@ final class MonitoringEngine {
             }
             boolean changed;
             synchronized (this) {
-                if (!screenSampling.accepts(screen) || !mode.equals(lastSamplingMode)
+                if (queryScope != OverlayMetricsStore.displayScope()
+                        || !screenSampling.accepts(screen) || !mode.equals(lastSamplingMode)
                         || !OverlayProfileStore.validPackage(pkg)
                         || queryEpoch != eagerModeGeneration || queryOwner != eagerOwnerGeneration
                         || (queryOwner != 0 && !OverlayMetricsStore.isCurrentGeneration(queryOwner))
@@ -2247,7 +2282,7 @@ final class MonitoringEngine {
             // must never re-date a cached package or overwrite a newer result.
             if (screenSampling.accepts(screen) && queryEpoch == eagerModeGeneration
                     && eagerOverlayActive && queryOwner != 0) {
-                OverlayMetricsStore.publishOwnedForeground(queryOwner, pkg);
+                OverlayMetricsStore.publishDisplayForeground(queryOwner, queryScope, pkg);
                 if (changed) updateFpsDemandForForeground(mode, queryOwner);
             }
             if (timingEnabled && eager && changed) {
@@ -2259,6 +2294,30 @@ final class MonitoringEngine {
             foregroundLookupLock.unlock();
             if (perf != 0) perfEnd("OnyxFgPerf", mode + (eager ? "/eager" : "/regular"), perf);
         }
+    }
+
+    private String readDisplayForeground(int id, String mode, IOnyxUserService service,
+                                         boolean events, boolean push, boolean fresh) {
+        String pkg = "";
+        try {
+            if ("ROOT".equals(mode)) {
+                RootShell helper = rootHelperReady ? rootHelperShell : null;
+                if (helper == null) return "";
+                String command = events ? (push ? (fresh ? "W" : "Q") : (fresh ? "V" : "E")) : "T";
+                pkg = helper.execForeground("D:" + id + ":" + command);
+                if (!ForegroundLookupPolicy.realApp(pkg)) pkg = helper.execForeground("D:" + id + ":F");
+            } else if ("SHIZUKU".equals(mode) && service != null) {
+                if (!events) releaseShizukuEvents(false);
+                ShizukuEventOwner owner = events ? shizukuOwnerFor(service) : null;
+                pkg = service.getForegroundPackageForDisplay(id, owner == null ? null : owner.callback,
+                        events, push && owner != null, fresh, false);
+                if (!ForegroundLookupPolicy.realApp(pkg))
+                    pkg = service.getForegroundPackageForDisplay(id, null, false, false, true, true);
+            }
+        } catch (Exception | LinkageError ignored) {}
+        if (timingEnabled && ForegroundLookupPolicy.realApp(pkg) && !pkg.equals(cachedForegroundPackage))
+            android.util.Log.i("OnyxBinderFG", mode + " display=" + id + " pkg=" + pkg);
+        return ForegroundLookupPolicy.realApp(pkg) ? pkg : "";
     }
 
     private String verifyHiddenForeground(String mode, RootShell sh, IOnyxUserService service,
@@ -3078,7 +3137,7 @@ final class MonitoringEngine {
         }
 
         String execForeground(String command) {
-            if (launchCommand == null || command == null || !command.matches("[FTEQVW]")) return null;
+            if (launchCommand == null || command == null || !command.matches("[FTEQVW]|D:[0-9]{1,10}:[FTEQVW]")) return null;
             boolean measure = timingEnabled != null && timingEnabled.getAsBoolean();
             long waiting = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
             synchronized (foregroundLock) {

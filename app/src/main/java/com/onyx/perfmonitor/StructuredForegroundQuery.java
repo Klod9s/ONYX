@@ -54,6 +54,8 @@ final class StructuredForegroundQuery {
     private IBinder binder;
     private Object manager;
     private Method focusedTask;
+    private Method displayTasks;
+    private int cacheDisplay = -1;
     private Field topActivity;
     private Object listener;
     private Object listenerManager;
@@ -85,16 +87,23 @@ final class StructuredForegroundQuery {
 
     String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
                        boolean forceFresh) {
-        return readPackage(useEvents, rootFocus, callback, forceFresh, null);
+        return readPackage(useEvents, rootFocus, callback, forceFresh, null, -1);
     }
 
     String readOwnedPackage(IOnyxTaskChangeCallback owner, boolean notifyChanges, boolean forceFresh) {
         if (owner == null) return error("foreground owner unavailable");
-        return readPackage(true, false, notifyChanges ? owner : null, forceFresh, owner.asBinder());
+        return readPackage(true, false, notifyChanges ? owner : null, forceFresh, owner.asBinder(), -1);
+    }
+
+    String readDisplayPackage(int displayId, IOnyxTaskChangeCallback owner, boolean useEvents,
+                              boolean notifyChanges, boolean forceFresh) {
+        if (displayId < 0) return error("invalid display");
+        return readPackage(useEvents, false, notifyChanges ? owner : null, forceFresh,
+                owner == null ? null : owner.asBinder(), displayId);
     }
 
     private String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
-                               boolean forceFresh, IBinder owner) {
+                               boolean forceFresh, IBinder owner, int displayId) {
         int uid = Process.myUid();
         if (uid != 0 && uid != 2000) return error("structured query requires root or shell");
         if (useEvents) {
@@ -104,7 +113,7 @@ final class StructuredForegroundQuery {
         }
         Future<String> future;
         try {
-            future = executor.submit(() -> query(useEvents, rootFocus, callback, forceFresh, owner));
+            future = executor.submit(() -> query(useEvents, rootFocus, callback, forceFresh, owner, displayId));
         } catch (RejectedExecutionException e) {
             return error("previous structured query still busy");
         }
@@ -123,7 +132,7 @@ final class StructuredForegroundQuery {
     }
 
     private String query(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
-                         boolean forceFresh, IBinder owner) {
+                         boolean forceFresh, IBinder owner, int displayId) {
         try {
             if (binder == null || !binder.isBinderAlive() || manager == null) {
                 stopListener();
@@ -136,6 +145,11 @@ final class StructuredForegroundQuery {
                 if (manager == null) return error("task manager unavailable");
                 focusedTask = type.getMethod("getFocusedRootTaskInfo");
                 topActivity = null;
+                displayTasks = null;
+            }
+            if (cacheDisplay != displayId) {
+                cacheDisplay = displayId;
+                eventCache.reset();
             }
 
             long now = SystemClock.elapsedRealtime();
@@ -174,7 +188,7 @@ final class StructuredForegroundQuery {
             }
 
             long token = eventCache.generation();
-            String result = queryFocusedPackage();
+            String result = displayId < 0 ? queryFocusedPackage() : queryDisplayPackage(displayId);
             if (events && listenerRegistered) {
                 eventCache.publish(token, result, SystemClock.elapsedRealtime());
                 recordEventRead(false);
@@ -185,10 +199,35 @@ final class StructuredForegroundQuery {
             binder = null;
             manager = null;
             focusedTask = null;
+            displayTasks = null;
             topActivity = null;
             Throwable cause = failure instanceof InvocationTargetException
                     && failure.getCause() != null ? failure.getCause() : failure;
             return error("structured query " + cause.getClass().getSimpleName());
+        }
+    }
+
+    private String queryDisplayPackage(int displayId) {
+        try {
+            // Framework returns root tasks in top-to-bottom order for this display.
+            if (displayTasks == null)
+                displayTasks = Class.forName("android.app.IActivityTaskManager")
+                        .getMethod("getAllRootTaskInfosOnDisplay", int.class);
+            Object result = displayTasks.invoke(manager, displayId);
+            if (!(result instanceof java.util.List)) return "";
+            for (Object task : (java.util.List<?>) result) {
+                if (task == null) continue;
+                Class<?> type = task.getClass();
+                if (type.getField("displayId").getInt(task) != displayId) continue;
+                if (!type.getField("visible").getBoolean(task)) continue;
+                Object component = type.getField("topActivity").get(task);
+                if (component instanceof ComponentName)
+                    return ((ComponentName) component).getPackageName();
+            }
+            return "";
+        } catch (Exception | LinkageError failure) {
+            // Do not tear down an otherwise healthy listener or use global focus.
+            return error("display task query unavailable");
         }
     }
 

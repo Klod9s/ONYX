@@ -664,6 +664,13 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private final StructuredForegroundQuery structuredForeground = new StructuredForegroundQuery();
 
     @Override
+    public String getForegroundPackageForDisplay(int displayId, IOnyxTaskChangeCallback owner,
+            boolean useEvents, boolean notifyChanges, boolean forceFresh, boolean fallback) {
+        return fallback ? windowForeground.readPackage(displayId)
+                : structuredForeground.readDisplayPackage(displayId, owner, useEvents, notifyChanges, forceFresh);
+    }
+
+    @Override
     public String getForegroundPackageStructured() throws RemoteException {
         return structuredForeground.readPackage();
     }

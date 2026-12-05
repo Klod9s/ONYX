@@ -24,7 +24,9 @@ final class ForegroundBinderDump {
         return ExperimentalLatencyTransport.ERROR_PREFIX + reason;
     }
 
-    synchronized String readPackage() {
+    synchronized String readPackage() { return readPackage(-1); }
+
+    synchronized String readPackage(int displayId) {
         long identity = Binder.clearCallingIdentity();
         ParcelFileDescriptor[] pipe = null;
         try {
@@ -57,7 +59,9 @@ final class ForegroundBinderDump {
                 if (n < 0 || output.size() + n > LIMIT) return error("direct dump exceeds output limit");
                 output.write(scratch, 0, n);
             }
-            return ForegroundDumpParser.parse(new String(output.toByteArray(), StandardCharsets.UTF_8), rootFocus);
+            String dump = new String(output.toByteArray(), StandardCharsets.UTF_8);
+            return displayId >= 0 ? ForegroundDumpParser.parseDisplay(dump, displayId)
+                    : ForegroundDumpParser.parse(dump, rootFocus);
         } catch (Exception | LinkageError failure) {
             service = null;
             Throwable cause = failure instanceof java.lang.reflect.InvocationTargetException
