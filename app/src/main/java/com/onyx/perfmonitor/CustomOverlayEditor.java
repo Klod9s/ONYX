@@ -1547,7 +1547,15 @@ final class CustomOverlayEditor {
         button.setContentDescription(description);
         button.setTextSize(13);
         button.setPadding(0, 0, 0, 0);
-        button.setBackground(ripple(0xff141b25, 0, 8));
+        if (activity.isMaterialUi()) {
+            button.setBackgroundTintList(null);
+            button.setStateListAnimator(null);
+            button.setElevation(0f);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),
+                    null, surface(Color.WHITE, 0, 16)));
+        } else {
+            button.setBackground(ripple(0xff141b25, 0, 8));
+        }
         return button;
     }
 

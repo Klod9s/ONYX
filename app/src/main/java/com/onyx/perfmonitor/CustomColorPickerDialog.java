@@ -40,7 +40,7 @@ final class CustomColorPickerDialog {
 
         android.graphics.drawable.GradientDrawable previewBg =
                 new android.graphics.drawable.GradientDrawable();
-        previewBg.setCornerRadius(activity.dp(12));
+        previewBg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 22 : 12));
         preview.setBackground(previewBg);
         layout.addView(preview);
 
@@ -87,7 +87,19 @@ final class CustomColorPickerDialog {
                         | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         hexInput.setTextColor(Color.WHITE);
         hexInput.setHintTextColor(Color.rgb(115, 130, 148));
-        hexInput.setBackgroundTintList(tint);
+        if (activity.isMaterialUi()) {
+            hexInput.setBackgroundTintList(null);
+            android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+            android.graphics.drawable.GradientDrawable focused = AppUiStyle.solid(AppUiStyle.SURFACE, activity.dp(20));
+            focused.setStroke(activity.dp(1), activity.getAppAccentColor());
+            states.addState(new int[]{android.R.attr.state_focused}, focused);
+            states.addState(new int[]{}, AppUiStyle.solid(AppUiStyle.SURFACE, activity.dp(20)));
+            hexInput.setBackground(states);
+            hexInput.setPadding(activity.dp(14), activity.dp(10), activity.dp(14), activity.dp(10));
+            hexInput.setHintTextColor(AppUiStyle.MUTED);
+        } else {
+            hexInput.setBackgroundTintList(tint);
+        }
         layout.addView(hexInput);
 
         Runnable refreshPreview = () -> {

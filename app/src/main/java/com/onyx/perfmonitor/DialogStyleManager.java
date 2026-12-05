@@ -2,7 +2,8 @@ package com.onyx.perfmonitor;
 
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.view.View;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.RippleDrawable;
 import android.widget.Button;
 import android.widget.TextView;
 import android.app.AlertDialog;
@@ -33,7 +34,10 @@ final class DialogStyleManager {
             int titleId = activity.getResources()
                     .getIdentifier("alertTitle", "id", "android");
             TextView title = dialog.findViewById(titleId);
-            if (title != null) title.setTextColor(Color.WHITE);
+            if (title != null) {
+                title.setTextColor(Color.WHITE);
+                if (activity.isMaterialUi()) title.setTextSize(22);
+            }
 
             TextView message = dialog.findViewById(android.R.id.message);
             if (message != null) {
@@ -55,8 +59,26 @@ final class DialogStyleManager {
             if (neutral != null) {
                 neutral.setTextColor(Color.rgb(145, 158, 175));
             }
+            if (activity.isMaterialUi()) {
+                styleMaterialButton(positive, positiveColor, true);
+                styleMaterialButton(negative, AppUiStyle.MUTED, false);
+                styleMaterialButton(neutral, accent, false);
+            }
         });
 
         dialog.show();
+    }
+
+    private void styleMaterialButton(Button button, int color, boolean filled) {
+        if (button == null) return;
+        int radius = activity.dp(24);
+        button.setBackgroundTintList(null);
+        button.setStateListAnimator(null);
+        button.setElevation(0f);
+        button.setAllCaps(false);
+        button.setTextColor(filled ? Color.WHITE : color);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),
+                filled ? AppUiStyle.solid(AppUiStyle.actionColor(color), radius) : null,
+                AppUiStyle.solid(Color.WHITE, radius)));
     }
 }

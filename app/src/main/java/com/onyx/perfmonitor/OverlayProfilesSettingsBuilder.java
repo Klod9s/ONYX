@@ -41,10 +41,11 @@ import java.util.Map;
 final class OverlayProfilesSettingsBuilder {
     private final MainActivity activity;
     private LinearLayout rows;
-    private static final int MUTED = Color.rgb(145, 158, 175);
+    private final int MUTED;
 
     OverlayProfilesSettingsBuilder(MainActivity activity) {
         this.activity = activity;
+        MUTED = activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175);
     }
 
     View build() {
@@ -72,7 +73,7 @@ final class OverlayProfilesSettingsBuilder {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
         bg.setCornerRadius(activity.dp(radius));
-        bg.setStroke(activity.dp(1), stroke);
+        if (stroke != 0) bg.setStroke(activity.dp(1), stroke);
         return bg;
     }
 
@@ -83,6 +84,12 @@ final class OverlayProfilesSettingsBuilder {
 
     private Drawable actionBackground(boolean highlighted) {
         int accent = activity.getAppAccentColor();
+        if (activity.isMaterialUi()) {
+            int radius = highlighted ? 24 : 18;
+            return new RippleDrawable(ColorStateList.valueOf(tint(40)),
+                    surface(highlighted ? AppUiStyle.accentContainer(accent) : AppUiStyle.SURFACE, 0, radius),
+                    surface(Color.WHITE, 0, radius));
+        }
         return new RippleDrawable(ColorStateList.valueOf(tint(40)),
                 surface(highlighted ? tint(20) : Color.rgb(25, 33, 45),
                         highlighted ? accent : Color.rgb(43, 52, 65), 12),
@@ -194,7 +201,7 @@ final class OverlayProfilesSettingsBuilder {
     private void showDialog(AlertDialog dialog) {
         new DialogStyleManager(activity).show(dialog, false);
         android.widget.Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        if (positive != null) {
+        if (positive != null && !activity.isMaterialUi()) {
             positive.setBackground(actionBackground(true));
             positive.setTextColor(activity.getAppAccentColor());
         }
@@ -205,10 +212,13 @@ final class OverlayProfilesSettingsBuilder {
         input.setHintTextColor(MUTED);
         input.setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10));
         StateListDrawable states = new StateListDrawable();
+        boolean material = activity.isMaterialUi();
+        int fill = material ? AppUiStyle.SURFACE : Color.rgb(20, 29, 41);
+        int radius = material ? 22 : 10;
         states.addState(new int[]{android.R.attr.state_focused},
-                surface(Color.rgb(20, 29, 41), activity.getAppAccentColor(), 10));
-        states.addState(new int[]{}, surface(Color.rgb(20, 29, 41),
-                Color.rgb(55, 70, 88), 10));
+                surface(fill, activity.getAppAccentColor(), radius));
+        states.addState(new int[]{}, surface(fill,
+                material ? AppUiStyle.OUTLINE : Color.rgb(55, 70, 88), radius));
         input.setBackground(states);
     }
 
@@ -285,7 +295,8 @@ final class OverlayProfilesSettingsBuilder {
                 return row;
             }
         };
-        list.setDivider(surface(Color.rgb(43, 52, 65), Color.rgb(43, 52, 65), 0));
+        int dividerColor = activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65);
+        list.setDivider(surface(dividerColor, dividerColor, 0));
         list.setDividerHeight(activity.dp(1));
         list.setSelector(new RippleDrawable(ColorStateList.valueOf(tint(45)),
                 null, surface(Color.WHITE, Color.WHITE, 10)));
@@ -348,7 +359,8 @@ final class OverlayProfilesSettingsBuilder {
         int accent = activity.getAppAccentColor();
         LinearLayout shell = column();
         shell.setPadding(activity.dp(14), activity.dp(14), activity.dp(14), activity.dp(10));
-        activity.add(shell, activity.text("Overlay profile", 20, false, Color.WHITE), 0, 8);
+        activity.add(shell, activity.text("Overlay profile", activity.isMaterialUi() ? 22 : 20,
+                activity.isMaterialUi(), Color.WHITE), 0, 8);
 
         LinearLayout body = column();
         AppRow appHeader = new AppRow(activity);
@@ -540,7 +552,7 @@ final class OverlayProfilesSettingsBuilder {
         footer.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
         TextView cancel = footerAction("Cancel", MUTED, false);
         footer.addView(cancel, new LinearLayout.LayoutParams(-2, activity.dp(40)));
-        int saveText = androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .45
+        int saveText = activity.isMaterialUi() ? Color.WHITE : androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .45
                 ? 0xff10151e : Color.WHITE;
         TextView save = footerAction("Save", saveText, true);
         LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(-2, activity.dp(40));
@@ -564,7 +576,7 @@ final class OverlayProfilesSettingsBuilder {
     }
 
     private void section(LinearLayout parent, String title) {
-        activity.add(parent, activity.text(title, 11, true, MUTED), 0, 4);
+        activity.add(parent, activity.text(title, activity.isMaterialUi() ? 13 : 11, true, MUTED), 0, 4);
     }
 
     private CheckBox profileCheck(String label) {
@@ -581,7 +593,7 @@ final class OverlayProfilesSettingsBuilder {
 
     private void divider(LinearLayout parent) {
         View line = new View(activity);
-        line.setBackgroundColor(0xff2b3441);
+        line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff2b3441);
         parent.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, activity.dp(1))));
     }
 
@@ -592,7 +604,8 @@ final class OverlayProfilesSettingsBuilder {
         view.setFocusable(true);
         int accent = activity.getAppAccentColor();
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(tint(40)),
-                filled ? surface(accent, accent, 24) : null, surface(Color.WHITE, Color.WHITE, 24)));
+                filled ? (activity.isMaterialUi() ? surface(AppUiStyle.actionColor(accent), 0, 24)
+                        : surface(accent, accent, 24)) : null, surface(Color.WHITE, Color.WHITE, 24)));
         return view;
     }
 
@@ -626,11 +639,14 @@ final class OverlayProfilesSettingsBuilder {
             b.setCompoundDrawablePadding(activity.dp(4));
         }
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(states[0], surface(GlassStyle.mix(Color.rgb(25, 33, 45), accent, 0.25f),
-                accent, 12));
-        bg.addState(states[1], surface(Color.rgb(25, 33, 45), Color.rgb(55, 70, 88), 12));
+        boolean material = activity.isMaterialUi();
+        int radius = material ? 20 : 12;
+        bg.addState(states[0], surface(material ? AppUiStyle.accentContainer(accent)
+                : GlassStyle.mix(Color.rgb(25, 33, 45), accent, 0.25f), material ? 0 : accent, radius));
+        bg.addState(states[1], surface(material ? AppUiStyle.SURFACE : Color.rgb(25, 33, 45),
+                material ? 0 : Color.rgb(55, 70, 88), radius));
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(tint(40)),
-                bg, surface(Color.WHITE, Color.WHITE, 12)));
+                bg, surface(Color.WHITE, Color.WHITE, radius)));
         return b;
     }
 
