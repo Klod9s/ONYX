@@ -47,6 +47,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
 
     private final Context context;
     private final Host host;
+    private final boolean material;
     private final List<SessionItem> items = new ArrayList<>();
     private final SimpleDateFormat cardDateFormat =
             new SimpleDateFormat("MMM dd, yyyy", Locale.getDefault());
@@ -64,7 +65,8 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     private final Set<String> statsLoading = new HashSet<>();
 
     private void applyCardPadding(View card) {
-        card.setPadding(dp(14), dp(4), dp(6), dp(10));
+        if (material) card.setPadding(dp(16), dp(8), dp(12), dp(16));
+        else card.setPadding(dp(14), dp(4), dp(6), dp(10));
     }
 
     private void bindStats(Holder h, String fileName) {
@@ -156,6 +158,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     public SessionsAdapter(Context context, Host host) {
         this.context = context;
         this.host = host;
+        this.material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
     }
 
     public void submit(List<SessionItem> newItems) {
@@ -211,7 +214,8 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         TextView t = new TextView(context);
         t.setTextSize(size);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        if (material) t.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+        else if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return t;
     }
 
@@ -225,6 +229,11 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
 
     /** Card with a still, constant glow: two faint rings behind an accent border. */
     private Drawable pinnedBackground(int accent) {
+        if (material) {
+            GradientDrawable selected = AppUiStyle.solid(AppUiStyle.accentContainer(accent), dp(24));
+            selected.setStroke(dp(1), accent);
+            return selected;
+        }
         int r = Color.red(accent), g = Color.green(accent), b = Color.blue(accent);
 
         GradientDrawable outer = new GradientDrawable();
@@ -272,14 +281,15 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(22, 32, 48), Color.rgb(15, 22, 34)});
-        bg.setCornerRadius(dp(14));
+        if (material) bg = AppUiStyle.solid(AppUiStyle.CONTAINER, dp(24));
+        else bg.setCornerRadius(dp(14));
         card.setBackground(bg);
-        card.setElevation(dp(3));
+        card.setElevation(material ? 0 : dp(3));
 
         RecyclerView.LayoutParams rlp = new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = dp(8);
+        rlp.bottomMargin = dp(material ? 12 : 8);
         card.setLayoutParams(rlp);
 
         Holder h = new Holder(card);
@@ -289,7 +299,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        h.date = text(15, true, Color.WHITE);
+        h.date = text(material ? 16 : 15, true, Color.WHITE);
         titleRow.addView(h.date, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -299,9 +309,10 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         h.menu.setTooltipText("Options");
         h.menu.setContentDescription("Session options");
         h.menu.setBackgroundColor(Color.TRANSPARENT);
+        if (material) h.menu.setColorFilter(AppUiStyle.MUTED);
         h.menu.setPadding(dp(8), dp(8), dp(8), dp(8));
         h.menu.setOnClickListener(v -> host.onMenu(v, h.fileName));
-        titleRow.addView(h.menu, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        titleRow.addView(h.menu, new LinearLayout.LayoutParams(dp(material ? 48 : 40), dp(material ? 48 : 40)));
 
         // "A" badge: shown instead of the menu on the pinned card
         h.badge = new TextView(context);
@@ -317,16 +328,16 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
 
         card.addView(titleRow);
 
-        h.stats = text(12, false, Color.rgb(180, 194, 210));
+        h.stats = text(material ? 14 : 12, false, material ? Color.WHITE : Color.rgb(180, 194, 210));
         card.addView(h.stats, lp(0));
 
-        h.device = text(10, false, Color.rgb(125, 136, 150));
-        card.addView(h.device, lp(3));
+        h.device = text(material ? 12 : 10, false, material ? AppUiStyle.MUTED : Color.rgb(125, 136, 150));
+        card.addView(h.device, lp(material ? 6 : 3));
 
-        h.imported = text(10, true, Color.rgb(255, 190, 80));
-        card.addView(h.imported, lp(2));
+        h.imported = text(material ? 11 : 10, true, Color.rgb(255, 190, 80));
+        card.addView(h.imported, lp(material ? 4 : 2));
 
-        int side = dp(6);
+        int side = dp(material ? 0 : 6);
         h.date.setPadding(side, 0, 0, 0);
         h.stats.setPadding(side, 0, 0, 0);
         h.device.setPadding(side, 0, 0, 0);
@@ -347,10 +358,10 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             h.card.setBackground(pinnedBackground(accent));
             h.card.setElevation(0);
         } else {
-            h.bg.setStroke(dp(1), Color.argb(110,
+            if (!material) h.bg.setStroke(dp(1), Color.argb(110,
                     Color.red(accent), Color.green(accent), Color.blue(accent)));
             h.card.setBackground(h.bg);
-            h.card.setElevation(dp(3));
+            h.card.setElevation(material ? 0 : dp(3));
         }
         // setBackground can change the padding (pinned glow), so always reapply
         applyCardPadding(h.card);
@@ -361,7 +372,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         if (pinned) {
             GradientDrawable badgeBg = new GradientDrawable();
             badgeBg.setColor(accent);
-            badgeBg.setCornerRadius(dp(8));
+            badgeBg.setCornerRadius(dp(material ? 13 : 8));
             h.badge.setBackground(badgeBg);
             h.badge.setTextColor(
                     androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.6
@@ -373,7 +384,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         String t = cardTimeFormat.format(when);
 
         SpannableStringBuilder line = new SpannableStringBuilder(d + "  ·  " + t);
-        line.setSpan(new ForegroundColorSpan(accent),
+        line.setSpan(new ForegroundColorSpan(material ? AppUiStyle.MUTED : accent),
                 d.length() + 5, line.length(), 0);
         h.date.setText(line);
 
@@ -382,7 +393,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
 
         h.imported.setVisibility(item.imported ? View.VISIBLE : View.GONE);
         if (item.imported) {
-            h.imported.setText("IMPORTED  ·  " + item.originalName);
+            h.imported.setText((material ? "Imported  ·  " : "IMPORTED  ·  ") + item.originalName);
         }
 
         h.card.setOnClickListener(v -> host.onCardTap(h.fileName));
