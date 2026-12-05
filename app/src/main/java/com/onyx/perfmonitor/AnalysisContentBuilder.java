@@ -790,7 +790,7 @@ public class AnalysisContentBuilder {
         if (hasAny(d.battery)) addChart(layout, "BATTERY LEVEL", d.battery, "%");
         if (hasAnySigned(d.current)) addChart(layout, "BATTERY CURRENT", d.current, "mA");
         if (hasAny(d.voltage)) addChart(layout, "BATTERY VOLTAGE", d.voltage, "V");
-        if (hasAnySigned(d.power)) addChart(layout, "BATTERY POWER", d.power, "W");
+        if (d.power.stream().anyMatch(Double::isFinite)) addChart(layout, "BATTERY POWER", d.power, "W");
         // Seconds per 1% Drain chart removed from analysis and comparison.
         if (hasAny(d.battery)) addBatteryDrain(layout, green, white, muted);
 
@@ -1763,7 +1763,7 @@ public class AnalysisContentBuilder {
 
                     if (!Double.isFinite(times.get(i))
                             || !Double.isFinite(value)
-                            || value == -1
+                            || (value == -1 && !title.equals("BATTERY POWER"))
                             || (value < 0
                             && !title.equals("BATTERY CURRENT")
                             && !title.equals("BATTERY POWER"))) continue;
@@ -2015,6 +2015,10 @@ public class AnalysisContentBuilder {
         private float chartTop;
         private float chartBottom;
 
+        private boolean validChartValue(double value) {
+            return Double.isFinite(value) && (value != -1 || "W".equals(unit));
+        }
+
         ChartView(Context context,
                   List<List<Double>> series,
                   List<Double> times,
@@ -2045,7 +2049,7 @@ public class AnalysisContentBuilder {
                 for (int i = 0; i < pointCount; i++) {
                     double value = values.get(i);
                     double time = times.get(i);
-                    if (Double.isFinite(value) && value != -1 && Double.isFinite(time)) {
+                    if (validChartValue(value) && Double.isFinite(time)) {
                         if (value < min) min = value;
                         if (value > max) max = value;
                     }
@@ -2161,7 +2165,7 @@ public class AnalysisContentBuilder {
                     for (int i = 0; i < pointCount; i++) {
                         double value = values.get(i);
                         double time = times.get(i);
-                        if (!Double.isFinite(value) || value == -1 || !Double.isFinite(time)) {
+                        if (!validChartValue(value) || !Double.isFinite(time)) {
                             continue;
                         }
                         double timePos = timeRange > 0
@@ -2189,7 +2193,7 @@ public class AnalysisContentBuilder {
                     for (int i = 0; i < pointCount; i++) {
                         double value = values.get(i);
                         double time = times.get(i);
-                        if (!Double.isFinite(value) || value == -1 || !Double.isFinite(time)) {
+                        if (!validChartValue(value) || !Double.isFinite(time)) {
                             continue;
                         }
                         double timePos = timeRange > 0
@@ -2650,7 +2654,7 @@ public class AnalysisContentBuilder {
                 List<Double> values = series.get(s);
                 if (scrubIndex >= values.size()) continue;
                 double v = values.get(scrubIndex);
-                if (!Double.isFinite(v) || v == -1) continue;
+                if (!validChartValue(v)) continue;
 
                 float y = chartBottom - (float) ((v - minVal) / valRange) * plotHeight;
                 int dotColor = series.size() == 1 ? accent : colorsForCore(s);
@@ -2671,7 +2675,7 @@ public class AnalysisContentBuilder {
             if (series.size() == 1) {
                 List<Double> values = series.get(0);
                 double v = scrubIndex < values.size() ? values.get(scrubIndex) : Double.NaN;
-                String valStr = (Double.isFinite(v) && v != -1)
+                String valStr = (validChartValue(v))
                         ? String.format(Locale.US, wholeNumberYAxis ? "%.0f" : "%.1f", v)
                         + (unit.isEmpty() ? "" : " " + unit)
                         : "--";
@@ -2719,7 +2723,7 @@ public class AnalysisContentBuilder {
                 for (int s = 0; s < count; s++) {
                     List<Double> values = series.get(s);
                     double v = scrubIndex < values.size() ? values.get(scrubIndex) : Double.NaN;
-                    String valStr = (Double.isFinite(v) && v != -1)
+                    String valStr = (validChartValue(v))
                             ? String.format(Locale.US, wholeNumberYAxis ? "%.0f%%" : "%.0f", v)
                             : "--";
                     cells[s] = "C" + s + " " + valStr;

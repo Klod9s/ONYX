@@ -42,6 +42,7 @@ public class SessionData {
     public final List<String> fpsSource = new ArrayList<>();
     public final List<Double> current = new ArrayList<>();
     public final List<Double> voltage = new ArrayList<>();
+    // Signed power uses NaN for unavailable, because -1 W is a real reading.
     public final List<Double> power = new ArrayList<>();
     public final List<Double> battery = new ArrayList<>();
     public final List<Double> secondsPerPercent = new ArrayList<>();
@@ -216,6 +217,7 @@ public class SessionData {
             int frameRefreshPeriodColumn = -1;
             int frameCaptureGapsColumn = -1;
             int timeMsColumn = -1;
+            int powerValidColumn = -1;
 
             List<String> rowColumns = new ArrayList<>(48);
             StringBuilder cellBuf = new StringBuilder(128);
@@ -257,6 +259,8 @@ public class SessionData {
                             frameRefreshPeriodColumn = i;
                         } else if ("Frame Capture Gaps".equals(name)) {
                             frameCaptureGapsColumn = i;
+                        } else if ("Power Valid".equalsIgnoreCase(name)) {
+                            powerValidColumn = i;
                         } else if ("Time (ms)".equalsIgnoreCase(name)) {
                             timeMsColumn = i;
                         } else {
@@ -273,7 +277,7 @@ public class SessionData {
 
                 parseCsvLineInto(line, rowColumns, cellBuf);
                 data.addRow(rowColumns, hasSecondsPerPercentColumn,
-                        frameRefreshPeriodColumn, frameCaptureGapsColumn, timeMsColumn);
+                        frameRefreshPeriodColumn, frameCaptureGapsColumn, timeMsColumn, powerValidColumn);
             }
 
             return data;
@@ -289,7 +293,7 @@ public class SessionData {
 
     private void addRow(List<String> columns, boolean hasSecondsPerPercentColumn,
                         int frameRefreshPeriodColumn, int frameCaptureGapsColumn,
-                        int timeMsColumn) {
+                        int timeMsColumn, int powerValidColumn) {
         if (columns.size() < 8) return;
 
         // Files without the drain column are one shorter from that point on;
@@ -313,7 +317,7 @@ public class SessionData {
         fpsSource.add(columns.size() > 30 + offset ? columns.get(30 + offset) : "");
         current.add(number(columns, 3 + timeOffset));
         voltage.add(number(columns, 4 + timeOffset));
-        power.add(number(columns, 5 + timeOffset));
+        power.add(parsePower(columns, 5 + timeOffset, powerValidColumn));
         battery.add(number(columns, 6 + timeOffset));
         secondsPerPercent.add(hasSecondsPerPercentColumn
                 ? number(columns, 7 + timeOffset) : -1);
@@ -418,6 +422,19 @@ public class SessionData {
         }
 
         result.add(value.toString());
+    }
+
+    private static double parsePower(List<String> columns, int index, int validColumn) {
+        if (index < 0 || index >= columns.size()) return Double.NaN;
+        try {
+            double value = Double.parseDouble(columns.get(index).trim());
+            if (!Double.isFinite(value)) return Double.NaN;
+            // Legacy files cannot distinguish a real -1 W from missing power.
+            if (validColumn < 0) return value == -1 ? Double.NaN : value;
+            // Some older or truncated rows may lack the appended flag.
+            if (validColumn >= columns.size()) return value == -1 ? Double.NaN : value;
+            return "1".equals(columns.get(validColumn).trim()) ? value : Double.NaN;
+        } catch (NumberFormatException e) { return Double.NaN; }
     }
 
     private static double number(List<String> columns, int index) {

@@ -69,7 +69,7 @@ public class SessionCsvRoundTripTest {
 
         String[] lines = csv.toString().split("\\n");
         assertEquals(2, lines.length);
-        assertEquals(39, lines[0].split(",", -1).length);
+        assertEquals(40, lines[0].split(",", -1).length);
         org.junit.Assert.assertTrue(lines[0].contains("Hitch Count (sampled window)"));
 
         File file = temporaryFolder.newFile("round_trip.csv");
@@ -125,10 +125,39 @@ public class SessionCsvRoundTripTest {
         String[] lines = csv.toString().split("\\n");
         String[] columns = lines[1].split(",", -1);
 
-        assertEquals(39, columns.length);
+        assertEquals(40, columns.length);
         assertEquals("", columns[35]);
         assertEquals("", columns[36]);
         assertEquals("", columns[38]);
+    }
+
+    @Test public void signedPowerValiditySurvivesCsvRoundTrip() throws Exception {
+        Sample sample = new Sample();
+        sample.app = "game"; sample.power = -1; sample.powerValid = true;
+        StringBuilder csv = new StringBuilder();
+        SessionCsvFormatter.appendHeader(csv);
+        SessionCsvFormatter.appendSample(csv, sample);
+        sample.timeMs = 1000; sample.powerValid = false;
+        SessionCsvFormatter.appendSample(csv, sample);
+        sample.timeMs = 2000; sample.power = -0.999;
+        SessionCsvFormatter.appendSample(csv, sample);
+        File file = temporaryFolder.newFile("power.csv");
+        try (FileWriter writer = new FileWriter(file)) {
+            writer.write("PERFORMANCE READINGS\n" + csv);
+        }
+        SessionData data = SessionData.load(file);
+        assertNotNull(data);
+        assertEquals(-1d, data.power.get(0), 0);
+        org.junit.Assert.assertTrue(Double.isNaN(data.power.get(1)));
+        assertEquals(-1d, data.power.get(2), 0);
+        File legacy = temporaryFolder.newFile("legacy_power.csv");
+        try (FileWriter writer = new FileWriter(legacy)) {
+            writer.write("PERFORMANCE READINGS\n");
+            for (String line : csv.toString().split("\\n")) {
+                writer.write(line.substring(0, line.lastIndexOf(',')) + "\n");
+            }
+        }
+        org.junit.Assert.assertTrue(Double.isNaN(SessionData.load(legacy).power.get(0)));
     }
 
     @Test

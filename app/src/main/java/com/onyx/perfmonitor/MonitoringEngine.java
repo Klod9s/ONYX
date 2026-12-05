@@ -893,7 +893,7 @@ final class MonitoringEngine {
         }
         if (!m.needsBatteryCurrent()) s.currentMa = -1;
         if (!m.needsBatteryVoltage()) s.voltage = -1;
-        if (!m.has(MetricMask.BATTERY_POWER)) s.power = -1;
+        if (!m.has(MetricMask.BATTERY_POWER)) { s.power = -1; s.powerValid = false; }
         if (!m.needsBatteryLevel()) s.battery = -1;
         if (!m.has(MetricMask.BATTERY_TEMP)) s.temperatureC = -1;
         if (!m.has(MetricMask.CPU_USAGE)) java.util.Arrays.fill(s.cpu, -1);
@@ -1456,6 +1456,7 @@ final class MonitoringEngine {
             sample.currentMa = -1;
             sample.voltage = -1;
             sample.power = -1;
+            sample.powerValid = false;
             sample.temperatureC = -1;
             sample.battery = -1;
             sample.timeMs = Math.max(0, android.os.SystemClock.elapsedRealtime() - startElapsedMs);
@@ -1478,6 +1479,7 @@ final class MonitoringEngine {
             sample.currentMa = -1;
             sample.voltage = -1;
             sample.power = -1;
+            sample.powerValid = false;
             sample.temperatureC = -1;
             sample.battery = -1;
             sample.timeMs = Math.max(0, android.os.SystemClock.elapsedRealtime() - startElapsedMs);
@@ -1521,7 +1523,7 @@ final class MonitoringEngine {
                 sample.voltage = mask.needsBatteryVoltage() && batteryValues.hasVoltage()
                         ? batteryValues.voltageMicrovolts / 1000000.0
                         : -1;
-                sample.power = calculatePowerWatts(sample.currentMa, sample.voltage,
+                setPowerWatts(sample, sample.currentMa, sample.voltage,
                         batteryValues.hasCurrent() && batteryValues.hasVoltage());
                 sample.battery = mask.needsBatteryLevel() ? batteryValues.batteryPercent : -1;
             }
@@ -1549,7 +1551,7 @@ final class MonitoringEngine {
                     }
                     if (!sample.charging) sample.charging = fallback.charging;
                     sample.batteryUnplugged = fallback.batteryUnplugged;
-                    sample.power = calculatePowerWatts(sample.currentMa, sample.voltage,
+                    setPowerWatts(sample, sample.currentMa, sample.voltage,
                             sample.currentMa != -1 && sample.voltage > 0);
                 }
             }
@@ -1643,7 +1645,7 @@ final class MonitoringEngine {
                 if (mask.needsBatteryLevel() && batteryValues.batteryPercent >= 0) {
                     sample.battery = batteryValues.batteryPercent;
                 }
-                sample.power = calculatePowerWatts(
+                setPowerWatts(sample, 
                         sample.currentMa, sample.voltage,
                         sample.currentMa != -1 && sample.voltage > 0);
             }
@@ -1849,6 +1851,7 @@ final class MonitoringEngine {
                 sample.currentMa = -1;
                 sample.voltage = -1;
                 sample.power = -1;
+            sample.powerValid = false;
                 sample.battery = -1;
                 sample.temperatureC = -1;
                 java.util.Arrays.fill(sample.cpu, -1);
@@ -1929,7 +1932,7 @@ final class MonitoringEngine {
                 currentValid = cachedCurrentIsValid;
                 sample.currentMa = currentValid ? cachedCurrentMa : -1;
             }
-            sample.power = calculatePowerWatts(sample.currentMa, sample.voltage, currentValid);
+            setPowerWatts(sample, sample.currentMa, sample.voltage, currentValid);
 
             return sample;
 
@@ -2455,6 +2458,12 @@ final class MonitoringEngine {
             }
         }
         return new SysfsBatteryValues(current, voltage, percent);
+    }
+
+    private static void setPowerWatts(Sample sample, double currentMa, double voltageV, boolean currentValid) {
+        sample.power = calculatePowerWatts(currentMa, voltageV, currentValid);
+        sample.powerValid = currentValid && Double.isFinite(currentMa)
+                && Double.isFinite(voltageV) && voltageV > 0 && Double.isFinite(sample.power);
     }
 
     static double calculatePowerWatts(

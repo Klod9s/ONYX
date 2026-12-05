@@ -124,7 +124,9 @@ final class SessionDataPreferences {
 
         s.currentMa = metricEnabled(prefs, BATTERY_CURRENT, BATTERY) ? source.currentMa : -1;
         s.voltage = metricEnabled(prefs, BATTERY_VOLTAGE, BATTERY) ? source.voltage : -1;
-        s.power = metricEnabled(prefs, BATTERY_POWER, BATTERY) ? source.power : -1;
+        boolean powerEnabled = metricEnabled(prefs, BATTERY_POWER, BATTERY);
+        s.power = powerEnabled ? source.power : -1;
+        s.powerValid = powerEnabled && source.hasPower();
         s.temperatureC = metricEnabled(prefs, BATTERY_TEMP, BATTERY) ? source.temperatureC : -1;
         s.battery = metricEnabled(prefs, BATTERY_LEVEL, BATTERY) ? source.battery : -1;
         s.secondsPerPercent = metricEnabled(prefs, BATTERY_DRAIN, BATTERY)

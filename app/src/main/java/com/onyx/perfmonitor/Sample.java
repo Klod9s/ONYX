@@ -18,7 +18,13 @@ final class Sample {
     double fps = -1;
     double currentMa;
     double voltage;
-    double power;
+    double power = -1;
+    // The legacy -1 sentinel collides with a real signed power reading.
+    boolean powerValid;
+
+    boolean hasPower() {
+        return Double.isFinite(power) && (power != -1 || powerValid);
+    }
     double temperatureC;
     double ramUsagePercent = -1;
     double ramUsedGb = -1; // Display-only; not a new session CSV metric.

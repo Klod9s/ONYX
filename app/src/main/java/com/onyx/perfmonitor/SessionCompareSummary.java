@@ -91,8 +91,8 @@ final class SessionCompareSummary {
         double sum = 0;
         int count = 0;
         for (double v : values) {
-            // SessionData uses -1 as unavailable sentinel.
-            if (Double.isFinite(v) && v != -1) {
+            // SessionData uses NaN for unavailable signed power.
+            if (Double.isFinite(v)) {
                 sum += Math.abs(v);
                 count++;
             }

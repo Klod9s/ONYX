@@ -9,9 +9,13 @@ final class SessionEfficiency {
     static final double MAX_INTERVAL_SECONDS = 2.0;
     final double duration, powerSeconds, pairedSeconds, energyWh, averageWatts, fpsPerWatt, milliJoulesPerFrame;
     final String source;
+    final String pairedApp;
+    private static final double MIN_COMPARABLE_COVERAGE = 0.80;
+    private static final double MAX_COVERAGE_DIFFERENCE = 0.10;
 
     private SessionEfficiency(double duration, double powerSeconds, double pairedSeconds,
-                              double joules, double pairedJoules, double frames, String source, boolean mixed) {
+                              double joules, double pairedJoules, double frames, String source, boolean mixed,
+                              String pairedApp) {
         this.duration = duration;
         this.powerSeconds = powerSeconds;
         this.pairedSeconds = pairedSeconds;
@@ -20,6 +24,7 @@ final class SessionEfficiency {
         fpsPerWatt = !mixed && pairedJoules > 0 && frames > 0 ? frames / pairedJoules : -1;
         milliJoulesPerFrame = fpsPerWatt > 0 ? 1000 / fpsPerWatt : -1;
         this.source = mixed ? "Mixed FPS sources" : source;
+        this.pairedApp = pairedApp;
     }
 
     static SessionEfficiency compute(SessionData d) {
@@ -32,7 +37,8 @@ final class SessionEfficiency {
         double first = Double.NaN, last = Double.NaN;
         double powerSeconds = 0, pairedSeconds = 0, joules = 0, pairedJoules = 0, frames = 0;
         String source = "";
-        boolean mixed = false;
+        boolean mixed = false, mixedApps = false;
+        String pairedApp = "";
         for (int i = 0; i < times.size(); i++) {
             double t = times.get(i);
             if (flag(precise, i) && Double.isFinite(t) && t >= 0) {
@@ -43,7 +49,7 @@ final class SessionEfficiency {
             double dt = t - times.get(i - 1);
             if (!Double.isFinite(dt) || dt <= 0 || dt > MAX_INTERVAL_SECONDS) continue;
             double p0 = number(power, i - 1), p1 = number(power, i);
-            // ONYX convention: negative = discharge, positive = charge; -1 is missing.
+            // ONYX convention: negative = discharge, positive = charge; NaN is missing.
             if (!discharge(p0) || !discharge(p1)) continue;
             double energy = -(p0 + p1) * .5 * dt;
             joules += energy;
@@ -57,26 +63,38 @@ final class SessionEfficiency {
                     || flag(gaps, i) || flag(gaps, i - 1)) continue;
             if (source.isEmpty()) source = s;
             else if (!source.equals(s)) mixed = true;
+            if (pairedApp.isEmpty()) pairedApp = app;
+            else if (!pairedApp.equals(app)) mixedApps = true;
             pairedSeconds += dt;
             pairedJoules += energy;
             frames += (f0 + f1) * .5 * dt;
         }
         double duration = Double.isFinite(first) && Double.isFinite(last) ? Math.max(0, last - first) : 0;
-        return new SessionEfficiency(duration, powerSeconds, pairedSeconds, joules, pairedJoules, frames, source, mixed);
+        return new SessionEfficiency(duration, powerSeconds, pairedSeconds, joules, pairedJoules, frames, source, mixed, mixedApps ? "" : pairedApp);
     }
 
     private static boolean discharge(double value) {
-        return Double.isFinite(value) && value < 0 && value != -1;
+        return Double.isFinite(value) && value < 0;
     }
     private static boolean isAppSource(String value) {
         return "BLAST SF latency".equalsIgnoreCase(value) || "SF latency".equalsIgnoreCase(value)
                 || "SF Counter".equalsIgnoreCase(value) || "TimeStats".equalsIgnoreCase(value);
     }
-    private static double number(List<Double> list, int i) { return i < list.size() ? list.get(i) : -1; }
+    private static double number(List<Double> list, int i) { return i < list.size() ? list.get(i) : Double.NaN; }
     private static String text(List<String> list, int i) {
         return i < list.size() && list.get(i) != null ? list.get(i).trim() : "";
     }
     private static boolean flag(List<Boolean> list, int i) { return i < list.size() && Boolean.TRUE.equals(list.get(i)); }
+
+    boolean comparableTo(SessionEfficiency other) {
+        if (other == null || fpsPerWatt <= 0 || other.fpsPerWatt <= 0
+                || !isAppSource(source) || !source.equals(other.source)
+                || pairedApp.isEmpty() || !pairedApp.equals(other.pairedApp)
+                || duration <= 0 || other.duration <= 0) return false;
+        double a = pairedSeconds / duration, b = other.pairedSeconds / other.duration;
+        return a >= MIN_COMPARABLE_COVERAGE && b >= MIN_COMPARABLE_COVERAGE
+                && Math.abs(a - b) <= MAX_COVERAGE_DIFFERENCE;
+    }
 
     String coverage() {
         return "Battery discharge data: " + coveragePercent(powerSeconds)

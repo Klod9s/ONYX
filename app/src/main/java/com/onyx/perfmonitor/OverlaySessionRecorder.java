@@ -442,6 +442,7 @@ final class OverlaySessionRecorder {
             row.append(s.droppedFrameGaps);
         }
         SessionCsvFormatter.appendExtraCpuCells(row, s.cpu, s.cpuFreqMHz);
+        SessionCsvFormatter.appendPowerValidity(row, s);
         row.append('\n');
     }
 
