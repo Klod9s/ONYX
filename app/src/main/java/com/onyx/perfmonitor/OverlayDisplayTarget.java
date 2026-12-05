@@ -77,25 +77,9 @@ final class OverlayDisplayTarget {
             labels.add(d.getName() + " (Display " + d.getDisplayId() + ")");
             ids.add(d.getDisplayId());
         }
-        android.widget.TextView title = new android.widget.TextView(activity);
-        title.setText("Overlay display");
-        title.setTextColor(android.graphics.Color.WHITE);
-        title.setTextSize(20);
-        title.setPadding(activity.dp(24), activity.dp(20), activity.dp(24), activity.dp(12));
-        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
-                activity, android.R.layout.select_dialog_singlechoice, labels) {
-            @Override public android.view.View getView(int position, android.view.View convertView,
-                    android.view.ViewGroup parent) {
-                android.view.View view = super.getView(position, convertView, parent);
-                if (view instanceof android.widget.TextView) {
-                    ((android.widget.TextView) view).setTextColor(android.graphics.Color.WHITE);
-                }
-                return view;
-            }
-        };
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setCustomTitle(title)
-                .setSingleChoiceItems(adapter, ids.indexOf(selected), (d, which) -> {
+                .setTitle("Overlay display")
+                .setSingleChoiceItems(labels.toArray(new String[0]), ids.indexOf(selected), (d, which) -> {
                     selected = ids.get(which);
                     Display display = selected >= 0 ? dm.getDisplay(selected) : null;
                     selectedName = display == null ? null : display.getName();
