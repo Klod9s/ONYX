@@ -22,7 +22,8 @@ final class CardStyleManager {
 
     GradientDrawable createCardBackground(int radiusDp) {
         if (activity.isMaterialUi()) {
-            return AppUiStyle.solid(AppUiStyle.CONTAINER, activity.dp(radiusDp >= 14 ? 24 : radiusDp));
+            return AppUiStyle.raisedSurface(activity.dp(radiusDp >= 14 ? 24 : radiusDp),
+                    AppUiStyle.MUTED, false, activity.dp(1));
         }
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,

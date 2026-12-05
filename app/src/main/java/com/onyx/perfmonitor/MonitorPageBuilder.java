@@ -25,7 +25,7 @@ final class MonitorPageBuilder {
                 statusPill.setGravity(Gravity.CENTER_VERTICAL);
                 statusPill.setPadding(activity.dp(12), activity.dp(7), activity.dp(12), activity.dp(7));
         
-                statusPill.setBackground(material ? AppUiStyle.solid(AppUiStyle.SURFACE, activity.dp(24))
+                statusPill.setBackground(material ? AppUiStyle.raisedSurface(activity.dp(24), AppUiStyle.MUTED, false, activity.dp(1))
                         : activity.glassBg(50));
         
                 activity.statusDot = new View(activity);
@@ -393,11 +393,12 @@ final class MonitorPageBuilder {
                 LinearLayout summaryCard = new LinearLayout(activity);
                 summaryCard.setOrientation(LinearLayout.VERTICAL);
                 summaryCard.setPadding(activity.dp(14), activity.dp(14), activity.dp(14), activity.dp(14));
-                summaryCard.setBackground(activity.glassBg(material ? 24 : 16));
-                summaryCard.setElevation(0f);
+                summaryCard.setBackground(material ? AppUiStyle.raisedSurface(activity.dp(24), AppUiStyle.MUTED, false, activity.dp(1))
+                        : activity.glassBg(16));
+                summaryCard.setElevation(material ? activity.dp(2) : 0f);
         
                 activity.summary = activity.text("No session yet.", 14, false,
-                        Color.rgb(210, 220, 232));
+                        material ? AppUiStyle.MUTED : Color.rgb(210, 220, 232));
                 activity.summary.setLineSpacing(activity.dp(4), 1f);
                 summaryCard.addView(activity.summary);
         
@@ -411,8 +412,9 @@ final class MonitorPageBuilder {
         button.setPadding(activity.dp(8), 0, activity.dp(8), 0);
         button.setAutoSizeTextTypeUniformWithConfiguration(10, primary ? 14 : 12, 1,
                 android.util.TypedValue.COMPLEX_UNIT_SP);
+        button.setBackgroundTintList(null);
         if (!primary) {
-            Runnable refresh = () -> button.setBackground(AppUiStyle.solid(
+            Runnable refresh = () -> button.setBackground(AppUiStyle.actionRipple(
                     AppUiStyle.accentContainer(activity.getAppAccentColor()), activity.dp(28)));
             refresh.run();
             activity.appAccentRefreshers.add(refresh);
@@ -423,10 +425,21 @@ final class MonitorPageBuilder {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(activity.dp(20), activity.dp(16), activity.dp(20), activity.dp(16));
-        card.setBackground(activity.cardBg(28));
+        Runnable refresh = () -> card.setBackground(AppUiStyle.raisedSurface(activity.dp(28),
+                activity.getAppAccentColor(), true, activity.dp(1)));
+        refresh.run();
+        activity.appAccentRefreshers.add(refresh);
+        card.setElevation(activity.dp(4));
+        LinearLayout heading = materialRow();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(metricIcon(R.drawable.ic_metric_fps, true),
+                new LinearLayout.LayoutParams(activity.dp(32), activity.dp(32)));
         TextView source = activity.text("FPS · EST", 13, true, AppUiStyle.MUTED);
         source.setMaxLines(2);
-        activity.add(card, source, 0, 2);
+        LinearLayout.LayoutParams sourceParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        sourceParams.setMarginStart(activity.dp(10));
+        heading.addView(source, sourceParams);
+        activity.add(card, heading, 0, 6);
 
         TextView value = activity.text("—", 48, true, activity.getAppAccentColor());
         value.setMaxLines(1);
@@ -438,7 +451,11 @@ final class MonitorPageBuilder {
         TextView hint = activity.text("Estimated frame interval · 1000 / FPS", 11, false, AppUiStyle.MUTED);
         activity.add(card, hint, 0, 8);
         GlassStyle.FrameGraphView graph = new GlassStyle.FrameGraphView(activity);
-        card.addView(graph, new LinearLayout.LayoutParams(-1, activity.dp(48)));
+        android.widget.FrameLayout plot = new android.widget.FrameLayout(activity);
+        plot.setBackground(AppUiStyle.solid(0xff1c1a21, activity.dp(16)));
+        plot.setPadding(activity.dp(10), activity.dp(6), activity.dp(10), activity.dp(6));
+        plot.addView(graph, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        card.addView(plot, new LinearLayout.LayoutParams(-1, activity.dp(60)));
         GlassStyle.TileTag tag = new GlassStyle.TileTag();
         tag.label = source;
         tag.graph = graph;
@@ -449,11 +466,13 @@ final class MonitorPageBuilder {
     private LinearLayout materialRow() {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         return row;
     }
 
     private void addMaterialRow(LinearLayout page, LinearLayout row) {
-        activity.add(page, row, 0, 8);
+        activity.add(page, row, 0, 10);
         equalHeight(row);
     }
 
@@ -481,6 +500,22 @@ final class MonitorPageBuilder {
         addMaterialRow(page, battery);
     }
 
+    private android.widget.ImageView metricIcon(int iconRes, boolean featured) {
+        android.widget.ImageView icon = new android.widget.ImageView(activity);
+        icon.setImageResource(iconRes);
+        icon.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        icon.setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6));
+        Runnable refresh = () -> {
+            int accent = activity.getAppAccentColor();
+            icon.setColorFilter(Color.WHITE);
+            icon.setBackground(AppUiStyle.solid(
+                    GlassStyle.mix(AppUiStyle.CONTAINER, accent, featured ? .38f : .22f), activity.dp(12)));
+        };
+        refresh.run();
+        activity.appAccentRefreshers.add(refresh);
+        return icon;
+    }
+
     private void equalHeight(LinearLayout row) {
         for (int i = 0; i < row.getChildCount(); i++) {
             row.getChildAt(i).getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -497,13 +532,26 @@ final class MonitorPageBuilder {
                                boolean hasGrid) {
         // wrapper lets the dot grid sit in the bottom-right corner over the content
         android.widget.FrameLayout wrap = new android.widget.FrameLayout(activity);
-        wrap.setBackground(activity.glassBg(activity.isMaterialUi() ? 24 : 16));
+        boolean material = activity.isMaterialUi();
+        boolean featured = "POWER".equals(label);
+        if (material) {
+            if (featured) {
+                Runnable refresh = () -> wrap.setBackground(AppUiStyle.raisedSurface(activity.dp(24),
+                        activity.getAppAccentColor(), true, activity.dp(1)));
+                refresh.run();
+                activity.appAccentRefreshers.add(refresh);
+            } else {
+                wrap.setBackground(AppUiStyle.raisedSurface(activity.dp(24), AppUiStyle.MUTED, false, activity.dp(1)));
+            }
+            wrap.setElevation(activity.dp(featured ? 3 : 2));
+        } else {
+            wrap.setBackground(activity.glassBg(16));
+        }
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        boolean material = activity.isMaterialUi();
-        card.setPadding(activity.dp(material ? 16 : 14), activity.dp(material ? 14 : 11),
-                activity.dp(material ? 16 : 14), activity.dp(material ? 14 : 12));
+        card.setPadding(activity.dp(14), activity.dp(material ? 14 : 11),
+                activity.dp(14), activity.dp(material ? 16 : 12));
         wrap.addView(card, new android.widget.FrameLayout.LayoutParams(-1, -2));
 
         LinearLayout header = new LinearLayout(activity);
@@ -511,28 +559,32 @@ final class MonitorPageBuilder {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setMinimumHeight(activity.dp(20));
 
-        android.widget.ImageView icon = new android.widget.ImageView(activity);
-        icon.setImageResource(iconRes);
-        icon.setColorFilter(material ? AppUiStyle.MUTED : GlassStyle.MUTED);
-        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(activity.dp(14), activity.dp(14));
-        ip.rightMargin = activity.dp(6);
+        android.widget.ImageView icon = material ? metricIcon(iconRes, featured) : new android.widget.ImageView(activity);
+        if (!material) {
+            icon.setImageResource(iconRes);
+            icon.setColorFilter(GlassStyle.MUTED);
+        }
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(activity.dp(material ? 28 : 14),
+                activity.dp(material ? 28 : 14));
+        ip.rightMargin = activity.dp(material ? 8 : 6);
         header.addView(icon, ip);
 
         TextView title = activity.text(label, material ? 11 : 10, true,
                 material ? AppUiStyle.MUTED : GlassStyle.MUTED);
-        title.setSingleLine(true);
+        if (material) title.setMaxLines(2);
+        else title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setLetterSpacing(0.02f);
         header.addView(title, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView valueView = activity.text("—", material ? 22 : 24, true, Color.WHITE);
+        TextView valueView = activity.text("—", material ? (featured ? 32 : 23) : 24, true, Color.WHITE);
         valueView.setMaxLines(1);
         if (material) {
             // Fixed type size avoids repeated auto-size searches on live readings.
             valueView.setMinHeight(activity.dp(34));
         }
-        valueView.setPadding(0, activity.dp(4), 0, 0);
+        valueView.setPadding(0, activity.dp(material ? 10 : 4), 0, 0);
 
         GlassStyle.TileTag tag = new GlassStyle.TileTag();
         tag.label = title;
@@ -580,7 +632,8 @@ final class MonitorPageBuilder {
         LinearLayout card = (LinearLayout) powerValue.getParent();
         LinearLayout header = (LinearLayout) card.getChildAt(0);
 
-        TextView badge = activity.text("—", 8, true, GlassStyle.MUTED);
+        TextView badge = activity.text("—", activity.isMaterialUi() ? 10 : 8, true,
+                activity.isMaterialUi() ? AppUiStyle.MUTED : GlassStyle.MUTED);
         badge.setSingleLine(true);
         badge.setAllCaps(true);
         badge.setLetterSpacing(0.04f);

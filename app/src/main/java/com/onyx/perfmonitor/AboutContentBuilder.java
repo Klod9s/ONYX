@@ -229,7 +229,7 @@ final class AboutContentBuilder {
 
         View metricsDivider = new View(activity);
 
-        metricsDivider.setBackgroundColor(Color.rgb(43, 52, 65));
+        metricsDivider.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
 
         metricsCard.addView(metricsDivider, new LinearLayout.LayoutParams(
 

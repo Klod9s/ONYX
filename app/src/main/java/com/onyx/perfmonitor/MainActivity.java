@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
 
     android.graphics.drawable.Drawable sessionButtonBackground(boolean recording) {
         if (materialUi) {
-            return AppUiStyle.solid(recording ? 0xff8c3349
+            return AppUiStyle.actionRipple(recording ? 0xff8c3349
                     : AppUiStyle.actionColor(getAppAccentColor()), dp(28));
         }
         return recording ? GlassStyle.recordingButton(dp(14), dp(1))

@@ -3,6 +3,8 @@ package com.onyx.perfmonitor;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 
 /** Activity-only visual style; never used to select a monitoring or overlay mode. */
 final class AppUiStyle {
@@ -35,6 +37,22 @@ final class AppUiStyle {
         d.setColor(color);
         d.setCornerRadius(radius);
         return d;
+    }
+
+    /** Static tonal surface: subtle top highlight and outline, no animated shaders. */
+    static GradientDrawable raisedSurface(float radius, int tint, boolean featured, int strokePx) {
+        int top = GlassStyle.mix(0xff35323b, tint, featured ? .22f : .07f);
+        int bottom = GlassStyle.mix(0xff25232b, tint, featured ? .10f : .025f);
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        d.setCornerRadius(radius);
+        d.setStroke(strokePx, GlassStyle.mix(OUTLINE, tint, featured ? .35f : .09f));
+        return d;
+    }
+
+    static RippleDrawable actionRipple(int color, float radius) {
+        return new RippleDrawable(ColorStateList.valueOf(0x28ffffff),
+                solid(color, radius), solid(Color.WHITE, radius));
     }
 
     static int accentContainer(int accent) {
