@@ -84,10 +84,11 @@ final class GlassStyle {
         TextView label;            // metric title, used for source-aware FPS labeling
     }
 
-    /** Live frame-time graph (ms per frame), fed one point per monitoring sample. */
+    /** Original reciprocal-FPS sparkline or Material FPS history, one point per existing sample. */
     static final class FrameGraphView extends View {
         private static final int MAX_POINTS = 15;
         private final float[] history = new float[MAX_POINTS];
+        private final float[] px = new float[MAX_POINTS], py = new float[MAX_POINTS];
         private int count = 0;
         private int misses = 0;
         private boolean animationsEnabled = true;
@@ -131,6 +132,8 @@ final class GlassStyle {
             }
         }
 
+        boolean usesFpsHistory() { return materialUi; }
+
         void addFrameTime(float ms) {
             if (!animationsEnabled) return;
             if (ms <= 0 || Float.isNaN(ms) || Float.isInfinite(ms)) return;
@@ -167,12 +170,12 @@ final class GlassStyle {
                 hi = Math.max(hi, history[i]);
                 sum += history[i];
             }
-            float span = Math.max(4f, hi - lo);
-            float mid = (hi - lo < 4f) ? sum / count : (hi + lo) / 2f;
+            float minSpan = materialUi ? 12f : 4f;
+            float span = Math.max(minSpan, hi - lo);
+            float mid = (hi - lo < minSpan) ? sum / count : (hi + lo) / 2f;
             float vLo = mid - span / 2f, vHi = mid + span / 2f;
 
             float step = (w - 2 * pad) / (MAX_POINTS - 1);
-            float[] px = new float[count], py = new float[count];
             float minY = h;
             for (int i = 0; i < count; i++) {
                 px[i] = (w - pad) - (count - 1 - i) * step;
@@ -183,7 +186,16 @@ final class GlassStyle {
 
             linePath.rewind();
             linePath.moveTo(px[0], py[0]);
-            for (int i = 1; i < count; i++) linePath.lineTo(px[i], py[i]);
+            for (int i = 1; i < count; i++) {
+                if (materialUi) {
+                    // Horizontal tangents keep the rounded curve within its
+                    // measured endpoints, without inventing peaks or troughs.
+                    float middle = (px[i - 1] + px[i]) / 2f;
+                    linePath.cubicTo(middle, py[i - 1], middle, py[i], px[i], py[i]);
+                } else {
+                    linePath.lineTo(px[i], py[i]);
+                }
+            }
 
             int accent = AppColors.accent(getContext());
             int r = Color.red(accent), g = Color.green(accent), b = Color.blue(accent);

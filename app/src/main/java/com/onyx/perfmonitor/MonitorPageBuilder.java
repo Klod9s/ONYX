@@ -432,7 +432,7 @@ final class MonitorPageBuilder {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.addView(metricIcon(R.drawable.ic_metric_fps, true),
                 new LinearLayout.LayoutParams(activity.dp(32), activity.dp(32)));
-        TextView source = activity.text("FPS · EST", 13, true, AppUiStyle.MUTED);
+        TextView source = activity.text("FPS", 13, true, AppUiStyle.MUTED);
         source.setMaxLines(2);
         LinearLayout.LayoutParams sourceParams = new LinearLayout.LayoutParams(0, -2, 1f);
         sourceParams.setMarginStart(activity.dp(10));
@@ -442,18 +442,16 @@ final class MonitorPageBuilder {
         TextView value = activity.text("—", 48, true, activity.getAppAccentColor());
         value.setMaxLines(1);
         activity.appAccentTextViews.add(value);
-        activity.add(card, value, 0, 4);
+        // Keep the compact number-and-sparkline arrangement of the original UI.
+        LinearLayout valueRow = materialRow();
+        valueRow.setGravity(Gravity.CENTER_VERTICAL);
+        valueRow.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
         activity.fps = value;
-
-        // Same estimated frame interval history and renderer contract.
-        TextView hint = activity.text("Estimated frame interval · 1000 / FPS", 11, false, AppUiStyle.MUTED);
-        activity.add(card, hint, 0, 8);
         GlassStyle.FrameGraphView graph = new GlassStyle.FrameGraphView(activity);
-        android.widget.FrameLayout plot = new android.widget.FrameLayout(activity);
-        plot.setBackground(AppUiStyle.solid(0xff1c1a21, activity.dp(16)));
-        plot.setPadding(activity.dp(10), activity.dp(6), activity.dp(10), activity.dp(6));
-        plot.addView(graph, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        card.addView(plot, new LinearLayout.LayoutParams(-1, activity.dp(60)));
+        LinearLayout.LayoutParams graphParams = new LinearLayout.LayoutParams(0, activity.dp(44), 1f);
+        graphParams.setMarginStart(activity.dp(12));
+        valueRow.addView(graph, graphParams);
+        activity.add(card, valueRow, 0, 0);
         GlassStyle.TileTag tag = new GlassStyle.TileTag();
         tag.label = source;
         tag.graph = graph;
