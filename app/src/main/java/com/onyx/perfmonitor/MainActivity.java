@@ -441,7 +441,7 @@ public class MainActivity extends Activity {
 
         root.addView(bottomNavigation, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(materialUi ? 72 : 64)
+                dp(materialUi ? 80 : 64)
         ));
 
         setContentView(root);
@@ -700,6 +700,9 @@ public class MainActivity extends Activity {
             if (navLabels[i] == null || navIcons[i] == null || navIndicators[i] == null) continue;
             boolean selected = i == selectedTab;
             if (materialUi) {
+                if (navIndicators[i].getParent() instanceof View) {
+                    ((View) navIndicators[i].getParent()).setSelected(selected);
+                }
                 navLabels[i].setTextColor(selected ? Color.WHITE : AppUiStyle.MUTED);
                 navIcons[i].setColorFilter(selected ? Color.WHITE : AppUiStyle.MUTED);
                 navIndicators[i].setBackground(selected
