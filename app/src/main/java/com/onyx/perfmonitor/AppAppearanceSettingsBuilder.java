@@ -165,16 +165,9 @@ final class AppAppearanceSettingsBuilder {
         card.setMinimumHeight(dp(48));
         card.setPadding(dp(8), dp(6), dp(8), dp(6));
         card.setFocusable(true);
-        // Reserve equal space on both sides so the label stays centered
-        // when the selected checkmark appears or disappears.
-        card.addView(new View(activity), new LinearLayout.LayoutParams(dp(16), 1));
         TextView title = activity.text(AppUiStyle.label(style), 13, true, Color.WHITE);
         title.setGravity(Gravity.CENTER);
         card.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView mark = activity.text("✓", 14, true, Color.WHITE);
-        mark.setGravity(Gravity.CENTER);
-        card.addView(mark, new LinearLayout.LayoutParams(dp(16), -2));
-        card.setTag(mark);
         card.setContentDescription(AppUiStyle.label(style));
         return card;
     }
@@ -182,9 +175,7 @@ final class AppAppearanceSettingsBuilder {
     private void updateStyle(LinearLayout card, boolean selected) {
         card.setBackground(choiceBackground(selected));
         card.setSelected(selected);
-        TextView mark = (TextView) card.getTag();
-        mark.setTextColor(activity.getAppAccentColor());
-        mark.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
+
     }
 
     private void selectStyle(String style, Runnable refresh) {

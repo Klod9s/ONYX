@@ -90,6 +90,9 @@ final class CustomOverlayEditor {
     private TextView thermalNote;
     private final android.graphics.Paint labelMeasure = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     private View colorSwatch;
+    private LinearLayout elementOpacityControls;
+    private android.widget.SeekBar elementOpacity;
+    private TextView elementOpacityValue;
     private TextView colorValue;
     private boolean editorOpen, saving;
     private LinearLayout elementControls, textControls, font;
@@ -363,6 +366,22 @@ final class CustomOverlayEditor {
         colorRow.setFocusable(true);
         colorRow.setContentDescription("Change element color");
         add(appearanceCard, colorRow);
+        elementOpacityControls = column();
+        elementOpacityValue = stepper(elementOpacityControls, "Opacity", delta ->
+                changeElementOpacity(Math.round(current().opacity * 100f / 255f) + delta));
+        elementOpacity = new android.widget.SeekBar(activity);
+        elementOpacity.setMax(100);
+        styleCanvasSlider(elementOpacity);
+        elementOpacity.setContentDescription("Element opacity");
+        elementOpacityControls.addView(elementOpacity, new LinearLayout.LayoutParams(-1, dp(30)));
+        elementOpacity.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) changeElementOpacity(progress);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { history.begin(bar); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { history.end(bar); }
+        });
+        add(appearanceCard, elementOpacityControls);
         thermalNote = text("Preview shows normal status. Warning colors are automatic: orange for light and red for moderate or higher.", 11, MUTED);
         add(appearanceCard, thermalNote);
         backgroundControls = column();
@@ -1371,6 +1390,25 @@ final class CustomOverlayEditor {
         new DialogStyleManager(activity).show(dialog, false);
     }
 
+    private boolean supportsElementOpacity() {
+        return selected != CustomOverlayLayout.BACKGROUND && selected != CustomOverlayLayout.CUSTOM_FRAME
+                && selected != CustomOverlayLayout.RECORDING_STATUS && selected != CustomOverlayLayout.THERMAL_ICON
+                && !CustomOverlayLayout.isImportedIcon(selected);
+    }
+
+    private void changeElementOpacity(int percent) {
+        if (updating || !current().enabled || !supportsElementOpacity()) return;
+        percent = CustomOverlayLayout.clamp(percent, 0, 100);
+        current().opacity = Math.round(percent * 255f / 100f);
+        boolean previous = updating;
+        updating = true;
+        elementOpacity.setProgress(percent);
+        elementOpacityValue.setText(percent + "%");
+        updating = previous;
+        refreshColor();
+        redraw();
+    }
+
     private int elementColor() {
         return current().color(draft.accentColor, draft.textColor);
     }
@@ -1378,7 +1416,7 @@ final class CustomOverlayEditor {
     private void refreshColor() {
         boolean original = CustomOverlayLayout.isImportedIcon(selected) && current().customColor == null;
         GradientDrawable swatch = new GradientDrawable();
-        swatch.setColor(original ? 0xff374658 : elementColor());
+        swatch.setColor(original ? 0xff374658 : elementColor() | 0xff000000);
         swatch.setCornerRadius(dp(4));
         swatch.setStroke(dp(1), 0xff637083);
         colorSwatch.setBackground(swatch);
@@ -1414,9 +1452,9 @@ final class CustomOverlayEditor {
         }
         BuilderDetailDialog.choose(activity, "Element color", choices, false, which -> {
                     if (which == 0) {
-                        activity.showCustomColorPicker("Element color", background ? elementColor() | 0xff000000 : elementColor(), color -> {
+                        activity.showCustomColorPicker("Element color", elementColor() | 0xff000000, color -> {
                             history.end();
-                            target.customColor = background ? color | 0xff000000 : color;
+                            target.customColor = color | 0xff000000;
                             syncControls();
                         });
                     } else if (which >= 100) {
@@ -1553,6 +1591,12 @@ final class CustomOverlayEditor {
         backgroundRadius.setAlpha(fittedBackground ? .45f : 1f);
         boolean imageBackground = background && draft.hasBackgroundImage();
         elementColorRow.setVisibility(imageBackground || frame || status ? View.GONE : View.VISIBLE);
+        elementOpacityControls.setVisibility(supportsElementOpacity() ? View.VISIBLE : View.GONE);
+        if (supportsElementOpacity()) {
+            int percent = Math.round(e.opacity * 100f / 255f);
+            elementOpacity.setProgress(percent);
+            elementOpacityValue.setText(percent + "%");
+        }
         backgroundImageControls.setVisibility(imageBackground ? View.VISIBLE : View.GONE);
         backgroundType.setText(imageBackground ? "Image  ›" : "Solid color  ›");
         if (imageBackground) {
