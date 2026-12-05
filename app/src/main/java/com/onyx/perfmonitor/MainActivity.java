@@ -625,7 +625,9 @@ public class MainActivity extends Activity {
 
             appColorPillBackgrounds.get(i).setStroke(
                     dp(selected ? 2 : 1),
-                    selected ? currentColor : Color.rgb(55, 65, 80));
+                    selected ? currentColor : (materialUi ? AppUiStyle.OUTLINE : Color.rgb(55, 65, 80)));
+            if (materialUi) appColorPillBackgrounds.get(i).setColor(
+                    selected ? AppUiStyle.accentContainer(currentColor) : AppUiStyle.CONTAINER);
 
             appColorChecks.get(i).setVisibility(
                     selected ? View.VISIBLE : View.GONE);
@@ -634,7 +636,9 @@ public class MainActivity extends Activity {
         if (customColorButtonBg != null) {
             customColorButtonBg.setStroke(
                     dp(!isPreset ? 2 : 1),
-                    !isPreset ? currentColor : Color.rgb(55, 65, 80));
+                    !isPreset ? currentColor : (materialUi ? AppUiStyle.OUTLINE : Color.rgb(55, 65, 80)));
+            if (materialUi) customColorButtonBg.setColor(!isPreset
+                    ? AppUiStyle.accentContainer(currentColor) : AppUiStyle.CONTAINER);
         }
 
         if (customColorCheck != null) {

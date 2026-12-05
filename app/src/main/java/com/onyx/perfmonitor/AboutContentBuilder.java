@@ -50,14 +50,16 @@ final class AboutContentBuilder {
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView appTitle = activity.section("ONYX PERFORMANCE MONITOR");
+        TextView appTitle = activity.isMaterialUi()
+                ? activity.text("ONYX Performance Monitor", 20, true, Color.WHITE)
+                : activity.section("ONYX PERFORMANCE MONITOR");
         appTitle.setHorizontallyScrolling(false);
         appTitle.setSingleLine(false);
         appTitle.setMaxLines(2);
         appTitle.setEllipsize(null);
         appTitle.setMinWidth(0);
         appTitle.setMinimumWidth(0);
-        appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        appTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, activity.isMaterialUi() ? 20f : 12f);
 
         LinearLayout.LayoutParams appTitleParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -80,11 +82,14 @@ final class AboutContentBuilder {
         android.graphics.drawable.GradientDrawable pillBg =
                 new android.graphics.drawable.GradientDrawable();
         pillBg.setCornerRadius(activity.dp(50));
-        pillBg.setColor(Color.rgb(27, 38, 54));
-        pillBg.setStroke(activity.dp(1), activity.getAppAccentColor());
+        pillBg.setColor(activity.isMaterialUi() ? AppUiStyle.accentContainer(activity.getAppAccentColor()) : Color.rgb(27, 38, 54));
+        if (!activity.isMaterialUi()) pillBg.setStroke(activity.dp(1), activity.getAppAccentColor());
         versionPill.setBackground(pillBg);
         activity.appAccentTextViews.add(versionPill);
-        activity.aboutRefreshers.add(() -> pillBg.setStroke(activity.dp(1), activity.getAppAccentColor()));
+        activity.aboutRefreshers.add(() -> {
+            if (activity.isMaterialUi()) pillBg.setColor(AppUiStyle.accentContainer(activity.getAppAccentColor()));
+            else pillBg.setStroke(activity.dp(1), activity.getAppAccentColor());
+        });
 
         LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -96,7 +101,7 @@ final class AboutContentBuilder {
 
                 "A comprehensive, lightweight performance analysis overlay. Measures FPS, frametime, 1% lows, hitches, refresh-rate-based jank, and hardware telemetry with smart foreground-only refreshing.",
 
-                12, false, Color.rgb(145, 158, 175));
+                12, false, (activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175)));
 
         desc.setLineSpacing(activity.dp(2), 1f);
 
@@ -144,7 +149,7 @@ final class AboutContentBuilder {
 
                 "ONYX is free, ad-free, and open source. If this tool helps you benchmark or optimize your device, consider supporting the project.",
 
-                12, false, Color.rgb(145, 158, 175));
+                12, false, (activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175)));
 
         supportText.setLineSpacing(activity.dp(2), 1f);
 
@@ -244,7 +249,7 @@ final class AboutContentBuilder {
 
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        guideRow.addView(activity.text("\u203A", 20, false, Color.rgb(145, 158, 175)));
+        guideRow.addView(activity.text("\u203A", 20, false, (activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175))));
 
 
         guideRow.setOnClickListener(v -> showMetricGuide());
@@ -270,7 +275,7 @@ final class AboutContentBuilder {
 
                 "Independently developed and tested. Powered by RikkaApps' Shizuku API for privileged telemetry access.",
 
-                12, false, Color.rgb(145, 158, 175));
+                12, false, (activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175)));
 
         creditsText.setLineSpacing(activity.dp(2), 1f);
 
@@ -279,7 +284,7 @@ final class AboutContentBuilder {
 
         View divider = new View(activity);
 
-        divider.setBackgroundColor(Color.rgb(43, 52, 65));
+        divider.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
 
         creditsCard.addView(divider, new LinearLayout.LayoutParams(
 
@@ -299,7 +304,7 @@ final class AboutContentBuilder {
 
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        licensesRow.addView(activity.text("›", 20, false, Color.rgb(145, 158, 175)));
+        licensesRow.addView(activity.text("›", 20, false, (activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175))));
 
 
         licensesRow.setOnClickListener(v -> activity.showDarkDialog(
@@ -354,7 +359,7 @@ final class AboutContentBuilder {
 
         card.setPadding(activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(16));
 
-        card.setBackground(activity.cardBg(16));
+        card.setBackground(activity.cardBg(activity.isMaterialUi() ? 24 : 16));
 
         return card;
 
@@ -374,9 +379,9 @@ final class AboutContentBuilder {
 
                 new android.graphics.drawable.GradientDrawable();
 
-        bg.setColor(Color.rgb(27, 38, 54));
+        bg.setColor((activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(27, 38, 54)));
 
-        bg.setCornerRadius(activity.dp(10));
+        bg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 16 : 10));
 
         box.setBackground(bg);
 
@@ -429,7 +434,7 @@ final class AboutContentBuilder {
 
                 new android.graphics.drawable.GradientDrawable();
 
-        bg.setCornerRadius(activity.dp(12));
+        bg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 24 : 12));
 
 
         if (filled) {
@@ -438,11 +443,11 @@ final class AboutContentBuilder {
 
                 int accent = activity.getAppAccentColor();
 
-                bg.setColor(accent);
+                bg.setColor(activity.isMaterialUi() ? AppUiStyle.actionColor(accent) : accent);
 
                 t.setTextColor(androidx.core.graphics.ColorUtils
 
-                        .calculateLuminance(accent) > 0.5
+                        .calculateLuminance(activity.isMaterialUi() ? AppUiStyle.actionColor(accent) : accent) > 0.5
 
                         ? Color.rgb(13, 18, 26) : Color.WHITE);
 
@@ -456,7 +461,7 @@ final class AboutContentBuilder {
 
             bg.setColor(Color.TRANSPARENT);
 
-            bg.setStroke(activity.dp(1), Color.rgb(70, 82, 100));
+            bg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(70, 82, 100));
 
         }
 
@@ -506,7 +511,7 @@ final class AboutContentBuilder {
         column.addView(activity.text(title, 14, true, Color.WHITE));
 
 
-        TextView desc = activity.text(body, 12, false, Color.rgb(145, 158, 175));
+        TextView desc = activity.text(body, 12, false, (activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175)));
 
         desc.setLineSpacing(activity.dp(2), 1f);
 
@@ -579,11 +584,11 @@ final class AboutContentBuilder {
 
                 new android.graphics.drawable.GradientDrawable();
 
-        bg.setColor(Color.rgb(27, 38, 54));
+        bg.setColor((activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(27, 38, 54)));
 
         bg.setCornerRadius(activity.dp(8));
 
-        bg.setStroke(activity.dp(1), Color.rgb(55, 70, 88));
+        bg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(55, 70, 88));
 
         chip.setBackground(bg);
 

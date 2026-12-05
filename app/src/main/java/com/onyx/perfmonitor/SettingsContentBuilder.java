@@ -384,7 +384,7 @@ final class SettingsContentBuilder {
             if (styleValue.equals(AppUiStyle.selected(activity))) uiStyles.check(option.getId());
         }
         TextView uiHint = activity.text("Changes app appearance only. Reopen ONYX to apply.", 12,
-                false, Color.rgb(155, 174, 194));
+                false, activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(155, 174, 194));
         if (AppUiStyle.MATERIAL.equals(AppUiStyle.selected(activity)) != activity.isMaterialUi()) {
             uiHint.setText("Style saved. Reopen ONYX after finishing any recording to apply.");
         }
@@ -429,10 +429,10 @@ final class SettingsContentBuilder {
 
             android.graphics.drawable.GradientDrawable tileBg =
                     new android.graphics.drawable.GradientDrawable();
-            tileBg.setColor(Color.rgb(30, 38, 49));
-            tileBg.setCornerRadius(activity.dp(12));
+            tileBg.setColor(activity.isMaterialUi() ? (isSelected ? AppUiStyle.accentContainer(activity.getAppAccentColor()) : AppUiStyle.CONTAINER) : Color.rgb(30, 38, 49));
+            tileBg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 18 : 12));
             tileBg.setStroke(activity.dp(isSelected ? 2 : 1),
-                    isSelected ? activity.getAppAccentColor() : Color.rgb(55, 65, 80));
+                    isSelected ? activity.getAppAccentColor() : (activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(55, 65, 80)));
             tile.setBackground(tileBg);
 
             // Circle + check
@@ -730,18 +730,25 @@ final class SettingsContentBuilder {
                           View... sections) {
         LinearLayout group = new LinearLayout(activity);
         group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(activity.cardBg(16));
+        group.setBackground(activity.cardBg(activity.isMaterialUi() ? 24 : 16));
         group.setPadding(activity.dp(16), activity.dp(14), activity.dp(16), activity.dp(14));
 
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(activity.dp(40));
+        header.setMinimumHeight(activity.dp(activity.isMaterialUi() ? 52 : 40));
 
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.addView(activity.section(title));
-        TextView summaryView = activity.text("", 11, false, Color.rgb(145, 158, 175));
+        if (activity.isMaterialUi()) {
+            String displayTitle = title.toLowerCase(java.util.Locale.ROOT);
+            displayTitle = Character.toUpperCase(displayTitle.charAt(0)) + displayTitle.substring(1);
+            titles.addView(activity.text(displayTitle, 16, true, Color.WHITE));
+        } else {
+            titles.addView(activity.section(title));
+        }
+        TextView summaryView = activity.text("", activity.isMaterialUi() ? 12 : 11, false,
+                activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175));
         summaryView.setPadding(0, activity.dp(3), 0, 0);
         titles.addView(summaryView);
         header.addView(titles, new LinearLayout.LayoutParams(
@@ -776,7 +783,7 @@ final class SettingsContentBuilder {
                             instanceof android.widget.CheckBox;
                 }
                 View line = new View(activity);
-                line.setBackgroundColor(Color.rgb(43, 52, 65));
+                line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, activity.dp(1)));
                 lp.setMargins(0, activity.dp(afterRow ? 0 : 12), 0, activity.dp(10));
@@ -800,6 +807,12 @@ final class SettingsContentBuilder {
             summaryView.setText(summary.get());
             summaryView.setVisibility(open[0] ? View.GONE : View.VISIBLE);
         };
+        if (activity.isMaterialUi()) {
+            header.setFocusable(true);
+            android.graphics.drawable.GradientDrawable mask = AppUiStyle.solid(Color.WHITE, activity.dp(16));
+            header.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x22ffffff), null, mask));
+        }
         header.setOnClickListener(v -> {
             open[0] = !open[0];
             sp.edit().putBoolean(key, open[0]).apply();
@@ -826,7 +839,8 @@ final class SettingsContentBuilder {
             paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
             paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
             paint.setStrokeWidth(2f * density);
-            paint.setColor(Color.rgb(145, 158, 175));
+            paint.setColor(context instanceof MainActivity && ((MainActivity) context).isMaterialUi()
+                    ? AppUiStyle.MUTED : Color.rgb(145, 158, 175));
             setContentDescription("Expand or collapse");
         }
 
@@ -874,7 +888,7 @@ final class SettingsContentBuilder {
             label = new TextView(activity);
             label.setText(text);
             label.setTextSize(13);
-            label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            label.setTypeface(activity.isMaterialUi() ? Typeface.create("sans-serif-medium", Typeface.NORMAL) : Typeface.DEFAULT_BOLD);
             label.setAllCaps(false);
             label.setSingleLine(true);
             LayoutParams lp = new LayoutParams(
@@ -891,22 +905,23 @@ final class SettingsContentBuilder {
 
             android.graphics.drawable.GradientDrawable bg =
                     new android.graphics.drawable.GradientDrawable();
-            bg.setColor(Color.argb(20, Color.red(accent), Color.green(accent), Color.blue(accent)));
-            bg.setCornerRadius(activity.dp(12));
-            bg.setStroke(activity.dp(1), accent);
+            bg.setColor(activity.isMaterialUi() ? AppUiStyle.actionColor(accent)
+                    : Color.argb(20, Color.red(accent), Color.green(accent), Color.blue(accent)));
+            bg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 24 : 12));
+            if (!activity.isMaterialUi()) bg.setStroke(activity.dp(1), accent);
 
             android.graphics.drawable.GradientDrawable mask =
                     new android.graphics.drawable.GradientDrawable();
             mask.setColor(Color.WHITE);
-            mask.setCornerRadius(activity.dp(12));
+            mask.setCornerRadius(activity.dp(activity.isMaterialUi() ? 24 : 12));
 
             setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(
                             Color.argb(40, Color.red(accent), Color.green(accent), Color.blue(accent))),
                     bg, mask));
 
-            icon.setColorFilter(accent);
-            label.setTextColor(accent);
+            icon.setColorFilter(activity.isMaterialUi() ? Color.WHITE : accent);
+            label.setTextColor(activity.isMaterialUi() ? Color.WHITE : accent);
         }
 
         void setText(CharSequence text) {
@@ -922,7 +937,7 @@ final class SettingsContentBuilder {
 
     private View rowDivider() {
         View line = new View(activity);
-        line.setBackgroundColor(Color.rgb(35, 44, 56));
+        line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(35, 44, 56));
         return line;
     }
 
@@ -1004,7 +1019,7 @@ final class SettingsContentBuilder {
         info.setText("ⓘ");
         info.setTextSize(20);
         info.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        info.setTextColor(Color.rgb(145, 158, 175));
+        info.setTextColor(activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175));
         info.setGravity(Gravity.CENTER);
         info.setIncludeFontPadding(false);
         info.setContentDescription(title + " information");

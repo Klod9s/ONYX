@@ -40,7 +40,7 @@ final class AboutUpdateCard {
         prefs = activity.getSharedPreferences(PREFS, MainActivity.MODE_PRIVATE);
         card = column();
         card.setPadding(activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(14));
-        card.setBackground(activity.cardBg(16));
+        card.setBackground(activity.cardBg(activity.isMaterialUi() ? 24 : 16));
 
         LinearLayout header = row();
         icon = new ImageView(activity);
@@ -50,7 +50,7 @@ final class AboutUpdateCard {
         header.addView(icon, ip);
         LinearLayout copy = column();
         heading = activity.text("App updates", 15, true, Color.WHITE);
-        status = activity.text("", 12, false, MUTED);
+        status = activity.text("", 12, false, activity.isMaterialUi() ? AppUiStyle.MUTED : MUTED);
         copy.addView(heading);
         // MainActivity.add's third argument is a width in pixels, not top spacing.
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
@@ -61,11 +61,11 @@ final class AboutUpdateCard {
 
         LinearLayout versions = row();
         LinearLayout local = column();
-        local.addView(activity.text("Installed", 11, false, MUTED));
+        local.addView(activity.text("Installed", 11, false, activity.isMaterialUi() ? AppUiStyle.MUTED : MUTED));
         local.addView(activity.text(display(installed), 14, true, Color.WHITE));
         versions.addView(local, new LinearLayout.LayoutParams(0, -2, 1));
         availableBox = column();
-        availableBox.addView(activity.text("Available", 11, false, MUTED));
+        availableBox.addView(activity.text("Available", 11, false, activity.isMaterialUi() ? AppUiStyle.MUTED : MUTED));
         available = activity.text("—", 14, true, Color.WHITE);
         availableBox.addView(available);
         versions.addView(availableBox, new LinearLayout.LayoutParams(0, -2, 1));
@@ -73,7 +73,7 @@ final class AboutUpdateCard {
 
         notesBox = column();
         View divider = new View(activity);
-        divider.setBackgroundColor(0xff374658);
+        divider.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
         notesBox.addView(divider, new LinearLayout.LayoutParams(-1, activity.dp(1)));
         LinearLayout.LayoutParams notesTitleParams = new LinearLayout.LayoutParams(-1, -2);
         notesTitleParams.topMargin = activity.dp(12);
@@ -108,7 +108,7 @@ final class AboutUpdateCard {
         auto.setTextSize(13);
         auto.setChecked(prefs.getBoolean(AUTO, true));
         activity.add(card, auto, 0, 2);
-        activity.add(card, activity.text("Checks when About is opened, at most every 6 hours after a successful check. No background checks.", 11, false, MUTED), 0, 10);
+        activity.add(card, activity.text("Checks when About is opened, at most every 6 hours after a successful check. No background checks.", 11, false, activity.isMaterialUi() ? AppUiStyle.MUTED : MUTED), 0, 10);
         check = button("Check for updates");
         card.addView(check, new LinearLayout.LayoutParams(-1, activity.dp(42)));
         check.setOnClickListener(v -> check(true));
@@ -161,10 +161,11 @@ final class AboutUpdateCard {
         int accent = activity.getAppAccentColor();
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(activity.dp(22));
-        bg.setColor(primary ? accent : Color.TRANSPARENT);
-        if (!primary) bg.setStroke(activity.dp(1), 0xff374658);
+        int fill = activity.isMaterialUi() ? AppUiStyle.actionColor(accent) : accent;
+        bg.setColor(primary ? fill : Color.TRANSPARENT);
+        if (!primary) bg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
         v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), bg, null));
-        v.setTextColor(primary && androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .5
+        v.setTextColor(primary && androidx.core.graphics.ColorUtils.calculateLuminance(fill) > .5
                 ? 0xff0d121a : Color.WHITE);
     }
 
