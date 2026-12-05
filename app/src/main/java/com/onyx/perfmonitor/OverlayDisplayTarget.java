@@ -4,8 +4,16 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.hardware.display.DisplayManager;
 import android.view.Display;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.CheckedTextView;
+import android.widget.ListAdapter;
+import android.widget.ListView;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -100,7 +108,31 @@ final class OverlayDisplayTarget {
                 .setNegativeButton("Cancel", null)
                 .create();
         dialog.show();
+        tintDisplayChoices(dialog.getListView(), ids.indexOf(selected), activity.getAppAccentColor());
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(activity.cardBg(16));
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(activity.getAppAccentColor());
+    }
+
+    private static void tintDisplayChoices(ListView list, int selectedIndex, int accent) {
+        if (list == null || list.getAdapter() == null) return;
+        ListAdapter original = list.getAdapter();
+        ColorStateList tint = new ColorStateList(
+                new int[][] {{android.R.attr.state_checked}, {}},
+                new int[] {accent, Color.WHITE});
+        // Reuse the framework's own row views, including their checkmark placement.
+        list.setAdapter(new BaseAdapter() {
+            @Override public int getCount() { return original.getCount(); }
+            @Override public Object getItem(int position) { return original.getItem(position); }
+            @Override public long getItemId(int position) { return original.getItemId(position); }
+            @Override public boolean hasStableIds() { return original.hasStableIds(); }
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                View row = original.getView(position, convertView, parent);
+                if (row instanceof CheckedTextView) {
+                    ((CheckedTextView) row).setCheckMarkTintList(tint);
+                }
+                return row;
+            }
+        });
+        if (selectedIndex >= 0) list.setItemChecked(selectedIndex, true);
     }
 }
