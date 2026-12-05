@@ -38,17 +38,21 @@ final class AppAppearanceSettingsBuilder {
 
     View build() {
         LinearLayout body = column();
-        heading(body, "App UI style");
+        LinearLayout stylePanel = panel();
+        sectionHeading(stylePanel, "App UI style", R.drawable.ic_profile_classic);
+        TextView hint = activity.text("", 12, false, muted);
+        activity.add(stylePanel, hint, 0, 10);
         LinearLayout choices = row();
+        choices.setPadding(dp(3), dp(3), dp(3), dp(3));
+        choices.setBackground(AppUiStyle.solid(surface, dp(24)));
         LinearLayout onyx = styleCard(AppUiStyle.ONYX);
         LinearLayout material = styleCard(AppUiStyle.MATERIAL);
         LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(0, -2, 1f);
-        first.setMarginEnd(dp(8));
+        first.setMarginEnd(dp(3));
         choices.addView(onyx, first);
         choices.addView(material, new LinearLayout.LayoutParams(0, -2, 1f));
-        activity.add(body, choices, 0, 8);
-        TextView hint = activity.text("", 12, false, muted);
-        activity.add(body, hint, 0, 0);
+        activity.add(stylePanel, choices, 0, 0);
+        activity.add(body, stylePanel, 0, 10);
         Runnable refreshStyles = () -> {
             String selected = AppUiStyle.selected(activity);
             updateStyle(onyx, AppUiStyle.ONYX.equals(selected));
@@ -63,8 +67,8 @@ final class AppAppearanceSettingsBuilder {
         activity.appAccentRefreshers.add(refreshStyles);
         refreshStyles.run();
 
-        divider(body);
-        heading(body, "App accent color");
+        LinearLayout accentPanel = panel();
+        sectionHeading(accentPanel, "App accent color", R.drawable.ic_builder_palette);
         LinearLayout swatches = row();
         for (int i = 0; i < COLORS.length; i++) {
             final int color = COLORS[i];
@@ -103,7 +107,7 @@ final class AppAppearanceSettingsBuilder {
             });
             swatches.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
         }
-        activity.add(body, swatches, 0, 8);
+        activity.add(accentPanel, swatches, 0, 8);
         LinearLayout custom = row();
         custom.setMinimumHeight(dp(52));
         custom.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -133,7 +137,8 @@ final class AppAppearanceSettingsBuilder {
         activity.appAccentRefreshers.add(refreshCustom);
         refreshCustom.run();
         custom.setOnClickListener(v -> activity.showCustomAppColorPicker());
-        activity.add(body, custom, 0, 0);
+        activity.add(accentPanel, custom, 0, 0);
+        activity.add(body, accentPanel, 0, 0);
 
         return body;
     }
@@ -163,7 +168,7 @@ final class AppAppearanceSettingsBuilder {
 
     private LinearLayout styleCard(String style) {
         LinearLayout card = row();
-        card.setMinimumHeight(dp(48));
+        card.setMinimumHeight(dp(42));
         card.setPadding(dp(8), dp(6), dp(8), dp(6));
         card.setFocusable(true);
         TextView title = activity.text(AppUiStyle.label(style), 13, true, Color.WHITE);
@@ -174,7 +179,11 @@ final class AppAppearanceSettingsBuilder {
     }
 
     private void updateStyle(LinearLayout card, boolean selected) {
-        card.setBackground(choiceBackground(selected));
+        int accent = activity.getAppAccentColor();
+        GradientDrawable bg = AppUiStyle.solid(
+                selected ? GlassStyle.mix(surface, accent, .16f) : surface, dp(21));
+        if (selected) bg.setStroke(dp(1), accent);
+        card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null));
         card.setSelected(selected);
 
     }
@@ -206,17 +215,33 @@ final class AppAppearanceSettingsBuilder {
         parent.addView(description, lp);
     }
 
-    private void heading(LinearLayout body, String label) {
-        activity.add(body, activity.text(label, 14, true, Color.WHITE), 0, 10);
+    LinearLayout panel() {
+        LinearLayout panel = column();
+        GradientDrawable bg = AppUiStyle.solid(activity.isMaterialUi() ? 0xff201e24 : 0xff141c26,
+                dp(activity.isMaterialUi() ? 18 : 12));
+        bg.setStroke(dp(1), outline);
+        panel.setBackground(bg);
+        panel.setPadding(dp(12), dp(12), dp(12), dp(12));
+        return panel;
     }
 
-    private void divider(LinearLayout body) {
-        View line = new View(activity);
-        line.setBackgroundColor(outline);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
-        lp.topMargin = dp(16);
-        lp.bottomMargin = dp(14);
-        body.addView(line, lp);
+    LinearLayout sectionHeading(String label, int icon) {
+        LinearLayout heading = row();
+        android.widget.ImageView image = new android.widget.ImageView(activity);
+        image.setImageResource(icon);
+        Runnable refresh = () -> image.setColorFilter(activity.getAppAccentColor());
+        activity.appAccentRefreshers.add(refresh);
+        refresh.run();
+        heading.addView(image, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView title = activity.text(label, 14, true, Color.WHITE);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1f);
+        params.setMarginStart(dp(9));
+        heading.addView(title, params);
+        return heading;
+    }
+
+    private void sectionHeading(LinearLayout body, String label, int icon) {
+        activity.add(body, sectionHeading(label, icon), 0, 8);
     }
 
     private LinearLayout column() {

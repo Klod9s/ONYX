@@ -17,6 +17,7 @@ final class RamFormatRow extends LinearLayout {
     private final SettingsToggle visibility;
     private final TextView label;
     private final CheckBox gb;
+    private android.graphics.drawable.Drawable metricIcon;
 
     RamFormatRow(MainActivity activity, int textSize, boolean shown, boolean inGb,
                  Consumer<Boolean> onVisibility, Consumer<Boolean> onUnit) {
@@ -65,6 +66,14 @@ final class RamFormatRow extends LinearLayout {
         refreshAccent();
     }
 
+    void setMetricIcon(int resource) {
+        metricIcon = activity.getDrawable(resource).mutate();
+        metricIcon.setBounds(0, 0, activity.dp(18), activity.dp(18));
+        label.setCompoundDrawablesRelative(metricIcon, null, null, null);
+        label.setCompoundDrawablePadding(activity.dp(9));
+        refreshAccent();
+    }
+
     void setAvailability(boolean visibilityEnabled, boolean unitEnabled) {
         label.setEnabled(visibilityEnabled);
         label.setAlpha(visibilityEnabled ? 1f : .45f);
@@ -76,6 +85,7 @@ final class RamFormatRow extends LinearLayout {
 
     void refreshAccent() {
         int accent = activity.getAppAccentColor();
+        if (metricIcon != null) metricIcon.setTint(accent);
         boolean material = activity.isMaterialUi();
         int neutral = material ? AppUiStyle.SURFACE : 0xff19212d;
         int outline = material ? AppUiStyle.OUTLINE : 0xff374658;

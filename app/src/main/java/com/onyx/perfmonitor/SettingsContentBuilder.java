@@ -335,49 +335,41 @@ final class SettingsContentBuilder {
         AppAppearanceSettingsBuilder appearance = new AppAppearanceSettingsBuilder(activity);
         View appAppearanceCard = appearance.build();
 
-        // OVERLAY APPEARANCE CARD
+        // Keep the legacy palette independent of app appearance and motion.
         LinearLayout overlayAppearanceCard = new LinearLayout(activity);
         overlayAppearanceCard.setOrientation(LinearLayout.VERTICAL);
-        overlayAppearanceCard.setPadding(
-                activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(16));
-
-        android.graphics.drawable.GradientDrawable overlayCardBg =
-                new android.graphics.drawable.GradientDrawable();
-
-        overlayCardBg.setColor(Color.rgb(25, 32, 42));
-        overlayCardBg.setCornerRadius(activity.dp(16));
-        overlayCardBg.setStroke(activity.dp(1), Color.rgb(43, 52, 65));
-
-        overlayAppearanceCard.setBackground(activity.cardBg(16));
+        LinearLayout palettePanel = appearance.panel();
+        LinearLayout paletteHeader = appearance.sectionHeading("Overlay colors", R.drawable.ic_profile_classic);
+        paletteHeader.addView(createInfoIcon(activity, "Overlay colors",
+                "These colors apply to Classic and Strip. Custom layout colors and background opacity "
+                        + "are edited in Overlay Builder."), infoIconParams(activity));
+        activity.add(palettePanel, paletteHeader, 0, 4);
+        activity.add(palettePanel, activity.text("Customize the Classic and Strip overlays.",
+                11, false, activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff9baec2), 0, 6);
 
         activity.overlayColorRefreshers.clear();
-        // Freeze all legacy custom-layout palettes before the built-in colors can change.
         CustomOverlayStore.preserveReferencedLayouts(activity, activity.getPrefs());
         for (int style : CustomOverlayStore.savedStyles(activity.getPrefs())) {
             CustomOverlayStore.load(activity.getPrefs(), style);
         }
         overlayColors = new LinearLayout(activity);
         overlayColors.setOrientation(LinearLayout.VERTICAL);
-        addInfoRow(activity, overlayAppearanceCard, plainSection("OVERLAY ACCENT COLOR"),
-                "Overlay accent color", "Custom layout colors and background opacity are edited in Overlay Builder. "
-                        + "These color presets apply to Classic and Strip.", 8);
-        overlayAppearanceCard.addView(overlayColors);
-        activity.addOverlayColorRow(overlayColors, "overlay_accent_color",
-                Color.rgb(69, 168, 245), "Custom Accent Color", 8);
-        activity.addOverlayDivider(overlayColors);
+        palettePanel.addView(overlayColors);
+        OverlayColorRowBuilder colors = new OverlayColorRowBuilder(activity);
+        colors.addDropdown(overlayColors, "Accent color", "overlay_accent_color",
+                Color.rgb(69, 168, 245), "Custom Accent Color");
+        overlayColors.addView(rowDivider(), rowDividerParams());
+        colors.addDropdown(overlayColors, "Text color", "overlay_text_color",
+                Color.WHITE, "Custom Text Color");
+        overlayColors.addView(rowDivider(), rowDividerParams());
+        colors.addDropdown(overlayColors, "Background color", "overlay_background_color",
+                Color.rgb(20, 25, 32), "Custom Background Color");
+        activity.add(overlayAppearanceCard, palettePanel, 0, 10);
 
-        activity.add(overlayColors, plainSection("OVERLAY TEXT COLOR"), 0, 8);
-        activity.addOverlayColorRow(overlayColors, "overlay_text_color",
-                Color.WHITE, "Custom Text Color", 8);
-        activity.addOverlayDivider(overlayColors);
-
-        activity.add(overlayColors, plainSection("OVERLAY BACKGROUND COLOR"), 0, 8);
-        activity.addOverlayColorRow(overlayColors, "overlay_background_color",
-                Color.rgb(20, 25, 32), "Custom Background Color", 8);
-
-        // Keep app motion last, outside the disabled legacy palette controls.
-        activity.addOverlayDivider(overlayAppearanceCard);
-        activity.add(overlayAppearanceCard, appearance.buildMotionRow(), 0, 0);
+        // App motion remains available even when using a custom overlay.
+        LinearLayout motionPanel = appearance.panel();
+        motionPanel.addView(appearance.buildMotionRow());
+        activity.add(overlayAppearanceCard, motionPanel, 0, 0);
 
         // ANALYSIS DISPLAY OPTIONS
         LinearLayout analysisDisplayCard = new LinearLayout(activity);
@@ -476,7 +468,8 @@ final class SettingsContentBuilder {
                     && !(overlayCard.getChildAt(0) instanceof android.widget.CompoundButton)) {
                 overlayCard.removeViewAt(0);
             }
-            addRowDividers(overlayCard);
+            LinearLayout metricRows = overlayMetricRows();
+            if (metricRows != null) addRowDividers(metricRows);
         }
 
         addGroup(content, "appearance", "APPEARANCE", true,
@@ -594,7 +587,10 @@ final class SettingsContentBuilder {
                 card.setElevation(0f);
                 card.setPadding(0, 0, 0, 0);
             }
-            if (i > 0) {
+            if (i > 0 && "appearance".equals(id)) {
+                View gap = new View(activity);
+                body.addView(gap, new LinearLayout.LayoutParams(-1, activity.dp(10)));
+            } else if (i > 0) {
                 View prev = sections[i - 1];
                 boolean afterRow = false;
                 if (prev instanceof LinearLayout) {
@@ -1127,6 +1123,12 @@ final class SettingsContentBuilder {
         }
     }
 
+    private LinearLayout overlayMetricRows() {
+        if (activity.showFps != null && activity.showFps.getParent() instanceof LinearLayout)
+            return (LinearLayout) activity.showFps.getParent();
+        return activity.overlaySettingsCard;
+    }
+
     private void refreshOverlayMetricAvailability() {
         boolean custom = CustomOverlayLayout.isCustom(activity.getPrefs().getInt("overlay_style", 0));
         if (overlayColors != null) setControlsEnabled(overlayColors, !custom);
@@ -1135,7 +1137,7 @@ final class SettingsContentBuilder {
             activity.overlayOpacitySlider.setEnabled(!custom);
             activity.overlayOpacitySlider.setAlpha(custom ? .45f : 1f);
         }
-        LinearLayout card = activity.overlaySettingsCard;
+        LinearLayout card = overlayMetricRows();
         if (card != null) {
             for (int i = 0; i < card.getChildCount(); i++) {
                 View child = card.getChildAt(i);

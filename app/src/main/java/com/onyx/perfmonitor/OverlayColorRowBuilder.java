@@ -202,6 +202,73 @@ final class OverlayColorRowBuilder {
         activity.add(card, row, 0, bottomMargin);
     }
 
+    /** Compact global Appearance selector; per-app rows retain their existing controls. */
+    void addDropdown(LinearLayout parent, String label, String prefKey, int defaultColor, String dialogTitle) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(activity.dp(46));
+        TextView title = activity.text(label, 13, false, Color.WHITE);
+        row.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        LinearLayout picker = new LinearLayout(activity);
+        picker.setGravity(Gravity.CENTER_VERTICAL);
+        picker.setPadding(activity.dp(9), 0, activity.dp(8), 0);
+        picker.setFocusable(true);
+        View swatch = new View(activity);
+        picker.addView(swatch, new LinearLayout.LayoutParams(activity.dp(20), activity.dp(20)));
+        TextView value = activity.text("", 12, true, Color.WHITE);
+        value.setSingleLine(true);
+        value.setGravity(Gravity.CENTER);
+        picker.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
+        android.widget.ImageView arrow = new android.widget.ImageView(activity);
+        arrow.setImageResource(R.drawable.ic_overlay_dropdown);
+        arrow.setColorFilter(activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff919eaf);
+        picker.addView(arrow, new LinearLayout.LayoutParams(activity.dp(16), activity.dp(16)));
+        LinearLayout.LayoutParams pickerParams = new LinearLayout.LayoutParams(0, activity.dp(34), .87f);
+        pickerParams.setMarginStart(activity.dp(8));
+        row.addView(picker, pickerParams);
+
+        Runnable refresh = () -> {
+            int color = activity.getPrefs().getInt(prefKey, defaultColor);
+            int accent = activity.getAppAccentColor();
+            android.graphics.drawable.GradientDrawable dot = AppUiStyle.solid(color, activity.dp(10));
+            dot.setStroke(activity.dp(1), 0x44ffffff);
+            swatch.setBackground(dot);
+            value.setText(color == defaultColor ? "ONYX" : "Custom");
+            int base = activity.isMaterialUi() ? 0xff211f26 : 0xff19212d;
+            android.graphics.drawable.GradientDrawable bg =
+                    AppUiStyle.solid(GlassStyle.mix(base, accent, .10f), activity.dp(18));
+            bg.setStroke(activity.dp(1), accent);
+            picker.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x22ffffff), bg, null));
+            picker.setContentDescription(label + ": " + value.getText() + ", "
+                    + String.format(java.util.Locale.US, "#%06X", color & 0xffffff));
+        };
+        picker.setOnClickListener(v -> {
+            int current = activity.getPrefs().getInt(prefKey, defaultColor);
+            android.widget.PopupMenu menu = new android.widget.PopupMenu(activity, picker, Gravity.END);
+            menu.getMenu().add(0, 1, 0, "ONYX").setCheckable(true).setChecked(current == defaultColor);
+            menu.getMenu().add(0, 2, 1, "Custom").setCheckable(true).setChecked(current != defaultColor);
+            menu.getMenu().setGroupCheckable(0, true, true);
+            menu.setOnMenuItemClickListener(item -> {
+                if (item.getItemId() == 1) {
+                    activity.getPrefs().edit().putInt(prefKey, defaultColor).apply();
+                    refresh.run();
+                } else {
+                    activity.showCustomColorPicker(dialogTitle, current, color -> {
+                        activity.getPrefs().edit().putInt(prefKey, color).apply();
+                        refresh.run();
+                    });
+                }
+                return true;
+            });
+            menu.show();
+        });
+        activity.overlayColorRefreshers.add(refresh);
+        refresh.run();
+        parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     private android.widget.FrameLayout createSwatchWithCheck(int color) {
         android.widget.FrameLayout frame = new android.widget.FrameLayout(activity);
 

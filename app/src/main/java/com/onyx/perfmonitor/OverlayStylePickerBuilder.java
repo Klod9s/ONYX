@@ -34,6 +34,7 @@ final class OverlayStylePickerBuilder {
         row.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = activity.text("Overlay Style", 13, false, Color.WHITE);
+        if (global && activity.isMaterialUi()) settingIcon(activity, label, R.drawable.ic_profile_classic);
         row.addView(label, compact ? new LinearLayout.LayoutParams(-1, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1f));
         TextView picker = activity.text("", 13, true, activity.getAppAccentColor());
@@ -90,6 +91,7 @@ final class OverlayStylePickerBuilder {
             activity.appAccentRefreshers.add(refresh);
             TextView editor = activity.text("Open Overlay Builder", 13, true, activity.getAppAccentColor());
             editor.setGravity(Gravity.CENTER);
+            if (activity.isMaterialUi()) settingIcon(activity, editor, R.drawable.ic_profile_edit);
             editor.setPadding(activity.dp(8), activity.dp(12), activity.dp(8), activity.dp(12));
             Runnable styleEditor = () -> accentSurface(editor);
             activity.appAccentRefreshers.add(styleEditor);
@@ -100,6 +102,16 @@ final class OverlayStylePickerBuilder {
             activity.add(card, activity.text("Custom layouts use their own element visibility; the switches above apply to Classic and Strip.",
                     11, false, 0xff919eaf), 0, 6);
         }
+        refresh.run();
+    }
+
+    static void settingIcon(MainActivity activity, TextView view, int resource) {
+        android.graphics.drawable.Drawable icon = activity.getDrawable(resource).mutate();
+        icon.setBounds(0, 0, activity.dp(18), activity.dp(18));
+        view.setCompoundDrawablesRelative(icon, null, null, null);
+        view.setCompoundDrawablePadding(activity.dp(8));
+        Runnable refresh = () -> icon.setTint(activity.getAppAccentColor());
+        activity.appAccentRefreshers.add(refresh);
         refresh.run();
     }
 

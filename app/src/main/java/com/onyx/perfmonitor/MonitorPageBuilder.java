@@ -190,6 +190,8 @@ final class MonitorPageBuilder {
                 });
                 activity.add(overlaySettings, resetPosition, 0, 16);
                 overlaySection(overlaySettings, "Visible metrics");
+                LinearLayout metricRows = overlayPanel();
+                activity.add(overlaySettings, metricRows, 0, 0);
         
                 activity.showFps = new SettingsToggle(activity);
                 activity.showFps.setText("Show FPS counter");
@@ -197,7 +199,8 @@ final class MonitorPageBuilder {
                 activity.showFps.setChecked(activity.getPrefs().getBoolean("show_fps", true));
                 activity.showFps.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_fps", checked).apply());
-                activity.add(overlaySettings, activity.showFps, 0, 0);
+                if (material) overlayMetricIcon(activity.showFps, R.drawable.ic_metric_fps);
+                activity.add(metricRows, activity.showFps, 0, 0);
         
                 activity.showTemperature = new SettingsToggle(activity);
                 activity.showTemperature.setText("Show temperature");
@@ -208,7 +211,8 @@ final class MonitorPageBuilder {
                         activity.getPrefs().edit()
                                 .putBoolean("show_temperature", checked)
                                 .apply());
-                activity.add(overlaySettings, activity.showTemperature, 0, 0);
+                if (material) overlayMetricIcon(activity.showTemperature, R.drawable.ic_metric_temp);
+                activity.add(metricRows, activity.showTemperature, 0, 0);
         
                 SettingsToggle showFrameTimeGraph = new SettingsToggle(activity);
                 showFrameTimeGraph.setText("Show frame-time graph");
@@ -220,7 +224,8 @@ final class MonitorPageBuilder {
                                 .putBoolean("show_frame_time_graph", checked)
                                 .apply());
         
-                activity.add(overlaySettings, showFrameTimeGraph, 0, 0);
+                if (material) overlayMetricIcon(showFrameTimeGraph, R.drawable.ic_builder_frametime_sample);
+                activity.add(metricRows, showFrameTimeGraph, 0, 0);
         
                 SettingsToggle showCpu = new SettingsToggle(activity);
                 showCpu.setText("Show CPU load");
@@ -229,7 +234,8 @@ final class MonitorPageBuilder {
                 showCpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_cpu", checked).apply());
                 activity.overlayCpuBox = showCpu;
-                activity.add(overlaySettings, showCpu, 0, 0);
+                if (material) overlayMetricIcon(showCpu, R.drawable.ic_metric_cpu);
+                activity.add(metricRows, showCpu, 0, 0);
 
                 SettingsToggle showCpuFreq = new SettingsToggle(activity);
                 showCpuFreq.setText("Show CPU frequency");
@@ -238,7 +244,8 @@ final class MonitorPageBuilder {
                 showCpuFreq.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_cpu_freq", checked).apply());
                 activity.overlayCpuFreqBox = showCpuFreq;
-                activity.add(overlaySettings, showCpuFreq, 0, 0);
+                if (material) overlayMetricIcon(showCpuFreq, R.drawable.ic_builder_frequency);
+                activity.add(metricRows, showCpuFreq, 0, 0);
         
                 SettingsToggle showGpu = new SettingsToggle(activity);
                 showGpu.setText("Show GPU load");
@@ -247,7 +254,8 @@ final class MonitorPageBuilder {
                 showGpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_gpu", checked).apply());
                 activity.overlayGpuBox = showGpu;
-                activity.add(overlaySettings, showGpu, 0, 0);
+                if (material) overlayMetricIcon(showGpu, R.drawable.ic_metric_gpu);
+                activity.add(metricRows, showGpu, 0, 0);
 
                 SettingsToggle showGpuFreq = new SettingsToggle(activity);
                 showGpuFreq.setText("Show GPU frequency");
@@ -256,7 +264,8 @@ final class MonitorPageBuilder {
                 showGpuFreq.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_gpu_freq", checked).apply());
                 activity.overlayGpuFreqBox = showGpuFreq;
-                activity.add(overlaySettings, showGpuFreq, 0, 0);
+                if (material) overlayMetricIcon(showGpuFreq, R.drawable.ic_builder_frequency);
+                activity.add(metricRows, showGpuFreq, 0, 0);
 
                 RamFormatRow ramRow = new RamFormatRow(activity, 13,
                         activity.getPrefs().getBoolean("show_ram", true),
@@ -264,10 +273,14 @@ final class MonitorPageBuilder {
                         checked -> activity.getPrefs().edit().putBoolean("show_ram", checked).apply(),
                         checked -> activity.getPrefs().edit().putBoolean(OverlayProfileStore.RAM_GB, checked).apply());
                 activity.appAccentRefreshers.add(ramRow::refreshAccent);
-                activity.add(overlaySettings, ramRow, 0, 0);
-                overlayDivider(overlaySettings, 12, 12);
+                if (material) ramRow.setMetricIcon(R.drawable.ic_metric_ram);
+                activity.add(metricRows, ramRow, 0, 0);
+                overlayDivider(overlaySettings, 4, 8);
                 overlaySection(overlaySettings, "Layout & size");
-                activity.addStylePicker(overlaySettings);
+                LinearLayout layoutRows = overlayPanel();
+                layoutRows.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(4));
+                activity.addStylePicker(layoutRows);
+                activity.add(overlaySettings, layoutRows, 0, 8);
         
                 android.widget.TextView opacityLabel = new android.widget.TextView(activity);
                 opacityLabel.setTextColor(Color.WHITE);
@@ -320,8 +333,11 @@ final class MonitorPageBuilder {
         
                 activity.overlayOpacityLabel = opacityLabel;
                 activity.overlayOpacitySlider = opacitySlider;
-                activity.add(overlaySettings, opacityLabel, 0, 2);
-                activity.add(overlaySettings, opacitySlider, 0, 2);
+                LinearLayout sizeRows = overlayPanel();
+                sizeRows.setPadding(activity.dp(10), activity.dp(10), activity.dp(10), activity.dp(4));
+                activity.add(sizeRows, opacityLabel, 0, 2);
+                activity.add(sizeRows, opacitySlider, 0, 6);
+                activity.add(overlaySettings, sizeRows, 0, 0);
         
                 activity.overlaySettingsCard = overlaySettings;
         
@@ -373,8 +389,9 @@ final class MonitorPageBuilder {
                             }
                         });
         
-                activity.add(overlaySettings, scaleLabel, 0, 2);
-                activity.add(overlaySettings, scaleSlider, 0, 2);
+                scaleLabel.setTextSize(13);
+                activity.add(sizeRows, scaleLabel, 0, 2);
+                activity.add(sizeRows, scaleSlider, 0, 2);
         
                 // LIVE READINGS
                 if (material) {
@@ -431,9 +448,32 @@ final class MonitorPageBuilder {
                 activity.add(page, summaryCard, 0, 22);
     }
 
+    private LinearLayout overlayPanel() {
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable bg = AppUiStyle.solid(
+                activity.isMaterialUi() ? 0xff201e24 : 0xff141c26,
+                activity.dp(activity.isMaterialUi() ? 16 : 10));
+        bg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
+        panel.setBackground(bg);
+        panel.setPadding(activity.dp(9), 0, activity.dp(9), 0);
+        return panel;
+    }
+
+    private void overlayMetricIcon(SettingsToggle toggle, int resource) {
+        android.graphics.drawable.Drawable icon = activity.getDrawable(resource).mutate();
+        icon.setBounds(0, 0, activity.dp(18), activity.dp(18));
+        toggle.setCompoundDrawablesRelative(icon, null, null, null);
+        toggle.setCompoundDrawablePadding(activity.dp(9));
+        Runnable refresh = () -> icon.setTint(activity.getAppAccentColor());
+        activity.appAccentRefreshers.add(refresh);
+        refresh.run();
+    }
+
     private void overlaySection(LinearLayout parent, String title) {
-        activity.add(parent, activity.text(title, 12, true,
-                activity.isMaterialUi() ? AppUiStyle.MUTED : GlassStyle.MUTED), 0, 4);
+        TextView heading = activity.text(title, 13, true, activity.getAppAccentColor());
+        activity.appAccentTextViews.add(heading);
+        activity.add(parent, heading, 0, 6);
     }
 
     private void overlayDivider(LinearLayout parent, int top, int bottom) {
