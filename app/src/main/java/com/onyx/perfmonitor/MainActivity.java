@@ -393,11 +393,14 @@ public class MainActivity extends Activity {
 
         if (materialUi) {
             android.widget.ImageView wordmark = new android.widget.ImageView(this);
-            wordmark.setImageResource(R.drawable.onyx_logo_material);
+            wordmark.setImageResource(R.drawable.onyx_logo_material_faceted);
             wordmark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
             wordmark.setContentDescription("ONYX Performance Monitor");
+            // Multiply the grayscale artwork by the selected accent instead of
+            // replacing every pixel with one flat color. The facets and alpha remain.
             Runnable refreshWordmark = () -> wordmark.setColorFilter(
-                    GlassStyle.mix(getAppAccentColor(), Color.WHITE, .35f));
+                    new android.graphics.LightingColorFilter(
+                            GlassStyle.mix(getAppAccentColor(), Color.WHITE, .35f), 0));
             refreshWordmark.run();
             appAccentRefreshers.add(refreshWordmark);
             header.addView(wordmark, new LinearLayout.LayoutParams(dp(190), dp(54)));
