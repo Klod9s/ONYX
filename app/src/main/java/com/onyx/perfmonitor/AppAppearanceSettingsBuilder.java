@@ -10,7 +10,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 
 /** Activity-only appearance controls. Theme selection is applied on the next reopen. */
@@ -144,22 +143,14 @@ final class AppAppearanceSettingsBuilder {
         motionCopy.addView(activity.text("Allow animations", 14, true, Color.WHITE));
         addDescription(motionCopy, activity.text("Enable visual animations in the app.", 12, false, muted), 2);
         motion.addView(motionCopy, new LinearLayout.LayoutParams(0, -2, 1f));
-        Switch toggle = new Switch(activity);
+        SettingsToggle toggle = new SettingsToggle(activity);
         toggle.setShowText(false);
         toggle.setContentDescription("Allow animations");
         toggle.setChecked(prefs.getBoolean("allow_animations", true));
         LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(-2, -2);
         toggleParams.setMarginStart(dp(12));
         motion.addView(toggle, toggleParams);
-        Runnable refreshSwitch = () -> {
-            int accent = activity.getAppAccentColor();
-            int[][] states = {{android.R.attr.state_checked}, {}};
-            toggle.setThumbTintList(new ColorStateList(states, new int[]{accent, muted}));
-            toggle.setTrackTintList(new ColorStateList(states, new int[]{
-                    GlassStyle.mix(surface, accent, .48f), outline}));
-        };
-        activity.appAccentRefreshers.add(refreshSwitch);
-        refreshSwitch.run();
+        activity.styleToggle(toggle);
         toggle.setOnCheckedChangeListener((button, enabled) -> {
             prefs.edit().putBoolean("allow_animations", enabled).apply();
             activity.setAnimationsEnabled(enabled);

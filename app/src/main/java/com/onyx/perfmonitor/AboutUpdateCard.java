@@ -7,7 +7,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -26,7 +25,7 @@ final class AboutUpdateCard {
     private final LinearLayout card, availableBox, notesBox, buttons;
     private final TextView heading, status, available, notes, later, releaseButton, check;
     private final ImageView icon;
-    private final CheckBox auto;
+    private final SettingsToggle auto;
     private ReleaseUpdateClient.Release update;
     private Thread worker;
     private boolean checking, destroyed;
@@ -102,7 +101,7 @@ final class AboutUpdateCard {
             if (update != null) activity.openUrl(update.url());
         });
 
-        auto = new CheckBox(activity);
+        auto = new SettingsToggle(activity);
         auto.setText("Automatically check for updates");
         auto.setTextColor(Color.WHITE);
         auto.setTextSize(13);
@@ -173,7 +172,7 @@ final class AboutUpdateCard {
         int accent = activity.getAppAccentColor();
         icon.setColorFilter(accent);
         available.setTextColor(accent);
-        auto.setButtonTintList(ColorStateList.valueOf(accent));
+        auto.refreshAccent();
         buttonStyle(later, false);
         buttonStyle(releaseButton, true);
         buttonStyle(check, false);

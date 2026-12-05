@@ -34,7 +34,6 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -59,10 +58,10 @@ public class MainActivity extends Activity {
     }
     volatile IOnyxUserService shizukuService;
     SettingsContentBuilder settingsContentBuilder;
-    android.widget.CheckBox overlayCpuBox;
-    android.widget.CheckBox overlayCpuFreqBox;
-    android.widget.CheckBox overlayGpuBox;
-    android.widget.CheckBox overlayGpuFreqBox;
+    SettingsToggle overlayCpuBox;
+    SettingsToggle overlayCpuFreqBox;
+    SettingsToggle overlayGpuBox;
+    SettingsToggle overlayGpuFreqBox;
     boolean shizukuBindRequested = false;
 
     private static final String PREFS = "overlay_settings";
@@ -122,7 +121,7 @@ public class MainActivity extends Activity {
     final ArrayList<android.widget.RadioButton> appAccentRadioButtons =
             new ArrayList<>();
 
-    final ArrayList<CheckBox> appAccentCheckBoxes =
+    final ArrayList<SettingsToggle> appAccentToggles =
             new ArrayList<>();
 
     final ArrayList<Button> appAccentButtons =
@@ -175,7 +174,7 @@ public class MainActivity extends Activity {
     android.widget.SeekBar overlayOpacitySlider;
     TextView sessionsCancel;
 
-    CheckBox showFps, showTemperature, overlayLockBox, overlayFullOpacityBox;
+    SettingsToggle showFps, showTemperature, overlayLockBox, overlayFullOpacityBox;
     Button startButton;
 
     final Handler handler = new Handler(Looper.getMainLooper());
@@ -703,13 +702,9 @@ public class MainActivity extends Activity {
         appAccentManager.update();
     }
 
-    void styleCheckBox(CheckBox box) {
-        box.setTextColor(Color.WHITE);
-        box.setButtonTintList(
-                android.content.res.ColorStateList.valueOf(
-                        getAppAccentColor()));
-
-        appAccentCheckBoxes.add(box);
+    void styleToggle(SettingsToggle box) {
+        box.refreshAccent();
+        appAccentToggles.add(box);
     }
 
     void addStylePicker(LinearLayout card) {

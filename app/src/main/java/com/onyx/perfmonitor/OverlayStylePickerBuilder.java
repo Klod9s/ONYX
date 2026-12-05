@@ -68,7 +68,7 @@ final class OverlayStylePickerBuilder {
                 // Initial global construction and the per-app editor use the same dimmed state.
                 for (int i = 0; i < card.getChildCount(); i++) {
                     View child = card.getChildAt(i);
-                    if (child instanceof android.widget.CheckBox && child != activity.overlayLockBox
+                    if (child instanceof SettingsToggle && child != activity.overlayLockBox
                             && child != activity.overlayFullOpacityBox) {
                         child.setEnabled(!custom);
                         child.setAlpha(custom ? 0.45f : 1f);

@@ -5,7 +5,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -133,16 +132,16 @@ final class MonitorPageBuilder {
         
                 activity.add(overlaySettings, activity.section("FLOATING OVERLAY SETTINGS"), 0, 8);
 
-                activity.overlayFullOpacityBox = new CheckBox(activity);
+                activity.overlayFullOpacityBox = new SettingsToggle(activity);
                 activity.overlayFullOpacityBox.setText("Full opacity mode");
-                activity.styleCheckBox(activity.overlayFullOpacityBox);
+                activity.styleToggle(activity.overlayFullOpacityBox);
                 activity.overlayFullOpacityBox.setChecked(activity.getPrefs().getBoolean(
                         OverlayInteractionPolicy.FULL_OPACITY, false));
                 SettingsContentBuilder.addInfoRow(activity, overlaySettings, activity.overlayFullOpacityBox,
                         "Full opacity mode", "Entire overlay receives touches at full window opacity. Locking and custom touch areas are unavailable in this mode.", 4);
-                activity.overlayLockBox = new CheckBox(activity);
+                activity.overlayLockBox = new SettingsToggle(activity);
                 activity.overlayLockBox.setText("Lock default overlay (touch-through)");
-                activity.styleCheckBox(activity.overlayLockBox);
+                activity.styleToggle(activity.overlayLockBox);
                 activity.overlayLockBox.setChecked(activity.getPrefs().getBoolean(
                         FloatingFpsService.PREF_OVERLAY_LOCKED, false));
                 activity.overlayLockBox.setOnCheckedChangeListener((button, checked) -> {
@@ -166,17 +165,17 @@ final class MonitorPageBuilder {
                 });
                 activity.add(overlaySettings, resetPosition, 0, 8);
         
-                activity.showFps = new CheckBox(activity);
+                activity.showFps = new SettingsToggle(activity);
                 activity.showFps.setText("Show FPS counter");
-                activity.styleCheckBox(activity.showFps);
+                activity.styleToggle(activity.showFps);
                 activity.showFps.setChecked(activity.getPrefs().getBoolean("show_fps", true));
                 activity.showFps.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_fps", checked).apply());
                 activity.add(overlaySettings, activity.showFps, 0, 2);
         
-                activity.showTemperature = new CheckBox(activity);
+                activity.showTemperature = new SettingsToggle(activity);
                 activity.showTemperature.setText("Show temperature");
-                activity.styleCheckBox(activity.showTemperature);
+                activity.styleToggle(activity.showTemperature);
                 activity.showTemperature.setChecked(
                         activity.getPrefs().getBoolean("show_temperature", true));
                 activity.showTemperature.setOnCheckedChangeListener((button, checked) ->
@@ -185,9 +184,9 @@ final class MonitorPageBuilder {
                                 .apply());
                 activity.add(overlaySettings, activity.showTemperature, 0, 2);
         
-                CheckBox showFrameTimeGraph = new CheckBox(activity);
+                SettingsToggle showFrameTimeGraph = new SettingsToggle(activity);
                 showFrameTimeGraph.setText("Show frame-time graph");
-                activity.styleCheckBox(showFrameTimeGraph);
+                activity.styleToggle(showFrameTimeGraph);
                 showFrameTimeGraph.setChecked(
                         activity.getPrefs().getBoolean("show_frame_time_graph", true));
                 showFrameTimeGraph.setOnCheckedChangeListener((button, checked) ->
@@ -197,45 +196,45 @@ final class MonitorPageBuilder {
         
                 activity.add(overlaySettings, showFrameTimeGraph, 0, 2);
         
-                CheckBox showCpu = new CheckBox(activity);
+                SettingsToggle showCpu = new SettingsToggle(activity);
                 showCpu.setText("Show CPU load");
-                activity.styleCheckBox(showCpu);
+                activity.styleToggle(showCpu);
                 showCpu.setChecked(activity.getPrefs().getBoolean("show_cpu", true));
                 showCpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_cpu", checked).apply());
                 activity.overlayCpuBox = showCpu;
                 activity.add(overlaySettings, showCpu, 0, 2);
 
-                CheckBox showCpuFreq = new CheckBox(activity);
+                SettingsToggle showCpuFreq = new SettingsToggle(activity);
                 showCpuFreq.setText("Show CPU frequency");
-                activity.styleCheckBox(showCpuFreq);
+                activity.styleToggle(showCpuFreq);
                 showCpuFreq.setChecked(activity.getPrefs().getBoolean("show_cpu_freq", true));
                 showCpuFreq.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_cpu_freq", checked).apply());
                 activity.overlayCpuFreqBox = showCpuFreq;
                 activity.add(overlaySettings, showCpuFreq, 0, 2);
         
-                CheckBox showGpu = new CheckBox(activity);
+                SettingsToggle showGpu = new SettingsToggle(activity);
                 showGpu.setText("Show GPU load");
-                activity.styleCheckBox(showGpu);
+                activity.styleToggle(showGpu);
                 showGpu.setChecked(activity.getPrefs().getBoolean("show_gpu", true));
                 showGpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_gpu", checked).apply());
                 activity.overlayGpuBox = showGpu;
                 activity.add(overlaySettings, showGpu, 0, 2);
 
-                CheckBox showGpuFreq = new CheckBox(activity);
+                SettingsToggle showGpuFreq = new SettingsToggle(activity);
                 showGpuFreq.setText("Show GPU frequency");
-                activity.styleCheckBox(showGpuFreq);
+                activity.styleToggle(showGpuFreq);
                 showGpuFreq.setChecked(activity.getPrefs().getBoolean("show_gpu_freq", true));
                 showGpuFreq.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_gpu_freq", checked).apply());
                 activity.overlayGpuFreqBox = showGpuFreq;
                 activity.add(overlaySettings, showGpuFreq, 0, 2);
 
-                CheckBox showRam = new CheckBox(activity);
+                SettingsToggle showRam = new SettingsToggle(activity);
                 showRam.setText("Show RAM usage");
-                activity.styleCheckBox(showRam);
+                activity.styleToggle(showRam);
                 showRam.setChecked(activity.getPrefs().getBoolean("show_ram", true));
                 showRam.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_ram", checked).apply());

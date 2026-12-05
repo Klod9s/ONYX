@@ -246,14 +246,13 @@ final class SettingsContentBuilder {
         experimentDivider.bottomMargin = activity.dp(12);
         checkCard.addView(rowDivider(), experimentDivider);
         activity.add(checkCard, plainSection("MONITORING COMPATIBILITY"), 0, 8);
-        android.widget.CheckBox binderFps = new android.widget.CheckBox(activity);
+        SettingsToggle binderFps = new SettingsToggle(activity);
         binderFps.setText("Direct Binder FPS transport");
         binderFps.setTextColor(Color.WHITE);
         binderFps.setTextSize(12);
         binderFps.setGravity(Gravity.CENTER_VERTICAL);
         binderFps.setPadding(0, activity.dp(3), 0, activity.dp(3));
-        binderFps.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-        activity.appAccentCheckBoxes.add(binderFps);
+        activity.styleToggle(binderFps);
         binderFps.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(ExperimentalLatencyTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         binderFps.setOnCheckedChangeListener((button, enabled) ->
@@ -264,14 +263,13 @@ final class SettingsContentBuilder {
                         + "for each latency poll. ONYX validates timestamps and automatically falls back "
                         + "if unavailable. Enabled by default; disable only if FPS becomes unreliable.", 0);
 
-        android.widget.CheckBox binderForeground = new android.widget.CheckBox(activity);
+        SettingsToggle binderForeground = new SettingsToggle(activity);
         binderForeground.setText("Direct Binder foreground lookup");
         binderForeground.setTextColor(Color.WHITE);
         binderForeground.setTextSize(12);
         binderForeground.setGravity(Gravity.CENTER_VERTICAL);
         binderForeground.setPadding(0, activity.dp(3), 0, activity.dp(3));
-        binderForeground.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-        activity.appAccentCheckBoxes.add(binderForeground);
+        activity.styleToggle(binderForeground);
         binderForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(ExperimentalForegroundTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         binderForeground.setOnCheckedChangeListener((button, enabled) ->
@@ -281,14 +279,13 @@ final class SettingsContentBuilder {
                 "Avoid subprocesses for foreground app checks. "
                 + "Verifies against the existing lookup on app changes and periodically. Enabled by default.", 0);
 
-        android.widget.CheckBox structuredForeground = new android.widget.CheckBox(activity);
+        SettingsToggle structuredForeground = new SettingsToggle(activity);
         structuredForeground.setText("Structured foreground lookup");
         structuredForeground.setTextColor(Color.WHITE);
         structuredForeground.setTextSize(12);
         structuredForeground.setGravity(Gravity.CENTER_VERTICAL);
         structuredForeground.setPadding(0, activity.dp(3), 0, activity.dp(3));
-        structuredForeground.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-        activity.appAccentCheckBoxes.add(structuredForeground);
+        activity.styleToggle(structuredForeground);
         structuredForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         structuredForeground.setOnCheckedChangeListener((button, enabled) ->
@@ -299,14 +296,13 @@ final class SettingsContentBuilder {
                 + "Checks the previous foreground method on app changes and regularly. "
                 + "Task focus may differ from window focus; disable if app switching becomes inaccurate. Enabled by default.", 0);
 
-        android.widget.CheckBox taskListener = new android.widget.CheckBox(activity);
+        SettingsToggle taskListener = new SettingsToggle(activity);
         taskListener.setText("Task change listener");
         taskListener.setTextColor(Color.WHITE);
         taskListener.setTextSize(12);
         taskListener.setGravity(Gravity.CENTER_VERTICAL);
         taskListener.setPadding(0, activity.dp(3), 0, activity.dp(3));
-        taskListener.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-        activity.appAccentCheckBoxes.add(taskListener);
+        activity.styleToggle(taskListener);
         taskListener.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         taskListener.setOnCheckedChangeListener((button, enabled) ->
@@ -317,14 +313,13 @@ final class SettingsContentBuilder {
                 + "Task callbacks invalidate the cache; periodic queries and the original foreground checks "
                 + "remain as safety nets. Enabled by default on supported devices.", 0);
 
-        android.widget.CheckBox eagerForeground = new android.widget.CheckBox(activity);
+        SettingsToggle eagerForeground = new SettingsToggle(activity);
         eagerForeground.setText("Eager foreground refresh");
         eagerForeground.setTextColor(Color.WHITE);
         eagerForeground.setTextSize(12);
         eagerForeground.setGravity(Gravity.CENTER_VERTICAL);
         eagerForeground.setPadding(0, activity.dp(3), 0, activity.dp(3));
-        eagerForeground.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-        activity.appAccentCheckBoxes.add(eagerForeground);
+        activity.styleToggle(eagerForeground);
         eagerForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         eagerForeground.setOnCheckedChangeListener((button, enabled) ->
@@ -335,14 +330,13 @@ final class SettingsContentBuilder {
                 + "Debounces task changes for 120 ms (350 ms max wait) and wakes a background foreground lookup. "
                 + "Periodic checks remain enabled. Enabled by default.", 0);
 
-        android.widget.CheckBox performanceTiming = new android.widget.CheckBox(activity);
+        SettingsToggle performanceTiming = new SettingsToggle(activity);
         performanceTiming.setText("Performance timing logs (diagnostics)");
         performanceTiming.setTextColor(Color.WHITE);
         performanceTiming.setTextSize(12);
         performanceTiming.setGravity(Gravity.CENTER_VERTICAL);
         performanceTiming.setPadding(0, activity.dp(3), 0, activity.dp(3));
-        performanceTiming.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-        activity.appAccentCheckBoxes.add(performanceTiming);
+        activity.styleToggle(performanceTiming);
         performanceTiming.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(PerformanceTimings.PREF, false));
         performanceTiming.setOnCheckedChangeListener((button, enabled) ->
@@ -407,16 +401,14 @@ final class SettingsContentBuilder {
                          + "Turning off thermal throttling also stops saving thermal status to new sessions.",
                 false);
 
-        android.widget.CheckBox showThermalThrottling =
-                new android.widget.CheckBox(activity);
+        SettingsToggle showThermalThrottling =
+                new SettingsToggle(activity);
         showThermalThrottling.setText("Show thermal throttling");
         showThermalThrottling.setTextColor(Color.WHITE);
         showThermalThrottling.setTextSize(12);
         showThermalThrottling.setGravity(Gravity.CENTER_VERTICAL);
         showThermalThrottling.setPadding(0, activity.dp(3), 0, activity.dp(3));
-        showThermalThrottling.setButtonTintList(
-                android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-        activity.appAccentCheckBoxes.add(showThermalThrottling);
+        activity.styleToggle(showThermalThrottling);
         showThermalThrottling.setChecked(activity.getSharedPreferences(
                         "app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean("show_thermal_throttling", true));
@@ -548,14 +540,13 @@ final class SettingsContentBuilder {
     }
 
     private void addAnalysisVisibility(LinearLayout parent, String label, String key) {
-        android.widget.CheckBox box = new android.widget.CheckBox(activity);
+        SettingsToggle box = new SettingsToggle(activity);
         box.setText(label);
         box.setTextColor(Color.WHITE);
         box.setTextSize(12);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(0, activity.dp(3), 0, activity.dp(3));
-        box.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-        activity.appAccentCheckBoxes.add(box);
+        activity.styleToggle(box);
         box.setChecked(AnalysisDisplayPreferences.visible(activity, key));
         box.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
@@ -621,7 +612,7 @@ final class SettingsContentBuilder {
                     LinearLayout prevCard = (LinearLayout) prev;
                     afterRow = prevCard.getChildCount() > 0
                             && prevCard.getChildAt(prevCard.getChildCount() - 1)
-                            instanceof android.widget.CheckBox;
+                            instanceof SettingsToggle;
                 }
                 View line = new View(activity);
                 line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
@@ -787,11 +778,11 @@ final class SettingsContentBuilder {
                 LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, activity.dp(1)));
     }
 
-    // One thin divider between neighbouring checkbox rows.
+    // One thin divider between neighbouring switch rows.
     private void addRowDividers(LinearLayout card) {
         for (int i = card.getChildCount() - 1; i > 0; i--) {
-            if (card.getChildAt(i) instanceof android.widget.CheckBox
-                    && card.getChildAt(i - 1) instanceof android.widget.CheckBox) {
+            if (card.getChildAt(i) instanceof SettingsToggle
+                    && card.getChildAt(i - 1) instanceof SettingsToggle) {
                 card.addView(rowDivider(), i, rowDividerParams());
             }
         }
@@ -911,17 +902,13 @@ final class SettingsContentBuilder {
 
     private void addDataCollectionOption(
             LinearLayout parent, String title, String key, String legacyCategory) {
-        android.widget.CheckBox option = new android.widget.CheckBox(activity);
+        SettingsToggle option = new SettingsToggle(activity);
         option.setText(title);
         option.setTextColor(Color.WHITE);
         option.setTextSize(12);
         option.setGravity(Gravity.CENTER_VERTICAL);
-        option.setMinHeight(0);
-        option.setMinimumHeight(0);
         option.setPadding(0, activity.dp(6), 0, activity.dp(6));
-        option.setButtonTintList(
-                android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-        activity.appAccentCheckBoxes.add(option); // recolours live when the accent changes
+        activity.styleToggle(option); // recolours live when the accent changes
         metricOptions.add(new String[]{key, legacyCategory});
         option.setTag(title);
         metricBoxes.put(key, option);
@@ -940,7 +927,7 @@ final class SettingsContentBuilder {
     // individual sensor files and saves the ones that work.
     // ------------------------------------------------------------------
 
-    private final java.util.LinkedHashMap<String, android.widget.CheckBox> metricBoxes =
+    private final java.util.LinkedHashMap<String, SettingsToggle> metricBoxes =
             new java.util.LinkedHashMap<>();
     private TextView scanStatus;
     private ActionButton scanButton;
@@ -1105,7 +1092,7 @@ final class SettingsContentBuilder {
             scanStatus.setText(HardwareScanSummary.status(
                     mode, HardwarePathProfileManager.get(activity).active(mode)));
         }
-        for (java.util.Map.Entry<String, android.widget.CheckBox> e : metricBoxes.entrySet()) {
+        for (java.util.Map.Entry<String, SettingsToggle> e : metricBoxes.entrySet()) {
             setBoxAvailability(e.getValue(), profileMetricFor(e.getKey()));
         }
         refreshOverlayMetricAvailability();
@@ -1137,7 +1124,7 @@ final class SettingsContentBuilder {
         if (card != null) {
             for (int i = 0; i < card.getChildCount(); i++) {
                 View child = card.getChildAt(i);
-                if (!(child instanceof android.widget.CheckBox)) continue;
+                if (!(child instanceof SettingsToggle)) continue;
                 // All eight legacy metric switches are ignored by custom layouts.
                 // Hardware-specific rows are handled below, keeping their support checks.
                 if (child == activity.overlayLockBox || child == activity.overlayFullOpacityBox
@@ -1159,7 +1146,7 @@ final class SettingsContentBuilder {
      * saved preference is never touched, so Reset Default Paths (or a later scan
      * that finds a source) brings the row back exactly as the user left it.
      */
-    private void setBoxAvailability(android.widget.CheckBox box, String metric) {
+    private void setBoxAvailability(SettingsToggle box, String metric) {
         if (box == null || metric == null) return;
         if (box.getTag() == null) box.setTag(box.getText().toString());
         String title = String.valueOf(box.getTag());

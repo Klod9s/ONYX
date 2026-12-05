@@ -19,7 +19,6 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.text.TextUtils;
 import android.widget.ArrayAdapter;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -400,7 +399,7 @@ final class OverlayProfilesSettingsBuilder {
         Boolean savedMode = original.fullOpacityOverride();
         interaction.check(modeIds[savedMode == null ? 0 : savedMode ? 1 : 2]);
         activity.add(controls, interaction, 0, 4);
-        CheckBox lock = profileCheck("Locked (touch-through)");
+        SettingsToggle lock = profileCheck("Locked (touch-through)");
         final boolean originalLock = existing && original.getBoolean(OverlayProfileStore.LOCKED, false);
         activity.add(controls, lock, 0, 0);
         TextView lockHint = activity.text("", 11, false, MUTED);
@@ -444,22 +443,13 @@ final class OverlayProfilesSettingsBuilder {
         // The stored key order is preserved; only the visual ordering changes.
         int[][] order = {{0, 1}, {3, 4}, {5, 6}, {7, 2}};
         for (int[] pair : order) {
-            LinearLayout line = new LinearLayout(activity);
-            line.setGravity(Gravity.TOP);
-            // Measure weighted checkboxes at their final column width so wrapped
-            // labels contribute their full height before the next section.
-            line.setBaselineAligned(false);
             for (int index : pair) {
                 String key = OverlayProfileStore.BOOLEAN_KEYS[index];
-                CheckBox box = profileCheck(OverlayProfileStore.LABELS[index]);
-                box.setSingleLine(false);
-                box.setMinHeight(activity.dp(index == 2 ? 48 : 36));
-                box.setPadding(0, activity.dp(4), activity.dp(2), activity.dp(4));
+                SettingsToggle box = profileCheck(OverlayProfileStore.LABELS[index]);
                 box.setChecked(Boolean.TRUE.equals(draft.get(key)));
                 box.setOnCheckedChangeListener((v, value) -> draft.put(key, value));
-                line.addView(box, new LinearLayout.LayoutParams(0, -2, 1f));
+                metrics.addView(box, new LinearLayout.LayoutParams(-1, -2));
             }
-            metrics.addView(line, new LinearLayout.LayoutParams(-1, -2));
         }
         activity.add(controls, metrics, 0, 12);
         TextView metricHint = activity.text("Custom layouts manage visible metrics in Overlay Builder.",
@@ -579,14 +569,12 @@ final class OverlayProfilesSettingsBuilder {
         activity.add(parent, activity.text(title, activity.isMaterialUi() ? 13 : 11, true, MUTED), 0, 4);
     }
 
-    private CheckBox profileCheck(String label) {
-        CheckBox box = new CheckBox(activity);
+    private SettingsToggle profileCheck(String label) {
+        SettingsToggle box = new SettingsToggle(activity);
         box.setText(label);
         box.setTextSize(12);
         box.setTextColor(Color.WHITE);
-        box.setButtonTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setMinHeight(activity.dp(36));
         box.setPadding(0, activity.dp(2), activity.dp(2), activity.dp(2));
         return box;
     }

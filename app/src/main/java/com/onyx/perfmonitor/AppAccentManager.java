@@ -3,7 +3,6 @@ package com.onyx.perfmonitor;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.TextView;
 
 /** Applies the selected app accent to registered UI elements. */
@@ -33,9 +32,9 @@ final class AppAccentManager {
                     android.content.res.ColorStateList.valueOf(color));
         }
 
-        // Checkboxes
-        for (CheckBox box : activity.appAccentCheckBoxes) {
-            box.setButtonTintList(android.content.res.ColorStateList.valueOf(color));
+        // Persistent setting switches
+        for (SettingsToggle box : activity.appAccentToggles) {
+            box.refreshAccent();
         }
         // Style picker radio buttons
         for (android.widget.RadioButton rb : activity.appAccentRadioButtons) {
