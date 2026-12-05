@@ -65,7 +65,7 @@ final class CustomOverlayEditor {
     private int selected;
     private final boolean[] syncElements = new boolean[CustomOverlayLayout.COUNT];
     private Button syncSelection, solidResize;
-    private int[] scaleGesture;
+    private CustomOverlayLayout.GroupScale groupScale;
     private boolean resizeSolid;
     private boolean updating;
     private boolean grid = true, snap;
@@ -312,7 +312,7 @@ final class CustomOverlayEditor {
         scaleValue = stepper(positionCard, "Scale", delta -> {
             history.end(label);
             history.end(prefix);
-            changeScale(current().scalePercent + delta, null);
+            changeScale(current().scalePercent + delta);
             refreshScaleControl();
             redraw();
         });
@@ -327,13 +327,13 @@ final class CustomOverlayEditor {
                 if (!updating && fromUser) {
                     history.end(label);
                     history.end(prefix);
-                    changeScale(progress, scaleGesture);
+                    changeScale(progress);
                     refreshScaleControl();
                     redraw();
                 }
             }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { history.begin(bar); scaleGesture = draft.groupScales(); }
-            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { history.end(bar); scaleGesture = null; }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { history.begin(bar); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { history.end(bar); }
         });
 
         lineControls = column();
@@ -1357,10 +1357,15 @@ final class CustomOverlayEditor {
         });
     }
 
-    private void changeScale(int percent, int[] original) {
-        if (syncElements[selected]) draft.scaleGroup(syncElements,
-                original == null ? draft.groupScales() : original, selected, percent);
-        else draft.scaleElement(selected, percent);
+    private void changeScale(int percent) {
+        if (draft.groupMember(syncElements, selected)) {
+            if (groupScale == null || !groupScale.matches(draft, syncElements, selected))
+                groupScale = new CustomOverlayLayout.GroupScale(draft, syncElements, selected);
+            draft.scaleGroup(groupScale, percent);
+        } else {
+            groupScale = null;
+            draft.scaleElement(selected, percent);
+        }
     }
 
     private void chooseSyncElements() {
@@ -1541,6 +1546,7 @@ final class CustomOverlayEditor {
         if (!syncElements[selected] || !draft.groupMember(syncElements, selected)) java.util.Arrays.fill(syncElements, false);
         int groupCount = 0;
         for (int i = 0; i < syncElements.length; i++) if (draft.groupMember(syncElements, i)) groupCount++;
+        if (groupCount <= 1) groupScale = null;
         syncSelection.setText(groupCount > 1 ? "Sync move / scale · " + groupCount + " selected" : "Sync move / scale");
         boolean visible = e.enabled;
         boolean background = selected == CustomOverlayLayout.BACKGROUND;
@@ -1732,6 +1738,7 @@ final class CustomOverlayEditor {
     private void restore(CustomOverlayHistory.State state) {
         if (state == null) return;
         draft = state.layout;
+        groupScale = null;
         selected = state.selected;
         java.util.Arrays.fill(syncElements, false);
         selectFirstEnabled();

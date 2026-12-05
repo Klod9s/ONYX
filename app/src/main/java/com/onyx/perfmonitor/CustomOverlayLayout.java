@@ -360,22 +360,87 @@ final class CustomOverlayLayout {
         return result;
     }
 
-    /** Equal relative scale change, retaining each element's own original scale and position. */
-    void scaleGroup(boolean[] members, int[] scales, int anchor, int percent) {
-        double factor = percent / (double) Math.max(1, scales[anchor]);
-        double min = 0, max = Double.POSITIVE_INFINITY;
-        for (int i = 0; i < COUNT; i++) {
-            if (!groupMember(members, i)) continue;
-            Element e = elements[i];
-            int limit = Math.max(MIN_SCALE, Math.min(maxScale(e),
-                    Math.min((workspaceWidth() - e.x) * 100 / Math.max(1, e.width),
-                             (workspaceHeight() - e.y) * 100 / Math.max(1, e.height))));
-            min = Math.max(min, MIN_SCALE / (double) scales[i]);
-            max = Math.min(max, limit / (double) scales[i]);
+    /**
+     * Editor-only baseline for a group transform. Keep the unrounded original
+     * geometry across slider gestures and repeated +/- steps so small steps
+     * cannot accumulate position or proportional scale rounding errors.
+     */
+    static final class GroupScale {
+        final int anchor, left, top;
+        final boolean[] included = new boolean[COUNT];
+        final int[] xs = new int[COUNT], ys = new int[COUNT], scales = new int[COUNT];
+        final int[] widths = new int[COUNT], heights = new int[COUNT];
+        final int[] lastX = new int[COUNT], lastY = new int[COUNT], lastScale = new int[COUNT];
+
+        GroupScale(CustomOverlayLayout layout, boolean[] members, int anchor) {
+            this.anchor = anchor;
+            int x = Integer.MAX_VALUE, y = Integer.MAX_VALUE;
+            for (int i = 0; i < COUNT; i++) {
+                if (!layout.groupMember(members, i)) continue;
+                included[i] = true;
+                Element e = layout.elements[i];
+                xs[i] = lastX[i] = e.x;
+                ys[i] = lastY[i] = e.y;
+                scales[i] = lastScale[i] = e.scalePercent;
+                widths[i] = e.width;
+                heights[i] = e.height;
+                x = Math.min(x, e.x);
+                y = Math.min(y, e.y);
+            }
+            left = x == Integer.MAX_VALUE ? 0 : x;
+            top = y == Integer.MAX_VALUE ? 0 : y;
         }
-        factor = Math.max(min, Math.min(max, factor));
+
+        boolean matches(CustomOverlayLayout layout, boolean[] members, int selected) {
+            if (selected != anchor) return false;
+            for (int i = 0; i < COUNT; i++) {
+                if (included[i] != layout.groupMember(members, i)) return false;
+                if (!included[i]) continue;
+                Element e = layout.elements[i];
+                if (e.x != lastX[i] || e.y != lastY[i] || e.scalePercent != lastScale[i]
+                        || e.width != widths[i] || e.height != heights[i]) return false;
+            }
+            return true;
+        }
+
+        private double factor(int percent) { return percent / (double) scales[anchor]; }
+        private int x(int i, double factor) { return left + (int) Math.round((xs[i] - left) * factor); }
+        private int y(int i, double factor) { return top + (int) Math.round((ys[i] - top) * factor); }
+        private int scale(int i, double factor) { return (int) Math.round(scales[i] * factor); }
+
+        private boolean fits(CustomOverlayLayout layout, int percent) {
+            double factor = factor(percent);
+            for (int i = 0; i < COUNT; i++) {
+                if (!included[i]) continue;
+                int scale = scale(i, factor);
+                if (scale < MIN_SCALE || scale > MAX_SCALE) return false;
+                // Check the actual rounded geometry, not just ideal floating-point bounds.
+                if (x(i, factor) + (widths[i] * scale + 99) / 100 > layout.workspaceWidth()
+                        || y(i, factor) + (heights[i] * scale + 99) / 100 > layout.workspaceHeight()) return false;
+            }
+            return true;
+        }
+    }
+
+    /** Scale sizes and offsets together around the group's top-left corner. */
+    void scaleGroup(GroupScale group, int percent) {
+        if (group == null || !group.included[group.anchor]) return;
+        int minimum = MIN_SCALE;
         for (int i = 0; i < COUNT; i++) {
-            if (groupMember(members, i)) scaleElement(i, (int) Math.round(scales[i] * factor));
+            if (group.included[i]) minimum = Math.max(minimum,
+                    (group.scales[group.anchor] * MIN_SCALE + group.scales[i] - 1) / group.scales[i]);
+        }
+        int target = clamp(percent, minimum, MAX_SCALE);
+        // At most 400 integer steps, editor-only. Clamp all members together.
+        while (target > minimum && !group.fits(this, target)) target--;
+        if (!group.fits(this, target)) return;
+        double factor = group.factor(target);
+        for (int i = 0; i < COUNT; i++) {
+            if (!group.included[i]) continue;
+            Element e = elements[i];
+            e.x = group.lastX[i] = group.x(i, factor);
+            e.y = group.lastY[i] = group.y(i, factor);
+            e.scalePercent = group.lastScale[i] = group.scale(i, factor);
         }
         syncBackgroundToFrame();
     }
