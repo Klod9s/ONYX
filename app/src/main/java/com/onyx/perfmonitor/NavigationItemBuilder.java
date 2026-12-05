@@ -16,7 +16,8 @@ final class NavigationItemBuilder {
             LinearLayout item = new LinearLayout(activity);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(activity.dp(2), activity.dp(4), activity.dp(2), activity.dp(4));
+            item.setPadding(activity.dp(2), activity.dp(activity.isMaterialUi() ? 8 : 4),
+                    activity.dp(2), activity.dp(activity.isMaterialUi() ? 8 : 4));
     
             android.widget.ImageView icon = new android.widget.ImageView(activity);
     
@@ -55,16 +56,19 @@ final class NavigationItemBuilder {
     
             TextView text = new TextView(activity);
             text.setText(label);
-            text.setTextSize(activity.isMaterialUi() ? 11 : 10);
+            text.setTextSize(activity.isMaterialUi() ? 12 : 10);
             text.setGravity(Gravity.CENTER);
-            text.setTypeface(null, android.graphics.Typeface.BOLD);
+            if (activity.isMaterialUi()) {
+                text.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                text.setSingleLine(true);
+            } else text.setTypeface(null, android.graphics.Typeface.BOLD);
     
             LinearLayout.LayoutParams textParams =
                     new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                     );
-            textParams.topMargin = activity.dp(2);
+            textParams.topMargin = activity.dp(activity.isMaterialUi() ? 4 : 2);
             item.addView(text, textParams);
     
             View indicator = new View(activity);
@@ -75,6 +79,12 @@ final class NavigationItemBuilder {
             activity.registerNavigationViews(tab, icon, text,
                     activity.isMaterialUi() ? iconHolder : indicator);
     
+            if (activity.isMaterialUi()) {
+                item.setContentDescription(label);
+                item.setFocusable(true);
+                iconHolder.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            }
             item.setOnClickListener(v -> activity.showTab(tab));
     
             bottomNavigation.addView(item, new LinearLayout.LayoutParams(
