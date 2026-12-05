@@ -2,6 +2,9 @@ package com.onyx.perfmonitor;
 
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.widget.Switch;
 
@@ -17,10 +20,21 @@ final class SettingsToggle extends Switch {
         setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         setShowText(false);
         setSplitTrack(false);
-        setSwitchPadding(activity.dp(12));
-        setMinHeight(activity.dp(44));
-        setMinimumHeight(activity.dp(44));
-        setPadding(0, activity.dp(3), activity.dp(2), activity.dp(3));
+        // Use explicit drawable dimensions rather than scaling the entire row.
+        // Native Switch retains checked state, drag handling and accessibility.
+        GradientDrawable track = AppUiStyle.solid(Color.WHITE, activity.dp(10));
+        track.setSize(activity.dp(36), activity.dp(20));
+        setTrackDrawable(track);
+        GradientDrawable thumb = AppUiStyle.solid(Color.WHITE, activity.dp(8));
+        thumb.setSize(activity.dp(16), activity.dp(16));
+        setThumbDrawable(new InsetDrawable(thumb, activity.dp(2)));
+        setSwitchMinWidth(activity.dp(36));
+        setSwitchPadding(activity.dp(8));
+        setBackground(new RippleDrawable(ColorStateList.valueOf(0x18ffffff), null,
+                AppUiStyle.solid(Color.WHITE, activity.dp(8))));
+        setMinHeight(activity.dp(36));
+        setMinimumHeight(activity.dp(36));
+        setPadding(0, activity.dp(1), activity.dp(2), activity.dp(1));
         setSingleLine(false);
         refreshAccent();
     }

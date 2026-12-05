@@ -251,7 +251,6 @@ final class SettingsContentBuilder {
         binderFps.setTextColor(Color.WHITE);
         binderFps.setTextSize(12);
         binderFps.setGravity(Gravity.CENTER_VERTICAL);
-        binderFps.setPadding(0, activity.dp(3), 0, activity.dp(3));
         activity.styleToggle(binderFps);
         binderFps.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(ExperimentalLatencyTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
@@ -268,7 +267,6 @@ final class SettingsContentBuilder {
         binderForeground.setTextColor(Color.WHITE);
         binderForeground.setTextSize(12);
         binderForeground.setGravity(Gravity.CENTER_VERTICAL);
-        binderForeground.setPadding(0, activity.dp(3), 0, activity.dp(3));
         activity.styleToggle(binderForeground);
         binderForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(ExperimentalForegroundTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
@@ -284,7 +282,6 @@ final class SettingsContentBuilder {
         structuredForeground.setTextColor(Color.WHITE);
         structuredForeground.setTextSize(12);
         structuredForeground.setGravity(Gravity.CENTER_VERTICAL);
-        structuredForeground.setPadding(0, activity.dp(3), 0, activity.dp(3));
         activity.styleToggle(structuredForeground);
         structuredForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
@@ -301,7 +298,6 @@ final class SettingsContentBuilder {
         taskListener.setTextColor(Color.WHITE);
         taskListener.setTextSize(12);
         taskListener.setGravity(Gravity.CENTER_VERTICAL);
-        taskListener.setPadding(0, activity.dp(3), 0, activity.dp(3));
         activity.styleToggle(taskListener);
         taskListener.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
@@ -318,7 +314,6 @@ final class SettingsContentBuilder {
         eagerForeground.setTextColor(Color.WHITE);
         eagerForeground.setTextSize(12);
         eagerForeground.setGravity(Gravity.CENTER_VERTICAL);
-        eagerForeground.setPadding(0, activity.dp(3), 0, activity.dp(3));
         activity.styleToggle(eagerForeground);
         eagerForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
@@ -335,7 +330,6 @@ final class SettingsContentBuilder {
         performanceTiming.setTextColor(Color.WHITE);
         performanceTiming.setTextSize(12);
         performanceTiming.setGravity(Gravity.CENTER_VERTICAL);
-        performanceTiming.setPadding(0, activity.dp(3), 0, activity.dp(3));
         activity.styleToggle(performanceTiming);
         performanceTiming.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(PerformanceTimings.PREF, false));
@@ -407,7 +401,6 @@ final class SettingsContentBuilder {
         showThermalThrottling.setTextColor(Color.WHITE);
         showThermalThrottling.setTextSize(12);
         showThermalThrottling.setGravity(Gravity.CENTER_VERTICAL);
-        showThermalThrottling.setPadding(0, activity.dp(3), 0, activity.dp(3));
         activity.styleToggle(showThermalThrottling);
         showThermalThrottling.setChecked(activity.getSharedPreferences(
                         "app_settings", android.content.Context.MODE_PRIVATE)
@@ -545,7 +538,6 @@ final class SettingsContentBuilder {
         box.setTextColor(Color.WHITE);
         box.setTextSize(12);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(0, activity.dp(3), 0, activity.dp(3));
         activity.styleToggle(box);
         box.setChecked(AnalysisDisplayPreferences.visible(activity, key));
         box.setOnCheckedChangeListener((button, enabled) ->
@@ -907,7 +899,6 @@ final class SettingsContentBuilder {
         option.setTextColor(Color.WHITE);
         option.setTextSize(12);
         option.setGravity(Gravity.CENTER_VERTICAL);
-        option.setPadding(0, activity.dp(6), 0, activity.dp(6));
         activity.styleToggle(option); // recolours live when the accent changes
         metricOptions.add(new String[]{key, legacyCategory});
         option.setTag(title);

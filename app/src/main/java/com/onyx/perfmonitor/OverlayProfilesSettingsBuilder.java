@@ -575,7 +575,6 @@ final class OverlayProfilesSettingsBuilder {
         box.setTextSize(12);
         box.setTextColor(Color.WHITE);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(0, activity.dp(2), activity.dp(2), activity.dp(2));
         return box;
     }
 

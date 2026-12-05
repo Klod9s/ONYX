@@ -138,7 +138,7 @@ final class AppAppearanceSettingsBuilder {
         divider(body);
         heading(body, "Motion");
         LinearLayout motion = row();
-        motion.setMinimumHeight(dp(60));
+        motion.setMinimumHeight(dp(48));
         LinearLayout motionCopy = column();
         motionCopy.addView(activity.text("Allow animations", 14, true, Color.WHITE));
         addDescription(motionCopy, activity.text("Enable visual animations in the app.", 12, false, muted), 2);

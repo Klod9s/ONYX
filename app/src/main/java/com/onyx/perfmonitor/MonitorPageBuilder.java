@@ -171,7 +171,7 @@ final class MonitorPageBuilder {
                 activity.showFps.setChecked(activity.getPrefs().getBoolean("show_fps", true));
                 activity.showFps.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_fps", checked).apply());
-                activity.add(overlaySettings, activity.showFps, 0, 2);
+                activity.add(overlaySettings, activity.showFps, 0, 0);
         
                 activity.showTemperature = new SettingsToggle(activity);
                 activity.showTemperature.setText("Show temperature");
@@ -182,7 +182,7 @@ final class MonitorPageBuilder {
                         activity.getPrefs().edit()
                                 .putBoolean("show_temperature", checked)
                                 .apply());
-                activity.add(overlaySettings, activity.showTemperature, 0, 2);
+                activity.add(overlaySettings, activity.showTemperature, 0, 0);
         
                 SettingsToggle showFrameTimeGraph = new SettingsToggle(activity);
                 showFrameTimeGraph.setText("Show frame-time graph");
@@ -194,7 +194,7 @@ final class MonitorPageBuilder {
                                 .putBoolean("show_frame_time_graph", checked)
                                 .apply());
         
-                activity.add(overlaySettings, showFrameTimeGraph, 0, 2);
+                activity.add(overlaySettings, showFrameTimeGraph, 0, 0);
         
                 SettingsToggle showCpu = new SettingsToggle(activity);
                 showCpu.setText("Show CPU load");
@@ -203,7 +203,7 @@ final class MonitorPageBuilder {
                 showCpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_cpu", checked).apply());
                 activity.overlayCpuBox = showCpu;
-                activity.add(overlaySettings, showCpu, 0, 2);
+                activity.add(overlaySettings, showCpu, 0, 0);
 
                 SettingsToggle showCpuFreq = new SettingsToggle(activity);
                 showCpuFreq.setText("Show CPU frequency");
@@ -212,7 +212,7 @@ final class MonitorPageBuilder {
                 showCpuFreq.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_cpu_freq", checked).apply());
                 activity.overlayCpuFreqBox = showCpuFreq;
-                activity.add(overlaySettings, showCpuFreq, 0, 2);
+                activity.add(overlaySettings, showCpuFreq, 0, 0);
         
                 SettingsToggle showGpu = new SettingsToggle(activity);
                 showGpu.setText("Show GPU load");
@@ -221,7 +221,7 @@ final class MonitorPageBuilder {
                 showGpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_gpu", checked).apply());
                 activity.overlayGpuBox = showGpu;
-                activity.add(overlaySettings, showGpu, 0, 2);
+                activity.add(overlaySettings, showGpu, 0, 0);
 
                 SettingsToggle showGpuFreq = new SettingsToggle(activity);
                 showGpuFreq.setText("Show GPU frequency");
@@ -230,7 +230,7 @@ final class MonitorPageBuilder {
                 showGpuFreq.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_gpu_freq", checked).apply());
                 activity.overlayGpuFreqBox = showGpuFreq;
-                activity.add(overlaySettings, showGpuFreq, 0, 2);
+                activity.add(overlaySettings, showGpuFreq, 0, 0);
 
                 SettingsToggle showRam = new SettingsToggle(activity);
                 showRam.setText("Show RAM usage");
@@ -238,7 +238,7 @@ final class MonitorPageBuilder {
                 showRam.setChecked(activity.getPrefs().getBoolean("show_ram", true));
                 showRam.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_ram", checked).apply());
-                activity.add(overlaySettings, showRam, 0, 2);
+                activity.add(overlaySettings, showRam, 0, 0);
 
                 activity.addStylePicker(overlaySettings);
         
