@@ -55,6 +55,12 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             new SimpleDateFormat("hh:mm a", Locale.getDefault());
 
     private static final Object STATS_CHANGED = new Object();
+    private static final Object ACCENT_CHANGED = new Object();
+
+    /** Recolor rows without reloading session metadata or CSV summaries. */
+    void refreshAccent() {
+        if (!items.isEmpty()) notifyItemRangeChanged(0, items.size(), ACCENT_CHANGED);
+    }
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService statsWorker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "onyx-session-stats");
@@ -158,7 +164,9 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     public SessionsAdapter(Context context, Host host) {
         this.context = context;
         this.host = host;
-        this.material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
+        this.material = context instanceof MainActivity
+                ? ((MainActivity) context).isMaterialUi()
+                : AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
     }
 
     public void submit(List<SessionItem> newItems) {
@@ -351,15 +359,38 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         SessionItem item = items.get(position);
         h.fileName = item.fileName;
 
-        boolean pinned = host.isPinned(item.fileName);
-        int accent = AppColors.accent(context);
+        bindAccent(h);
+        bindDate(h, item);
+        bindStats(h, item.fileName);
+        h.device.setText(item.deviceLabel);
 
+        h.imported.setVisibility(item.imported ? View.VISIBLE : View.GONE);
+        if (item.imported) {
+            h.imported.setText((material ? "Imported  ·  " : "IMPORTED  ·  ") + item.originalName);
+        }
+
+        h.card.setOnClickListener(v -> host.onCardTap(h.fileName));
+    }
+
+    private void bindAccent(Holder h) {
+        boolean pinned = host.isPinned(h.fileName);
+        int accent = AppColors.accent(context);
         if (pinned) {
             h.card.setBackground(pinnedBackground(accent));
             h.card.setElevation(0);
         } else {
-            if (!material) h.bg.setStroke(dp(1), Color.argb(110,
-                    Color.red(accent), Color.green(accent), Color.blue(accent)));
+            if (material) {
+                // Dark tonal wash rather than a saturated card; pinned cards
+                // remain visibly stronger with their full accent outline.
+                h.bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+                h.bg.setColors(new int[]{
+                        GlassStyle.mix(0xff292630, accent, .10f),
+                        GlassStyle.mix(0xff211f26, accent, .045f)});
+                h.bg.setStroke(dp(1), GlassStyle.mix(AppUiStyle.OUTLINE, accent, .18f));
+            } else {
+                h.bg.setStroke(dp(1), Color.argb(110,
+                        Color.red(accent), Color.green(accent), Color.blue(accent)));
+            }
             h.card.setBackground(h.bg);
             h.card.setElevation(material ? 0 : dp(3));
         }
@@ -379,6 +410,10 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
                             ? Color.rgb(13, 18, 26) : Color.WHITE);
         }
 
+    }
+
+    private void bindDate(Holder h, SessionItem item) {
+        int accent = AppColors.accent(context);
         Date when = new Date(item.sessionTimeMs);
         String d = cardDateFormat.format(when);
         String t = cardTimeFormat.format(when);
@@ -387,16 +422,6 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         line.setSpan(new ForegroundColorSpan(material ? AppUiStyle.MUTED : accent),
                 d.length() + 5, line.length(), 0);
         h.date.setText(line);
-
-        bindStats(h, item.fileName);
-        h.device.setText(item.deviceLabel);
-
-        h.imported.setVisibility(item.imported ? View.VISIBLE : View.GONE);
-        if (item.imported) {
-            h.imported.setText((material ? "Imported  ·  " : "IMPORTED  ·  ") + item.originalName);
-        }
-
-        h.card.setOnClickListener(v -> host.onCardTap(h.fileName));
     }
 
     // When stats finish loading, only the stats line is updated, so a card
@@ -404,10 +429,19 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     @Override
     public void onBindViewHolder(@NonNull Holder h, int position,
                                  @NonNull List<Object> payloads) {
-        if (!payloads.isEmpty() && payloads.contains(STATS_CHANGED)
-                && position < items.size()) {
-            bindStats(h, items.get(position).fileName);
-            return;
+        if (!payloads.isEmpty() && position < items.size()) {
+            boolean known = true;
+            for (Object payload : payloads)
+                known &= payload == STATS_CHANGED || payload == ACCENT_CHANGED;
+            if (known) {
+                SessionItem item = items.get(position);
+                if (payloads.contains(ACCENT_CHANGED)) {
+                    bindAccent(h);
+                    bindDate(h, item);
+                }
+                if (payloads.contains(STATS_CHANGED)) bindStats(h, item.fileName);
+                return;
+            }
         }
         super.onBindViewHolder(h, position, payloads);
     }

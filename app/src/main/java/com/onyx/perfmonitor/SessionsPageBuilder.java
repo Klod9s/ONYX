@@ -53,6 +53,15 @@ final class SessionsPageBuilder {
         activity.sessionsCount.setLetterSpacing(material ? 0f : 0.08f);
         activity.sessionsCount.setSingleLine(true);
         countPill.addView(activity.sessionsCount);
+        if (material) {
+            Runnable refreshCount = () -> {
+                int accent = activity.getAppAccentColor();
+                countBg.setColor(GlassStyle.mix(AppUiStyle.SURFACE, accent, .12f));
+                activity.sessionsCount.setTextColor(GlassStyle.mix(AppUiStyle.MUTED, accent, .30f));
+            };
+            activity.appAccentRefreshers.add(refreshCount);
+            refreshCount.run();
+        }
 
         LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -69,8 +78,11 @@ final class SessionsPageBuilder {
         if (material) {
             importButton.setColorFilter(Color.WHITE);
             moreButton.setColorFilter(AppUiStyle.MUTED);
-            importButton.setBackground(AppUiStyle.solid(
+            // Rebuild the tonal ripple whenever the app accent changes.
+            Runnable refreshImport = () -> importButton.setBackground(AppUiStyle.actionRipple(
                     AppUiStyle.actionColor(activity.getAppAccentColor()), activity.dp(24)));
+            activity.appAccentRefreshers.add(refreshImport);
+            refreshImport.run();
             moreButton.setBackground(AppUiStyle.solid(AppUiStyle.SURFACE, activity.dp(24)));
         }
         int actionSize = activity.dp(material ? 48 : 44);
@@ -197,6 +209,11 @@ final class SessionsPageBuilder {
         activity.sessionsList = new RecyclerView(activity);
         activity.sessionsList.setLayoutManager(new LinearLayoutManager(activity));
         activity.sessionsList.setAdapter(activity.sessionsAdapter);
+        activity.appAccentRefreshers.add(() -> {
+            activity.sessionsAdapter.refreshAccent();
+            activity.sessionsCancel.setTextColor(activity.getAppAccentColor());
+            activity.updatePinUi(false);
+        });
         activity.sessionsList.setClipToPadding(false);
         activity.sessionsList.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(90));
         activity.sessionsList.setOverScrollMode(View.OVER_SCROLL_NEVER);
