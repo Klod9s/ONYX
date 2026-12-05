@@ -526,12 +526,11 @@ final class MonitorPageBuilder {
         header.addView(title, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView valueView = activity.text("—", material ? 26 : 24, true, Color.WHITE);
+        TextView valueView = activity.text("—", material ? 22 : 24, true, Color.WHITE);
         valueView.setMaxLines(1);
         if (material) {
-            valueView.setAutoSizeTextTypeUniformWithConfiguration(14, 26, 1,
-                    android.util.TypedValue.COMPLEX_UNIT_SP);
-            valueView.setMinHeight(activity.dp(38));
+            // Fixed type size avoids repeated auto-size searches on live readings.
+            valueView.setMinHeight(activity.dp(34));
         }
         valueView.setPadding(0, activity.dp(4), 0, 0);
 
