@@ -245,7 +245,15 @@ final class SettingsContentBuilder {
         experimentDivider.topMargin = activity.dp(14);
         experimentDivider.bottomMargin = activity.dp(12);
         checkCard.addView(rowDivider(), experimentDivider);
-        activity.add(checkCard, plainSection("MONITORING COMPATIBILITY"), 0, 8);
+        LinearLayout compatibilityHeader = new LinearLayout(activity);
+        compatibilityHeader.setOrientation(LinearLayout.HORIZONTAL);
+        compatibilityHeader.setGravity(Gravity.CENTER_VERTICAL);
+        compatibilityHeader.addView(plainSection("MONITORING COMPATIBILITY"),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView compatibilityInfo = createInfoIcon(activity, "Monitoring compatibility", "");
+        compatibilityInfo.setOnClickListener(v -> showCompatibilityGuide());
+        compatibilityHeader.addView(compatibilityInfo, infoIconParams(activity));
+        activity.add(checkCard, compatibilityHeader, 0, 8);
         SettingsToggle binderFps = new SettingsToggle(activity);
         binderFps.setText("Direct Binder FPS transport");
         binderFps.setTextColor(Color.WHITE);
@@ -257,10 +265,7 @@ final class SettingsContentBuilder {
         binderFps.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(ExperimentalLatencyTransport.PREF, enabled).apply());
-        addInfoRow(activity, checkCard, binderFps, "Direct Binder latency",
-                "Use direct read-only SurfaceFlinger Binder dumps instead of launching dumpsys "
-                        + "for each latency poll. ONYX validates timestamps and automatically falls back "
-                        + "if unavailable. Enabled by default; disable only if FPS becomes unreliable.", 0);
+        activity.add(checkCard, binderFps, 0, 0);
 
         SettingsToggle binderForeground = new SettingsToggle(activity);
         binderForeground.setText("Direct Binder foreground lookup");
@@ -273,9 +278,7 @@ final class SettingsContentBuilder {
         binderForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(ExperimentalForegroundTransport.PREF, enabled).apply());
-        addInfoRow(activity, checkCard, binderForeground, "Direct Binder foreground lookup",
-                "Avoid subprocesses for foreground app checks. "
-                + "Verifies against the existing lookup on app changes and periodically. Enabled by default.", 0);
+        activity.add(checkCard, binderForeground, 0, 0);
 
         SettingsToggle structuredForeground = new SettingsToggle(activity);
         structuredForeground.setText("Structured foreground lookup");
@@ -288,10 +291,7 @@ final class SettingsContentBuilder {
         structuredForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.PREF, enabled).apply());
-        addInfoRow(activity, checkCard, structuredForeground, "Structured Binder foreground lookup",
-                "Query focused task information directly without a text dump. "
-                + "Checks the previous foreground method on app changes and regularly. "
-                + "Task focus may differ from window focus; disable if app switching becomes inaccurate. Enabled by default.", 0);
+        activity.add(checkCard, structuredForeground, 0, 0);
 
         SettingsToggle taskListener = new SettingsToggle(activity);
         taskListener.setText("Task change listener");
@@ -304,10 +304,7 @@ final class SettingsContentBuilder {
         taskListener.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.EVENT_PREF, enabled).apply());
-        addInfoRow(activity, checkCard, taskListener, "Task change listener",
-                "Android 12+. Requires structured Binder foreground lookup. "
-                + "Task callbacks invalidate the cache; periodic queries and the original foreground checks "
-                + "remain as safety nets. Enabled by default on supported devices.", 0);
+        activity.add(checkCard, taskListener, 0, 0);
 
         SettingsToggle eagerForeground = new SettingsToggle(activity);
         eagerForeground.setText("Eager foreground refresh");
@@ -320,10 +317,7 @@ final class SettingsContentBuilder {
         eagerForeground.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(StructuredForegroundQuery.EAGER_PREF, enabled).apply());
-        addInfoRow(activity, checkCard, eagerForeground, "Eager task change refresh",
-                "Requires structured foreground lookup and the task change listener. "
-                + "Debounces task changes for 120 ms (350 ms max wait) and wakes a background foreground lookup. "
-                + "Periodic checks remain enabled. Enabled by default.", 0);
+        activity.add(checkCard, eagerForeground, 0, 0);
 
         SettingsToggle performanceTiming = new SettingsToggle(activity);
         performanceTiming.setText("Performance timing logs (diagnostics)");
@@ -336,9 +330,7 @@ final class SettingsContentBuilder {
         performanceTiming.setOnCheckedChangeListener((button, enabled) ->
                 activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean(PerformanceTimings.PREF, enabled).apply());
-        addInfoRow(activity, checkCard, performanceTiming, "Performance timing logs",
-                "Log aggregate FPS and foreground round-trip times, plus Root helper waiting "
-                + "and execution times. Disable for ordinary monitoring.", 0);
+        activity.add(checkCard, performanceTiming, 0, 0);
 
         AppAppearanceSettingsBuilder appearance = new AppAppearanceSettingsBuilder(activity);
         View appAppearanceCard = appearance.build();
@@ -826,6 +818,33 @@ final class SettingsContentBuilder {
 
         header.addView(createInfoIcon(activity, title, message), infoIconParams(activity));
         activity.add(parent, header, 0, 8);
+    }
+
+    private void showCompatibilityGuide() {
+        java.util.List<BuilderDetailDialog.Item> items = new java.util.ArrayList<>();
+        items.add(new BuilderDetailDialog.Item(0, "", "", "Direct Binder FPS transport",
+                "Use direct read-only SurfaceFlinger Binder dumps instead of launching dumpsys "
+                        + "for each latency poll. ONYX validates timestamps and automatically falls back "
+                        + "if unavailable. Enabled by default; disable only if FPS becomes unreliable.", "", R.drawable.ic_compare_charts, 0xff6caeff, false));
+        items.add(new BuilderDetailDialog.Item(1, "", "", "Direct Binder foreground lookup",
+                "Avoid subprocesses for foreground app checks. "
+                + "Verifies against the existing lookup on app changes and periodically. Enabled by default.", "", R.drawable.ic_builder_target, 0xff65d6a5, false));
+        items.add(new BuilderDetailDialog.Item(2, "", "", "Structured foreground lookup",
+                "Query focused task information directly without a text dump. "
+                + "Checks the previous foreground method on app changes and regularly. "
+                + "Task focus may differ from window focus; disable if app switching becomes inaccurate. Enabled by default.", "", R.drawable.ic_builder_info, 0xffa78bfa, false));
+        items.add(new BuilderDetailDialog.Item(3, "", "", "Task change listener",
+                "Android 12+. Requires structured Binder foreground lookup. "
+                + "Task callbacks invalidate the cache; periodic queries and the original foreground checks "
+                + "remain as safety nets. Enabled by default on supported devices.", "", R.drawable.ic_metric_bolt, 0xff6caeff, false));
+        items.add(new BuilderDetailDialog.Item(4, "", "", "Eager foreground refresh",
+                "Requires structured foreground lookup and the task change listener. "
+                + "Debounces task changes for 120 ms (350 ms max wait) and wakes a background foreground lookup. "
+                + "Periodic checks remain enabled. Enabled by default.", "", R.drawable.ic_builder_clock, 0xfff4a15c, false));
+        items.add(new BuilderDetailDialog.Item(5, "", "", "Performance timing logs (diagnostics)",
+                "Log aggregate FPS and foreground round-trip times, plus Root helper waiting "
+                + "and execution times. Disable for ordinary monitoring.", "", R.drawable.ic_builder_warning, 0xfff6c35b, true));
+        BuilderDetailDialog.guide(activity, "Monitoring Compatibility Guide", items);
     }
 
     // Use the existing section info glyph and dialog for individual settings too.

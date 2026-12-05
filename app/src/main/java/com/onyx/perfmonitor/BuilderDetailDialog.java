@@ -124,7 +124,11 @@ final class BuilderDetailDialog {
     }
 
     static void guide(MainActivity activity, List<Item> items) {
-        BuilderDetailDialog ui = new BuilderDetailDialog(activity, "Metric Calculation Guide", true, true);
+        guide(activity, "Metric Calculation Guide", items);
+    }
+
+    static void guide(MainActivity activity, String title, List<Item> items) {
+        BuilderDetailDialog ui = new BuilderDetailDialog(activity, title, true, true);
         for (Item item : items) ui.addGuideCard(item);
         ui.show(0);
     }

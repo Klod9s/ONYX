@@ -1378,7 +1378,7 @@ final class CustomOverlayEditor {
         }
         if (ids.isEmpty()) return;
         LinearLayout popupBody = column();
-        popupBody.setPadding(dp(10), dp(8), dp(10), dp(8));
+        popupBody.setPadding(dp(10), dp(8), dp(10), dp(14));
         popupBody.setBackground(surface(activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d,
                 activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff465464, activity.isMaterialUi() ? 20 : 12));
         LinearLayout heading = row();
@@ -1394,14 +1394,14 @@ final class CustomOverlayEditor {
         preview.getWindowVisibleDisplayFrame(visible);
         int[] location = new int[2];
         preview.getLocationOnScreen(location);
-        int available = visible.bottom - location[1] - preview.getHeight() - dp(12);
-        int width = Math.min(preview.getWidth(), dp(300));
-        int listHeight = Math.max(dp(36), Math.min(dp(Math.min(ids.size() * 36, 216)), available - dp(96)));
+        int previewBottom = location[1] + preview.getHeight();
+        int available = visible.bottom - previewBottom - dp(6) - dp(16);
+        int width = Math.max(1, Math.min(preview.getWidth(), dp(300)));
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(false);
         LinearLayout rows = column();
         scroll.addView(rows, new ScrollView.LayoutParams(-1, -2));
-        popupBody.addView(scroll, new LinearLayout.LayoutParams(-1, listHeight));
+        popupBody.addView(scroll, new LinearLayout.LayoutParams(-1, 0));
         CheckBox[] boxes = new CheckBox[ids.size()];
         Runnable refresh = () -> {
             boolean selectedAll = true;
@@ -1432,18 +1432,34 @@ final class CustomOverlayEditor {
         });
         LinearLayout footer = row();
         Button cancel = subtleAction("Cancel"), apply = action("Apply");
-        apply.setMinHeight(dp(36));
-        apply.setMinimumHeight(dp(36));
-        footer.addView(cancel, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        apply.setMinHeight(dp(40));
+        apply.setMinimumHeight(dp(40));
+        footer.addView(cancel, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(0, dp(40), 1f);
         applyParams.setMarginStart(dp(8));
         footer.addView(apply, applyParams);
         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, -2);
         footerParams.topMargin = dp(8);
         popupBody.addView(footer, footerParams);
 
+        // Measure real header/footer/padding before allocating the scroll area.
+        // Give the popup an explicit height; a wrap-content dropdown can be clipped
+        // by the editor window near the navigation bar.
+        popupBody.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int chrome = popupBody.getMeasuredHeight();
+        int minimum = Math.min(dp(72), ids.size() * dp(36));
+        int maxHeight = Math.max(chrome, visible.height() - dp(24));
+        int listHeight = Math.min(Math.min(ids.size() * dp(36), dp(216)),
+                Math.max(minimum, available - chrome));
+        listHeight = Math.max(0, Math.min(listHeight, maxHeight - chrome));
+        int popupHeight = chrome + listHeight;
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
+        // Only overlap the bottom edge of the preview if the viewport is too short
+        // for even a small scroll area and the full action row.
+        int yOffset = dp(6) - Math.max(0, popupHeight - available);
         android.widget.PopupWindow popup = new android.widget.PopupWindow(popupBody,
-                Math.max(1, width), -2, true);
+                width, popupHeight, true);
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
         popup.setElevation(dp(8));
@@ -1465,7 +1481,7 @@ final class CustomOverlayEditor {
             popup.dismiss();
             syncControls();
         });
-        popup.showAsDropDown(preview, (preview.getWidth() - width) / 2, dp(6), Gravity.LEFT);
+        popup.showAsDropDown(preview, (preview.getWidth() - width) / 2, yOffset, Gravity.LEFT);
         refresh.run();
     }
 
