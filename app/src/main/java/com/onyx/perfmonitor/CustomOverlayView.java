@@ -82,7 +82,7 @@ final class CustomOverlayView extends View {
     private float cachedEraseX, cachedEraseY, cachedEraseW, cachedEraseH;
     private boolean moveFrame, draggingFrame, resizeSolid;
     private final android.graphics.RectF solidRect = new android.graphics.RectF();
-    private boolean[] syncElements;
+    private boolean[] syncElements, syncPreview;
     private float editorCenterX = Float.NaN, editorCenterY = Float.NaN;
     private int[] groupStartX, groupStartY;
     private int frameStartLeft, frameStartTop, frameStartWidth, frameStartHeight, frameStartScale;
@@ -456,6 +456,9 @@ final class CustomOverlayView extends View {
     }
 
     void setSyncElements(boolean[] members) { syncElements = members; invalidate(); }
+
+    /** Temporary selection while the non-dimming editor popup is open. */
+    void setSyncPreview(boolean[] members) { syncPreview = members; invalidate(); }
 
     void setResizeSolid(boolean enabled) {
         if (resizeSolid == enabled) return;
@@ -857,7 +860,18 @@ final class CustomOverlayView extends View {
             }
             c.restore();
         }
-        if (editor && !eraseMode && !cropping && !isFrameResizing() && selection >= 0 && layout.groupMember(syncElements, selection)) {
+        if (editor && syncPreview != null) {
+            paint.setColor(accent);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(.8f, 1.5f / drawScale));
+            for (int i = 0; i < layout.elements.length; i++) {
+                if (!layout.groupMember(syncPreview, i)) continue;
+                CustomOverlayLayout.Element member = layout.elements[i];
+                c.drawRect(member.x, member.y, member.x + member.scaledWidth(), member.y + member.scaledHeight(), paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+        }
+        if (editor && syncPreview == null && !eraseMode && !cropping && !isFrameResizing() && selection >= 0 && layout.groupMember(syncElements, selection)) {
             paint.setColor(accent); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(.8f);
             for (int i = 0; i < layout.elements.length; i++) {
                 if (i == selection || !layout.groupMember(syncElements, i)) continue;
@@ -866,7 +880,7 @@ final class CustomOverlayView extends View {
             }
             paint.setStyle(Paint.Style.FILL);
         }
-        if (editor && !eraseMode && !cropping && !isFrameResizing() && selection >= 0 && selection < layout.elements.length
+        if (editor && syncPreview == null && !eraseMode && !cropping && !isFrameResizing() && selection >= 0 && selection < layout.elements.length
                 && layout.elements[selection].enabled) {
             CustomOverlayLayout.Element e = layout.elements[selection];
             paint.setColor(accent); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(0.8f);

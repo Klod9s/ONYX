@@ -1370,29 +1370,103 @@ final class CustomOverlayEditor {
 
     private void chooseSyncElements() {
         java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
-        java.util.ArrayList<String> names = new java.util.ArrayList<>();
+        boolean[] pending = new boolean[CustomOverlayLayout.COUNT];
         for (int i = 0; i < draft.elements.length; i++) {
             if (!draft.elements[i].enabled || (i == CustomOverlayLayout.BACKGROUND && draft.backgroundFollowsFrame())) continue;
-            ids.add(i); names.add(draft.elementName(i));
+            ids.add(i);
+            pending[i] = syncElements[i] || i == selected;
         }
-        boolean[] checked = new boolean[ids.size()];
-        for (int i = 0; i < checked.length; i++) checked[i] = syncElements[ids.get(i)] || ids.get(i) == selected;
-        AlertDialog dialog = activity.darkDialogBuilder().setTitle("Sync move / scale")
-                .setMultiChoiceItems(names.toArray(new String[0]), checked, (d, i, on) -> checked[i] = on)
-                .setNegativeButton("Cancel", null)
-                .setNeutralButton("Clear", (d, w) -> { java.util.Arrays.fill(syncElements, false); syncControls(); })
-                .setPositiveButton("Apply", (d, w) -> {
-                    java.util.Arrays.fill(syncElements, false);
-                    int count = 0, first = -1;
-                    for (int i = 0; i < checked.length; i++) if (checked[i]) {
-                        syncElements[ids.get(i)] = true; count++; if (first < 0) first = ids.get(i);
-                    }
-                    if (count > 1 && !syncElements[selected]) selected = first;
-                    if (count <= 1) java.util.Arrays.fill(syncElements, false);
-                    history.end();
-                    syncControls();
-                }).create();
-        new DialogStyleManager(activity).show(dialog, false);
+        if (ids.isEmpty()) return;
+        LinearLayout popupBody = column();
+        popupBody.setPadding(dp(10), dp(8), dp(10), dp(8));
+        popupBody.setBackground(surface(activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d,
+                activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff465464, activity.isMaterialUi() ? 20 : 12));
+        LinearLayout heading = row();
+        TextView title = activity.text("Sync move / scale", 13, true, Color.WHITE);
+        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button all = subtleAction("Select all");
+        heading.addView(all, new LinearLayout.LayoutParams(-2, dp(32)));
+        add(popupBody, heading);
+
+        // Anchor below the fixed preview, not the scrolling selection button.
+        // Limit the list to the actual available space so the canvas stays visible.
+        android.graphics.Rect visible = new android.graphics.Rect();
+        preview.getWindowVisibleDisplayFrame(visible);
+        int[] location = new int[2];
+        preview.getLocationOnScreen(location);
+        int available = visible.bottom - location[1] - preview.getHeight() - dp(12);
+        int width = Math.min(preview.getWidth(), dp(300));
+        int listHeight = Math.max(dp(36), Math.min(dp(Math.min(ids.size() * 36, 216)), available - dp(96)));
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(false);
+        LinearLayout rows = column();
+        scroll.addView(rows, new ScrollView.LayoutParams(-1, -2));
+        popupBody.addView(scroll, new LinearLayout.LayoutParams(-1, listHeight));
+        CheckBox[] boxes = new CheckBox[ids.size()];
+        Runnable refresh = () -> {
+            boolean selectedAll = true;
+            for (int id : ids) selectedAll &= pending[id];
+            all.setText(selectedAll ? "Deselect all" : "Select all");
+            preview.setSyncPreview(pending);
+        };
+        for (int j = 0; j < ids.size(); j++) {
+            final int id = ids.get(j);
+            CheckBox box = check(draft.elementName(id), pending[id]);
+            box.setTextSize(13);
+            box.setMinHeight(0);
+            box.setMinimumHeight(0);
+            box.setSingleLine(true);
+            box.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            boxes[j] = box;
+            rows.addView(box, new LinearLayout.LayoutParams(-1, dp(36)));
+            box.setOnCheckedChangeListener((button, on) -> {
+                pending[id] = on;
+                refresh.run();
+            });
+        }
+        all.setOnClickListener(v -> {
+            boolean selectedAll = true;
+            for (int id : ids) selectedAll &= pending[id];
+            for (CheckBox box : boxes) box.setChecked(!selectedAll);
+            refresh.run();
+        });
+        LinearLayout footer = row();
+        Button cancel = subtleAction("Cancel"), apply = action("Apply");
+        apply.setMinHeight(dp(36));
+        apply.setMinimumHeight(dp(36));
+        footer.addView(cancel, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        applyParams.setMarginStart(dp(8));
+        footer.addView(apply, applyParams);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, -2);
+        footerParams.topMargin = dp(8);
+        popupBody.addView(footer, footerParams);
+
+        android.widget.PopupWindow popup = new android.widget.PopupWindow(popupBody,
+                Math.max(1, width), -2, true);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(dp(8));
+        popup.setInputMethodMode(android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        popup.setOnDismissListener(() -> preview.setSyncPreview(null));
+        cancel.setOnClickListener(v -> popup.dismiss());
+        apply.setOnClickListener(v -> {
+            java.util.Arrays.fill(syncElements, false);
+            int count = 0, first = -1;
+            for (int id : ids) if (pending[id]) {
+                syncElements[id] = true;
+                count++;
+                if (first < 0) first = id;
+            }
+            if (count > 1 && !syncElements[selected]) selected = first;
+            if (count <= 1) java.util.Arrays.fill(syncElements, false);
+            groupScale = null;
+            history.end();
+            popup.dismiss();
+            syncControls();
+        });
+        popup.showAsDropDown(preview, (preview.getWidth() - width) / 2, dp(6), Gravity.LEFT);
+        refresh.run();
     }
 
     private boolean supportsElementOpacity() {
