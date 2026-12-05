@@ -366,6 +366,42 @@ final class SettingsContentBuilder {
 
         appAppearanceCard.setBackground(activity.cardBg(16));
 
+        activity.add(appAppearanceCard, plainSection("APP UI STYLE"), 0, 8);
+        android.widget.RadioGroup uiStyles = new android.widget.RadioGroup(activity);
+        uiStyles.setOrientation(LinearLayout.HORIZONTAL);
+        final String[] styleValues = {AppUiStyle.ONYX, AppUiStyle.MATERIAL};
+        for (String styleValue : styleValues) {
+            android.widget.RadioButton option = new android.widget.RadioButton(activity);
+            option.setId(View.generateViewId());
+            option.setText(AppUiStyle.label(styleValue));
+            option.setTextSize(14);
+            option.setTextColor(Color.WHITE);
+            option.setMinimumHeight(activity.dp(48));
+            option.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+            option.setTag(styleValue);
+            activity.appAccentRadioButtons.add(option);
+            uiStyles.addView(option, new android.widget.RadioGroup.LayoutParams(0, -2, 1f));
+            if (styleValue.equals(AppUiStyle.selected(activity))) uiStyles.check(option.getId());
+        }
+        TextView uiHint = activity.text("Changes app appearance only. Reopen ONYX to apply.", 12,
+                false, Color.rgb(155, 174, 194));
+        if (AppUiStyle.MATERIAL.equals(AppUiStyle.selected(activity)) != activity.isMaterialUi()) {
+            uiHint.setText("Style saved. Reopen ONYX after finishing any recording to apply.");
+        }
+        activity.add(appAppearanceCard, uiStyles, 0, 4);
+        activity.add(appAppearanceCard, uiHint, 0, 16);
+        uiStyles.setOnCheckedChangeListener((group, checkedId) -> {
+            View option = group.findViewById(checkedId);
+            if (option == null || !(option.getTag() instanceof String)) return;
+            String styleValue = AppUiStyle.normalize((String) option.getTag());
+            activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                    .edit().putString(AppUiStyle.PREF, styleValue).apply();
+            boolean pending = AppUiStyle.MATERIAL.equals(styleValue) != activity.isMaterialUi();
+            uiHint.setText(pending
+                    ? "Style saved. Reopen ONYX after finishing any recording to apply."
+                    : "Selected style is active. Changes app appearance only.");
+        });
+
         activity.add(appAppearanceCard, plainSection("APP ACCENT COLOR"), 0, 8);
 
         LinearLayout appColorRow = new LinearLayout(activity);
@@ -642,7 +678,7 @@ final class SettingsContentBuilder {
                     boolean anim = activity.getSharedPreferences(
                                     "app_settings", android.content.Context.MODE_PRIVATE)
                             .getBoolean("allow_animations", true);
-                    return accent + " accent · animations " + (anim ? "on" : "off");
+                    return AppUiStyle.label(AppUiStyle.selected(activity)) + " · " + accent + " accent · animations " + (anim ? "on" : "off");
                 },
                 appAppearanceCard, overlayAppearanceCard);
 
