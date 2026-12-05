@@ -202,7 +202,7 @@ final class MonitorPageBuilder {
                 activity.showFps.setChecked(activity.getPrefs().getBoolean("show_fps", true));
                 activity.showFps.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_fps", checked).apply());
-                if (material) overlayMetricIcon(activity.showFps, R.drawable.ic_metric_fps);
+                overlayMetricIcon(activity.showFps, R.drawable.ic_metric_fps);
                 activity.add(metricRows, activity.showFps, 0, 0);
         
                 activity.showTemperature = new SettingsToggle(activity);
@@ -214,7 +214,7 @@ final class MonitorPageBuilder {
                         activity.getPrefs().edit()
                                 .putBoolean("show_temperature", checked)
                                 .apply());
-                if (material) overlayMetricIcon(activity.showTemperature, R.drawable.ic_metric_temp);
+                overlayMetricIcon(activity.showTemperature, R.drawable.ic_metric_temp);
                 activity.add(metricRows, activity.showTemperature, 0, 0);
         
                 SettingsToggle showFrameTimeGraph = new SettingsToggle(activity);
@@ -227,7 +227,7 @@ final class MonitorPageBuilder {
                                 .putBoolean("show_frame_time_graph", checked)
                                 .apply());
         
-                if (material) overlayMetricIcon(showFrameTimeGraph, R.drawable.ic_builder_frametime_sample);
+                overlayMetricIcon(showFrameTimeGraph, R.drawable.ic_builder_frametime_sample);
                 activity.add(metricRows, showFrameTimeGraph, 0, 0);
         
                 SettingsToggle showCpu = new SettingsToggle(activity);
@@ -237,7 +237,7 @@ final class MonitorPageBuilder {
                 showCpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_cpu", checked).apply());
                 activity.overlayCpuBox = showCpu;
-                if (material) overlayMetricIcon(showCpu, R.drawable.ic_metric_cpu);
+                overlayMetricIcon(showCpu, R.drawable.ic_metric_cpu);
                 activity.add(metricRows, showCpu, 0, 0);
 
                 SettingsToggle showCpuFreq = new SettingsToggle(activity);
@@ -247,7 +247,7 @@ final class MonitorPageBuilder {
                 showCpuFreq.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_cpu_freq", checked).apply());
                 activity.overlayCpuFreqBox = showCpuFreq;
-                if (material) overlayMetricIcon(showCpuFreq, R.drawable.ic_builder_frequency);
+                overlayMetricIcon(showCpuFreq, R.drawable.ic_builder_frequency);
                 activity.add(metricRows, showCpuFreq, 0, 0);
         
                 SettingsToggle showGpu = new SettingsToggle(activity);
@@ -257,7 +257,7 @@ final class MonitorPageBuilder {
                 showGpu.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_gpu", checked).apply());
                 activity.overlayGpuBox = showGpu;
-                if (material) overlayMetricIcon(showGpu, R.drawable.ic_metric_gpu);
+                overlayMetricIcon(showGpu, R.drawable.ic_metric_gpu);
                 activity.add(metricRows, showGpu, 0, 0);
 
                 SettingsToggle showGpuFreq = new SettingsToggle(activity);
@@ -267,7 +267,7 @@ final class MonitorPageBuilder {
                 showGpuFreq.setOnCheckedChangeListener((button, checked) ->
                         activity.getPrefs().edit().putBoolean("show_gpu_freq", checked).apply());
                 activity.overlayGpuFreqBox = showGpuFreq;
-                if (material) overlayMetricIcon(showGpuFreq, R.drawable.ic_builder_frequency);
+                overlayMetricIcon(showGpuFreq, R.drawable.ic_builder_frequency);
                 activity.add(metricRows, showGpuFreq, 0, 0);
 
                 RamFormatRow ramRow = new RamFormatRow(activity, 13,
@@ -276,7 +276,7 @@ final class MonitorPageBuilder {
                         checked -> activity.getPrefs().edit().putBoolean("show_ram", checked).apply(),
                         checked -> activity.getPrefs().edit().putBoolean(OverlayProfileStore.RAM_GB, checked).apply());
                 activity.appAccentRefreshers.add(ramRow::refreshAccent);
-                if (material) ramRow.setMetricIcon(R.drawable.ic_metric_ram);
+                ramRow.setMetricIcon(R.drawable.ic_metric_ram);
                 activity.add(metricRows, ramRow, 0, 0);
                 overlayDivider(overlaySettings, 4, 8);
                 overlaySection(overlaySettings, "Layout & size");

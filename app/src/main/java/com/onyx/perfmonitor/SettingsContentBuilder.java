@@ -577,20 +577,24 @@ final class SettingsContentBuilder {
 
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
-        if (activity.isMaterialUi()) {
+        if (activity.isMaterialUi() || "overlay".equals(id)) {
             android.widget.ImageView icon = new android.widget.ImageView(activity);
             icon.setImageResource(groupIcon(id));
             icon.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(8));
             Runnable refreshIcon = () -> {
                 int accent = activity.getAppAccentColor();
                 icon.setColorFilter(accent);
-                icon.setBackground(AppUiStyle.solid(AppUiStyle.accentContainer(accent), activity.dp(14)));
+                icon.setBackground(AppUiStyle.solid(activity.isMaterialUi()
+                        ? AppUiStyle.accentContainer(accent)
+                        : GlassStyle.mix(0xff19212d, accent, .13f), activity.dp(activity.isMaterialUi() ? 14 : 10)));
             };
             activity.appAccentRefreshers.add(refreshIcon);
             refreshIcon.run();
             LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(activity.dp(38), activity.dp(38));
             iconParams.setMarginEnd(activity.dp(10));
             header.addView(icon, iconParams);
+        }
+        if (activity.isMaterialUi()) {
             String displayTitle = title.toLowerCase(java.util.Locale.ROOT);
             displayTitle = Character.toUpperCase(displayTitle.charAt(0)) + displayTitle.substring(1);
             titles.addView(activity.text(displayTitle, 16, true, Color.WHITE));

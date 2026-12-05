@@ -34,7 +34,7 @@ final class OverlayStylePickerBuilder {
         row.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = activity.text("Overlay Style", 13, false, Color.WHITE);
-        if (global && activity.isMaterialUi()) settingIcon(activity, label, R.drawable.ic_profile_classic);
+        if (global) settingIcon(activity, label, R.drawable.ic_profile_classic);
         row.addView(label, compact ? new LinearLayout.LayoutParams(-1, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1f));
         TextView picker = activity.text("", 13, true, activity.getAppAccentColor());
@@ -91,7 +91,7 @@ final class OverlayStylePickerBuilder {
             activity.appAccentRefreshers.add(refresh);
             TextView editor = activity.text("Open Overlay Builder", 13, true, activity.getAppAccentColor());
             editor.setGravity(Gravity.CENTER);
-            if (activity.isMaterialUi()) settingIcon(activity, editor, R.drawable.ic_profile_edit);
+            settingIcon(activity, editor, R.drawable.ic_profile_edit);
             editor.setPadding(activity.dp(8), activity.dp(12), activity.dp(8), activity.dp(12));
             Runnable styleEditor = () -> accentSurface(editor);
             activity.appAccentRefreshers.add(styleEditor);

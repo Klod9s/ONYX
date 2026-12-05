@@ -26,7 +26,7 @@ final class OverlayFontPicker {
         row.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = activity.text("Overlay Font", 13, false, Color.WHITE);
-        if (activity.isMaterialUi() && !compact)
+        if (!compact)
             OverlayStylePickerBuilder.settingIcon(activity, label, R.drawable.ic_builder_text);
         row.addView(label, compact ? new LinearLayout.LayoutParams(-1, -2)
                         : new LinearLayout.LayoutParams(0, -2, 1f));
