@@ -69,7 +69,7 @@ public class SessionAnalysisActivity extends Activity {
         loadExecutor.execute(() -> {
             SessionData data = SessionData.load(this, file);
             AnalysisContentBuilder.PrecomputedSummary summary = data != null
-                    ? AnalysisContentBuilder.PrecomputedSummary.compute(data) : null;
+                    ? AnalysisContentBuilder.PrecomputedSummary.compute(data, this) : null;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
 

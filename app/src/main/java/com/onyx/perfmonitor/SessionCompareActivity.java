@@ -60,9 +60,9 @@ public class SessionCompareActivity extends Activity {
             SessionData a = loadSession(firstName);
             SessionData b = loadSession(secondName);
             AnalysisContentBuilder.PrecomputedSummary summaryA = a != null
-                    ? AnalysisContentBuilder.PrecomputedSummary.compute(a) : null;
+                    ? AnalysisContentBuilder.PrecomputedSummary.compute(a, this) : null;
             AnalysisContentBuilder.PrecomputedSummary summaryB = b != null
-                    ? AnalysisContentBuilder.PrecomputedSummary.compute(b) : null;
+                    ? AnalysisContentBuilder.PrecomputedSummary.compute(b, this) : null;
             SessionCompareSummary statsA = a != null ? SessionCompareSummary.compute(a, summaryA) : null;
             SessionCompareSummary statsB = b != null ? SessionCompareSummary.compute(b, summaryB) : null;
             runOnUiThread(() -> {

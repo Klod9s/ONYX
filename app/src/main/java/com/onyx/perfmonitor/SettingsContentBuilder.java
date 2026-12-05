@@ -403,7 +403,8 @@ final class SettingsContentBuilder {
 
         addInfoSectionHeader(analysisDisplayCard, "ANALYSIS DISPLAY",
                 "Choose which visual indicators appear in Session Analysis and Comparison. "
-                        + "Turning off thermal throttling also stops saving thermal status to new sessions.",
+                        + "Efficiency and metadata visibility do not affect recorded data. "
+                         + "Turning off thermal throttling also stops saving thermal status to new sessions.",
                 false);
 
         android.widget.CheckBox showThermalThrottling =
@@ -424,6 +425,8 @@ final class SettingsContentBuilder {
                                 "app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean("show_thermal_throttling", enabled).apply());
         activity.add(analysisDisplayCard, showThermalThrottling, 0, 0);
+        addAnalysisVisibility(analysisDisplayCard, "Show performance efficiency", AnalysisDisplayPreferences.EFFICIENCY);
+        addAnalysisVisibility(analysisDisplayCard, "Show advanced session metadata", AnalysisDisplayPreferences.METADATA);
 
         // DATA COLLECTION OPTIONS
         LinearLayout dataCollectionCard = new LinearLayout(activity);
@@ -542,6 +545,22 @@ final class SettingsContentBuilder {
         addGroup(content, "advanced", "ADVANCED", false,
                 () -> "Device check · Hardware diagnostics · Background activity",
                 checkCard, backgroundCard);
+    }
+
+    private void addAnalysisVisibility(LinearLayout parent, String label, String key) {
+        android.widget.CheckBox box = new android.widget.CheckBox(activity);
+        box.setText(label);
+        box.setTextColor(Color.WHITE);
+        box.setTextSize(12);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(0, activity.dp(3), 0, activity.dp(3));
+        box.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+        activity.appAccentCheckBoxes.add(box);
+        box.setChecked(AnalysisDisplayPreferences.visible(activity, key));
+        box.setOnCheckedChangeListener((button, enabled) ->
+                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean(key, enabled).apply());
+        activity.add(parent, box, 0, 0);
     }
 
     // Collapsible card: tappable header (title, chevron, and a one-line summary

@@ -125,24 +125,27 @@ final class SessionCompareStatsBuilder {
             page.addView(thermalCard, cardMargin());
         }
 
-        SessionEfficiency ea = statsA.efficiency, eb = statsB.efficiency;
-        LinearLayout efficiencyCard = createSectionCard("PERFORMANCE EFFICIENCY");
         boolean hasEfficiency = false;
-        boolean sameSource = !ea.source.isEmpty() && ea.source.equals(eb.source);
-        hasEfficiency |= addPercentRow(efficiencyCard, "Avg discharge power",
-                ea.averageWatts, eb.averageWatts, "%.2f", " W", POLARITY_NEUTRAL);
-        hasEfficiency |= addPercentRow(efficiencyCard, "Recorded energy",
-                ea.energyWh, eb.energyWh, "%.4f", " Wh", POLARITY_NEUTRAL);
-        hasEfficiency |= addPercentRow(efficiencyCard, "Est. FPS/W",
-                ea.fpsPerWatt, eb.fpsPerWatt, "%.2f", "", sameSource ? HIGHER_BETTER : POLARITY_NEUTRAL);
-        hasEfficiency |= addPercentRow(efficiencyCard, "Est. mJ/frame",
-                ea.milliJoulesPerFrame, eb.milliJoulesPerFrame, "%.2f", "", sameSource ? LOWER_BETTER : POLARITY_NEUTRAL);
-        if (hasEfficiency) {
-            TextView note = makeText("Session A — data coverage\n"
-                    + ea.coverage() + "\n\nSession B — data coverage\n" + eb.coverage(), 11, false, MUTED);
-            note.setPadding(0, dp(6), 0, 0);
-            efficiencyCard.addView(note);
-            page.addView(efficiencyCard, cardMargin());
+        SessionEfficiency ea = statsA.efficiency, eb = statsB.efficiency;
+        if (AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.EFFICIENCY)
+                && ea != null && eb != null) {
+            LinearLayout efficiencyCard = createSectionCard("PERFORMANCE EFFICIENCY");
+            boolean sameSource = !ea.source.isEmpty() && ea.source.equals(eb.source);
+            hasEfficiency |= addPercentRow(efficiencyCard, "Avg discharge power",
+                    ea.averageWatts, eb.averageWatts, "%.2f", " W", POLARITY_NEUTRAL);
+            hasEfficiency |= addPercentRow(efficiencyCard, "Recorded energy",
+                    ea.energyWh, eb.energyWh, "%.4f", " Wh", POLARITY_NEUTRAL);
+            hasEfficiency |= addPercentRow(efficiencyCard, "Est. FPS/W",
+                    ea.fpsPerWatt, eb.fpsPerWatt, "%.2f", "", sameSource ? HIGHER_BETTER : POLARITY_NEUTRAL);
+            hasEfficiency |= addPercentRow(efficiencyCard, "Est. mJ/frame",
+                    ea.milliJoulesPerFrame, eb.milliJoulesPerFrame, "%.2f", "", sameSource ? LOWER_BETTER : POLARITY_NEUTRAL);
+            if (hasEfficiency) {
+                TextView note = makeText("Session A — data coverage\n"
+                        + ea.coverage() + "\n\nSession B — data coverage\n" + eb.coverage(), 11, false, MUTED);
+                note.setPadding(0, dp(6), 0, 0);
+                efficiencyCard.addView(note);
+                page.addView(efficiencyCard, cardMargin());
+            }
         }
 
         if (!hasPacing && !hasCompute && !hasThermal && !hasEfficiency) {

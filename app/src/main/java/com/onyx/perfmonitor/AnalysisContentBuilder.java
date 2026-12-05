@@ -62,6 +62,15 @@ public class AnalysisContentBuilder {
         }
 
         public static PrecomputedSummary compute(SessionData d) {
+            return compute(d, true, true);
+        }
+
+        static PrecomputedSummary compute(SessionData d, Context context) {
+            return compute(d, AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.EFFICIENCY),
+                    AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.METADATA));
+        }
+
+        private static PrecomputedSummary compute(SessionData d, boolean efficiencyVisible, boolean metadataVisible) {
             FramePacingSummaryCalculator.Result frameSummary =
                     FramePacingSummaryCalculator.calculate(
                             d.frameIntervalsMs, d.frameIntervalRefreshPeriodsMs);
@@ -72,7 +81,9 @@ public class AnalysisContentBuilder {
             double fpsStability = computeFpsStability(d.fps);
             return new PrecomputedSummary(
                     frameSummary, onePercentLow, worstOnePercentLow, fpsStability,
-                    SessionEfficiency.compute(d), summarizeLabels(d.apps), summarizeLabels(d.fpsSource));
+                    efficiencyVisible ? SessionEfficiency.compute(d) : null,
+                    metadataVisible ? summarizeLabels(d.apps) : "",
+                    metadataVisible ? summarizeLabels(d.fpsSource) : "");
         }
 
         private static String summarizeLabels(List<String> values) {
@@ -686,9 +697,14 @@ public class AnalysisContentBuilder {
         // collection categories out of both Analysis and Comparison.
         boolean hasFps = hasAny(d.fps);
         PrecomputedSummary summary = precomputedSummary != null
-                ? precomputedSummary : PrecomputedSummary.compute(d);
-        addAdvancedMetadata(layout, summary);
-        addEfficiencyCard(layout, summary.efficiency);
+                ? precomputedSummary : PrecomputedSummary.compute(d, context);
+        if (AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.METADATA)) {
+            addAdvancedMetadata(layout, summary);
+        }
+        if (AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.EFFICIENCY)
+                && summary.efficiency != null) {
+            addEfficiencyCard(layout, summary.efficiency);
+        }
         FramePacingSummaryCalculator.Result capturedFrameSummary = summary.frameSummary;
         boolean hasAverageFrameTime = capturedFrameSummary.valid()
                 || hasAny(d.averageFrameTime);

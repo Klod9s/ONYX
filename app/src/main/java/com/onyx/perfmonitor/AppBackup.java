@@ -26,6 +26,8 @@ final class AppBackup {
     private static final int MAX_MANIFEST = 8 * 1024 * 1024, MAX_ENTRIES = 1500;
     private static final String[] APP_BOOL = {"allow_animations"};
     private static final String[] DATA_BOOL = {"show_thermal_throttling", "analysis_thermal_visible"};
+    // Optional additions keep older backup manifests valid.
+    private static final String[] OPTIONAL_DATA_BOOL = {AnalysisDisplayPreferences.EFFICIENCY, AnalysisDisplayPreferences.METADATA};
     private static final String[] COLLECT = {
         SessionDataPreferences.FPS, SessionDataPreferences.BATTERY, SessionDataPreferences.CPU,
         SessionDataPreferences.GPU, SessionDataPreferences.RAM, SessionDataPreferences.FPS_VALUE,
@@ -77,6 +79,7 @@ final class AppBackup {
         // Preserve absence of legacy overrides, which is meaningful to SessionDataPreferences.
         for (String key : COLLECT) if (sp.contains(key)) collection.put(key, sp.getBoolean(key, true));
         for (String key : DATA_BOOL) analysis.put(key, app(c).getBoolean(key, true));
+        for (String key : OPTIONAL_DATA_BOOL) analysis.put(key, app(c).getBoolean(key, true));
         analysis.put(AnalysisContentBuilder.PREF_CHART_ZOOM, AnalysisContentBuilder.savedChartZoom(c));
         j.put("collection", collection); j.put("analysis", analysis);
         return j;
@@ -291,6 +294,7 @@ final class AppBackup {
             JSONObject d = m.getJSONObject("data"), collection = d.getJSONObject("collection"), analysis = d.getJSONObject("analysis");
             for (String key : COLLECT) if (collection.has(key)) collection.getBoolean(key);
             for (String key : DATA_BOOL) analysis.getBoolean(key);
+            for (String key : OPTIONAL_DATA_BOOL) if (analysis.has(key)) analysis.getBoolean(key);
             int zoom = analysis.getInt(AnalysisContentBuilder.PREF_CHART_ZOOM);
             if (zoom < AnalysisContentBuilder.MIN_CHART_ZOOM || zoom > AnalysisContentBuilder.MAX_CHART_ZOOM)
                 throw new IOException("Invalid chart zoom");
@@ -422,6 +426,7 @@ final class AppBackup {
             }
             if (!ce.commit()) throw new IOException("Could not save data preferences");
             for (String key : DATA_BOOL) ae.putBoolean(key, analysis.getBoolean(key));
+            for (String key : OPTIONAL_DATA_BOOL) if (analysis.has(key)) ae.putBoolean(key, analysis.getBoolean(key));
             ae.putInt(AnalysisContentBuilder.PREF_CHART_ZOOM, analysis.getInt(AnalysisContentBuilder.PREF_CHART_ZOOM));
         }
         boolean restoreFlags = restoreExperimental && m.has(KEYS[EXPERIMENTAL]);
