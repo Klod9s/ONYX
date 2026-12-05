@@ -113,7 +113,7 @@ final class CustomOverlayEditor {
 
     private void show() {
         LinearLayout shell = column();
-        shell.setBackgroundColor(0xff10151e);
+        shell.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.BACKGROUND : 0xff10151e);
         shell.setPadding(dp(16), dp(8), dp(16), dp(8));
         shell.setFocusableInTouchMode(true);
         AlertDialog dialog = activity.darkDialogBuilder().setView(shell).create();
@@ -130,7 +130,7 @@ final class CustomOverlayEditor {
         });
         LinearLayout heading = column();
         heading.setPadding(dp(8), 0, dp(4), 0);
-        heading.addView(activity.text("Overlay Builder", 19, true, Color.WHITE));
+        heading.addView(activity.text("Overlay Builder", activity.isMaterialUi() ? 22 : 19, true, Color.WHITE));
         name = text(draft.name + "  ✎", 12, MUTED);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -159,7 +159,8 @@ final class CustomOverlayEditor {
         shell.addView(preview, new LinearLayout.LayoutParams(-1, previewHeight(false)));
         LinearLayout tools = row();
         tools.setPadding(dp(4), dp(2), dp(4), dp(2));
-        tools.setBackground(surface(0xff141b25, 0xff374658, 10));
+        tools.setBackground(activity.isMaterialUi()
+                ? surface(AppUiStyle.CONTAINER, 0, 20) : surface(0xff141b25, 0xff374658, 10));
         undoButton = toolButton("↶", "Undo layout edit");
         redoButton = toolButton("↷", "Redo layout edit");
         undoButton.setOnClickListener(view -> restore(history.undo()));
@@ -192,8 +193,10 @@ final class CustomOverlayEditor {
         addElementActions = addRow;
         Button addElement = subtleAction("+\u2002Add element");
         Button addIcon = subtleAction("+\u2002Add icon");
-        addElement.setBackground(ripple(0xff141b25, 0xff4a5565, 22));
-        addIcon.setBackground(ripple(0xff141b25, 0xff4a5565, 22));
+        addElement.setBackground((activity.isMaterialUi() ? ripple(AppUiStyle.accentContainer(activity.getAppAccentColor()), 0, 22)
+                : ripple(0xff141b25, 0xff4a5565, 22)));
+        addIcon.setBackground((activity.isMaterialUi() ? ripple(AppUiStyle.accentContainer(activity.getAppAccentColor()), 0, 22)
+                : ripple(0xff141b25, 0xff4a5565, 22)));
         addElement.setTextColor(Color.WHITE);
         addIcon.setTextColor(Color.WHITE);
         for (Button button : new Button[]{addElement, addIcon}) {
@@ -206,7 +209,7 @@ final class CustomOverlayEditor {
 
         LinearLayout tabs = row();
         tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
-        tabs.setBackground(surface(0xff17212c, 0, 24));
+        tabs.setBackground(surface(activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff17212c, 0, 24));
         elementSegment = segment("Element");
         canvasSegment = segment("Canvas");
         tabs.addView(elementSegment, new LinearLayout.LayoutParams(0, dp(34), 1f));
@@ -871,7 +874,8 @@ final class CustomOverlayEditor {
     }
 
     private TextView sectionLabel(String title) {
-        TextView heading = activity.text(title, 12, true, MUTED);
+        TextView heading = activity.text(title, activity.isMaterialUi() ? 14 : 12, true,
+                activity.isMaterialUi() ? AppUiStyle.MUTED : MUTED);
         heading.setPadding(0, dp(4), 0, dp(2));
         return heading;
     }
@@ -879,7 +883,8 @@ final class CustomOverlayEditor {
     private LinearLayout panel(LinearLayout parent, String title) {
         LinearLayout card = column();
         card.setPadding(dp(12), dp(10), dp(12), dp(8));
-        card.setBackground(surface(0xff17212c, 0xff374658, 12));
+        card.setBackground(activity.isMaterialUi() ? surface(AppUiStyle.SURFACE, 0, 20)
+                : surface(0xff17212c, 0xff374658, 12));
         if (title != null) add(card, sectionLabel(title));
         add(parent, card);
         return card;
@@ -892,8 +897,10 @@ final class CustomOverlayEditor {
     private LinearLayout canvasPanel(String title, String message) {
         LinearLayout card = column();
         card.setPadding(dp(12), dp(9), dp(12), dp(6));
-        card.setBackground(surface(0xff17212c, 0xff374658, 12));
-        TextView heading = activity.text(title, 12, true, MUTED);
+        card.setBackground(activity.isMaterialUi() ? surface(AppUiStyle.SURFACE, 0, 20)
+                : surface(0xff17212c, 0xff374658, 12));
+        TextView heading = activity.text(title, activity.isMaterialUi() ? 14 : 12, true,
+                activity.isMaterialUi() ? AppUiStyle.MUTED : MUTED);
         heading.setIncludeFontPadding(false);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
         titleParams.bottomMargin = dp(6);
@@ -920,8 +927,10 @@ final class CustomOverlayEditor {
         canvasTab.setVisibility(element ? View.GONE : View.VISIBLE);
         elementSegment.setSelected(element);
         canvasSegment.setSelected(!element);
-        elementSegment.setBackground(ripple(element ? 0xff414e60 : 0xff17212c, 0, 20));
-        canvasSegment.setBackground(ripple(element ? 0xff17212c : 0xff414e60, 0, 20));
+        int selectedFill = activity.isMaterialUi() ? AppUiStyle.accentContainer(activity.getAppAccentColor()) : 0xff414e60;
+        int unselectedFill = activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff17212c;
+        elementSegment.setBackground(ripple(element ? selectedFill : unselectedFill, 0, 20));
+        canvasSegment.setBackground(ripple(element ? unselectedFill : selectedFill, 0, 20));
         elementSegment.setTextColor(element ? Color.WHITE : MUTED);
         canvasSegment.setTextColor(element ? MUTED : Color.WHITE);
         if (!element && (moveBackground || moveFrame || eraseBackground)) {
@@ -2037,9 +2046,9 @@ final class CustomOverlayEditor {
         button.setMinimumWidth(0);
         button.setPadding(dp(6), 0, dp(6), 0);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xff141b25);
-        bg.setCornerRadius(dp(8));
-        bg.setStroke(dp(1), 0xff374658);
+        bg.setColor(activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff141b25);
+        bg.setCornerRadius(dp(activity.isMaterialUi() ? 20 : 8));
+        if (!activity.isMaterialUi()) bg.setStroke(dp(1), 0xff374658);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null));
         return button;
     }
@@ -2050,8 +2059,9 @@ final class CustomOverlayEditor {
         b.setTextColor(activity.getAppAccentColor());
         b.setMinHeight(dp(40)); b.setMinimumHeight(dp(40));
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(0xff202b3a); shape.setCornerRadius(dp(8));
-        shape.setStroke(dp(1), activity.getAppAccentColor());
+        shape.setColor(activity.isMaterialUi() ? AppUiStyle.accentContainer(activity.getAppAccentColor()) : 0xff202b3a);
+        shape.setCornerRadius(dp(activity.isMaterialUi() ? 20 : 8));
+        if (!activity.isMaterialUi()) shape.setStroke(dp(1), activity.getAppAccentColor());
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), shape, null));
         return b;
     }

@@ -27,8 +27,7 @@ import java.util.function.IntConsumer;
 
 /** Editor-only, categorized choice sheets and readable metric-guide cards. */
 final class BuilderDetailDialog {
-    private static final int SURFACE = 0xff19212d, CARD = 0xff202a38,
-            BORDER = 0xff374658, MUTED = 0xffa6b2c1;
+    private final int SURFACE, CARD, BORDER, MUTED;
     static final class Item {
         final int id, icon, color;
         final String group, filter, title, description, sample;
@@ -58,18 +57,22 @@ final class BuilderDetailDialog {
 
     private BuilderDetailDialog(MainActivity activity, String title, boolean large, boolean guide) {
         this.activity = activity; this.large = large;
+        SURFACE = activity.isMaterialUi() ? AppUiStyle.SURFACE : 0xff19212d;
+        CARD = activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff202a38;
+        BORDER = activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658;
+        MUTED = activity.isMaterialUi() ? AppUiStyle.MUTED : 0xffa6b2c1;
         accent = activity.getAppAccentColor();
         dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         shell = column();
         shell.setFocusableInTouchMode(true);
-        shell.setBackground(shape(SURFACE, BORDER, 18));
+        shell.setBackground(shape(SURFACE, activity.isMaterialUi() ? 0 : BORDER, activity.isMaterialUi() ? 28 : 18));
         shell.setClipToOutline(true);
         header = column();
         header.setPadding(dp(16), dp(12), dp(16), dp(12));
         if (!guide && large) {
             View handle = new View(activity);
-            handle.setBackground(shape(0xff4b5969, 0, 4));
+            handle.setBackground(shape(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff4b5969, 0, 4));
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(32), dp(4));
             hp.gravity = Gravity.CENTER_HORIZONTAL; hp.bottomMargin = dp(10);
             header.addView(handle, hp);
@@ -84,7 +87,7 @@ final class BuilderDetailDialog {
         TextView close = text("×", 25, MUTED, false);
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Close");
-        close.setBackground(ripple(0xff283343, 0, 20));
+        close.setBackground(ripple(activity.isMaterialUi() ? CARD : 0xff283343, 0, 20));
         titleRow.addView(close, new LinearLayout.LayoutParams(dp(36), dp(36)));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(titleRow);
@@ -104,7 +107,8 @@ final class BuilderDetailDialog {
         TextView action = text(guide ? "Close" : "Cancel", 14, Color.WHITE, true);
         action.setGravity(Gravity.CENTER);
         action.setPadding(dp(18), 0, dp(18), 0);
-        action.setBackground(ripple(guide ? accent : SURFACE, guide ? 0 : BORDER, 10));
+        action.setBackground(activity.isMaterialUi() ? ripple(guide ? AppUiStyle.actionColor(accent) : CARD, 0, 24)
+                : ripple(guide ? accent : SURFACE, guide ? 0 : BORDER, 10));
         footer.addView(action, new LinearLayout.LayoutParams(-2, dp(40)));
         action.setOnClickListener(v -> dialog.dismiss());
         shell.addView(footer);
@@ -152,7 +156,7 @@ final class BuilderDetailDialog {
         search.setContentDescription("Search choices");
         search.setHintTextColor(MUTED); search.setTextColor(Color.WHITE);
         search.setPadding(dp(12), 0, dp(12), 0);
-        search.setBackground(shape(CARD, BORDER, 10));
+        search.setBackground(shape(CARD, BORDER, activity.isMaterialUi() ? 22 : 10));
         android.graphics.drawable.Drawable icon = activity.getDrawable(R.drawable.ic_builder_search);
         if (icon != null) {
             icon = icon.mutate(); icon.setTint(MUTED); icon.setBounds(0, 0, dp(18), dp(18));
@@ -195,7 +199,8 @@ final class BuilderDetailDialog {
         for (TextView chip : chips) {
             boolean active = filter.contentEquals(chip.getText());
             chip.setTextColor(active ? Color.WHITE : MUTED);
-            chip.setBackground(ripple(active ? blend(accent, SURFACE, .25f) : SURFACE,
+            chip.setBackground(activity.isMaterialUi() ? ripple(active ? AppUiStyle.accentContainer(accent) : CARD, 0, 18)
+                    : ripple(active ? blend(accent, SURFACE, .25f) : SURFACE,
                     active ? accent : BORDER, 18));
             chip.setSelected(active);
         }
@@ -216,7 +221,7 @@ final class BuilderDetailDialog {
                 heading.setPadding(0, dp(4), 0, dp(8)); body.addView(heading);
             }
             LinearLayout card = column();
-            card.setBackground(shape(CARD, 0, 12));
+            card.setBackground(shape(CARD, 0, activity.isMaterialUi() ? 20 : 12));
             card.setClipToOutline(true);
             for (Item item : group.getValue()) {
                 if (card.getChildCount() > 0) divider(card);
@@ -268,7 +273,8 @@ final class BuilderDetailDialog {
     private void addGuideCard(Item item) {
         LinearLayout card = row();
         int fill = item.swatch ? blend(item.color, CARD, .12f) : CARD;
-        card.setBackground(shape(fill, item.swatch ? blend(item.color, BORDER, .4f) : BORDER, 10));
+        card.setBackground(shape(fill, item.swatch ? blend(item.color, BORDER, .4f) : BORDER,
+                activity.isMaterialUi() ? 20 : 10));
         card.setClipToOutline(true);
         View stripe = new View(activity);
         stripe.setBackgroundColor(item.color);

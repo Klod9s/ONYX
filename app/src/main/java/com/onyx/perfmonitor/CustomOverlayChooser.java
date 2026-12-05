@@ -16,7 +16,7 @@ final class CustomOverlayChooser {
     private final MainActivity activity;
     private final Runnable saved;
     private AlertDialog dialog;
-    private static final int MUTED = 0xff919eaf;
+    private final int MUTED;
 
     private static final class PreviewEntry {
         final CustomOverlayView view;
@@ -37,6 +37,7 @@ final class CustomOverlayChooser {
     CustomOverlayChooser(MainActivity activity, Runnable saved) {
         this.activity = activity;
         this.saved = saved;
+        MUTED = activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff919eaf;
     }
 
     void show() {
@@ -144,7 +145,8 @@ final class CustomOverlayChooser {
         CustomOverlayLayout model = layout(style);
         LinearLayout card = column();
         card.setPadding(dp(10), dp(8), dp(10), dp(8));
-        card.setBackground(surface(0xff17212c, 0xff374658, 12));
+        card.setBackground(activity.isMaterialUi() ? surface(AppUiStyle.SURFACE, 0, 20)
+                : surface(0xff17212c, 0xff374658, 12));
         LinearLayout line = new LinearLayout(activity);
         line.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout names = column();
@@ -348,7 +350,9 @@ final class CustomOverlayChooser {
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(8), 0, dp(8), 0);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),
-                surface(0xff17212c, 0xff465464, 8), null));
+                activity.isMaterialUi() ? surface(color == activity.getAppAccentColor()
+                        ? AppUiStyle.accentContainer(color) : AppUiStyle.CONTAINER, 0, 20)
+                        : surface(0xff17212c, 0xff465464, 8), null));
         button.setFocusable(true);
         return button;
     }
