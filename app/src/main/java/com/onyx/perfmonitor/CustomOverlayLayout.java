@@ -327,6 +327,59 @@ final class CustomOverlayLayout {
         constrain(e);
     }
 
+    /** Apply a common bounded translation to a group, preserving relative positions. */
+    void moveGroup(boolean[] members, int[] xs, int[] ys, int dx, int dy) {
+        for (int i = 0; i < COUNT; i++) {
+            Element e = elements[i];
+            if (!groupMember(members, i)) continue;
+            dx = Math.max(-xs[i], Math.min(dx, workspaceWidth() - xs[i] - (int) Math.ceil(e.scaledWidth() - .0001f)));
+            dy = Math.max(-ys[i], Math.min(dy, workspaceHeight() - ys[i] - (int) Math.ceil(e.scaledHeight() - .0001f)));
+        }
+        for (int i = 0; i < COUNT; i++) {
+            if (!groupMember(members, i)) continue;
+            elements[i].x = xs[i] + dx;
+            elements[i].y = ys[i] + dy;
+        }
+        syncBackgroundToFrame();
+    }
+
+    boolean groupMember(boolean[] members, int i) {
+        return members != null && members[i] && elements[i].enabled
+                && !(i == BACKGROUND && backgroundFollowsFrame());
+    }
+
+    int[] groupPositions(boolean horizontal) {
+        int[] result = new int[COUNT];
+        for (int i = 0; i < COUNT; i++) result[i] = horizontal ? elements[i].x : elements[i].y;
+        return result;
+    }
+
+    int[] groupScales() {
+        int[] result = new int[COUNT];
+        for (int i = 0; i < COUNT; i++) result[i] = elements[i].scalePercent;
+        return result;
+    }
+
+    /** Equal relative scale change, retaining each element's own original scale and position. */
+    void scaleGroup(boolean[] members, int[] scales, int anchor, int percent) {
+        double factor = percent / (double) Math.max(1, scales[anchor]);
+        double min = 0, max = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < COUNT; i++) {
+            if (!groupMember(members, i)) continue;
+            Element e = elements[i];
+            int limit = Math.max(MIN_SCALE, Math.min(maxScale(e),
+                    Math.min((workspaceWidth() - e.x) * 100 / Math.max(1, e.width),
+                             (workspaceHeight() - e.y) * 100 / Math.max(1, e.height))));
+            min = Math.max(min, MIN_SCALE / (double) scales[i]);
+            max = Math.min(max, limit / (double) scales[i]);
+        }
+        factor = Math.max(min, Math.min(max, factor));
+        for (int i = 0; i < COUNT; i++) {
+            if (groupMember(members, i)) scaleElement(i, (int) Math.round(scales[i] * factor));
+        }
+        syncBackgroundToFrame();
+    }
+
     int maxGraphDimension(boolean horizontal) {
         Element graph = elements[GRAPH];
         return Math.max(1, Math.min(MAX_SIDE,

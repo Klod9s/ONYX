@@ -63,6 +63,10 @@ final class CustomOverlayEditor {
     private CustomOverlayView preview;
     private android.graphics.Typeface previewFont = android.graphics.Typeface.DEFAULT;
     private int selected;
+    private final boolean[] syncElements = new boolean[CustomOverlayLayout.COUNT];
+    private Button syncSelection, solidResize;
+    private int[] scaleGesture;
+    private boolean resizeSolid;
     private boolean updating;
     private boolean grid = true, snap;
     private boolean showInteractionGuide = true;
@@ -281,11 +285,15 @@ final class CustomOverlayEditor {
         selectRow.addView(remove, removeParams);
         LinearLayout selectionCard = panel(elementTab, "Selected element");
         add(selectionCard, selectRow);
+        syncSelection = subtleAction("Sync move / scale");
+        syncSelection.setOnClickListener(v -> chooseSyncElements());
+        add(selectionCard, syncSelection);
         elementPicker.setOnClickListener(v -> chooseElement(false, false));
         remove.setOnClickListener(v -> {
             if (!current().enabled) return;
             history.end();
             draft.removeElement(selected);
+            java.util.Arrays.fill(syncElements, false);
             selectFirstEnabled();
             syncControls();
         });
@@ -300,7 +308,7 @@ final class CustomOverlayEditor {
         scaleValue = stepper(positionCard, "Scale", delta -> {
             history.end(label);
             history.end(prefix);
-            draft.scaleElement(selected, current().scalePercent + delta);
+            changeScale(current().scalePercent + delta, null);
             refreshScaleControl();
             redraw();
         });
@@ -315,13 +323,13 @@ final class CustomOverlayEditor {
                 if (!updating && fromUser) {
                     history.end(label);
                     history.end(prefix);
-                    draft.scaleElement(selected, progress);
+                    changeScale(progress, scaleGesture);
                     refreshScaleControl();
                     redraw();
                 }
             }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { history.begin(bar); }
-            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { history.end(bar); }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { history.begin(bar); scaleGesture = draft.groupScales(); }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { history.end(bar); scaleGesture = null; }
         });
 
         lineControls = column();
@@ -373,6 +381,13 @@ final class CustomOverlayEditor {
         backgroundWSlider = independentDimension(backgroundDimensions, "Background width", 1, 2);
         backgroundHSlider = independentDimension(backgroundDimensions, "Background height", 1, 3);
         add(backgroundGeometry, backgroundDimensions);
+        solidResize = illustratedAction("Free resize", R.drawable.ic_builder_crop, MUTED);
+        solidResize.setOnClickListener(v -> {
+            resizeSolid = !resizeSolid;
+            if (resizeSolid) { moveBackground = moveFrame = eraseBackground = panMode = false; preview.setPanMode(false); }
+            refreshBackgroundMove();
+        });
+        add(backgroundGeometry, solidResize);
         LinearLayout typeRow = row();
         backgroundTypeRow = typeRow;
         typeRow.addView(text("Background type", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -432,7 +447,7 @@ final class CustomOverlayEditor {
         eraseButton.setOnClickListener(v -> {
             eraseBackground = !eraseBackground;
             if (eraseBackground) {
-                moveBackground = moveFrame = panMode = false;
+                moveBackground = moveFrame = resizeSolid = panMode = false;
                 preview.setPanMode(false);
             }
             refreshBackgroundMove();
@@ -815,6 +830,14 @@ final class CustomOverlayEditor {
 
     private void refreshBackgroundMove() {
         if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) moveBackground = false;
+        if (selected != CustomOverlayLayout.BACKGROUND || !current().enabled || draft.hasBackgroundImage()
+                || draft.backgroundFollowsFrame() || eraseBackground || moveBackground) resizeSolid = false;
+        solidResize.setVisibility(selected == CustomOverlayLayout.BACKGROUND && !draft.hasBackgroundImage()
+                && !draft.backgroundFollowsFrame() ? View.VISIBLE : View.GONE);
+        setIllustratedLabel(solidResize, resizeSolid ? "Done resizing" : "Free resize",
+                resizeSolid ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
+                resizeSolid ? activity.getAppAccentColor() : MUTED);
+        preview.setResizeSolid(resizeSolid);
         if (selected != CustomOverlayLayout.BACKGROUND || !current().enabled || moveBackground) eraseBackground = false;
         setIllustratedLabel(eraseButton, eraseBackground ? "Done erasing" : "Erase background",
                 eraseBackground ? R.drawable.ic_builder_done : R.drawable.ic_builder_crop,
@@ -838,7 +861,7 @@ final class CustomOverlayEditor {
         preview.setMoveFrame(moveFrame);
         // A larger workspace makes the whole image and all four corners accessible.
         android.view.ViewGroup.LayoutParams lp = preview.getLayoutParams();
-        int height = previewHeight(moveBackground || moveFrame || eraseBackground);
+        int height = previewHeight(moveBackground || moveFrame || resizeSolid || eraseBackground);
         if (lp != null && lp.height != height) {
             lp.height = height;
             preview.setLayoutParams(lp);
@@ -933,8 +956,8 @@ final class CustomOverlayEditor {
         canvasSegment.setBackground(ripple(element ? unselectedFill : selectedFill, 0, 20));
         elementSegment.setTextColor(element ? Color.WHITE : MUTED);
         canvasSegment.setTextColor(element ? MUTED : Color.WHITE);
-        if (!element && (moveBackground || moveFrame || eraseBackground)) {
-            moveBackground = moveFrame = eraseBackground = false;
+        if (!element && (moveBackground || moveFrame || resizeSolid || eraseBackground)) {
+            moveBackground = moveFrame = resizeSolid = eraseBackground = false;
             refreshBackgroundMove();
         }
         if (changed && controlsScroll != null) controlsScroll.scrollTo(0, 0);
@@ -1314,6 +1337,39 @@ final class CustomOverlayEditor {
         });
     }
 
+    private void changeScale(int percent, int[] original) {
+        if (syncElements[selected]) draft.scaleGroup(syncElements,
+                original == null ? draft.groupScales() : original, selected, percent);
+        else draft.scaleElement(selected, percent);
+    }
+
+    private void chooseSyncElements() {
+        java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
+        java.util.ArrayList<String> names = new java.util.ArrayList<>();
+        for (int i = 0; i < draft.elements.length; i++) {
+            if (!draft.elements[i].enabled || (i == CustomOverlayLayout.BACKGROUND && draft.backgroundFollowsFrame())) continue;
+            ids.add(i); names.add(draft.elementName(i));
+        }
+        boolean[] checked = new boolean[ids.size()];
+        for (int i = 0; i < checked.length; i++) checked[i] = syncElements[ids.get(i)] || ids.get(i) == selected;
+        AlertDialog dialog = activity.darkDialogBuilder().setTitle("Sync move / scale")
+                .setMultiChoiceItems(names.toArray(new String[0]), checked, (d, i, on) -> checked[i] = on)
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Clear", (d, w) -> { java.util.Arrays.fill(syncElements, false); syncControls(); })
+                .setPositiveButton("Apply", (d, w) -> {
+                    java.util.Arrays.fill(syncElements, false);
+                    int count = 0, first = -1;
+                    for (int i = 0; i < checked.length; i++) if (checked[i]) {
+                        syncElements[ids.get(i)] = true; count++; if (first < 0) first = ids.get(i);
+                    }
+                    if (count > 1 && !syncElements[selected]) selected = first;
+                    if (count <= 1) java.util.Arrays.fill(syncElements, false);
+                    history.end();
+                    syncControls();
+                }).create();
+        new DialogStyleManager(activity).show(dialog, false);
+    }
+
     private int elementColor() {
         return current().color(draft.accentColor, draft.textColor);
     }
@@ -1347,6 +1403,14 @@ final class CustomOverlayEditor {
             choices.add(colorChoice(1, "Layout text color", "Use the layout's text color", draft.textColor));
             choices.add(colorChoice(2, "Layout accent color", "Use the layout's accent color", draft.accentColor));
         }
+        java.util.LinkedHashMap<Integer, String> colors = existingColors();
+        java.util.ArrayList<Integer> palette = new java.util.ArrayList<>(colors.keySet());
+        for (int i = 0; i < palette.size(); i++) {
+            int color = palette.get(i);
+            choices.add(new BuilderDetailDialog.Item(100 + i, "Colors in this layout", "All",
+                    String.format(java.util.Locale.US, "#%06X", color & 0xffffff),
+                    colors.get(color), "", 0, color, true));
+        }
         BuilderDetailDialog.choose(activity, "Element color", choices, false, which -> {
                     if (which == 0) {
                         activity.showCustomColorPicker("Element color", background ? elementColor() | 0xff000000 : elementColor(), color -> {
@@ -1354,6 +1418,10 @@ final class CustomOverlayEditor {
                             target.customColor = background ? color | 0xff000000 : color;
                             syncControls();
                         });
+                    } else if (which >= 100) {
+                        history.end();
+                        target.customColor = palette.get(which - 100);
+                        syncControls();
                     } else {
                         history.end();
                         target.customColor = background ? Integer.valueOf(0xff141920) : null;
@@ -1361,6 +1429,23 @@ final class CustomOverlayEditor {
                         syncControls();
                     }
                 });
+    }
+
+    private java.util.LinkedHashMap<Integer, String> existingColors() {
+        java.util.LinkedHashMap<Integer, String> colors = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < draft.elements.length; i++) {
+            CustomOverlayLayout.Element e = draft.elements[i];
+            if (!e.enabled || i == CustomOverlayLayout.CUSTOM_FRAME || i == CustomOverlayLayout.THERMAL_ICON
+                    || (i == CustomOverlayLayout.BACKGROUND && draft.hasBackgroundImage())
+                    || (CustomOverlayLayout.isImportedIcon(i) && e.customColor == null)) continue;
+            if (i == CustomOverlayLayout.RECORDING_STATUS) {
+                if (e.imageData.isEmpty() || e.colorizeRecording) colors.putIfAbsent(e.recordingColor | 0xff000000, "Recording status");
+                if (e.imageData.isEmpty() || e.colorizeIdle) colors.putIfAbsent(e.idleColor | 0xff000000, "Idle status");
+            } else {
+                colors.putIfAbsent(e.color(draft.accentColor, draft.textColor) | 0xff000000, draft.elementName(i));
+            }
+        }
+        return colors;
     }
 
     private BuilderDetailDialog.Item colorChoice(int id, String title, String detail, int color) {
@@ -1414,6 +1499,10 @@ final class CustomOverlayEditor {
         statusOutline.setAlpha(draft.showDefaultOutline ? 1f : .45f);
         canvasFrameAction.setText(draft.elements[CustomOverlayLayout.CUSTOM_FRAME].enabled ? "Edit frame" : "Import frame");
         CustomOverlayLayout.Element e = current();
+        if (!syncElements[selected] || !draft.groupMember(syncElements, selected)) java.util.Arrays.fill(syncElements, false);
+        int groupCount = 0;
+        for (int i = 0; i < syncElements.length; i++) if (draft.groupMember(syncElements, i)) groupCount++;
+        syncSelection.setText(groupCount > 1 ? "Sync move / scale · " + groupCount + " selected" : "Sync move / scale");
         boolean visible = e.enabled;
         boolean background = selected == CustomOverlayLayout.BACKGROUND;
         boolean frame = selected == CustomOverlayLayout.CUSTOM_FRAME;
@@ -1519,6 +1608,7 @@ final class CustomOverlayEditor {
         }
         preview.configure(draft, draft.accentColor, draft.textColor, draft.backgroundColor());
         preview.setRecordingStatus(previewRecording);
+        preview.setSyncElements(syncElements);
         preview.edit(grid, snap, current().enabled ? selected : -1, new CustomOverlayView.EditorListener() {
             @Override public void beginDrag() { history.begin(dragGroup); }
             @Override public void endDrag() { history.end(dragGroup); }
@@ -1528,7 +1618,7 @@ final class CustomOverlayEditor {
                     showTab(true);
                     syncControls();
                 } else {
-                    if (i == CustomOverlayLayout.CUSTOM_FRAME) {
+                    if (i == CustomOverlayLayout.CUSTOM_FRAME || i == CustomOverlayLayout.BACKGROUND) {
                         boolean previousUpdating = updating;
                         updating = true;
                         refreshScaleControl();
@@ -1575,7 +1665,7 @@ final class CustomOverlayEditor {
         if (history == null || undoButton == null) return;
         toolEnabled(undoButton, history.canUndo());
         toolEnabled(redoButton, history.canRedo());
-        boolean resizing = moveBackground || moveFrame || eraseBackground;
+        boolean resizing = moveBackground || moveFrame || resizeSolid || eraseBackground;
         toolEnabled(zoomOut, previewZoom > 1f);
         toolEnabled(zoomIn, previewZoom < 4f);
         toolEnabled(panButton, resizing || previewZoom > 1f);
@@ -1598,6 +1688,7 @@ final class CustomOverlayEditor {
         if (state == null) return;
         draft = state.layout;
         selected = state.selected;
+        java.util.Arrays.fill(syncElements, false);
         selectFirstEnabled();
         name.setText(draft.name + "  ✎");
         syncControls();
@@ -1612,8 +1703,9 @@ final class CustomOverlayEditor {
         lp.setMargins(dp(2), 0, dp(2), 0);
         row.addView(b, lp);
         IntConsumer move = step -> {
-            current().x += dx * step; current().y += dy * step;
-            draft.constrain(current()); syncControls();
+            if (syncElements[selected]) draft.moveGroup(syncElements, draft.groupPositions(true), draft.groupPositions(false), dx * step, dy * step);
+            else { current().x += dx * step; current().y += dy * step; draft.constrain(current()); }
+            syncControls();
         };
         bindRepeatingArrow(b, () -> move.accept(1));
     }
