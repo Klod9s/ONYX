@@ -81,6 +81,7 @@ public class MainActivity extends Activity {
     android.graphics.drawable.GradientDrawable statusDotBg;
     TextView status, fps, power, current, voltage, battery;
     OnyxLogoView brand;
+    private MaterialOnyxLogoView materialBrand;
 
     // BOTTOM NAVIGATION
     android.widget.FrameLayout pageContainer;
@@ -392,17 +393,11 @@ public class MainActivity extends Activity {
         header.setElevation(materialUi ? 0f : dp(6));
 
         if (materialUi) {
-            android.widget.ImageView wordmark = new android.widget.ImageView(this);
-            wordmark.setImageResource(R.drawable.onyx_logo_material_vector);
-            wordmark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-            wordmark.setContentDescription("ONYX Performance Monitor");
-            // Tint the grayscale vector artwork while retaining the faceted shading.
-            Runnable refreshWordmark = () -> wordmark.setColorFilter(
-                    new android.graphics.LightingColorFilter(
-                            GlassStyle.mix(getAppAccentColor(), Color.WHITE, .35f), 0));
+            materialBrand = new MaterialOnyxLogoView(this);
+            Runnable refreshWordmark = () -> materialBrand.refreshAccentColor(getAppAccentColor());
             refreshWordmark.run();
             appAccentRefreshers.add(refreshWordmark);
-            header.addView(wordmark, new LinearLayout.LayoutParams(dp(190), dp(54)));
+            header.addView(materialBrand, new LinearLayout.LayoutParams(dp(190), dp(54)));
         } else {
             header.addView(brand, new LinearLayout.LayoutParams(
                     dp(190), LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -762,6 +757,7 @@ public class MainActivity extends Activity {
         if (brand != null) {
             brand.startShine();
         }
+        if (materialBrand != null) materialBrand.startShine();
 
         monitoringEngine.resetMonitoringModeCheck();
         sessionController.syncOverlaySessionState();
@@ -796,6 +792,7 @@ public class MainActivity extends Activity {
         super.onPause();
 
         isAppForeground = false;
+        if (materialBrand != null) materialBrand.stopShine();
         if (!running || isOverlaySession()) {
             samplingController.stop();
             handoffOverlaySampling();
@@ -811,6 +808,7 @@ public class MainActivity extends Activity {
         if (brand != null) {
             brand.stopShine();
         }
+        if (materialBrand != null) materialBrand.stopShine();
         finalizePendingDeletes();
     }
 
@@ -929,6 +927,10 @@ public class MainActivity extends Activity {
         if (brand != null) {
             brand.setAnimationsEnabled(enabled);
             if (enabled && isAppForeground) brand.startShine();
+        }
+        if (materialBrand != null) {
+            materialBrand.setAnimationsEnabled(enabled);
+            if (enabled && isAppForeground) materialBrand.startShine();
         }
         TextView[] tiles = {fps, cpuTile, gpuTile, current, voltage, battery, temperature};
         for (TextView tile : tiles) {
