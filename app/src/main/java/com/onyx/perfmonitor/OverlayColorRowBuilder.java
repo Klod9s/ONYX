@@ -246,12 +246,8 @@ final class OverlayColorRowBuilder {
         };
         picker.setOnClickListener(v -> {
             int current = activity.getPrefs().getInt(prefKey, defaultColor);
-            android.widget.PopupMenu menu = new android.widget.PopupMenu(activity, picker, Gravity.END);
-            menu.getMenu().add(0, 1, 0, "ONYX").setCheckable(true).setChecked(current == defaultColor);
-            menu.getMenu().add(0, 2, 1, "Custom").setCheckable(true).setChecked(current != defaultColor);
-            menu.getMenu().setGroupCheckable(0, true, true);
-            menu.setOnMenuItemClickListener(item -> {
-                if (item.getItemId() == 1) {
+            showColorMenu(picker, current, defaultColor, choice -> {
+                if (choice == 0) {
                     activity.getPrefs().edit().putInt(prefKey, defaultColor).apply();
                     refresh.run();
                 } else {
@@ -260,13 +256,86 @@ final class OverlayColorRowBuilder {
                         refresh.run();
                     });
                 }
-                return true;
             });
-            menu.show();
         });
         activity.overlayColorRefreshers.add(refresh);
         refresh.run();
         parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    /** Match the anchored Overlay Style menu rather than the platform's light PopupMenu. */
+    private void showColorMenu(View anchor, int current, int defaultColor,
+                               java.util.function.IntConsumer onChoice) {
+        boolean material = activity.isMaterialUi();
+        int accent = activity.getAppAccentColor();
+        android.graphics.drawable.GradientDrawable background = AppUiStyle.solid(
+                material ? AppUiStyle.CONTAINER : 0xff293440, activity.dp(material ? 24 : 16));
+        background.setStroke(activity.dp(1), material ? AppUiStyle.OUTLINE : accent);
+
+        android.graphics.Rect frame = new android.graphics.Rect();
+        anchor.getWindowVisibleDisplayFrame(frame);
+        int availableWidth = frame.width() > 0 ? frame.width()
+                : activity.getResources().getDisplayMetrics().widthPixels;
+        int width = Math.min(Math.max(anchor.getWidth(), activity.dp(144)),
+                Math.max(1, availableWidth - activity.dp(16)));
+        LinearLayout menu = new LinearLayout(activity);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setPadding(activity.dp(5), activity.dp(6), activity.dp(5), activity.dp(6));
+        android.widget.PopupWindow popup = new android.widget.PopupWindow(menu, width,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        popup.setBackgroundDrawable(background);
+        popup.setOutsideTouchable(true);
+        popup.setElevation(activity.dp(8));
+        popup.setInputMethodMode(android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED);
+
+        String[] labels = {"ONYX", "Custom"};
+        for (int i = 0; i < labels.length; i++) {
+            final int choice = i;
+            boolean selected = i == (current == defaultColor ? 0 : 1);
+            LinearLayout item = new LinearLayout(activity);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(activity.dp(10), activity.dp(6), activity.dp(8), activity.dp(6));
+            item.setMinimumHeight(activity.dp(44));
+            android.graphics.drawable.GradientDrawable mask =
+                    AppUiStyle.solid(Color.WHITE, activity.dp(12));
+            item.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf((accent & 0x00ffffff) | 0x33000000),
+                    selected ? AppUiStyle.solid(material ? AppUiStyle.accentContainer(accent)
+                            : GlassStyle.mix(0xff293440, accent, .16f), activity.dp(12)) : null,
+                    mask));
+
+            View dot = new View(activity);
+            android.graphics.drawable.GradientDrawable swatch = AppUiStyle.solid(
+                    i == 0 ? defaultColor : current, activity.dp(9));
+            swatch.setStroke(activity.dp(1), 0x44ffffff);
+            if (i == 1 && current == defaultColor) {
+                android.widget.ImageView rainbow = new android.widget.ImageView(activity);
+                rainbow.setImageDrawable(createRainbowDrawable(() -> false));
+                dot = rainbow;
+            } else {
+                dot.setBackground(swatch);
+            }
+            LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(activity.dp(18), activity.dp(18));
+            dotParams.setMarginEnd(activity.dp(8));
+            item.addView(dot, dotParams);
+            TextView title = activity.text(labels[i], 13, selected, Color.WHITE);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            item.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView check = activity.text(selected ? "✓" : "", 14, true, accent);
+            check.setGravity(Gravity.CENTER);
+            item.addView(check, new LinearLayout.LayoutParams(activity.dp(20), -2));
+            item.setContentDescription(labels[i] + (selected ? ", selected" : ""));
+            item.setSelected(selected);
+            item.setFocusable(true);
+            item.setOnClickListener(v -> {
+                popup.dismiss();
+                onChoice.accept(choice);
+            });
+            menu.addView(item, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        popup.showAsDropDown(anchor, 0, activity.dp(4), Gravity.END);
     }
 
     private android.widget.FrameLayout createSwatchWithCheck(int color) {
