@@ -34,6 +34,12 @@ final class MonitorSampleRenderer {
         return source.toUpperCase(Locale.US);
     }
 
+    static void renderSoc(Sample s, TextView tile) {
+        setTextIfChanged(tile, s.socTemperatureC <= 0 || !Double.isFinite(s.socTemperatureC) ? "—"
+                : String.format(Locale.US, "%s%.1f°C", s.socTemperatureEstimated ? "~" : "", s.socTemperatureC));
+        setLevel(tile, s.socTemperatureC <= 0 ? 0f : (float) ((s.socTemperatureC - 20.0) / 80.0));
+    }
+
     static void render(Sample s, TextView fps, TextView cpuTile,
             TextView gpuTile, TextView power, TextView powerState,
             TextView current, TextView voltage, TextView battery,

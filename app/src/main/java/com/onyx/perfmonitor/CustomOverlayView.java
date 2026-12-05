@@ -670,7 +670,7 @@ final class CustomOverlayView extends View {
                 int index = OverlayMetricsStore.POWER_INDEX;
                 dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
             }
-            for (int id = CustomOverlayLayout.CPU_TEMP; id <= CustomOverlayLayout.CHARGING_STATUS; id++) {
+            for (int id = CustomOverlayLayout.CPU_TEMP; id <= CustomOverlayLayout.SOC_TEMP; id++) {
                 if (layout.elements[id].enabled) {
                     int index = CustomOverlayLayout.readingIndex(id);
                     dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));

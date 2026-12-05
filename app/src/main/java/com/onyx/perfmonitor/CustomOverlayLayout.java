@@ -5,7 +5,7 @@ final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
-            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, RECORDING_STATUS = 47, CPU_TEMP = 48, GPU_TEMP = 49, CHARGING_STATUS = 50, COUNT = 51;
+            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, RECORDING_STATUS = 47, CPU_TEMP = 48, GPU_TEMP = 49, CHARGING_STATUS = 50, SOC_TEMP = 51, COUNT = 52;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -22,7 +22,7 @@ final class CustomOverlayLayout {
             "Imported icon 1", "Imported icon 2", "Imported icon 3", "Imported icon 4", "Imported icon 5",
             "Thermal status (automatic)",
             "Separator", "Separator", "Separator", "Separator", "Separator", "Separator",
-            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background", "Battery level", "Power consumption", "Imported frame", "Recording status", "CPU temperature", "GPU temperature", "Charging status"};
+            "Separator", "Separator", "Separator", "Separator", "Separator", "Separator", "Background", "Battery level", "Power consumption", "Imported frame", "Recording status", "CPU temperature", "GPU temperature", "Charging status", "SoC temperature"};
     static final String[] DEFAULT_LABELS = {"FPS", "BAT", "FT", "CPU", "GPU", "RAM", "CPU", "GPU"};
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
@@ -32,9 +32,10 @@ final class CustomOverlayLayout {
                 : id == POWER ? OverlayMetricsStore.POWER_INDEX
                 : id == CPU_TEMP ? OverlayMetricsStore.CPU_TEMP_INDEX
                 : id == GPU_TEMP ? OverlayMetricsStore.GPU_TEMP_INDEX
+                : id == SOC_TEMP ? OverlayMetricsStore.SOC_TEMP_INDEX
                 : id == CHARGING_STATUS ? OverlayMetricsStore.CHARGING_STATUS_INDEX : READING_INDEX[id];
     }
-    static String previewValue(int id) { return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
+    static String previewValue(int id) { return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
     static boolean isStatus(int id) { return id == RECORDING_STATUS || id == CHARGING_STATUS; }
     static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
             MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
@@ -649,6 +650,7 @@ final class CustomOverlayLayout {
         if (elements[POWER].enabled) bits |= MetricMask.BATTERY_POWER;
         if (elements[CPU_TEMP].enabled) bits |= MetricMask.CPU_TEMP;
         if (elements[GPU_TEMP].enabled) bits |= MetricMask.GPU_TEMP;
+        if (elements[SOC_TEMP].enabled) bits |= MetricMask.SOC_TEMP;
         if (elements[CHARGING_STATUS].enabled) bits |= MetricMask.BATTERY_LEVEL;
         return bits;
     }

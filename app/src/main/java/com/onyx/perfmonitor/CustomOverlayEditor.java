@@ -1190,6 +1190,10 @@ final class CustomOverlayEditor {
         if (id >= 0 && id < CustomOverlayLayout.GRAPH)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title, descriptions[id],
                     CustomOverlayLayout.PREVIEW[id], icons[id], colors[id], false);
+        if (id == CustomOverlayLayout.SOC_TEMP)
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
+                    "Dedicated SoC sensor or estimated CPU/GPU hotspot (~)", CustomOverlayLayout.previewValue(id),
+                    R.drawable.ic_metric_temp, red, false);
         if (id == CustomOverlayLayout.CPU_TEMP || id == CustomOverlayLayout.GPU_TEMP)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title, "Device thermal sensor (when available)",
                     CustomOverlayLayout.previewValue(id), R.drawable.ic_metric_temp, red, false);
@@ -1632,7 +1636,7 @@ final class CustomOverlayEditor {
         return id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
                 || id == CustomOverlayLayout.RAM || id == CustomOverlayLayout.CPU_FREQ
                 || id == CustomOverlayLayout.GPU_FREQ || id == CustomOverlayLayout.POWER
-                || id == CustomOverlayLayout.CPU_TEMP || id == CustomOverlayLayout.GPU_TEMP;
+                || id == CustomOverlayLayout.CPU_TEMP || id == CustomOverlayLayout.GPU_TEMP || id == CustomOverlayLayout.SOC_TEMP;
     }
 
     private void syncControls() {

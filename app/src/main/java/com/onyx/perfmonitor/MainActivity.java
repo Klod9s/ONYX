@@ -164,7 +164,7 @@ public class MainActivity extends Activity {
         statusPillManager.refresh();
     }
 
-    TextView temperature, summary;
+    TextView temperature, socTemperature, summary;
     private TextView powerState;
     TextView cpuTile, gpuTile;
     private String pendingExportFile;
@@ -922,6 +922,7 @@ public class MainActivity extends Activity {
         MonitorSampleRenderer.render(
                 s, fps, cpuTile, gpuTile, power, powerState,
                 current, voltage, battery, temperature, getAppAccentColor());
+        MonitorSampleRenderer.renderSoc(s, socTemperature);
     }
 
     void setAnimationsEnabled(boolean enabled) {
@@ -933,7 +934,7 @@ public class MainActivity extends Activity {
             materialBrand.setAnimationsEnabled(enabled);
             if (enabled && isAppForeground) materialBrand.startShine();
         }
-        TextView[] tiles = {fps, cpuTile, gpuTile, current, voltage, battery, temperature};
+        TextView[] tiles = {fps, cpuTile, gpuTile, current, voltage, battery, temperature, socTemperature};
         for (TextView tile : tiles) {
             if (tile == null || !(tile.getTag() instanceof GlassStyle.TileTag)) continue;
             GlassStyle.TileTag tag = (GlassStyle.TileTag) tile.getTag();

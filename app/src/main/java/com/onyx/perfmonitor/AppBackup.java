@@ -38,7 +38,7 @@ final class AppBackup {
         SessionDataPreferences.BATTERY_POWER, SessionDataPreferences.BATTERY_DRAIN,
         SessionDataPreferences.BATTERY_TEMP, SessionDataPreferences.CPU_USAGE, SessionDataPreferences.CPU_TEMP,
         SessionDataPreferences.CPU_FREQUENCY, SessionDataPreferences.GPU_USAGE, SessionDataPreferences.GPU_TEMP,
-        SessionDataPreferences.GPU_FREQUENCY, SessionDataPreferences.RAM_USAGE};
+        SessionDataPreferences.GPU_FREQUENCY, SessionDataPreferences.RAM_USAGE, SessionDataPreferences.SOC_TEMP};
     private AppBackup() {}
     static boolean[] dependencies(boolean[] requested) {
         boolean[] b = requested.clone();

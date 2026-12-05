@@ -389,7 +389,7 @@ final class SettingsContentBuilder {
 
         addInfoSectionHeader(dataCollectionCard, "DATA COLLECTION",
                 "Choose exactly which metrics are saved to session files and shown in Session Analysis and Session Comparison. "
-                        + "Disabled metrics are not stored or collected. Existing sessions are unchanged.\n\n"
+                        + "Disabled metrics are not stored or collected for recording. Existing sessions are unchanged. SoC temperature uses a dedicated sensor when available, otherwise an estimated CPU/GPU hotspot.\n\n"
                         + "Frame pacing needs SurfaceFlinger frame timestamps, which most games provide. "
                         + "Without them FPS still works, but frame time, hitches and jank are unavailable.");
 
@@ -425,6 +425,10 @@ final class SettingsContentBuilder {
                         {"Temperature", SessionDataPreferences.GPU_TEMP},
                         {"Frequency", SessionDataPreferences.GPU_FREQUENCY}
                 }, SessionDataPreferences.GPU);
+        addDataCollectionSpacer(dataCollectionCard);
+
+        addDataCollectionCategory(dataCollectionCard, "SoC",
+                new String[][]{{"Temperature", SessionDataPreferences.SOC_TEMP}}, SessionDataPreferences.SOC_TEMP);
         addDataCollectionSpacer(dataCollectionCard);
 
         addDataCollectionCategory(dataCollectionCard, "RAM",
