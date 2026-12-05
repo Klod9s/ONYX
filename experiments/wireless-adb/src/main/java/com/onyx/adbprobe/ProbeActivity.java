@@ -3,6 +3,7 @@ package com.onyx.adbprobe;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -26,7 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-/** WADB2.1: persistent private localhost ADB identity and manual reconnect. */
+/** WADB2.2: explicit local discovery and connection using persistent identity. */
 public final class ProbeActivity extends Activity {
     private static final String HOST = "127.0.0.1";
     private static final String MARKER = "ONYX_WADB_PROBE_END";
@@ -34,8 +35,10 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status;
-    private Button pair, connect, probe, disconnect;
-    private boolean destroyed;
+    private Button pair, connect, probe, disconnect, autoConnect;
+    private static final int LOCAL_NETWORK_REQUEST = 42;
+    private static final String LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
+    private volatile boolean destroyed;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -47,7 +50,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB2.1 — localhost only. Pair once using the pairing port and six-digit code. After an app restart, enter the current connection port from Wireless debugging and press Connect. The last successful port is remembered but may change. Pair again only if Android has forgotten or revoked the saved identity.");
+        explanation.setText("WADB2.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         Button settings = button(layout, "Open Developer options");
         settings.setOnClickListener(v -> {
@@ -61,7 +64,8 @@ public final class ProbeActivity extends Activity {
         int lastPort = getPreferences(MODE_PRIVATE).getInt("last_port", -1);
         if (lastPort > 0) connectPort.setText(Integer.toString(lastPort));
         pair = button(layout, "Pair");
-        connect = button(layout, "Connect");
+        autoConnect = button(layout, "Auto connect (discover local port)");
+        connect = button(layout, "Connect manually");
         probe = button(layout, "Run read-only telemetry probe");
         disconnect = button(layout, "Disconnect");
         status = new TextView(this);
@@ -75,30 +79,58 @@ public final class ProbeActivity extends Activity {
             run("Pair", () -> {
                 manager().disconnect();
                 if (!manager().pair(HOST, port, code)) throw new IOException("Pairing rejected.");
-                return "Paired. Enter the separate connection port.";
+                return "Paired. Tap Auto connect or enter the separate connection port.";
             });
         });
+        autoConnect.setOnClickListener(v -> startAutoConnect());
         connect.setOnClickListener(v -> {
             int port = parsePort(connectPort);
             if (port < 1) { append("Enter the current connection port."); return; }
-            run("Connect", () -> {
-                Manager local = manager();
-                local.disconnect();
-                try {
-                    if (!local.connect(HOST, port)) throw new IOException("Connection rejected.");
-                } catch (Exception failure) {
-                    try { local.disconnect(); } catch (IOException ignored) {}
-                    throw failure;
-                }
-                getPreferences(MODE_PRIVATE).edit().putInt("last_port", port).apply();
-                return "Connected using saved identity. Run the probe to verify shell UID.";
-            });
+            run("Manual connect", () -> connectTo(port));
         });
         probe.setOnClickListener(v -> run("Probe", this::probe));
         disconnect.setOnClickListener(v -> run("Disconnect", () -> {
             if (manager != null) manager.disconnect();
             return "Disconnected. Pairing remains in Android settings.";
         }));
+    }
+
+    private void startAutoConnect() {
+        if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {LOCAL_NETWORK}, LOCAL_NETWORK_REQUEST);
+            return;
+        }
+        run("Discover local ADB", () -> {
+            int port = LocalAdbDiscovery.findPort(getApplicationContext(), () -> destroyed);
+            if (destroyed) throw new IOException("Discovery cancelled");
+            runOnUiThread(() -> {
+                if (!destroyed) {
+                    connectPort.setText(Integer.toString(port));
+                    append("Discovered local port: " + port);
+                }
+            });
+            return connectTo(port);
+        });
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode != LOCAL_NETWORK_REQUEST || destroyed) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startAutoConnect();
+        else append("Local network permission denied. Use manual connection.");
+    }
+
+    private String connectTo(int port) throws Exception {
+        Manager local = manager();
+        local.disconnect();
+        try {
+            if (!local.connect(HOST, port)) throw new IOException("Connection rejected.");
+        } catch (Exception failure) {
+            try { local.disconnect(); } catch (IOException ignored) {}
+            throw failure;
+        }
+        getPreferences(MODE_PRIVATE).edit().putInt("last_port", port).apply();
+        return "Connected using saved identity on port " + port + ". Run the probe to verify shell UID.";
     }
 
     private EditText field(LinearLayout parent, String hint, int type) {
@@ -127,7 +159,7 @@ public final class ProbeActivity extends Activity {
     private void append(String value) { status.append(value + "\n"); }
 
     private void busy(boolean active) {
-        pair.setEnabled(!active); connect.setEnabled(!active);
+        pair.setEnabled(!active); connect.setEnabled(!active); autoConnect.setEnabled(!active);
         probe.setEnabled(!active); disconnect.setEnabled(!active);
     }
 
@@ -140,7 +172,9 @@ public final class ProbeActivity extends Activity {
             long start = SystemClock.elapsedRealtime();
             String result;
             try { result = job.call(); }
-            catch (Exception e) { result = "FAILED (" + e.getClass().getSimpleName() + "). Check ports and Wireless debugging; retry if needed."; }
+            catch (Exception e) { result = "FAILED (" + e.getClass().getSimpleName() + "). Check ports and Wireless debugging; retry if needed.";
+                if ("Discover local ADB".equals(label)) result += " Use Connect manually if discovery is unavailable.";
+            }
             String output = result + "\nElapsed: " + (SystemClock.elapsedRealtime() - start) + " ms";
             runOnUiThread(() -> {
                 if (!destroyed) { append(output); busy(false); }
