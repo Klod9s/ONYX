@@ -2,6 +2,7 @@ package com.onyx.adbprobe;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.Context;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -15,26 +16,17 @@ import android.widget.TextView;
 
 import io.github.muntashirakon.adb.AbsAdbConnectionManager;
 import io.github.muntashirakon.adb.AdbStream;
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
-import org.bouncycastle.asn1.x500.X500Name;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
-import java.security.SecureRandom;
 import java.security.cert.Certificate;
-import java.util.Date;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-/** WADB1: isolated, explicit, read-only localhost proof of concept. */
+/** WADB2.1: persistent private localhost ADB identity and manual reconnect. */
 public final class ProbeActivity extends Activity {
     private static final String HOST = "127.0.0.1";
     private static final String MARKER = "ONYX_WADB_PROBE_END";
@@ -55,7 +47,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB1 — localhost only. Enable Wireless debugging, open Pair device with pairing code, and enter the pairing port and six-digit code (split screen may help). Then enter the separate connection port from the main Wireless debugging screen. Pair again if this process is restarted.");
+        explanation.setText("WADB2.1 — localhost only. Pair once using the pairing port and six-digit code. After an app restart, enter the current connection port from Wireless debugging and press Connect. The last successful port is remembered but may change. Pair again only if Android has forgotten or revoked the saved identity.");
         layout.addView(explanation);
         Button settings = button(layout, "Open Developer options");
         settings.setOnClickListener(v -> {
@@ -66,6 +58,8 @@ public final class ProbeActivity extends Activity {
         pairingCode = field(layout, "Six-digit pairing code", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         pairingCode.setSaveEnabled(false);
         connectPort = field(layout, "Connection port (not pairing port)", InputType.TYPE_CLASS_NUMBER);
+        int lastPort = getPreferences(MODE_PRIVATE).getInt("last_port", -1);
+        if (lastPort > 0) connectPort.setText(Integer.toString(lastPort));
         pair = button(layout, "Pair");
         connect = button(layout, "Connect");
         probe = button(layout, "Run read-only telemetry probe");
@@ -79,7 +73,7 @@ public final class ProbeActivity extends Activity {
             if (port < 1 || !code.matches("[0-9]{6}")) { append("Enter a valid pairing port and six-digit code."); return; }
             pairingCode.setText("");
             run("Pair", () -> {
-                if (manager().isConnected()) manager().disconnect();
+                manager().disconnect();
                 if (!manager().pair(HOST, port, code)) throw new IOException("Pairing rejected.");
                 return "Paired. Enter the separate connection port.";
             });
@@ -88,9 +82,16 @@ public final class ProbeActivity extends Activity {
             int port = parsePort(connectPort);
             if (port < 1) { append("Enter the current connection port."); return; }
             run("Connect", () -> {
-                if (manager().isConnected()) manager().disconnect();
-                if (!manager().connect(HOST, port)) throw new IOException("Connection rejected.");
-                return "Connected. Run the probe to verify shell UID.";
+                Manager local = manager();
+                local.disconnect();
+                try {
+                    if (!local.connect(HOST, port)) throw new IOException("Connection rejected.");
+                } catch (Exception failure) {
+                    try { local.disconnect(); } catch (IOException ignored) {}
+                    throw failure;
+                }
+                getPreferences(MODE_PRIVATE).edit().putInt("last_port", port).apply();
+                return "Connected using saved identity. Run the probe to verify shell UID.";
             });
         });
         probe.setOnClickListener(v -> run("Probe", this::probe));
@@ -148,7 +149,7 @@ public final class ProbeActivity extends Activity {
     }
 
     private Manager manager() throws Exception {
-        if (manager == null) manager = new Manager();
+        if (manager == null) manager = new Manager(getApplicationContext());
         return manager;
     }
 
@@ -201,22 +202,13 @@ public final class ProbeActivity extends Activity {
         private final PrivateKey privateKey;
         private final Certificate certificate;
 
-        Manager() throws Exception {
+        Manager(Context context) throws Exception {
             setApi(Build.VERSION.SDK_INT);
             setTimeout(10, TimeUnit.SECONDS);
             setThrowOnUnauthorised(true);
-            SecureRandom random = new SecureRandom();
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(2048, random);
-            KeyPair keys = generator.generateKeyPair();
-            privateKey = keys.getPrivate();
-            X500Name subject = new X500Name("CN=ONYX WADB Probe");
-            long now = System.currentTimeMillis();
-            certificate = new JcaX509CertificateConverter().getCertificate(
-                    new JcaX509v3CertificateBuilder(subject, new BigInteger(128, random).setBit(127),
-                            new Date(now - 60000), new Date(now + 86400000L),
-                            subject, keys.getPublic()).build(
-                            new JcaContentSignerBuilder("SHA256withRSA").build(privateKey)));
+            ProbeIdentity identity = ProbeIdentity.loadOrCreate(context);
+            privateKey = identity.privateKey;
+            certificate = identity.certificate;
         }
         @Override protected PrivateKey getPrivateKey() { return privateKey; }
         @Override protected Certificate getCertificate() { return certificate; }
