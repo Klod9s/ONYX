@@ -103,6 +103,20 @@ public class MainActivity extends Activity {
     final ArrayList<String> recoveryFiles = new ArrayList<>();
     private LinearLayout bottomNavigation;
     int selectedTab = 0;
+    private boolean materialUi;
+
+    boolean isMaterialUi() { return materialUi; }
+
+    int pageColor() { return materialUi ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26); }
+
+    android.graphics.drawable.Drawable sessionButtonBackground(boolean recording) {
+        if (materialUi) {
+            return AppUiStyle.solid(recording ? 0xff8c3349
+                    : AppUiStyle.actionColor(getAppAccentColor()), dp(28));
+        }
+        return recording ? GlassStyle.recordingButton(dp(14), dp(1))
+                : GlassStyle.primaryButton(getAppAccentColor(), dp(14), dp(1));
+    }
     TextView[] navLabels = new TextView[4];
     final ArrayList<TextView> appAccentTextViews =
             new ArrayList<>();
@@ -307,6 +321,7 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        materialUi = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(this));
         shizukuController = new ShizukuController(this);
         sessionDeleteController = new SessionDeleteController(this);
         overlayMetricsStore = new OverlayMetricsStore(this);
@@ -363,32 +378,42 @@ public class MainActivity extends Activity {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(13, 18, 26));
+        root.setBackgroundColor(pageColor());
 
-        brand = new OnyxLogoView(this);
+        brand = materialUi ? null : new OnyxLogoView(this);
 
         pageContainer = new android.widget.FrameLayout(this);
 
         bottomNavigation = new LinearLayout(this);
         bottomNavigation.setOrientation(LinearLayout.HORIZONTAL);
         bottomNavigation.setGravity(Gravity.CENTER_VERTICAL);
-        bottomNavigation.setBackgroundColor(Color.rgb(19, 26, 36));
+        bottomNavigation.setBackgroundColor(materialUi ? AppUiStyle.SURFACE : Color.rgb(19, 26, 36));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER);
         header.setPadding(0, dp(8), 0, dp(8));
 
 // slightly lighter at the top (matches the bottom nav), fading into the page color
-        header.setBackground(new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(21, 29, 41), Color.rgb(14, 20, 29)}));
+        if (materialUi) {
+            header.setBackgroundColor(AppUiStyle.BACKGROUND);
+        } else {
+            header.setBackground(new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.rgb(21, 29, 41), Color.rgb(14, 20, 29)}));
+        }
 
 // soft shadow over the content below it
-        header.setElevation(dp(6));
+        header.setElevation(materialUi ? 0f : dp(6));
 
-        header.addView(brand, new LinearLayout.LayoutParams(
-                dp(190),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
+        if (materialUi) {
+            TextView wordmark = text("ONYX", 24, true, Color.WHITE);
+            wordmark.setGravity(Gravity.CENTER);
+            wordmark.setLetterSpacing(.12f);
+            header.addView(wordmark, new LinearLayout.LayoutParams(-1, dp(42)));
+        } else {
+            header.addView(brand, new LinearLayout.LayoutParams(
+                    dp(190), LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
 
         root.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -416,7 +441,7 @@ public class MainActivity extends Activity {
 
         root.addView(bottomNavigation, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(64)
+                dp(materialUi ? 72 : 64)
         ));
 
         setContentView(root);
@@ -428,7 +453,8 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(18), dp(8), dp(18), dp(28));
-        scroll.setBackground(GlassStyle.pageBackground(this));
+        if (materialUi) scroll.setBackgroundColor(pageColor());
+        else scroll.setBackground(GlassStyle.pageBackground(this));
         scroll.addView(page);
 
         monitorPage = scroll;
@@ -468,6 +494,11 @@ public class MainActivity extends Activity {
     }
 
     void updateHeaderLine() {
+        if (materialUi) {
+            if (headerLine != null) headerLine.setBackgroundColor(AppUiStyle.OUTLINE);
+            if (navDivider != null) navDivider.setBackgroundColor(AppUiStyle.OUTLINE);
+            return;
+        }
         int a = getAppAccentColor();
         int r = Color.red(a), g = Color.green(a), b = Color.blue(a);
 
@@ -496,7 +527,7 @@ public class MainActivity extends Activity {
     private ScrollView createPlaceholderPage(String title) {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(13, 18, 26));
+        scroll.setBackgroundColor(pageColor());
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -654,20 +685,32 @@ public class MainActivity extends Activity {
                         android.widget.FrameLayout.LayoutParams.MATCH_PARENT
                 ));
 
-        int accentColor = getAppAccentColor();
-
-        for (int i = 0; i < navLabels.length; i++) {
-            int color = i == tab ? accentColor : Color.rgb(145, 158, 175);
-            navLabels[i].setTextColor(color);
-            navIcons[i].setColorFilter(color);
-            navIndicators[i].setBackgroundColor(i == tab ? color : Color.TRANSPARENT);
-        }
+        refreshNavigationAppearance();
 
 // Rebuild the cards so they pick up the current accent
         if (tab == 1 && sessionsAdapter != null) {
             loadHistory(true);
         }
         if (tab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
+    }
+
+    void refreshNavigationAppearance() {
+        int accent = getAppAccentColor();
+        for (int i = 0; i < navLabels.length; i++) {
+            if (navLabels[i] == null || navIcons[i] == null || navIndicators[i] == null) continue;
+            boolean selected = i == selectedTab;
+            if (materialUi) {
+                navLabels[i].setTextColor(selected ? Color.WHITE : AppUiStyle.MUTED);
+                navIcons[i].setColorFilter(selected ? Color.WHITE : AppUiStyle.MUTED);
+                navIndicators[i].setBackground(selected
+                        ? AppUiStyle.solid(AppUiStyle.accentContainer(accent), dp(20)) : null);
+            } else {
+                int color = selected ? accent : Color.rgb(145, 158, 175);
+                navLabels[i].setTextColor(color);
+                navIcons[i].setColorFilter(color);
+                navIndicators[i].setBackgroundColor(selected ? color : Color.TRANSPARENT);
+            }
+        }
     }
 
     LinearLayout tabHeader(int iconRes, String titleText) {
@@ -683,7 +726,7 @@ public class MainActivity extends Activity {
         ip.rightMargin = dp(10);
         header.addView(icon, ip);
 
-        TextView title = text(titleText, 20, true, Color.WHITE);
+        TextView title = text(titleText, materialUi ? 24 : 20, true, Color.WHITE);
         title.setSingleLine(true);
         title.setTranslationY(dp(-1));
         header.addView(title, new LinearLayout.LayoutParams(
@@ -870,7 +913,8 @@ public class MainActivity extends Activity {
         view.setTextColor(color);
 
         if (bold) {
-            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            view.setTypeface(materialUi ? Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    : Typeface.DEFAULT_BOLD);
         }
 
         return view;
