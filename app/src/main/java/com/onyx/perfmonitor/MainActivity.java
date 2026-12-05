@@ -1106,7 +1106,7 @@ public class MainActivity extends Activity {
                     sessionsList.scrollToPosition(0);
                 }
                 if (sessionsCount != null) {
-                    sessionsCount.setText(items.size() + " SAVED");
+                    sessionsCount.setText(items.size() + (materialUi ? " saved" : " SAVED"));
                 }
                 recoveryFiles.clear();
                 recoveryFiles.addAll(pendingRecoveries);
@@ -1258,9 +1258,9 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
-        bg.setColor(Color.rgb(35, 44, 59));
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), Color.rgb(47, 59, 78));
+        bg.setColor(materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
+        bg.setCornerRadius(dp(materialUi ? 20 : 12));
+        if (!materialUi) bg.setStroke(dp(1), Color.rgb(47, 59, 78));
         menu.setBackground(bg);
 
         final android.widget.PopupWindow popup =
@@ -1325,11 +1325,17 @@ public class MainActivity extends Activity {
         if (pinBanner == null) return;
 
         int accent = getAppAccentColor();
-        pinBannerBg.setColor(Color.argb(30,
-                Color.red(accent), Color.green(accent), Color.blue(accent)));
-        pinBannerBg.setStroke(dp(1), Color.argb(100,
-                Color.red(accent), Color.green(accent), Color.blue(accent)));
-        pinBannerText.setTextColor(accent);
+        if (materialUi) {
+            pinBannerBg.setColor(AppUiStyle.accentContainer(accent));
+            pinBannerBg.setStroke(0, Color.TRANSPARENT);
+            pinBannerText.setTextColor(Color.WHITE);
+        } else {
+            pinBannerBg.setColor(Color.argb(30,
+                    Color.red(accent), Color.green(accent), Color.blue(accent)));
+            pinBannerBg.setStroke(dp(1), Color.argb(100,
+                    Color.red(accent), Color.green(accent), Color.blue(accent)));
+            pinBannerText.setTextColor(accent);
+        }
         pinBanner.setVisibility(pinnedFile != null ? View.VISIBLE : View.GONE);
 
         if (rebind && sessionsAdapter != null) {
@@ -1358,9 +1364,9 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
-        bg.setColor(Color.rgb(35, 44, 59));
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), Color.rgb(47, 59, 78));
+        bg.setColor(materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
+        bg.setCornerRadius(dp(materialUi ? 20 : 12));
+        if (!materialUi) bg.setStroke(dp(1), Color.rgb(47, 59, 78));
         menu.setBackground(bg);
 
         final android.widget.PopupWindow popup =
