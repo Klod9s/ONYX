@@ -232,25 +232,13 @@ final class MonitorPageBuilder {
                 activity.overlayGpuFreqBox = showGpuFreq;
                 activity.add(overlaySettings, showGpuFreq, 0, 0);
 
-                SettingsToggle showRam = new SettingsToggle(activity);
-                showRam.setText("Show RAM usage");
-                activity.styleToggle(showRam);
-                showRam.setChecked(activity.getPrefs().getBoolean("show_ram", true));
-                showRam.setOnCheckedChangeListener((button, checked) ->
-                        activity.getPrefs().edit().putBoolean("show_ram", checked).apply());
-                activity.add(overlaySettings, showRam, 0, 0);
-
-                // This display preference also applies to custom layouts, so keep it
-                // outside the legacy metric switches disabled by the style picker.
-                LinearLayout ramFormatRow = new LinearLayout(activity);
-                SettingsToggle ramFormat = new SettingsToggle(activity);
-                ramFormat.setText("RAM usage in GB");
-                activity.styleToggle(ramFormat);
-                ramFormat.setChecked(activity.getPrefs().getBoolean(OverlayProfileStore.RAM_GB, false));
-                ramFormat.setOnCheckedChangeListener((button, checked) ->
-                        activity.getPrefs().edit().putBoolean(OverlayProfileStore.RAM_GB, checked).apply());
-                ramFormatRow.addView(ramFormat, new LinearLayout.LayoutParams(-1, -2));
-                activity.add(overlaySettings, ramFormatRow, 0, 4);
+                RamFormatRow ramRow = new RamFormatRow(activity, 13,
+                        activity.getPrefs().getBoolean("show_ram", true),
+                        activity.getPrefs().getBoolean(OverlayProfileStore.RAM_GB, false),
+                        checked -> activity.getPrefs().edit().putBoolean("show_ram", checked).apply(),
+                        checked -> activity.getPrefs().edit().putBoolean(OverlayProfileStore.RAM_GB, checked).apply());
+                activity.appAccentRefreshers.add(ramRow::refreshAccent);
+                activity.add(overlaySettings, ramRow, 0, 0);
                 activity.addStylePicker(overlaySettings);
         
                 android.widget.TextView opacityLabel = new android.widget.TextView(activity);

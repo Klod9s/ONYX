@@ -1115,6 +1115,10 @@ final class SettingsContentBuilder {
         if (card != null) {
             for (int i = 0; i < card.getChildCount(); i++) {
                 View child = card.getChildAt(i);
+                if (child instanceof RamFormatRow) {
+                    ((RamFormatRow) child).setAvailability(!custom, true);
+                    continue;
+                }
                 if (!(child instanceof SettingsToggle)) continue;
                 // All eight legacy metric switches are ignored by custom layouts.
                 // Hardware-specific rows are handled below, keeping their support checks.

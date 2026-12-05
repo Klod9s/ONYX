@@ -445,6 +445,15 @@ final class OverlayProfilesSettingsBuilder {
         for (int[] pair : order) {
             for (int index : pair) {
                 String key = OverlayProfileStore.BOOLEAN_KEYS[index];
+                if ("show_ram".equals(key)) {
+                    metrics.addView(new RamFormatRow(activity, 12,
+                            Boolean.TRUE.equals(draft.get(key)),
+                            Boolean.TRUE.equals(draft.get(OverlayProfileStore.RAM_GB)),
+                            value -> draft.put(key, value),
+                            value -> draft.put(OverlayProfileStore.RAM_GB, value)),
+                            new LinearLayout.LayoutParams(-1, -2));
+                    continue;
+                }
                 SettingsToggle box = profileCheck(OverlayProfileStore.LABELS[index]);
                 box.setChecked(Boolean.TRUE.equals(draft.get(key)));
                 box.setOnCheckedChangeListener((v, value) -> draft.put(key, value));
@@ -455,10 +464,6 @@ final class OverlayProfilesSettingsBuilder {
         TextView metricHint = activity.text("Custom layouts manage visible metrics in Overlay Builder.",
                 11, false, MUTED);
         activity.add(controls, metricHint, 0, 8);
-        SettingsToggle ramFormat = profileCheck("RAM usage in GB");
-        ramFormat.setChecked(Boolean.TRUE.equals(draft.get(OverlayProfileStore.RAM_GB)));
-        ramFormat.setOnCheckedChangeListener((v, value) -> draft.put(OverlayProfileStore.RAM_GB, value));
-        activity.add(controls, ramFormat, 0, 4);
 
         LinearLayout legacyOpacity = column();
         LinearLayout legacyColors = column();
@@ -469,7 +474,13 @@ final class OverlayProfilesSettingsBuilder {
             boolean custom = CustomOverlayLayout.isCustom((Integer) draft.get("overlay_style"));
             SettingsContentBuilder.setControlsEnabled(controls, enabled);
             refreshLock.run();
-            SettingsContentBuilder.setControlsEnabled(metrics, enabled && !custom);
+            // Custom layouts own metric visibility, but still use the format preference.
+            for (int i = 0; i < metrics.getChildCount(); i++) {
+                View child = metrics.getChildAt(i);
+                if (child instanceof RamFormatRow)
+                    ((RamFormatRow) child).setAvailability(enabled && !custom, enabled);
+                else SettingsContentBuilder.setControlsEnabled(child, enabled && !custom);
+            }
             SettingsContentBuilder.setControlsEnabled(legacyOpacity, enabled && !custom);
             SettingsContentBuilder.setControlsEnabled(legacyColors, enabled && !custom);
             metricHint.setVisibility(custom ? View.VISIBLE : View.GONE);
