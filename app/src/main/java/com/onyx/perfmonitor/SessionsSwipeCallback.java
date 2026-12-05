@@ -89,17 +89,19 @@ private final int RED = Color.rgb(240, 104, 122);
     public void onChildDraw(Canvas c, RecyclerView rv, RecyclerView.ViewHolder vh,
                             float dX, float dY, int actionState, boolean active) {
         View item = vh.itemView;
+        int radius = activity.dp(activity.isMaterialUi() ? 24 : 14);
 
         if (dX > 0) {
             // ---- swipe right: red delete strip ----
-            fill.setColor(Color.rgb(58, 27, 34));
+            fill.setColor(activity.isMaterialUi() ? GlassStyle.mix(AppUiStyle.CONTAINER, RED, .22f)
+                    : Color.rgb(58, 27, 34));
             labelPaint.setColor(RED);
 
             // Paint the full action background underneath the moving card.
             // The card itself masks the covered part, avoiding exposed rounded
             // card corners at the swipe boundary.
             c.drawRoundRect(item.getLeft(), item.getTop(),
-                    item.getRight(), item.getBottom(), activity.dp(14), activity.dp(14), fill);
+                    item.getRight(), item.getBottom(), radius, radius, fill);
 
             c.save();
             c.clipRect(item.getLeft(), item.getTop(),
@@ -130,7 +132,7 @@ private final int RED = Color.rgb(240, 104, 122);
             String label;
 
             if (name.equals(activity.pinnedFile)) {
-                color = Color.rgb(145, 158, 175);
+                color = activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175);
                 letter = null;
                 label = "Unpin";
             } else if (activity.pinnedFile != null) {
@@ -144,14 +146,14 @@ private final int RED = Color.rgb(240, 104, 122);
             }
 
             // dark base so the strip is clearly visible, then the colour on top
-            fill.setColor(Color.rgb(25, 33, 45));
+            fill.setColor(activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
             // As with delete, draw the complete background behind the card.
             c.drawRoundRect(item.getLeft(), item.getTop(),
-                    item.getRight(), item.getBottom(), activity.dp(14), activity.dp(14), fill);
+                    item.getRight(), item.getBottom(), radius, radius, fill);
             fill.setColor(Color.argb(90,
                     Color.red(color), Color.green(color), Color.blue(color)));
             c.drawRoundRect(item.getLeft(), item.getTop(),
-                    item.getRight(), item.getBottom(), activity.dp(14), activity.dp(14), fill);
+                    item.getRight(), item.getBottom(), radius, radius, fill);
 
             c.save();
             c.clipRect(item.getRight() + dX, item.getTop(),
