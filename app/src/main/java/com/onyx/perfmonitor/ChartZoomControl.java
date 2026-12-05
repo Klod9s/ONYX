@@ -37,10 +37,11 @@ final class ChartZoomControl {
 
     static void styleHeaderTitle(TextView title, Context context) {
         float s = headerScale(context);
+        boolean material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
         int minDp = Math.max(9, Math.round(10f * s));
-        int maxDp = Math.max(minDp + 1, Math.round(13f * s));
+        int maxDp = Math.max(minDp + 1, Math.round((material ? 16f : 13f) * s));
         title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setLetterSpacing(0.08f);
+        title.setLetterSpacing(material ? 0f : 0.08f);
         title.setTextColor(Color.WHITE);
         title.setMaxLines(1);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -49,6 +50,7 @@ final class ChartZoomControl {
     }
 
     static ImageView createButton(Context context, int accent, Listener listener) {
+        boolean material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
         ImageView button = new ImageView(context);
         button.setImageResource(R.drawable.ic_nav_settings);
         button.setImageTintList(ColorStateList.valueOf(Color.WHITE));
@@ -61,13 +63,14 @@ final class ChartZoomControl {
         bg.setColor(Color.rgb(31, 48, 65));
         bg.setCornerRadius(headerDp(context, 8));
         bg.setStroke(dp(context, 1), Color.rgb(65, 82, 101));
-        button.setBackground(bg);
+        button.setBackground(material ? AppUiStyle.solid(AppUiStyle.accentContainer(accent), headerDp(context, 24)) : bg);
 
         button.setOnClickListener(v -> showPopup(context, v, accent, listener));
         return button;
     }
 
     private static void showPopup(Context context, View anchor, int accent, Listener listener) {
+        boolean material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
         int popupWidth = dp(context, 220);
 
         LinearLayout card = new LinearLayout(context);
@@ -78,7 +81,7 @@ final class ChartZoomControl {
         cardBg.setColor(Color.rgb(21, 29, 41));
         cardBg.setCornerRadius(dp(context, 10));
         cardBg.setStroke(dp(context, 1), Color.rgb(65, 82, 101));
-        card.setBackground(cardBg);
+        card.setBackground(material ? AppUiStyle.solid(AppUiStyle.CONTAINER, dp(context, 24)) : cardBg);
         card.setElevation(dp(context, 8));
 
         LinearLayout topRow = new LinearLayout(context);
@@ -86,11 +89,11 @@ final class ChartZoomControl {
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(context);
-        title.setText("ZOOM");
+        title.setText(material ? "Zoom" : "ZOOM");
         title.setTextSize(10);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setLetterSpacing(0.08f);
-        title.setTextColor(Color.rgb(160, 176, 196));
+        title.setLetterSpacing(material ? 0f : 0.08f);
+        title.setTextColor(material ? AppUiStyle.MUTED : Color.rgb(160, 176, 196));
         topRow.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -113,7 +116,7 @@ final class ChartZoomControl {
         slider.setProgressTintList(ColorStateList.valueOf(accent));
         slider.setThumbTintList(ColorStateList.valueOf(accent));
         slider.setProgressBackgroundTintList(
-                ColorStateList.valueOf(Color.rgb(55, 70, 88)));
+                ColorStateList.valueOf(material ? AppUiStyle.OUTLINE : Color.rgb(55, 70, 88)));
 
         LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
