@@ -15,7 +15,7 @@ import android.widget.Toast;
 
 final class SettingsContentBuilder {
     private final MainActivity activity;
-    private LinearLayout overlayColors;
+    private LinearLayout overlayColors, overlaySecondaryColors;
 
     SettingsContentBuilder(MainActivity activity) {
         this.activity = activity;
@@ -340,7 +340,8 @@ final class SettingsContentBuilder {
                 "Log aggregate FPS and foreground round-trip times, plus Root helper waiting "
                 + "and execution times. Disable for ordinary monitoring.", 0);
 
-        View appAppearanceCard = new AppAppearanceSettingsBuilder(activity).build();
+        AppAppearanceSettingsBuilder appearance = new AppAppearanceSettingsBuilder(activity);
+        View appAppearanceCard = appearance.build();
 
         // OVERLAY APPEARANCE CARD
         LinearLayout overlayAppearanceCard = new LinearLayout(activity);
@@ -371,15 +372,21 @@ final class SettingsContentBuilder {
         overlayAppearanceCard.addView(overlayColors);
         activity.addOverlayColorRow(overlayColors, "overlay_accent_color",
                 Color.rgb(69, 168, 245), "Custom Accent Color", 8);
-        activity.addOverlayDivider(overlayColors);
+        activity.addOverlayDivider(overlayAppearanceCard);
+        // App motion is independent of the legacy overlay palette.
+        activity.add(overlayAppearanceCard, appearance.buildMotionRow(), 0, 0);
+        activity.addOverlayDivider(overlayAppearanceCard);
 
-        activity.add(overlayColors, plainSection("OVERLAY TEXT COLOR"), 0, 8);
-        activity.addOverlayColorRow(overlayColors, "overlay_text_color",
+        overlaySecondaryColors = new LinearLayout(activity);
+        overlaySecondaryColors.setOrientation(LinearLayout.VERTICAL);
+        overlayAppearanceCard.addView(overlaySecondaryColors);
+        activity.add(overlaySecondaryColors, plainSection("OVERLAY TEXT COLOR"), 0, 8);
+        activity.addOverlayColorRow(overlaySecondaryColors, "overlay_text_color",
                 Color.WHITE, "Custom Text Color", 8);
-        activity.addOverlayDivider(overlayColors);
+        activity.addOverlayDivider(overlaySecondaryColors);
 
-        activity.add(overlayColors, plainSection("OVERLAY BACKGROUND COLOR"), 0, 8);
-        activity.addOverlayColorRow(overlayColors, "overlay_background_color",
+        activity.add(overlaySecondaryColors, plainSection("OVERLAY BACKGROUND COLOR"), 0, 8);
+        activity.addOverlayColorRow(overlaySecondaryColors, "overlay_background_color",
                 Color.rgb(20, 25, 32), "Custom Background Color", 0);
 
         // ANALYSIS DISPLAY OPTIONS
@@ -773,8 +780,8 @@ final class SettingsContentBuilder {
     // One thin divider between neighbouring switch rows.
     private void addRowDividers(LinearLayout card) {
         for (int i = card.getChildCount() - 1; i > 0; i--) {
-            if (card.getChildAt(i) instanceof SettingsToggle
-                    && card.getChildAt(i - 1) instanceof SettingsToggle) {
+            if ((card.getChildAt(i) instanceof SettingsToggle || card.getChildAt(i) instanceof RamFormatRow)
+                    && (card.getChildAt(i - 1) instanceof SettingsToggle || card.getChildAt(i - 1) instanceof RamFormatRow)) {
                 card.addView(rowDivider(), i, rowDividerParams());
             }
         }
@@ -1106,6 +1113,7 @@ final class SettingsContentBuilder {
     private void refreshOverlayMetricAvailability() {
         boolean custom = CustomOverlayLayout.isCustom(activity.getPrefs().getInt("overlay_style", 0));
         if (overlayColors != null) setControlsEnabled(overlayColors, !custom);
+        if (overlaySecondaryColors != null) setControlsEnabled(overlaySecondaryColors, !custom);
         if (activity.overlayOpacityLabel != null) activity.overlayOpacityLabel.setAlpha(custom ? .45f : 1f);
         if (activity.overlayOpacitySlider != null) {
             activity.overlayOpacitySlider.setEnabled(!custom);

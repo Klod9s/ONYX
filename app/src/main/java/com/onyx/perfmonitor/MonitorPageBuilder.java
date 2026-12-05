@@ -138,6 +138,7 @@ final class MonitorPageBuilder {
                 overlaySettings.setElevation(activity.dp(4));
         
                 activity.add(overlaySettings, activity.section("FLOATING OVERLAY SETTINGS"), 0, 8);
+                overlaySection(overlaySettings, "Interaction & position");
 
                 activity.overlayFullOpacityBox = new SettingsToggle(activity);
                 activity.overlayFullOpacityBox.setText("Full opacity mode");
@@ -145,7 +146,8 @@ final class MonitorPageBuilder {
                 activity.overlayFullOpacityBox.setChecked(activity.getPrefs().getBoolean(
                         OverlayInteractionPolicy.FULL_OPACITY, false));
                 SettingsContentBuilder.addInfoRow(activity, overlaySettings, activity.overlayFullOpacityBox,
-                        "Full opacity mode", "Entire overlay receives touches at full window opacity. Locking and custom touch areas are unavailable in this mode.", 4);
+                        "Full opacity mode", "Entire overlay receives touches at full window opacity. Locking and custom touch areas are unavailable in this mode.", 0);
+                overlayDivider(overlaySettings, 0, 0);
                 activity.overlayLockBox = new SettingsToggle(activity);
                 activity.overlayLockBox.setText("Lock default overlay (touch-through)");
                 activity.styleToggle(activity.overlayLockBox);
@@ -163,14 +165,33 @@ final class MonitorPageBuilder {
                 });
                 activity.refreshOverlayLockBox();
                 SettingsContentBuilder.addInfoRow(activity, overlaySettings, activity.overlayLockBox,
-                        "Lock default overlay (touch-through)", "Default for apps without a profile. Use the notification or an individual app profile to change its lock state.", 8);
+                        "Lock default overlay (touch-through)", "Default for apps without a profile. Use the notification or an individual app profile to change its lock state.", 0);
+                overlayDivider(overlaySettings, 0, 8);
                 TextView resetPosition = activity.text("Reset default overlay position", 13, true, appAccentColor);
-                resetPosition.setPadding(activity.dp(8), activity.dp(10), activity.dp(8), activity.dp(10));
+                resetPosition.setGravity(Gravity.CENTER);
+                resetPosition.setMinHeight(activity.dp(40));
+                resetPosition.setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8));
+                resetPosition.setFocusable(true);
+                Runnable refreshReset = () -> {
+                    int accent = activity.getAppAccentColor();
+                    resetPosition.setTextColor(accent);
+                    android.graphics.drawable.GradientDrawable bg = AppUiStyle.solid(
+                            activity.isMaterialUi() ? AppUiStyle.accentContainer(accent)
+                                    : GlassStyle.mix(0xff19212d, accent, .12f),
+                            activity.dp(activity.isMaterialUi() ? 20 : 10));
+                    if (!activity.isMaterialUi()) bg.setStroke(activity.dp(1), 0xff374658);
+                    resetPosition.setBackground(new android.graphics.drawable.RippleDrawable(
+                            android.content.res.ColorStateList.valueOf(0x22ffffff), bg, null));
+                };
+                refreshReset.run();
+                activity.appAccentRefreshers.add(refreshReset);
                 resetPosition.setOnClickListener(v -> {
                     OverlayProfileStore.resetGlobalPosition(activity);
                     android.widget.Toast.makeText(activity, "Default overlay positions reset", android.widget.Toast.LENGTH_SHORT).show();
                 });
-                activity.add(overlaySettings, resetPosition, 0, 8);
+                activity.add(overlaySettings, resetPosition, 0, 0);
+                overlayDivider(overlaySettings, 12, 12);
+                overlaySection(overlaySettings, "Visible metrics");
         
                 activity.showFps = new SettingsToggle(activity);
                 activity.showFps.setText("Show FPS counter");
@@ -246,6 +267,8 @@ final class MonitorPageBuilder {
                         checked -> activity.getPrefs().edit().putBoolean(OverlayProfileStore.RAM_GB, checked).apply());
                 activity.appAccentRefreshers.add(ramRow::refreshAccent);
                 activity.add(overlaySettings, ramRow, 0, 0);
+                overlayDivider(overlaySettings, 12, 12);
+                overlaySection(overlaySettings, "Layout & size");
                 activity.addStylePicker(overlaySettings);
         
                 android.widget.TextView opacityLabel = new android.widget.TextView(activity);
@@ -408,6 +431,20 @@ final class MonitorPageBuilder {
                 summaryCard.addView(activity.summary);
         
                 activity.add(page, summaryCard, 0, 22);
+    }
+
+    private void overlaySection(LinearLayout parent, String title) {
+        activity.add(parent, activity.text(title, 12, true,
+                activity.isMaterialUi() ? AppUiStyle.MUTED : GlassStyle.MUTED), 0, 4);
+    }
+
+    private void overlayDivider(LinearLayout parent, int top, int bottom) {
+        View line = new View(activity);
+        line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff2b3441);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, activity.dp(1));
+        lp.topMargin = activity.dp(top);
+        lp.bottomMargin = activity.dp(bottom);
+        parent.addView(line, lp);
     }
 
     private void styleMaterialAction(Button button, boolean primary) {

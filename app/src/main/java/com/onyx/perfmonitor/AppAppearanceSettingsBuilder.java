@@ -135,8 +135,10 @@ final class AppAppearanceSettingsBuilder {
         custom.setOnClickListener(v -> activity.showCustomAppColorPicker());
         activity.add(body, custom, 0, 0);
 
-        divider(body);
-        heading(body, "Motion");
+        return body;
+    }
+
+    View buildMotionRow() {
         LinearLayout motion = row();
         motion.setMinimumHeight(dp(48));
         LinearLayout motionCopy = column();
@@ -156,8 +158,7 @@ final class AppAppearanceSettingsBuilder {
             activity.setAnimationsEnabled(enabled);
         });
         motion.setOnClickListener(v -> toggle.toggle());
-        activity.add(body, motion, 0, 0);
-        return body;
+        return motion;
     }
 
     private LinearLayout styleCard(String style) {
