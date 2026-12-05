@@ -666,8 +666,18 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     @Override
     public String getForegroundPackageForDisplay(int displayId, IOnyxTaskChangeCallback owner,
             boolean useEvents, boolean notifyChanges, boolean forceFresh, boolean fallback) {
-        return fallback ? windowForeground.readPackage(displayId)
-                : structuredForeground.readDisplayPackage(displayId, owner, useEvents, notifyChanges, forceFresh);
+        if (!fallback)
+            return structuredForeground.readDisplayPackage(displayId, owner, useEvents, notifyChanges, forceFresh);
+        String direct = windowForeground.readPackage(displayId);
+        if (ForegroundLookupPolicy.realApp(direct)) return direct;
+        // OEMs sometimes reject Binder dumpAsync or exceed its bounded pipe
+        // budget. Keep display headers in a bounded shell fallback.
+        String shell = ForegroundDumpParser.parseDisplay(
+                run(new String[]{"sh", "-c", ForegroundDumpParser.DISPLAY_DUMP_COMMAND}, 2, 16 * 1024),
+                displayId);
+        return ForegroundLookupPolicy.realApp(shell) ? shell
+                : ExperimentalLatencyTransport.ERROR_PREFIX + "display fallback: "
+                + (direct == null || direct.isEmpty() ? "empty Binder dump" : direct) + "; shell empty";
     }
 
     @Override

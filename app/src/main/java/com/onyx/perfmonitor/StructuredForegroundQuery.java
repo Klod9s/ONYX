@@ -209,6 +209,14 @@ final class StructuredForegroundQuery {
 
     private String queryDisplayPackage(int displayId) {
         try {
+            // Fast path remains safe when global focus belongs to this display.
+            Object focused = focusedTask.invoke(manager);
+            if (focused != null && focused.getClass().getField("displayId").getInt(focused) == displayId) {
+                Object component = focused.getClass().getField("topActivity").get(focused);
+                if (component instanceof ComponentName
+                        && !"com.android.systemui".equals(((ComponentName) component).getPackageName()))
+                    return ((ComponentName) component).getPackageName();
+            }
             // Framework returns root tasks in top-to-bottom order for this display.
             if (displayTasks == null)
                 displayTasks = Class.forName("android.app.IActivityTaskManager")
@@ -227,7 +235,9 @@ final class StructuredForegroundQuery {
             return "";
         } catch (Exception | LinkageError failure) {
             // Do not tear down an otherwise healthy listener or use global focus.
-            return error("display task query unavailable");
+            Throwable cause = failure instanceof InvocationTargetException
+                    && failure.getCause() != null ? failure.getCause() : failure;
+            return error("display task query " + cause.getClass().getSimpleName());
         }
     }
 

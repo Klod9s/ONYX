@@ -2168,7 +2168,7 @@ final class MonitoringEngine {
                     lastHiddenRecoveryMs = now;
                     lastProfileLookupAttemptMs = now;
                 }
-                pkg = readDisplayForeground(queryScope.id, mode, service, eventsEnabled,
+                pkg = readDisplayForeground(queryScope.id, mode, sh, service, eventsEnabled,
                         pushEnabled, hiddenRecovery || wakeRecovery);
             } else if (hiddenRecovery) {
                 lastHiddenRecoveryMs = now;
@@ -2296,28 +2296,55 @@ final class MonitoringEngine {
         }
     }
 
-    private String readDisplayForeground(int id, String mode, IOnyxUserService service,
+    private long lastDisplayFailureLogMs = -1;
+    private String readDisplayForeground(int id, String mode, RootShell sh, IOnyxUserService service,
                                          boolean events, boolean push, boolean fresh) {
-        String pkg = "";
-        try {
-            if ("ROOT".equals(mode)) {
-                RootShell helper = rootHelperReady ? rootHelperShell : null;
-                if (helper == null) return "";
+        String pkg = "", primary = "", fallback = "";
+        if ("ROOT".equals(mode)) {
+            RootShell helper = rootHelperReady ? rootHelperShell : null;
+            if (helper != null) {
                 String command = events ? (push ? (fresh ? "W" : "Q") : (fresh ? "V" : "E")) : "T";
-                pkg = helper.execForeground("D:" + id + ":" + command);
-                if (!ForegroundLookupPolicy.realApp(pkg)) pkg = helper.execForeground("D:" + id + ":F");
-            } else if ("SHIZUKU".equals(mode) && service != null) {
+                primary = helper.execForeground("D:" + id + ":" + command);
+                if (!ForegroundLookupPolicy.realApp(primary))
+                    fallback = helper.execForeground("D:" + id + ":F");
+            }
+            pkg = ForegroundLookupPolicy.realApp(primary) ? primary : fallback;
+            if (!ForegroundLookupPolicy.realApp(pkg) && sh != null) {
+                pkg = ForegroundDumpParser.parseDisplay(sh.exec(ForegroundDumpParser.DISPLAY_DUMP_COMMAND), id);
+            }
+        } else if ("SHIZUKU".equals(mode) && service != null) {
+            try {
                 if (!events) releaseShizukuEvents(false);
                 ShizukuEventOwner owner = events ? shizukuOwnerFor(service) : null;
-                pkg = service.getForegroundPackageForDisplay(id, owner == null ? null : owner.callback,
+                primary = service.getForegroundPackageForDisplay(id, owner == null ? null : owner.callback,
                         events, push && owner != null, fresh, false);
-                if (!ForegroundLookupPolicy.realApp(pkg))
-                    pkg = service.getForegroundPackageForDisplay(id, null, false, false, true, true);
+            } catch (Exception | LinkageError error) {
+                primary = error.getClass().getSimpleName() + ": " + error.getMessage();
             }
-        } catch (Exception | LinkageError ignored) {}
-        if (timingEnabled && ForegroundLookupPolicy.realApp(pkg) && !pkg.equals(cachedForegroundPackage))
-            android.util.Log.i("OnyxBinderFG", mode + " display=" + id + " pkg=" + pkg);
-        return ForegroundLookupPolicy.realApp(pkg) ? pkg : "";
+            if (!ForegroundLookupPolicy.realApp(primary)) {
+                try {
+                    fallback = service.getForegroundPackageForDisplay(id, null, false, false, true, true);
+                } catch (Exception | LinkageError error) {
+                    fallback = error.getClass().getSimpleName() + ": " + error.getMessage();
+                }
+            }
+            pkg = ForegroundLookupPolicy.realApp(primary) ? primary : fallback;
+        }
+        if (ForegroundLookupPolicy.realApp(pkg)) {
+            if (timingEnabled && !pkg.equals(cachedForegroundPackage))
+                android.util.Log.i("OnyxBinderFG", mode + " display=" + id + " pkg=" + pkg
+                        + " source=" + (ForegroundLookupPolicy.realApp(primary) ? "task" : "window"));
+            lastDisplayFailureLogMs = -1;
+            return pkg;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (timingEnabled && (lastDisplayFailureLogMs < 0 || now - lastDisplayFailureLogMs >= 3000)) {
+            lastDisplayFailureLogMs = now;
+            android.util.Log.w("OnyxBinderFG", mode + " display=" + id
+                    + " unavailable: primary=" + primary + " fallback=" + fallback
+                    + " service=" + (service != null));
+        }
+        return "";
     }
 
     private String verifyHiddenForeground(String mode, RootShell sh, IOnyxUserService service,

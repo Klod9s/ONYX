@@ -11,6 +11,10 @@ final class ForegroundDumpParser {
             "mCurrentFocus=Window[^\\r\\n]*?\\s+u[0-9]+\\s+([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)/");
 
     private static final Pattern DISPLAY_HEADER = Pattern.compile("^\\s*Display:\\s*mDisplayId=(\\d+)\\b.*");
+    // Preserve display headers when filtering the shell fallback; never grep
+    // component names alone (that would lose the display association).
+    static final String DISPLAY_DUMP_COMMAND = "dumpsys window displays 2>/dev/null | "
+            + "grep -E '^[[:space:]]*Display:[[:space:]]*mDisplayId=|^[[:space:]]*mCurrentFocus=|^[[:space:]]*mFocusedApp='";
     private ForegroundDumpParser() {}
 
     /** Only inspect the requested WindowManager display section. */
