@@ -1,0 +1,245 @@
+package com.onyx.perfmonitor;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+
+/** Activity-only appearance controls. Theme selection is applied on the next reopen. */
+final class AppAppearanceSettingsBuilder {
+    private static final String[] NAMES = {"ONYX", "Emerald", "Violet", "Crimson"};
+    private static final int[] COLORS = {0xff45a8f5, 0xff65d6a5, 0xffa78bfa, 0xfff16b75};
+    private final MainActivity activity;
+    private final SharedPreferences prefs;
+    private final int muted, surface, outline;
+
+    AppAppearanceSettingsBuilder(MainActivity activity) {
+        this.activity = activity;
+        prefs = activity.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+        boolean material = activity.isMaterialUi();
+        muted = material ? AppUiStyle.MUTED : 0xff9baec2;
+        surface = material ? 0xff1e1c23 : 0xff19212d;
+        outline = material ? 0xff39353f : 0xff374658;
+    }
+
+    static String accentName(int color) {
+        for (int i = 0; i < COLORS.length; i++) {
+            if (color == COLORS[i]) return NAMES[i];
+        }
+        return "Custom";
+    }
+
+    View build() {
+        LinearLayout body = column();
+        heading(body, "App UI style");
+        LinearLayout choices = row();
+        LinearLayout onyx = styleCard(AppUiStyle.ONYX, "Original glass design");
+        LinearLayout material = styleCard(AppUiStyle.MATERIAL, "Rounded tonal design");
+        LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(0, -1, 1f);
+        first.setMarginEnd(dp(8));
+        choices.addView(onyx, first);
+        choices.addView(material, new LinearLayout.LayoutParams(0, -1, 1f));
+        activity.add(body, choices, 0, 8);
+        TextView hint = activity.text("", 12, false, muted);
+        activity.add(body, hint, 0, 0);
+        Runnable refreshStyles = () -> {
+            String selected = AppUiStyle.selected(activity);
+            updateStyle(onyx, AppUiStyle.ONYX.equals(selected));
+            updateStyle(material, AppUiStyle.MATERIAL.equals(selected));
+            boolean pending = AppUiStyle.MATERIAL.equals(selected) != activity.isMaterialUi();
+            hint.setText(pending
+                    ? "Style saved. Reopen ONYX after finishing any recording to apply."
+                    : "Changes app appearance only.");
+        };
+        onyx.setOnClickListener(v -> selectStyle(AppUiStyle.ONYX, refreshStyles));
+        material.setOnClickListener(v -> selectStyle(AppUiStyle.MATERIAL, refreshStyles));
+        activity.appAccentRefreshers.add(refreshStyles);
+        refreshStyles.run();
+
+        divider(body);
+        heading(body, "App accent color");
+        LinearLayout swatches = row();
+        for (int i = 0; i < COLORS.length; i++) {
+            final int color = COLORS[i];
+            final String name = NAMES[i];
+            LinearLayout item = column();
+            item.setGravity(Gravity.CENTER);
+            item.setMinimumHeight(dp(66));
+            item.setFocusable(true);
+            FrameLayout ring = new FrameLayout(activity);
+            GradientDrawable rim = circle(Color.TRANSPARENT);
+            ring.setBackground(rim);
+            TextView dot = activity.text("✓", 18, true,
+                    androidx.core.graphics.ColorUtils.calculateLuminance(color) > .45 ? Color.BLACK : Color.WHITE);
+            dot.setGravity(Gravity.CENTER);
+            dot.setBackground(circle(color));
+            ring.addView(dot, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+            item.addView(ring, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            TextView label = activity.text(name, 11, false, muted);
+            label.setGravity(Gravity.CENTER);
+            item.addView(label, new LinearLayout.LayoutParams(-1, -2));
+            Runnable refresh = () -> {
+                boolean selected = activity.getAppAccentColor() == color;
+                rim.setStroke(dp(2), selected ? color : Color.TRANSPARENT);
+                dot.setText(selected ? "✓" : "");
+                label.setTextColor(selected ? Color.WHITE : muted);
+                item.setSelected(selected);
+                item.setContentDescription(name + " accent" + (selected ? ", selected" : ""));
+                item.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), null,
+                        AppUiStyle.solid(Color.WHITE, dp(14))));
+            };
+            activity.appAccentRefreshers.add(refresh);
+            refresh.run();
+            item.setOnClickListener(v -> {
+                prefs.edit().putInt("app_accent_color", color).apply();
+                activity.updateAppAccentColor();
+            });
+            swatches.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        activity.add(body, swatches, 0, 8);
+        LinearLayout custom = row();
+        custom.setMinimumHeight(dp(52));
+        custom.setPadding(dp(12), dp(8), dp(12), dp(8));
+        custom.setFocusable(true);
+        View preview = new View(activity);
+        custom.addView(preview, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        LinearLayout copy = column();
+        copy.addView(activity.text("Custom color", 13, true, Color.WHITE));
+        TextView hex = activity.text("", 11, false, muted);
+        copy.addView(hex);
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        copyParams.setMarginStart(dp(10));
+        custom.addView(copy, copyParams);
+        TextView arrow = activity.text("›", 22, false, muted);
+        custom.addView(arrow);
+        Runnable refreshCustom = () -> {
+            int accent = activity.getAppAccentColor();
+            boolean selected = "Custom".equals(accentName(accent));
+            preview.setBackground(circle(accent));
+            hex.setText((selected ? "Selected · " : "Current · ")
+                    + String.format(java.util.Locale.US, "#%06X", accent & 0xffffff));
+            custom.setSelected(selected);
+            custom.setContentDescription("Custom accent color, " + hex.getText());
+            custom.setBackground(choiceBackground(selected));
+            arrow.setText(selected ? "✓" : "›");
+        };
+        activity.appAccentRefreshers.add(refreshCustom);
+        refreshCustom.run();
+        custom.setOnClickListener(v -> activity.showCustomAppColorPicker());
+        activity.add(body, custom, 0, 0);
+
+        divider(body);
+        heading(body, "Motion");
+        LinearLayout motion = row();
+        motion.setMinimumHeight(dp(60));
+        LinearLayout motionCopy = column();
+        motionCopy.addView(activity.text("Allow animations", 14, true, Color.WHITE));
+        activity.add(motionCopy, activity.text("Enable visual animations in the app.", 12, false, muted), 2, 0);
+        motion.addView(motionCopy, new LinearLayout.LayoutParams(0, -2, 1f));
+        Switch toggle = new Switch(activity);
+        toggle.setShowText(false);
+        toggle.setContentDescription("Allow animations");
+        toggle.setChecked(prefs.getBoolean("allow_animations", true));
+        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(-2, -2);
+        toggleParams.setMarginStart(dp(12));
+        motion.addView(toggle, toggleParams);
+        Runnable refreshSwitch = () -> {
+            int accent = activity.getAppAccentColor();
+            int[][] states = {{android.R.attr.state_checked}, {}};
+            toggle.setThumbTintList(new ColorStateList(states, new int[]{accent, muted}));
+            toggle.setTrackTintList(new ColorStateList(states, new int[]{
+                    GlassStyle.mix(surface, accent, .48f), outline}));
+        };
+        activity.appAccentRefreshers.add(refreshSwitch);
+        refreshSwitch.run();
+        toggle.setOnCheckedChangeListener((button, enabled) -> {
+            prefs.edit().putBoolean("allow_animations", enabled).apply();
+            activity.setAnimationsEnabled(enabled);
+        });
+        motion.setOnClickListener(v -> toggle.toggle());
+        activity.add(body, motion, 0, 0);
+        return body;
+    }
+
+    private LinearLayout styleCard(String style, String description) {
+        LinearLayout card = column();
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setMinimumHeight(dp(88));
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setFocusable(true);
+        LinearLayout titleRow = row();
+        TextView title = activity.text(AppUiStyle.label(style), 14, true, Color.WHITE);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView mark = activity.text("✓", 15, true, Color.WHITE);
+        titleRow.addView(mark, new LinearLayout.LayoutParams(-2, -2));
+        card.addView(titleRow);
+        card.setTag(mark);
+        TextView detail = activity.text(description, 11, false, muted);
+        activity.add(card, detail, 4, 0);
+        return card;
+    }
+
+    private void updateStyle(LinearLayout card, boolean selected) {
+        card.setBackground(choiceBackground(selected));
+        card.setSelected(selected);
+        TextView mark = (TextView) card.getTag();
+        mark.setTextColor(activity.getAppAccentColor());
+        mark.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    private void selectStyle(String style, Runnable refresh) {
+        prefs.edit().putString(AppUiStyle.PREF, style).apply();
+        refresh.run();
+    }
+
+    private RippleDrawable choiceBackground(boolean selected) {
+        int accent = activity.getAppAccentColor();
+        GradientDrawable bg = AppUiStyle.solid(
+                selected ? GlassStyle.mix(surface, accent, .13f) : surface, dp(16));
+        bg.setStroke(dp(1), selected ? accent : outline);
+        return new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null);
+    }
+
+    private GradientDrawable circle(int color) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(color);
+        return d;
+    }
+
+    private void heading(LinearLayout body, String label) {
+        activity.add(body, activity.text(label, 14, true, Color.WHITE), 0, 10);
+    }
+
+    private void divider(LinearLayout body) {
+        View line = new View(activity);
+        line.setBackgroundColor(outline);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(1));
+        lp.topMargin = dp(16);
+        lp.bottomMargin = dp(14);
+        body.addView(line, lp);
+    }
+
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(activity);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    private LinearLayout row() {
+        LinearLayout view = new LinearLayout(activity);
+        view.setOrientation(LinearLayout.HORIZONTAL);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        return view;
+    }
+
+    private int dp(int n) { return activity.dp(n); }
+}

@@ -84,8 +84,5 @@ final class AppAccentManager {
             activity.startButton.setBackground(
                     activity.sessionButtonBackground(false));
         }
-        if (activity.customColorButtonBg != null) {
-            activity.customColorButtonBg.setStroke(activity.dp(1), color);
-        }
     }
 }

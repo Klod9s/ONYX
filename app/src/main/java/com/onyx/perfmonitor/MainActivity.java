@@ -68,8 +68,6 @@ public class MainActivity extends Activity {
     private static final String PREFS = "overlay_settings";
 
     Button overlayButton;
-    android.graphics.drawable.GradientDrawable customColorButtonBg;
-    TextView customColorCheck;
     final ArrayList<Runnable> aboutRefreshers = new ArrayList<>();
     AboutUpdateCard aboutUpdateCard;
 
@@ -187,17 +185,6 @@ public class MainActivity extends Activity {
     final ArrayList<Sample> samples = new ArrayList<>();
 
     final StringBuilder csv = new StringBuilder();
-
-    final java.util.ArrayList<LinearLayout> appColorOptions =
-            new java.util.ArrayList<>();
-
-    final java.util.ArrayList<TextView> appColorChecks =
-            new java.util.ArrayList<>();
-
-    final java.util.ArrayList<android.graphics.drawable.GradientDrawable>
-            appColorPillBackgrounds = new java.util.ArrayList<>();
-
-    android.graphics.drawable.Drawable customRainbowDrawable;
 
     boolean running = false;
     boolean overlaySessionUi = false;
@@ -584,7 +571,7 @@ public class MainActivity extends Activity {
 
     void addOverlayDivider(LinearLayout card) {
         View d = new View(this);
-        d.setBackgroundColor(Color.rgb(43, 52, 65));
+        d.setBackgroundColor(materialUi ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
         p.setMargins(0, dp(2), 0, dp(10));
@@ -605,46 +592,6 @@ public class MainActivity extends Activity {
         return new SessionsSwipeCallback(this);
     }
 
-
-
-    void updateAppColorSelection() {
-        int currentColor = getAppAccentColor();
-
-        int[] presetColors = {
-                Color.rgb(69, 168, 245),
-                Color.rgb(101, 214, 165),
-                Color.rgb(167, 139, 250),
-                Color.rgb(241, 107, 117)
-        };
-
-        boolean isPreset = false;
-
-        for (int i = 0; i < appColorOptions.size(); i++) {
-            boolean selected = currentColor == presetColors[i];
-            if (selected) isPreset = true;
-
-            appColorPillBackgrounds.get(i).setStroke(
-                    dp(selected ? 2 : 1),
-                    selected ? currentColor : (materialUi ? AppUiStyle.OUTLINE : Color.rgb(55, 65, 80)));
-            if (materialUi) appColorPillBackgrounds.get(i).setColor(
-                    selected ? AppUiStyle.accentContainer(currentColor) : AppUiStyle.CONTAINER);
-
-            appColorChecks.get(i).setVisibility(
-                    selected ? View.VISIBLE : View.GONE);
-        }
-
-        if (customColorButtonBg != null) {
-            customColorButtonBg.setStroke(
-                    dp(!isPreset ? 2 : 1),
-                    !isPreset ? currentColor : (materialUi ? AppUiStyle.OUTLINE : Color.rgb(55, 65, 80)));
-            if (materialUi) customColorButtonBg.setColor(!isPreset
-                    ? AppUiStyle.accentContainer(currentColor) : AppUiStyle.CONTAINER);
-        }
-
-        if (customColorCheck != null) {
-            customColorCheck.setVisibility(!isPreset ? View.VISIBLE : View.GONE);
-        }
-    }
 
 
     void registerNavigationViews(int tab, android.widget.ImageView icon,
@@ -790,7 +737,6 @@ public class MainActivity extends Activity {
             getSharedPreferences("app_settings", MODE_PRIVATE)
                     .edit().putInt("app_accent_color", color).apply();
             updateAppAccentColor();
-            updateAppColorSelection();
         });
     }
 

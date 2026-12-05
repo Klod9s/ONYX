@@ -88,6 +88,7 @@ final class OverlayColorRowBuilder {
              java.util.function.IntSupplier getColor, java.util.function.IntConsumer setColor,
              boolean registerAccent, boolean compact) {
         final Runnable[] refreshRow = {() -> {}};
+        final boolean appearance = registerAccent && !compact;
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -101,8 +102,10 @@ final class OverlayColorRowBuilder {
         android.graphics.drawable.GradientDrawable onyxBg =
                 new android.graphics.drawable.GradientDrawable();
         onyxBg.setColor(Color.rgb(30, 38, 49));
-        onyxBg.setCornerRadius(activity.dp(50));
-        if (!compact) onyx.setBackground(onyxBg);
+        onyxBg.setCornerRadius(activity.dp(appearance ? 14 : 50));
+        if (appearance) onyx.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x22ffffff), onyxBg, null));
+        else if (!compact) onyx.setBackground(onyxBg);
         onyx.setFocusable(true);
 
         android.widget.FrameLayout swatch = createSwatchWithCheck(onyxColor);
@@ -110,7 +113,7 @@ final class OverlayColorRowBuilder {
         onyx.addView(swatch, new LinearLayout.LayoutParams(
                 activity.dp(22), activity.dp(22)));
 
-        TextView name = activity.text(compact ? "Onyx" : "ONYX", compact ? 11 : 9, !compact, Color.WHITE);
+        TextView name = activity.text(appearance ? "ONYX" : (compact ? "Onyx" : "ONYX"), appearance ? 12 : (compact ? 11 : 9), !compact, Color.WHITE);
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -123,7 +126,7 @@ final class OverlayColorRowBuilder {
         });
 
         LinearLayout.LayoutParams onyxParams = new LinearLayout.LayoutParams(
-                0, activity.dp(36), 1f);
+                0, activity.dp(appearance ? 46 : 36), 1f);
         onyxParams.setMargins(0, 0, activity.dp(4), 0);
         row.addView(onyx, onyxParams);
 
@@ -136,8 +139,10 @@ final class OverlayColorRowBuilder {
         android.graphics.drawable.GradientDrawable customBg =
                 new android.graphics.drawable.GradientDrawable();
         customBg.setColor(Color.rgb(30, 38, 49));
-        customBg.setCornerRadius(activity.dp(50));
-        if (!compact) custom.setBackground(customBg);
+        customBg.setCornerRadius(activity.dp(appearance ? 14 : 50));
+        if (appearance) custom.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x22ffffff), customBg, null));
+        else if (!compact) custom.setBackground(customBg);
         custom.setFocusable(true);
 
         Drawable rainbow = createRainbowDrawable(
@@ -147,7 +152,7 @@ final class OverlayColorRowBuilder {
         custom.addView(rainbowView, new LinearLayout.LayoutParams(
                 activity.dp(20), activity.dp(20)));
 
-        TextView customName = activity.text(compact ? "Custom" : "CUSTOM", compact ? 11 : 9, !compact, Color.WHITE);
+        TextView customName = activity.text(appearance ? "Custom" : (compact ? "Custom" : "CUSTOM"), appearance ? 12 : (compact ? 11 : 9), !compact, Color.WHITE);
         LinearLayout.LayoutParams customNameParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -163,7 +168,7 @@ final class OverlayColorRowBuilder {
                 }));
 
         LinearLayout.LayoutParams customParams = new LinearLayout.LayoutParams(
-                0, activity.dp(36), 1f);
+                0, activity.dp(appearance ? 46 : 36), 1f);
         customParams.setMargins(activity.dp(4), 0, 0, 0);
         row.addView(custom, customParams);
 
@@ -171,7 +176,12 @@ final class OverlayColorRowBuilder {
             boolean customSelected =
                     getColor.getAsInt() != onyxColor;
             int accent = activity.getAppAccentColor();
-            int idle = Color.rgb(55, 65, 80);
+            int idle = activity.isMaterialUi() && appearance ? 0xff39353f : Color.rgb(55, 65, 80);
+            if (appearance) {
+                int base = activity.isMaterialUi() ? 0xff1e1c23 : 0xff19212d;
+                onyxBg.setColor(customSelected ? base : GlassStyle.mix(base, accent, .13f));
+                customBg.setColor(customSelected ? GlassStyle.mix(base, accent, .13f) : base);
+            }
 
             onyxBg.setStroke(activity.dp(1), customSelected ? idle : accent);
             check.setVisibility(customSelected ? View.GONE : View.VISIBLE);
