@@ -128,7 +128,11 @@ final class OverlayDisplayTarget {
             @Override public View getView(int position, View convertView, ViewGroup parent) {
                 View row = original.getView(position, convertView, parent);
                 if (row instanceof CheckedTextView) {
-                    ((CheckedTextView) row).setCheckMarkTintList(tint);
+                    CheckedTextView choice = (CheckedTextView) row;
+                    // Material single-choice rows draw the radio at drawableStart,
+                    // not as a CheckedTextView checkmark.
+                    choice.setCompoundDrawableTintList(tint);
+                    choice.setCheckMarkTintList(tint);
                 }
                 return row;
             }
