@@ -381,7 +381,7 @@ final class SettingsContentBuilder {
 
         activity.add(overlayColors, plainSection("OVERLAY BACKGROUND COLOR"), 0, 8);
         activity.addOverlayColorRow(overlayColors, "overlay_background_color",
-                Color.rgb(20, 25, 32), "Custom Background Color", 0);
+                Color.rgb(20, 25, 32), "Custom Background Color", 8);
 
         // Keep app motion last, outside the disabled legacy palette controls.
         activity.addOverlayDivider(overlayAppearanceCard);
