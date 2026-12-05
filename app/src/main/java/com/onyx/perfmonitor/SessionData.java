@@ -31,6 +31,10 @@ public class SessionData {
     public boolean imported = false;
     public String originalName = "";    // original file name, for imported sessions
     public long fileModifiedMs = 0;
+    public final java.util.Map<String, String> advancedMetadata = new java.util.LinkedHashMap<>();
+    public final List<String> apps = new ArrayList<>();
+    final List<Boolean> preciseTime = new ArrayList<>();
+    final List<Boolean> sampleCaptureGap = new ArrayList<>();
 
     // ---------- Readings (one entry per sample, -1 = unavailable) ----------
     public final List<Double> times = new ArrayList<>();
@@ -226,6 +230,9 @@ public class SessionData {
                         data.androidVersion = secondColumn(line);
                     } else if (line.startsWith("Mode,")) {
                         data.mode = secondColumn(line);
+                    } else if (line.startsWith("Meta ")) {
+                        int comma = line.indexOf(',');
+                        if (comma > 5) data.advancedMetadata.put(line.substring(5, comma), secondColumn(line));
                     } else if (line.equals("PERFORMANCE READINGS")) {
                         inReadings = true;
                         skipHeader = true;
@@ -296,8 +303,11 @@ public class SessionData {
         double timestamp = timeMsColumn >= 0
                 ? number(columns, timeMsColumn) / 1000.0
                 : -1;
+        preciseTime.add(timeMsColumn >= 0 && timestamp >= 0 && Double.isFinite(timestamp));
         if (timestamp < 0) timestamp = parseTime(columns.get(0));
         times.add(timestamp);
+        apps.add(columns.get(1 + timeOffset));
+        sampleCaptureGap.add(frameCaptureGapsColumn >= 0 && number(columns, frameCaptureGapsColumn) > 0);
 
         fps.add(number(columns, 2 + timeOffset));
         fpsSource.add(columns.size() > 30 + offset ? columns.get(30 + offset) : "");

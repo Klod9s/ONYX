@@ -914,9 +914,11 @@ public class MainActivity extends Activity {
         sessionController.stopSession();
     }
 
+    String sessionMetadata = "";
+
     private String buildCsv(String result) {
         return SessionCsvFormatter.buildSessionCsv(
-                csv, result, cachedMonitoringMode);
+                csv, result, cachedMonitoringMode, sessionMetadata);
     }
 
     void render(Sample s) {

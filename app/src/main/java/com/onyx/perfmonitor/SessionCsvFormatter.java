@@ -169,12 +169,17 @@ final class SessionCsvFormatter {
 
     static String buildSessionCsv(
             StringBuilder readings, String summary, String monitoringMode) {
+        return buildSessionCsv(readings, summary, monitoringMode, "");
+    }
+
+    static String buildSessionCsv(StringBuilder readings, String summary, String monitoringMode, String metadata) {
         StringBuilder output = new StringBuilder();
 
         output.append("SESSION INFO\n");
         output.append("Device,").append(quoteSafeText(deviceName())).append('\n');
         output.append("Android,").append(Build.VERSION.RELEASE).append('\n');
         output.append("Mode,").append(monitoringMode).append('\n');
+        output.append(metadata == null ? "" : metadata);
         output.append("Summary\n");
         output.append(quoteSafeText(summary)).append("\n\n");
 
@@ -190,7 +195,7 @@ final class SessionCsvFormatter {
      * A leading apostrophe makes formula-like values plain text in common
      * spreadsheet applications; CSV quoting alone does not prevent execution.
      */
-    private static String quoteSafeText(String value) {
+    static String quoteSafeText(String value) {
         String safe = value == null ? "" : value;
         int first = 0;
         while (first < safe.length()

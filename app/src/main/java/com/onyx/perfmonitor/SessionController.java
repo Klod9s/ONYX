@@ -99,6 +99,7 @@ final class SessionController {
         activity.csv.setLength(0);
 
         SessionCsvFormatter.appendHeader(activity.csv);
+        activity.sessionMetadata = SessionMetadata.capture(activity);
 
         activity.monitoringEngine.resetCpuBaseline();
         activity.monitoringEngine.resetSessionClock();

@@ -7,7 +7,9 @@ final class SessionCompareSummary {
     final double fps, low, frameTime, variation, hitches, legacyStutters, hitchesPerMinute;
     final double cpu, gpu, cpuFreq, gpuFreq, ram, cpuTemp, gpuTemp, batteryTemp, power;
     final double batteryDrop, batteryDrainPerHour;
-    private SessionCompareSummary(SessionData d, FramePacingSummaryCalculator.Result frame, double onePercentLow) {
+    final SessionEfficiency efficiency;
+    private SessionCompareSummary(SessionData d, FramePacingSummaryCalculator.Result frame, double onePercentLow, SessionEfficiency efficiency) {
+        this.efficiency = efficiency;
         fps = avgNonNegative(d.fps);
         low = onePercentLow;
         boolean legacy = d.frameIntervalsMs.isEmpty();
@@ -32,7 +34,7 @@ final class SessionCompareSummary {
     }
 
     static SessionCompareSummary compute(SessionData d, AnalysisContentBuilder.PrecomputedSummary summary) {
-        return new SessionCompareSummary(d, summary.frameSummary, summary.onePercentLow);
+        return new SessionCompareSummary(d, summary.frameSummary, summary.onePercentLow, summary.efficiency);
     }
 
     static double rate(double amount, double seconds, double period) {

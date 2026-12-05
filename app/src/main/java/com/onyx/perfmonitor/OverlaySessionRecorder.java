@@ -87,6 +87,7 @@ final class OverlaySessionRecorder {
                         .putInt("start_battery", -1)
                         .putInt("end_battery", -1)
                         .putString("mode", "ANDROID")
+                        .putString("advanced_metadata", SessionMetadata.capture(context))
                         .putBoolean("recording", true)
                         .apply();
                 previousSampleTime = -1;
@@ -276,6 +277,7 @@ final class OverlaySessionRecorder {
                 device.replace("\"", "\"\"") + "\"\n" +
                 "Android," + Build.VERSION.RELEASE + "\n" +
                 "Mode," + prefs.getString("mode", "ANDROID") + "\n" +
+                prefs.getString("advanced_metadata", "") +
                 "Summary\n\"" + summary.replace("\"", "\"\"") +
                 "\"\n\nPERFORMANCE READINGS\n";
                 return finalizeRowsFile(rows, filesDir, baseName, meta);

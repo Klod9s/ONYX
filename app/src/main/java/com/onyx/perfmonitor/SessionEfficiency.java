@@ -1,0 +1,85 @@
+package com.onyx.perfmonitor;
+
+import java.util.List;
+import java.util.Locale;
+
+/** Offline estimates from adjacent, timestamp-aligned battery/FPS observations. */
+final class SessionEfficiency {
+    // Nominal app/overlay sampling is around 0.5–1 s. Never bridge long stalls.
+    static final double MAX_INTERVAL_SECONDS = 2.0;
+    final double duration, powerSeconds, pairedSeconds, energyWh, averageWatts, fpsPerWatt, milliJoulesPerFrame;
+    final String source;
+
+    private SessionEfficiency(double duration, double powerSeconds, double pairedSeconds,
+                              double joules, double pairedJoules, double frames, String source, boolean mixed) {
+        this.duration = duration;
+        this.powerSeconds = powerSeconds;
+        this.pairedSeconds = pairedSeconds;
+        energyWh = powerSeconds > 0 ? joules / 3600 : -1;
+        averageWatts = powerSeconds > 0 ? joules / powerSeconds : -1;
+        fpsPerWatt = !mixed && pairedJoules > 0 && frames > 0 ? frames / pairedJoules : -1;
+        milliJoulesPerFrame = fpsPerWatt > 0 ? 1000 / fpsPerWatt : -1;
+        this.source = mixed ? "Mixed FPS sources" : source;
+    }
+
+    static SessionEfficiency compute(SessionData d) {
+        return calculate(d.times, d.preciseTime, d.power, d.fps, d.fpsSource, d.apps, d.sampleCaptureGap);
+    }
+
+    static SessionEfficiency calculate(List<Double> times, List<Boolean> precise,
+            List<Double> power, List<Double> fps, List<String> sources,
+            List<String> apps, List<Boolean> gaps) {
+        double first = Double.NaN, last = Double.NaN;
+        double powerSeconds = 0, pairedSeconds = 0, joules = 0, pairedJoules = 0, frames = 0;
+        String source = "";
+        boolean mixed = false;
+        for (int i = 0; i < times.size(); i++) {
+            double t = times.get(i);
+            if (flag(precise, i) && Double.isFinite(t) && t >= 0) {
+                if (!Double.isFinite(first)) first = t;
+                last = t;
+            }
+            if (i == 0 || !flag(precise, i) || !flag(precise, i - 1)) continue;
+            double dt = t - times.get(i - 1);
+            if (!Double.isFinite(dt) || dt <= 0 || dt > MAX_INTERVAL_SECONDS) continue;
+            double p0 = number(power, i - 1), p1 = number(power, i);
+            // ONYX convention: negative = discharge, positive = charge; -1 is missing.
+            if (!discharge(p0) || !discharge(p1)) continue;
+            double energy = -(p0 + p1) * .5 * dt;
+            joules += energy;
+            powerSeconds += dt;
+            double f0 = number(fps, i - 1), f1 = number(fps, i);
+            String s = text(sources, i), prev = text(sources, i - 1);
+            String app = text(apps, i), prevApp = text(apps, i - 1);
+            if (!Double.isFinite(f0) || !Double.isFinite(f1) || f0 < 0 || f1 < 0
+                    || !isAppSource(s) || !s.equals(prev) || app.isEmpty()
+                    || "unknown".equalsIgnoreCase(app) || !app.equals(prevApp)
+                    || flag(gaps, i) || flag(gaps, i - 1)) continue;
+            if (source.isEmpty()) source = s;
+            else if (!source.equals(s)) mixed = true;
+            pairedSeconds += dt;
+            pairedJoules += energy;
+            frames += (f0 + f1) * .5 * dt;
+        }
+        double duration = Double.isFinite(first) && Double.isFinite(last) ? Math.max(0, last - first) : 0;
+        return new SessionEfficiency(duration, powerSeconds, pairedSeconds, joules, pairedJoules, frames, source, mixed);
+    }
+
+    private static boolean discharge(double value) {
+        return Double.isFinite(value) && value < 0 && value != -1;
+    }
+    private static boolean isAppSource(String value) {
+        return "BLAST SF latency".equalsIgnoreCase(value) || "SF latency".equalsIgnoreCase(value)
+                || "SF Counter".equalsIgnoreCase(value) || "TimeStats".equalsIgnoreCase(value);
+    }
+    private static double number(List<Double> list, int i) { return i < list.size() ? list.get(i) : -1; }
+    private static String text(List<String> list, int i) {
+        return i < list.size() && list.get(i) != null ? list.get(i).trim() : "";
+    }
+    private static boolean flag(List<Boolean> list, int i) { return i < list.size() && Boolean.TRUE.equals(list.get(i)); }
+
+    String coverage() {
+        return String.format(Locale.US, "Discharge coverage: %.1f s / %.1f s · FPS + power: %.1f s",
+                powerSeconds, duration, pairedSeconds);
+    }
+}

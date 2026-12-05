@@ -44,16 +44,21 @@ public class AnalysisContentBuilder {
         final double onePercentLow;
         final double worstOnePercentLow;
         final double fpsStability;
+        final SessionEfficiency efficiency;
+        final String apps, sources;
 
         private PrecomputedSummary(
                 FramePacingSummaryCalculator.Result frameSummary,
                 double onePercentLow,
                 double worstOnePercentLow,
-                double fpsStability) {
+                double fpsStability, SessionEfficiency efficiency, String apps, String sources) {
             this.frameSummary = frameSummary;
             this.onePercentLow = onePercentLow;
             this.worstOnePercentLow = worstOnePercentLow;
             this.fpsStability = fpsStability;
+            this.efficiency = efficiency;
+            this.apps = apps;
+            this.sources = sources;
         }
 
         public static PrecomputedSummary compute(SessionData d) {
@@ -66,7 +71,26 @@ public class AnalysisContentBuilder {
                     d.frameIntervalsMs, 0.01, 1000, d.frameCaptureGapIndices);
             double fpsStability = computeFpsStability(d.fps);
             return new PrecomputedSummary(
-                    frameSummary, onePercentLow, worstOnePercentLow, fpsStability);
+                    frameSummary, onePercentLow, worstOnePercentLow, fpsStability,
+                    SessionEfficiency.compute(d), summarizeLabels(d.apps), summarizeLabels(d.fpsSource));
+        }
+
+        private static String summarizeLabels(List<String> values) {
+            java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+            for (String v : values) {
+                if (v == null || v.trim().isEmpty() || "none".equalsIgnoreCase(v) || "Unknown".equalsIgnoreCase(v)) continue;
+                counts.put(v, counts.getOrDefault(v, 0) + 1);
+            }
+            java.util.List<java.util.Map.Entry<String, Integer>> sorted = new java.util.ArrayList<>(counts.entrySet());
+            sorted.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+            StringBuilder result = new StringBuilder();
+            for (int i = 0; i < Math.min(5, sorted.size()); i++) {
+                if (i > 0) result.append("\\n");
+                java.util.Map.Entry<String, Integer> e = sorted.get(i);
+                result.append(e.getKey()).append(" (").append(e.getValue()).append(" readings)");
+            }
+            if (sorted.size() > 5) result.append("\\n+").append(sorted.size() - 5).append(" more");
+            return result.toString().replace("\\n", "\n");
         }
 
         private static double computeFpsStability(List<Double> fpsValues) {
@@ -663,6 +687,8 @@ public class AnalysisContentBuilder {
         boolean hasFps = hasAny(d.fps);
         PrecomputedSummary summary = precomputedSummary != null
                 ? precomputedSummary : PrecomputedSummary.compute(d);
+        addAdvancedMetadata(layout, summary);
+        addEfficiencyCard(layout, summary.efficiency);
         FramePacingSummaryCalculator.Result capturedFrameSummary = summary.frameSummary;
         boolean hasAverageFrameTime = capturedFrameSummary.valid()
                 || hasAny(d.averageFrameTime);
@@ -1026,6 +1052,61 @@ public class AnalysisContentBuilder {
     }
 
     // ---------- Frame pacing ----------
+
+    private LinearLayout extraCard(LinearLayout layout, String title) {
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(cardBackground());
+        card.addView(sectionHeading(title));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(14);
+        layout.addView(card, lp);
+        return card;
+    }
+
+    private void extraLine(LinearLayout card, String label, String value) {
+        TextView key = new TextView(context);
+        key.setText(label);
+        key.setTextSize(sp(11));
+        key.setTextColor(material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
+        key.setPadding(0, dp(10), 0, 0);
+        card.addView(key, new LinearLayout.LayoutParams(-1, -2));
+        TextView text = new TextView(context);
+        text.setText(value == null || value.isEmpty() ? "Not recorded" : value);
+        text.setTextSize(sp(13));
+        text.setTextColor(Color.WHITE);
+        card.addView(text, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void addAdvancedMetadata(LinearLayout layout, PrecomputedSummary summary) {
+        LinearLayout card = extraCard(layout, "ADVANCED SESSION METADATA");
+        extraLine(card, "Recorded foreground apps", summary.apps);
+        extraLine(card, "FPS sources", summary.sources);
+        extraLine(card, "Frame capture gaps", String.valueOf(d.frameCaptureGapCount));
+        for (java.util.Map.Entry<String, String> entry : d.advancedMetadata.entrySet()) {
+            extraLine(card, entry.getKey(), entry.getValue());
+        }
+        if (d.advancedMetadata.isEmpty()) extraLine(card, "Device configuration", "Not recorded in this session");
+    }
+
+    private void addEfficiencyCard(LinearLayout layout, SessionEfficiency e) {
+        if (e.powerSeconds <= 0) return;
+        LinearLayout card = extraCard(layout, "PERFORMANCE EFFICIENCY");
+        extraLine(card, "Average discharge power", efficiencyValue(e.averageWatts, "%.2f W"));
+        extraLine(card, "Recorded discharge energy", efficiencyValue(e.energyWh, "%.4f Wh"));
+        extraLine(card, "Estimated FPS per watt", efficiencyValue(e.fpsPerWatt, "%.2f FPS/W"));
+        extraLine(card, "Estimated energy per frame", efficiencyValue(e.milliJoulesPerFrame, "%.2f mJ/frame"));
+        extraLine(card, "Coverage", e.coverage());
+        extraLine(card, "Method", "Whole-device battery discharge, not app/GPU power. "
+                + "Uses adjacent precise timestamps; excludes charging, missing readings, gaps over 2 s and incompatible FPS intervals. "
+                + "Energy is for covered intervals only. FPS-based results are estimates, not counted frames."
+                + (e.source.isEmpty() ? "" : " Source: " + e.source + "."));
+    }
+
+    private static String efficiencyValue(double value, String format) {
+        return value >= 0 && Double.isFinite(value) ? String.format(Locale.US, format, value) : "N/A";
+    }
 
     private void addFramePacingSummary(
             LinearLayout layout,

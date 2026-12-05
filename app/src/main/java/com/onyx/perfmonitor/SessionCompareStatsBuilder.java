@@ -125,7 +125,27 @@ final class SessionCompareStatsBuilder {
             page.addView(thermalCard, cardMargin());
         }
 
-        if (!hasPacing && !hasCompute && !hasThermal) {
+        SessionEfficiency ea = statsA.efficiency, eb = statsB.efficiency;
+        LinearLayout efficiencyCard = createSectionCard("PERFORMANCE EFFICIENCY");
+        boolean hasEfficiency = false;
+        boolean sameSource = !ea.source.isEmpty() && ea.source.equals(eb.source);
+        hasEfficiency |= addPercentRow(efficiencyCard, "Avg discharge power",
+                ea.averageWatts, eb.averageWatts, "%.2f", " W", POLARITY_NEUTRAL);
+        hasEfficiency |= addPercentRow(efficiencyCard, "Recorded energy",
+                ea.energyWh, eb.energyWh, "%.4f", " Wh", POLARITY_NEUTRAL);
+        hasEfficiency |= addPercentRow(efficiencyCard, "Est. FPS/W",
+                ea.fpsPerWatt, eb.fpsPerWatt, "%.2f", "", sameSource ? HIGHER_BETTER : POLARITY_NEUTRAL);
+        hasEfficiency |= addPercentRow(efficiencyCard, "Est. mJ/frame",
+                ea.milliJoulesPerFrame, eb.milliJoulesPerFrame, "%.2f", "", sameSource ? LOWER_BETTER : POLARITY_NEUTRAL);
+        if (hasEfficiency) {
+            TextView note = makeText("Whole-device discharge estimates. Compare matched workloads and FPS sources.\nA: "
+                    + ea.coverage() + "\nB: " + eb.coverage(), 10, false, MUTED);
+            note.setPadding(0, dp(6), 0, 0);
+            efficiencyCard.addView(note);
+            page.addView(efficiencyCard, cardMargin());
+        }
+
+        if (!hasPacing && !hasCompute && !hasThermal && !hasEfficiency) {
             TextView empty = makeText("No comparable metrics recorded in these sessions.", 13, false, MUTED);
             empty.setPadding(dp(8), dp(24), dp(8), dp(24));
             empty.setGravity(Gravity.CENTER);
