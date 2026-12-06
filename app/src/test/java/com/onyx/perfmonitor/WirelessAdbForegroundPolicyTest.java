@@ -1,0 +1,44 @@
+package com.onyx.perfmonitor;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class WirelessAdbForegroundPolicyTest {
+    @Test public void structuredOffDisablesListenerAndEagerButNotDirectFallback() {
+        WirelessAdbForegroundPolicy p = new WirelessAdbForegroundPolicy(true, false, true, true, 37, true);
+        assertTrue(p.direct);
+        assertFalse(p.structured);
+        assertFalse(p.events);
+        assertFalse(p.eager);
+        assertEquals("", p.command(false));
+        assertEquals(1, p.flags());
+    }
+    @Test public void directAndStructuredAreIndependent() {
+        WirelessAdbForegroundPolicy p = new WirelessAdbForegroundPolicy(false, true, false, true, 37, true);
+        assertFalse(p.direct);
+        assertTrue(p.structured);
+        assertFalse(p.eager);
+        assertEquals("T", p.command(false));
+        assertEquals("T", p.command(true));
+    }
+    @Test public void eventCacheRequiresAndroid12AndEagerRequiresOwner() {
+        WirelessAdbForegroundPolicy old = new WirelessAdbForegroundPolicy(true, true, true, true, 30, true);
+        assertFalse(old.events);
+        assertEquals("T", old.command(false));
+        WirelessAdbForegroundPolicy passive = new WirelessAdbForegroundPolicy(true, true, true, true, 37, false);
+        assertTrue(passive.events);
+        assertFalse(passive.eager);
+        assertEquals("WE", passive.command(false));
+        assertEquals("WV", passive.command(true));
+        WirelessAdbForegroundPolicy push = new WirelessAdbForegroundPolicy(true, true, true, true, 37, true);
+        assertTrue(push.eager);
+        assertEquals("WQ", push.command(false));
+        assertEquals("WW", push.command(true));
+    }
+    @Test public void onlyExactNotificationMarkerIsOutOfBand() {
+        assertTrue(WirelessAdbForegroundPolicy.isTaskSignal(RootMetricsHelper.TASK_CHANGED_MARKER));
+        assertFalse(WirelessAdbForegroundPolicy.isTaskSignal(RootMetricsHelper.END_MARKER));
+        assertFalse(WirelessAdbForegroundPolicy.isTaskSignal("com.example.game"));
+        assertFalse(WirelessAdbForegroundPolicy.isTaskSignal(RootMetricsHelper.TASK_CHANGED_MARKER + "x"));
+    }
+}

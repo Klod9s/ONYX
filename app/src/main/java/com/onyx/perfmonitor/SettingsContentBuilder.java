@@ -892,7 +892,8 @@ final class SettingsContentBuilder {
         items.add(new BuilderDetailDialog.Item(4, "", "", "Eager foreground refresh",
                 "Requires structured foreground lookup and the task change listener. "
                 + "Debounces task changes for 120 ms (350 ms max wait) and wakes a background foreground lookup. "
-                + "Periodic checks remain enabled. Enabled by default.", "", R.drawable.ic_builder_clock, 0xfff4a15c, false));
+                + "Periodic checks remain enabled. WADB receives notifications on its existing transport; "
+                        + "unsupported listeners fall back to periodic lookup. Enabled by default.", "", R.drawable.ic_builder_clock, 0xfff4a15c, false));
         items.add(new BuilderDetailDialog.Item(5, "", "", "Performance timing logs (diagnostics)",
                 "Log aggregate FPS and foreground round-trip times, plus Root helper waiting "
                 + "and execution times. Disable for ordinary monitoring.", "", R.drawable.ic_builder_warning, 0xfff6c35b, true));

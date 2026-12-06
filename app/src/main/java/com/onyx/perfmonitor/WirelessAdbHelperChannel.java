@@ -21,6 +21,59 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private int offset, length;
     private boolean closed;
     private long requestId;
+    private boolean foregroundEvents;
+    private Runnable taskSignal;
+
+    void setTaskSignal(Runnable signal) {
+        requireOwner();
+        taskSignal = signal;
+    }
+
+    private boolean consumeTaskSignal(String text) {
+        if (!WirelessAdbForegroundPolicy.isTaskSignal(text)) return false;
+        if (taskSignal != null) taskSignal.run();
+        return true;
+    }
+
+    // Only called between complete replies, on the same serial transport lane.
+    // Retain a partial notification line for the next pump or request.
+    void drainTaskSignals() throws Exception {
+        requireOwner();
+        checkCancelled();
+        int budget = 8192;
+        while (budget > 0) {
+            if (offset == length) {
+                int available = stream.available();
+                if (available <= 0) return;
+                length = stream.read(buffer, 0, Math.min(buffer.length, available));
+                offset = 0;
+                if (length <= 0) throw new IOException("Wireless ADB helper stream ended");
+            }
+            int value = buffer[offset++] & 0xff;
+            budget--;
+            if (value != '\n') {
+                line.write(value);
+                if (line.size() > 256) throw new IOException("Unexpected idle helper data");
+                continue;
+            }
+            String text = new String(line.toByteArray(), StandardCharsets.UTF_8);
+            line.reset();
+            if (text.endsWith("\r")) text = text.substring(0, text.length() - 1);
+            if (!text.isEmpty() && !consumeTaskSignal(text))
+                throw new IOException("Unexpected idle helper reply");
+        }
+    }
+
+    void configureForeground(boolean events) throws Exception {
+        if (foregroundEvents && !events) request("WX", null);
+        foregroundEvents = events;
+    }
+
+    String foreground(WirelessAdbForegroundPolicy policy, boolean fresh) throws Exception {
+        String command = policy.command(fresh);
+        if (command.isEmpty()) return "";
+        return request(command, null);
+    }
 
     WirelessAdbHelperChannel(AdbStream stream, BooleanSupplier cancelled) {
         this.stream = stream;
@@ -161,6 +214,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
                 String text = new String(line.toByteArray(), StandardCharsets.UTF_8);
                 line.reset();
                 if (text.endsWith("\r")) text = text.substring(0, text.length() - 1);
+                if (consumeTaskSignal(text)) continue;
                 if (prefix != null) {
                     if (text.startsWith(prefix)) return text.substring(prefix.length());
                     if (!text.isEmpty()) throw new IOException("Unexpected heavy FPS reply");

@@ -31,6 +31,10 @@ final class WirelessAdbBackend {
     private static final WirelessAdbOwnership OWNERS = new WirelessAdbOwnership();
     private static Session session;
     private static ScheduledFuture<?> idleClose;
+    private static ScheduledFuture<?> taskPump;
+    private static WirelessAdbOwnership.Ticket taskOwner;
+    private static Runnable taskCallback;
+    private static long taskRenewedAt;
     private static long retryAt;
     private final Context context;
 
@@ -89,6 +93,7 @@ final class WirelessAdbBackend {
             WirelessAdbOwnership.Ticket previous = OWNERS.current();
             WirelessAdbOwnership.Ticket ticket = OWNERS.claim(this, owner, session);
             cancelIdleLocked();
+            if (previous != ticket) clearTaskPumpLocked();
             if (owner == 0) {
                 Session current = session;
                 idleClose = IO.schedule(() -> {
@@ -112,6 +117,7 @@ final class WirelessAdbBackend {
             next.connection = WirelessAdbConnection.discoverAndConnect(next.context, port,
                     next::stopped, ignored -> {});
             next.channel = next.connection.openHelper(next.context, next::stopped);
+            next.channel.setTaskSignal(() -> dispatchTask(next));
             synchronized (LOCK) {
                 if (session != next || next.stopped()) throw new InterruptedException();
                 next.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -135,6 +141,52 @@ final class WirelessAdbBackend {
             WirelessAdbOwnership.Ticket ticket = OWNERS.current();
             return ticket != null && ticket.client == this && accepts(ticket) ? ticket : null;
         }
+    }
+
+    /** Local notification pump: no extra ADB commands or second socket. */
+    void taskNotifications(Object token, Runnable callback) {
+        synchronized (LOCK) {
+            if (!(token instanceof WirelessAdbOwnership.Ticket)) return;
+            WirelessAdbOwnership.Ticket ticket = (WirelessAdbOwnership.Ticket) token;
+            if (ticket.client != this || !accepts(ticket)) return;
+            if (callback == null) { clearTaskPumpLocked(); return; }
+            taskOwner = ticket;
+            taskCallback = callback;
+            taskRenewedAt = SystemClock.elapsedRealtime();
+            if (taskPump == null)
+                taskPump = IO.scheduleWithFixedDelay(WirelessAdbBackend::pumpTasks,
+                        100, 100, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private static void dispatchTask(Session source) {
+        Runnable callback;
+        synchronized (LOCK) {
+            callback = session == source && accepts(taskOwner) ? taskCallback : null;
+        }
+        if (callback != null) {
+            try { callback.run(); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private static void pumpTasks() {
+        final Session current;
+        synchronized (LOCK) {
+            if (!accepts(taskOwner) || SystemClock.elapsedRealtime() - taskRenewedAt > 3000) {
+                clearTaskPumpLocked();
+                return;
+            }
+            current = session;
+        }
+        try { current.channel.drainTaskSignals(); }
+        catch (Exception | LinkageError failure) { fail(current, failure); }
+    }
+
+    private static void clearTaskPumpLocked() {
+        if (taskPump != null) taskPump.cancel(false);
+        taskPump = null;
+        taskOwner = null;
+        taskCallback = null;
     }
 
     interface Read<T> { T get(WirelessAdbHelperChannel channel) throws Exception; }
@@ -214,6 +266,7 @@ final class WirelessAdbBackend {
         cancelIdleLocked();
         session = null;
         OWNERS.clear();
+        clearTaskPumpLocked();
         current.cancelled.set(true);
         current.ready = false;
         android.util.Log.i("OnyxWadb", "Live transport retiring: " + reason);
@@ -223,6 +276,7 @@ final class WirelessAdbBackend {
     void stop() {
         synchronized (LOCK) {
             if (!OWNERS.release(this)) return; // late stop from the previous engine
+            clearTaskPumpLocked();
             Session current = session;
             if (current == null) return;
             if (current.stopped()) {

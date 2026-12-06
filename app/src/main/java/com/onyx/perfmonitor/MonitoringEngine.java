@@ -31,7 +31,14 @@ final class MonitoringEngine {
     private volatile WirelessAdbBackend wadb;
     private int wadbFreqCandidate, wadbLoadCandidate;
     private long wadbForegroundLogAt = -1;
-    private long wadbForegroundLegacyAt = -1;
+    private int wadbForegroundFlags = -1;
+    private Object wadbForegroundToken;
+    private final ExperimentalForegroundTransport wadbDirectForeground =
+            new ExperimentalForegroundTransport(message -> logBinderForeground("WADB", message));
+    private final ExperimentalForegroundTransport wadbStructuredForeground =
+            new ExperimentalForegroundTransport(message -> logBinderForeground("WADB", message),
+                    ExperimentalForegroundTransport.SHIZUKU_TASK_RECHECK_MS,
+                    "structured Binder", "previous lookup");
     private static final String[] WADB_FREQ_PATHS = {
             "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq", "/sys/class/kgsl/kgsl-3d0/gpuclk",
             "/sys/class/kgsl/kgsl-3d0/clock_mhz", "/sys/kernel/gpu/gpu_clock",
@@ -1901,53 +1908,124 @@ final class MonitoringEngine {
         }
     }
 
+    private WirelessAdbForegroundPolicy wadbForegroundPolicy(int owner) {
+        return new WirelessAdbForegroundPolicy(
+                appSettings.getBoolean(ExperimentalForegroundTransport.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED),
+                appSettings.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED),
+                appSettings.getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED),
+                appSettings.getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED),
+                android.os.Build.VERSION.SDK_INT, OverlayMetricsStore.isCurrentGeneration(owner));
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private void requestWadbEager(Object token) {
+        final long epoch = eagerModeGeneration;
+        final int owner = eagerOwnerGeneration;
+        final long requested = android.os.SystemClock.elapsedRealtime();
+        if (!eagerCurrent("WADB", epoch, owner)) return;
+        eagerForeground.signal(() -> {
+            if (!eagerCurrent("WADB", epoch, owner)
+                    || android.os.SystemClock.elapsedRealtime() - requested > 3000)
+                return true;
+            return refreshWadbForeground(0, -1, token, epoch, owner);
+        });
+    }
+
     @androidx.annotation.RequiresApi(30)
     private void refreshWadbForeground(long interval, long generation) {
+        refreshWadbForeground(interval, generation, null, 0, 0);
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private boolean refreshWadbForeground(long interval, long generation, Object eventToken,
+                                          long epoch, int eventOwner) {
         WirelessAdbBackend backend = wadb;
         final Object token = backend == null ? null : backend.readyToken();
-        if (token == null || !foregroundLookupLock.tryLock()) return;
+        final boolean eager = eventToken != null;
+        if (token == null || (eager && token != eventToken)) return true;
+        if (!foregroundLookupLock.tryLock()) return false;
         try {
-            if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
-            long now = android.os.SystemClock.elapsedRealtime();
-            if (!foregroundDue(now, interval)) return;
-            lastForegroundAttemptMs = now;
+            if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return true;
             final int owner = eagerOwnerGeneration;
             final OverlayMetricsStore.DisplayScope scope = foregroundScope;
             final ScreenSamplingState.Snapshot screen = screenSampling.snapshot();
-            if (scope.id >= 0 || screen.suspended || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))) return;
-            // Keep each fallback request separate, so the caller deadline is
-            // not shared across multiple potentially slow privileged queries.
-            String pkg = backend.read(token, WirelessAdbHelperChannel::foreground);
-            String source = "structured";
-            if (!ForegroundLookupPolicy.realApp(pkg)) {
-                pkg = backend.read(token, WirelessAdbHelperChannel::foregroundFallback);
-                source = "direct-window";
+            if (scope.id >= 0 || screen.suspended || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))
+                    || (eager && !eagerCurrent("WADB", epoch, eventOwner))) return true;
+            long now = android.os.SystemClock.elapsedRealtime();
+            WirelessAdbForegroundPolicy policy = wadbForegroundPolicy(owner);
+            boolean changedPolicy = wadbForegroundToken != token || wadbForegroundFlags != policy.flags();
+            if (eager && (changedPolicy || !policy.eager)) return true;
+            if (!eager) {
+                backend.taskNotifications(token, policy.eager ? () -> requestWadbEager(token) : null);
+                if (!changedPolicy && !foregroundDue(now, interval)) return true;
+                if (!changedPolicy && lastForegroundAttemptMs > 0 && now - lastForegroundAttemptMs < 400)
+                    return true;
             }
-            if (!ForegroundLookupPolicy.realApp(pkg) && (wadbForegroundLegacyAt < 0
-                    || now - wadbForegroundLegacyAt >= 3000)) {
-                wadbForegroundLegacyAt = now;
-                pkg = backend.read(token, WirelessAdbHelperChannel::foregroundLegacy);
-                source = "legacy";
+            if (changedPolicy) {
+                backend.read(token, channel -> { channel.configureForeground(policy.events); return ""; });
+                wadbForegroundToken = token;
+                wadbForegroundFlags = policy.flags();
+                wadbStructuredForeground.invalidate();
+                wadbDirectForeground.invalidate();
+                if (timingEnabled) android.util.Log.d("OnyxWadbFps", "foreground settings direct="
+                        + policy.direct + " structured=" + policy.structured
+                        + " events=" + policy.events + " eager=" + policy.eager);
+            }
+            lastForegroundAttemptMs = now;
+            final String[] source = {eager ? "eager-event" : "structured"};
+            ExperimentalForegroundTransport.Read legacy = () -> {
+                source[0] = "legacy";
+                return timedRead("OnyxFgPerf", "WADB/dumpsys",
+                        () -> backend.read(token, WirelessAdbHelperChannel::foregroundLegacy));
+            };
+            ExperimentalForegroundTransport.Read direct = () -> {
+                source[0] = "direct-window";
+                return timedRead("OnyxFgPerf", "WADB/binder-dump",
+                        () -> backend.read(token, WirelessAdbHelperChannel::foregroundFallback));
+            };
+            ExperimentalForegroundTransport.Read structured = () -> {
+                source[0] = eager ? "eager-event" : "structured";
+                return timedRead("OnyxFgPerf", "WADB/structured-roundtrip",
+                        () -> backend.read(token, c -> c.foreground(policy, false)));
+            };
+            ExperimentalForegroundTransport.Read fresh = () -> {
+                source[0] = eager ? "eager-event-fresh" : "structured-fresh";
+                return timedRead("OnyxFgPerf", "WADB/forced-task-roundtrip",
+                        () -> backend.read(token, c -> c.foreground(policy, true)));
+            };
+            String pkg;
+            if (eager) {
+                pkg = wadbStructuredForeground.readEager(true, token, now, structured);
+                if (!ForegroundLookupPolicy.realApp(pkg) && policy.direct
+                        && OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden) {
+                    pkg = wadbStructuredForeground.verifyFromEvent(token, now, fresh, direct);
+                }
+                // Never run expensive dumpsys on an event callback. Regular verification
+                // remains responsible for fallback and recovery.
+            } else {
+                pkg = wadbStructuredForeground.read(policy.structured, token, now, structured, fresh,
+                        () -> wadbDirectForeground.read(policy.direct, token, now, direct, legacy));
             }
             if (timingEnabled && (wadbForegroundLogAt < 0 || now - wadbForegroundLogAt >= 3000
                     || (ForegroundLookupPolicy.realApp(pkg) && !pkg.equals(cachedForegroundPackage)))) {
                 wadbForegroundLogAt = now;
-                android.util.Log.d("OnyxWadbFps", "foreground source=" + source + " pkg="
+                android.util.Log.d("OnyxWadbFps", "foreground source=" + source[0] + " pkg="
                         + (ForegroundLookupPolicy.realApp(pkg) ? pkg : "(unavailable)")
                         + " owner=" + owner + " scope=" + scope.id);
             }
-            if (!ForegroundLookupPolicy.realApp(pkg)) return;
+            if (!ForegroundLookupPolicy.realApp(pkg)) return true;
             boolean changed;
             synchronized (this) {
                 if (backend.readyToken() != token || !screenSampling.accepts(screen)
                         || !"WADB".equals(lastSamplingMode) || owner != eagerOwnerGeneration
                         || scope != OverlayMetricsStore.displayScope()
                         || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))
-                        || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration))) return;
+                        || (eager && !eagerCurrent("WADB", epoch, eventOwner))
+                        || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration))) return true;
                 changed = !pkg.equals(cachedForegroundPackage);
                 cachedForegroundPackage = pkg;
                 lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
-                lastRegularForegroundCheckMs = lastForegroundCheckMs;
+                if (!eager) lastRegularForegroundCheckMs = lastForegroundCheckMs;
                 setFpsPackage(pkg);
             }
             if (eagerOverlayActive && owner != 0 && screenSampling.accepts(screen)) {
@@ -1958,6 +2036,7 @@ final class MonitoringEngine {
             if (ignored instanceof InterruptedException) Thread.currentThread().interrupt();
             else if (timingEnabled) android.util.Log.d("OnyxWadbFps", "foreground failure=" + ignored.getClass().getSimpleName());
         } finally { foregroundLookupLock.unlock(); }
+        return true;
     }
 
     @androidx.annotation.RequiresApi(30)
