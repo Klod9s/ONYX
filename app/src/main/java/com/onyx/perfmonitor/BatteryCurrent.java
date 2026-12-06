@@ -116,8 +116,7 @@ public final class BatteryCurrent {
 
     synchronized String unitDiagnostics() {
         return "BatteryManager units: " + apiUnits.description(rawInMilliamps)
-                + "
-Sysfs units: " + sysfsUnits.description(false);
+                + "\nSysfs units: " + sysfsUnits.description(false);
     }
 
     private double calibrateSysfsSign(double ma, boolean unplugged) {

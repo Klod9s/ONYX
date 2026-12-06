@@ -1577,6 +1577,7 @@ final class MonitoringEngine {
                 sample.charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                         || status == BatteryManager.BATTERY_STATUS_FULL;
                 sample.currentValid = mask.needsBatteryCurrent() && batteryValues.hasCurrent();
+                if (mask.needsBatteryCurrent() && !sample.currentValid) batteryCurrent.resetSysfsUnits();
                 sample.currentMa = sample.currentValid
                         ? batteryCurrent.toMilliampsFromSysfs(batteryValues.currentMicroamps, unplugged,
                                 batteryFlow(status, unplugged), android.os.SystemClock.elapsedRealtime(),
@@ -1702,6 +1703,7 @@ final class MonitoringEngine {
             if (!batteryBlock.isEmpty()) {
                 SysfsBatteryValues batteryValues =
                         parseSysfsBatteryValues(batteryBlock);
+                if (mask.needsBatteryCurrent() && !batteryValues.hasCurrent()) batteryCurrent.resetSysfsUnits();
                 if (mask.needsBatteryCurrent() && batteryValues.hasCurrent()
                         && preferSysfsCurrent(sample.currentValid, batteryValues.currentMicroamps)) {
                     double sysfsMa = batteryCurrent.toMilliampsFromSysfs(

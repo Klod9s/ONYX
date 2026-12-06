@@ -63,6 +63,17 @@ public class CurrentUnitCalibrationTest {
         assertFalse(c.confirmed());
     }
 
+    @Test public void lossOfCounterEvidenceRevokesMilliampScaling() {
+        CurrentUnitCalibration c = new CurrentUnitCalibration();
+        for (long t = 0; t <= 120000; t += 5000) {
+            final long q = charge(t, 400, -1);
+            c.convert(-400, false, -1, t, () -> q);
+        }
+        assertTrue(c.confirmed());
+        assertEquals(-0.4, c.convert(-400, false, -1, 125000, () -> Long.MIN_VALUE), 0.0);
+        assertFalse(c.confirmed());
+    }
+
     @Test public void existingHonorDefaultRemainsUntilEvidenceOverridesIt() {
         CurrentUnitCalibration c = new CurrentUnitCalibration();
         assertEquals(-400, c.convert(-400, true, -1, 0, () -> Long.MIN_VALUE), 0.0);

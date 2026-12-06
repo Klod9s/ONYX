@@ -77,6 +77,7 @@ final class CurrentUnitCalibration {
 
     private void observe(double magnitude, long charge, long now, int flow) {
         if (charge <= 0 || charge > MAX_COUNTER_UAH) {
+            if (unit == MILLIAMPS) unit = UNKNOWN;
             clearWindow();
             return;
         }
@@ -88,6 +89,7 @@ final class CurrentUnitCalibration {
         long dt = now - previousTime;
         long change = charge - lastCharge;
         if (dt <= 0 || dt > MAX_GAP_MS || change * flow < 0) {
+            if (unit == MILLIAMPS) unit = UNKNOWN;
             clearWindow();
             begin(magnitude, charge, now);
             return;
@@ -124,6 +126,7 @@ final class CurrentUnitCalibration {
             voteUnit = UNKNOWN;
             if (unit == MILLIAMPS) unit = UNKNOWN;
         } else {
+            if (unit == MILLIAMPS && evidence != MILLIAMPS) unit = UNKNOWN;
             if (evidence != voteUnit) {
                 voteUnit = evidence;
                 votes = 0;
