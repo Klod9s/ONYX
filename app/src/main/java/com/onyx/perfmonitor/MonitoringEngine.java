@@ -33,7 +33,6 @@ final class MonitoringEngine {
     private long wadbForegroundLogAt = -1;
     private int wadbForegroundFlags = -1;
     private Object wadbForegroundToken;
-    private Object wadbForegroundTransport;
     private final ExperimentalForegroundTransport wadbDirectForeground =
             new ExperimentalForegroundTransport(message -> logBinderForeground("WADB", message));
     private final ExperimentalForegroundTransport wadbStructuredForeground =
@@ -1989,11 +1988,7 @@ final class MonitoringEngine {
                     || (eager && !eagerCurrent("WADB", epoch, eventOwner))) return true;
             long now = android.os.SystemClock.elapsedRealtime();
             WirelessAdbForegroundPolicy policy = wadbForegroundPolicy(owner);
-            final Object transport = WirelessAdbBackend.physicalTransport(token);
-            boolean changedOwner = wadbForegroundToken != token;
-            boolean changedSettings = wadbForegroundFlags != policy.flags();
-            boolean changedTransport = wadbForegroundTransport != transport;
-            boolean changedPolicy = changedOwner || changedSettings || changedTransport;
+            boolean changedPolicy = wadbForegroundToken != token || wadbForegroundFlags != policy.flags();
             if (eager && (changedPolicy || !policy.eager)) return true;
             if (!eager) {
                 backend.taskNotifications(token, policy.eager ? () -> requestWadbEager(token) : null);
@@ -2002,14 +1997,11 @@ final class MonitoringEngine {
                     return true;
             }
             if (changedPolicy) {
-                if (changedSettings || changedTransport) {
-                    backend.read(token, channel -> { channel.configureForeground(policy.events); return ""; });
-                    wadbStructuredForeground.invalidate();
-                    wadbDirectForeground.invalidate();
-                }
+                backend.read(token, channel -> { channel.configureForeground(policy.events); return ""; });
                 wadbForegroundToken = token;
-                wadbForegroundTransport = transport;
                 wadbForegroundFlags = policy.flags();
+                wadbStructuredForeground.invalidate();
+                wadbDirectForeground.invalidate();
                 if (timingEnabled) android.util.Log.d("OnyxWadbFps", "foreground settings direct="
                         + policy.direct + " structured=" + policy.structured
                         + " events=" + policy.events + " eager=" + policy.eager);
@@ -2038,16 +2030,16 @@ final class MonitoringEngine {
             };
             String pkg;
             if (eager) {
-                pkg = wadbStructuredForeground.readEager(true, transport, now, structured);
+                pkg = wadbStructuredForeground.readEager(true, token, now, structured);
                 if (!ForegroundLookupPolicy.realApp(pkg) && policy.direct
                         && OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden) {
-                    pkg = wadbStructuredForeground.verifyFromEvent(transport, now, fresh, direct);
+                    pkg = wadbStructuredForeground.verifyFromEvent(token, now, fresh, direct);
                 }
                 // Never run expensive dumpsys on an event callback. Regular verification
                 // remains responsible for fallback and recovery.
             } else {
-                pkg = wadbStructuredForeground.read(policy.structured, transport, now, structured, fresh,
-                        () -> wadbDirectForeground.read(policy.direct, transport, now, direct, legacy));
+                pkg = wadbStructuredForeground.read(policy.structured, token, now, structured, fresh,
+                        () -> wadbDirectForeground.read(policy.direct, token, now, direct, legacy));
             }
             if (timingEnabled && (wadbForegroundLogAt < 0 || now - wadbForegroundLogAt >= 3000
                     || (ForegroundLookupPolicy.realApp(pkg) && !pkg.equals(cachedForegroundPackage)))) {
@@ -2149,6 +2141,7 @@ final class MonitoringEngine {
         return new FpsDetector.Shell() {
             @Override public FpsProbeStats probeStats() { return stats; }
             @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public boolean fastStartupRecovery() { return true; }
             @Override public String surfaceFlingerDump() { return ""; } // compact counter below
             private long lastLayerLog = -1, lastLatencyLog = -1;
             private String probePackage = "";

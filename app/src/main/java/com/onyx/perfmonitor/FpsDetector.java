@@ -40,6 +40,8 @@ public class FpsDetector {
         // Prefer one shared layer list and the normal latency transport when
         // direct Binder is available. Legacy shells retain batched discovery.
         default boolean preferSharedLayerDiscovery() { return false; }
+        // WADB only: bounded foreground startup recovery, not steady polling.
+        default boolean fastStartupRecovery() { return false; }
         default boolean displayScoped() { return false; }
         default void beginProbe(String pkg) {}
         default FpsProbeStats probeStats() { return null; }
@@ -187,6 +189,12 @@ public class FpsDetector {
     // counter/TimeStats source that becomes available later in the same app.
     private static final long RECOVERY_DISCOVERY_MS = 2_000;
     private long nextRecoveryDiscoveryAt;
+    private static final long STARTUP_RECOVERY_MS = 4000;
+    private static final long STARTUP_LOOKUP_MS = 500;
+    private long startupRecoveryUntil;
+    private boolean startupRecovering(long now) {
+        return now < startupRecoveryUntil;
+    }
     // Once a counter has produced a valid rate, avoid paying for a known
     // unavailable latency source every poll. Recheck periodically so a new
     // rendering surface in the same app can still become the preferred source.
@@ -365,6 +373,7 @@ public class FpsDetector {
         discoveryPending = true;
         quietUntil = 0;
         nextRecoveryDiscoveryAt = 0;
+        startupRecoveryUntil = 0;
         resetCounterPriority();
     }
 
@@ -399,6 +408,7 @@ public class FpsDetector {
             // Zero is a genuine idle reading too. Do not increase polling
             // or run heavy fallback probes while a source remains healthy.
             long now = elapsedRealtime.getAsLong();
+            if (result.fps > 0) startupRecoveryUntil = 0;
             nextRecoveryDiscoveryAt = now + RECOVERY_DISCOVERY_MS;
             if (shell.preferSharedLayerDiscovery() && !frameCaptureActive
                     && "SF Counter".equals(result.source)
@@ -452,6 +462,7 @@ public class FpsDetector {
             saveHeavyBackoff();
             resetDetection();
             pkg = packageName;
+            if (shell.fastStartupRecovery()) startupRecoveryUntil = now + STARTUP_RECOVERY_MS;
             if (reuse) {
                 recent = recentPackages.get(pkg);
                 restoreHeavyBackoff(recent, now);
@@ -460,6 +471,11 @@ public class FpsDetector {
 
         boolean discovery = discoveryPending;
         discoveryPending = false;
+        if (startupRecovering(now) && (quietUntil == 0 || now >= quietUntil)) {
+            // A new surface may appear just after the initial list. Respect
+            // per-method deadlines but revisit all eligible sources.
+            discovery = true;
+        }
         if (counterPriorityUntil != 0 && counterPriorityPacingMode != pacingMode) {
             resetCounterPriority();
             forceLatencyDiscovery(now);
@@ -618,7 +634,7 @@ public class FpsDetector {
         // is what made a freshly launched game show "--" for 5 seconds.
         boolean anyLayerFound = !blastLayerName.isEmpty()
                 || !otherLayerName.isEmpty();
-        quietUntil = anyLayerFound ? 0 : now + 5000;
+        quietUntil = anyLayerFound ? 0 : now + (startupRecovering(now) ? STARTUP_LOOKUP_MS : 5000);
         // A pending counter is an available source, not a discovery failure.
         // Give its fresh baseline time to advance rather than hiding FPS for
         // the entire five-second no-source quiet window. Keep the existing
@@ -773,7 +789,7 @@ public class FpsDetector {
             } else {
                 boolean workedRecently = lastAliveMs[method] != 0
                         && now - lastAliveMs[method] < RECENT_OK_MS;
-                steps = workedRecently ? FAST_RETRY_MS : SLOW_RETRY_MS;
+                steps = (workedRecently || startupRecovering(now)) ? FAST_RETRY_MS : SLOW_RETRY_MS;
             }
 
             retryAt[method] = now
@@ -868,11 +884,12 @@ public class FpsDetector {
         String source;
         String out = null;
         boolean refreshedLayer;
+        long lookupRetry = startupRecovering(now) ? STARTUP_LOOKUP_MS : LOOKUP_RETRY_MS;
 
         if (blastOnly) {
             if (blastLayerName.isEmpty()) {
                 // Nothing found yet: retry slowly instead of on every probe.
-                refreshedLayer = now - blastLookupFailMs >= LOOKUP_RETRY_MS;
+                refreshedLayer = blastLookupFailMs == 0 && startupRecovering(now) || now - blastLookupFailMs >= lookupRetry;
             } else {
                 refreshedLayer = now - blastLayerCheckMs >= LAYER_CACHE_MS;
             }
@@ -890,7 +907,7 @@ public class FpsDetector {
             source = "BLAST SF latency";
         } else {
             if (otherLayerName.isEmpty()) {
-                refreshedLayer = now - otherLookupFailMs >= LOOKUP_RETRY_MS;
+                refreshedLayer = otherLookupFailMs == 0 && startupRecovering(now) || now - otherLookupFailMs >= lookupRetry;
             } else {
                 refreshedLayer = now - otherLayerCheckMs >= LAYER_CACHE_MS;
             }

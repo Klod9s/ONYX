@@ -68,6 +68,29 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void wadbStartupRediscoversNewLayerWithoutFiveSecondQuietWindow() {
+        AtomicLong clock = new AtomicLong(10_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        AtomicLong layerAvailable = new AtomicLong(0);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public boolean fastStartupRecovery() { return true; }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerLayers() {
+                return layerAvailable.get() == 0 ? "" : "SurfaceView com.example.game";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                return latencyDump(clock, 0, 30);
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertFalse(detector.detect(shell, "com.example.game").valid());
+        layerAvailable.set(1);
+        clock.addAndGet(600_000_000L);
+        assertTrue(detector.detect(shell, "com.example.game").valid());
+    }
+
+    @Test
     public void defaultTimeStatsSnapshotKeepsLayerAndStatsSectionsSeparate() throws Exception {
         FpsDetector.Shell shell = shell(
                 () -> "",
