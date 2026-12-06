@@ -28,12 +28,14 @@ final class WirelessAdbConnection implements AutoCloseable {
     private final Manager manager;
     private final Thread owner = Thread.currentThread();
     private final int port;
+    private final boolean rootShell;
     private boolean closed;
     private boolean helperOpened;
 
-    private WirelessAdbConnection(Manager manager, int port) {
+    private WirelessAdbConnection(Manager manager, int port, boolean rootShell) {
         this.manager = manager;
         this.port = port;
+        this.rootShell = rootShell;
     }
 
     static boolean supported() { return Build.VERSION.SDK_INT >= 30; }
@@ -78,7 +80,7 @@ final class WirelessAdbConnection implements AutoCloseable {
             if (!identity.startsWith("uid=2000(shell)") && !identity.startsWith("uid=0(root)"))
                 throw new IOException("Unexpected ADB shell identity");
             check(cancelled);
-            WirelessAdbConnection connection = new WirelessAdbConnection(manager, port);
+            WirelessAdbConnection connection = new WirelessAdbConnection(manager, port, identity.startsWith("uid=0(root)"));
             success = true;
             return connection;
         } finally {
@@ -92,13 +94,14 @@ final class WirelessAdbConnection implements AutoCloseable {
         requireSupported();
         check(cancelled);
         int current = WirelessAdbDiscovery.readCurrentPort();
-        int candidate = validPort(current) ? current : lastPort;
-        if (validPort(candidate)) {
+        int[] candidates = current == lastPort ? new int[]{current} : new int[]{current, lastPort};
+        for (int candidate : candidates) {
+            if (!validPort(candidate)) continue;
             try { return connect(context, candidate, cancelled); }
             catch (InterruptedException interrupted) { throw interrupted; }
             catch (Exception failure) {
                 check(cancelled);
-                log.accept("Local connection port failed; checking mDNS.");
+                log.accept("Local connection port failed; trying next discovery source.");
             }
         }
         WirelessAdbConnection[] found = new WirelessAdbConnection[1];
@@ -125,6 +128,7 @@ final class WirelessAdbConnection implements AutoCloseable {
     }
 
     int port() { return port; }
+    boolean rootShell() { return rootShell; }
 
     /** Launch the helper from this application's own installed APK, not the probe APK. */
     WirelessAdbHelperChannel openHelper(Context context, BooleanSupplier cancelled) throws Exception {

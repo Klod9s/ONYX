@@ -137,6 +137,13 @@ public class MainActivity extends Activity {
             new AppAccentManager(this);
     private final CardStyleManager cardStyleManager =
             new CardStyleManager(this);
+    private WirelessAdbSetupController wirelessAdbSetup;
+    void showWirelessAdbSetup() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        if (wirelessAdbSetup == null) wirelessAdbSetup = new WirelessAdbSetupController(this);
+        wirelessAdbSetup.show();
+    }
+
     private final DialogStyleManager dialogStyleManager =
             new DialogStyleManager(this);
     private final OverlayStylePickerBuilder overlayStylePickerBuilder =
@@ -1651,6 +1658,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && wirelessAdbSetup != null) wirelessAdbSetup.destroy();
         if (aboutUpdateCard != null) aboutUpdateCard.destroy();
         overlayIconResult = null;
         shizukuController.unbindService();

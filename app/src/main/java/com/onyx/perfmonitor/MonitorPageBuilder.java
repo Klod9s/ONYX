@@ -127,7 +127,24 @@ final class MonitorPageBuilder {
                 rightParams.leftMargin = activity.dp(4);
                 buttonRow.addView(activity.overlayButton, rightParams);
         
-                activity.add(page, buttonRow, 0, 18);
+                activity.add(page, buttonRow, 0, android.os.Build.VERSION.SDK_INT >= 30 ? 8 : 18);
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    Button wadb = new Button(activity);
+                    wadb.setText("WIRELESS ADB (EXPERIMENTAL)");
+                    wadb.setAllCaps(false);
+                    wadb.setTextSize(12);
+                    wadb.setTextColor(Color.WHITE);
+                    wadb.setBackground(activity.flatBg(14));
+                    wadb.setStateListAnimator(null);
+                    wadb.setElevation(0f);
+                    activity.compactButton(wadb);
+                    if (material) styleMaterialAction(wadb, false);
+                    wadb.setOnClickListener(v -> activity.showWirelessAdbSetup());
+                    LinearLayout.LayoutParams wadbParams = new LinearLayout.LayoutParams(-1,
+                            activity.dp(material ? 52 : 48));
+                    wadbParams.bottomMargin = activity.dp(18);
+                    page.addView(wadb, wadbParams);
+                }
         
         
                 // OVERLAY SETTINGS (this card is shown in the Settings tab)
