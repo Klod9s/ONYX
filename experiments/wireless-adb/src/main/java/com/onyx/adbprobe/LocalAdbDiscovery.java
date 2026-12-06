@@ -34,7 +34,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** One-shot mDNS discovery. Remote hosts are never used as ADB destinations. */
 final class LocalAdbDiscovery {
-    private static final String TYPE = "_adb-tls-connect._tcp.";
+    private static final String CONNECT_TYPE = "_adb-tls-connect._tcp";
+    private static final String PAIR_TYPE = "_adb-tls-pairing._tcp";
     private static final long TIMEOUT_MS = 12000;
 
     private LocalAdbDiscovery() {}
@@ -61,8 +62,16 @@ final class LocalAdbDiscovery {
         }
     }
 
-    @SuppressWarnings("deprecation")
     static int findPort(Context context, BooleanSupplier cancelled, Consumer<String> log, PortAttempt attempt) throws IOException, InterruptedException {
+        return discover(context, CONNECT_TYPE, cancelled, log, attempt);
+    }
+
+    static int findPairingPort(Context context, BooleanSupplier cancelled, Consumer<String> log) throws IOException, InterruptedException {
+        return discover(context, PAIR_TYPE, cancelled, log, port -> true);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int discover(Context context, String serviceType, BooleanSupplier cancelled, Consumer<String> log, PortAttempt attempt) throws IOException, InterruptedException {
         NsdManager nsd = context.getSystemService(NsdManager.class);
         if (nsd == null) throw new IOException("NSD unavailable");
         WifiManager wifi = context.getSystemService(WifiManager.class);
@@ -87,7 +96,7 @@ final class LocalAdbDiscovery {
             @Override public void onServiceFound(NsdServiceInfo service) {
                 String type = service.getServiceType();
                 if (!finished.get() && type != null &&
-                        (TYPE.equalsIgnoreCase(type) || "_adb-tls-connect._tcp".equalsIgnoreCase(type))) {
+                        ((serviceType + ".").equalsIgnoreCase(type) || serviceType.equalsIgnoreCase(type))) {
                     found.incrementAndGet();
                     activeServices.put(service.getServiceName(), service);
                     queue.offer(service);
@@ -109,7 +118,7 @@ final class LocalAdbDiscovery {
                 lock.setReferenceCounted(false);
                 lock.acquire();
             }
-            nsd.discoverServices("_adb-tls-connect._tcp", NsdManager.PROTOCOL_DNS_SD, listener);
+            nsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener);
             requested = true;
             while (!cancelled.getAsBoolean() && !failed.get() && SystemClock.elapsedRealtime() < deadline) {
                 NsdServiceInfo candidate = queue.poll(200, TimeUnit.MILLISECONDS);
@@ -156,7 +165,7 @@ final class LocalAdbDiscovery {
                     rejected.incrementAndGet();
                 }
             }
-            throw new IOException("No usable local ADB connection (found=" + found.get()
+            throw new IOException("No usable local " + serviceType + " service (found=" + found.get()
                     + ", resolved=" + resolvedCount.get() + ", nonlocal/invalid=" + rejected.get()
                     + ", resolveErrors=" + resolveErrors.get() + ", connectionFailures=" + connectionFailures
                     + ", startError=" + startError.get() + ")");

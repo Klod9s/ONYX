@@ -1,6 +1,7 @@
 package com.onyx.adbprobe;
 
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -38,7 +39,11 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair;
+    private static final int NOTIFICATION_PAIR_PERMISSION = 43;
+    private static final int PAIR_NETWORK_PERMISSION = 44;
+    private String pairingSession;
+    private final Runnable expirePairing = () -> endPairingSession("Notification pairing expired. Start again if needed.");
     private static final String WIFI_DEBUG = "adb_wifi_enabled";
     private static final long HEALTH_INTERVAL_MS = 4000;
     private static final long RETRY_DELAY_MS = 1500;
@@ -79,7 +84,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB2.3.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB2.3.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -95,7 +100,8 @@ public final class ProbeActivity extends Activity {
         connectPort = field(layout, "Connection port (not pairing port)", InputType.TYPE_CLASS_NUMBER);
         int lastPort = getPreferences(MODE_PRIVATE).getInt("last_port", -1);
         if (lastPort > 0) connectPort.setText(Integer.toString(lastPort));
-        pair = button(layout, "Pair");
+        pair = button(layout, "Pair manually");
+        notificationPair = button(layout, "Start notification pairing");
         autoConnect = button(layout, "Auto connect (discover local port)");
         connect = button(layout, "Connect manually");
         probe = button(layout, "Run read-only telemetry probe");
@@ -116,6 +122,7 @@ public final class ProbeActivity extends Activity {
                 return "Paired. Tap Auto connect or enter the separate connection port.";
             });
         });
+        notificationPair.setOnClickListener(v -> startNotificationPairing());
         autoConnect.setOnClickListener(v -> startAutoConnect(false));
         connect.setOnClickListener(v -> {
             int port = parsePort(connectPort);
@@ -131,7 +138,10 @@ public final class ProbeActivity extends Activity {
                 return "Disconnected. Pairing remains in Android settings.";
             });
         });
-        cancel.setOnClickListener(v -> cancelOperation());
+        cancel.setOnClickListener(v -> {
+            if (pairingSession != null) endPairingSession("Notification pairing cancelled.");
+            else cancelOperation();
+        });
         setPhase(Phase.DISCONNECTED);
         previousWireless = wirelessEnabled();
         wirelessObserver = new ContentObserver(ui) {
@@ -145,6 +155,71 @@ public final class ProbeActivity extends Activity {
         } catch (RuntimeException unavailable) {
             wirelessObserver = null;
         }
+    }
+
+    private void startNotificationPairing() {
+        if (destroyed || operation != null || pairingSession != null) return;
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, NOTIFICATION_PAIR_PERMISSION);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {LOCAL_NETWORK}, PAIR_NETWORK_PERMISSION);
+            return;
+        }
+        NotificationManager notifications = getSystemService(NotificationManager.class);
+        if (notifications == null || !notifications.areNotificationsEnabled()) {
+            append("Notifications disabled. Enable them in app settings or use manual pairing.");
+            return;
+        }
+        phaseBeforePairing = phase;
+        stopRecovery();
+        pairingSession = java.util.UUID.randomUUID().toString();
+        setPhase(Phase.PAIRING);
+        try {
+            PairingNotification.show(this, pairingSession);
+        } catch (RuntimeException failure) {
+            endPairingSession("Could not display pairing notification. Use manual pairing.");
+            return;
+        }
+        ui.postDelayed(expirePairing, PairingNotification.SESSION_MS);
+        append("Open Wireless debugging > Pair device with pairing code. Keep the dialog open, pull down notifications, and enter the six-digit code in ONYX. Do not enter the port.");
+        try { startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)); }
+        catch (RuntimeException ignored) { append("Open Developer options manually."); }
+    }
+
+    private void endPairingSession(String message) {
+        if (pairingSession == null) return;
+        pairingSession = null;
+        ui.removeCallbacks(expirePairing);
+        PairingNotification.clear(this);
+        if (!destroyed) {
+            // Preserve the transport state if the pairing session was cancelled before any I/O.
+            setPhase(phaseBeforePairing);
+            if (message != null) append(message);
+        }
+    }
+
+    private Phase phaseBeforePairing = Phase.DISCONNECTED;
+
+    void receivePairingInput(String session, CharSequence input) {
+        if (destroyed || pairingSession == null || !pairingSession.equals(session) || operation != null) return;
+        String code = input == null ? "" : input.toString().trim();
+        if (!code.matches("[0-9]{6}")) {
+            endPairingSession("Invalid code. Start notification pairing again; enter exactly six digits.");
+            return;
+        }
+        endPairingSession(null);
+        run(Kind.PAIR, "Notification pairing", () -> {
+            resetConnection();
+            // Only one code submission to a verified local pairing endpoint.
+            int port = LocalAdbDiscovery.findPairingPort(getApplicationContext(), this::cancelled, this::report);
+            checkCancelled();
+            report("Local pairing port discovered: " + port);
+            if (!manager().pair(HOST, port, code)) throw new IOException("Pairing rejected.");
+            return "Paired from notification. Return to ONYX and tap Auto connect.";
+        });
     }
 
     private void startAutoConnect(boolean recovery) {
@@ -199,7 +274,13 @@ public final class ProbeActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode != LOCAL_NETWORK_REQUEST || destroyed) return;
+        if (destroyed) return;
+        if (requestCode == NOTIFICATION_PAIR_PERMISSION || requestCode == PAIR_NETWORK_PERMISSION) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startNotificationPairing();
+            else append("Permission denied. Manual pairing is still available.");
+            return;
+        }
+        if (requestCode != LOCAL_NETWORK_REQUEST) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startAutoConnect(false);
         else append("Local network permission denied. Use manual connection.");
     }
@@ -324,14 +405,15 @@ public final class ProbeActivity extends Activity {
 
     private void refreshButtons() {
         Operation current = operation;
-        boolean idle = current == null;
+        boolean idle = current == null && pairingSession == null;
         pair.setEnabled(idle);
+        notificationPair.setEnabled(idle);
         connect.setEnabled(idle);
         autoConnect.setEnabled(idle);
         probe.setEnabled(idle && phase == Phase.CONNECTED);
         disconnect.setEnabled(idle && (desiredConnection || phase == Phase.CONNECTED));
-        cancel.setEnabled(!idle && !current.cancelled
-                && current.kind != Kind.DISCONNECT && current.kind != Kind.DROP && current.kind != Kind.HEALTH);
+        cancel.setEnabled(pairingSession != null || (current != null && !current.cancelled
+                && current.kind != Kind.DISCONNECT && current.kind != Kind.DROP && current.kind != Kind.HEALTH));
     }
 
     private int wirelessEnabled() {
@@ -401,7 +483,7 @@ public final class ProbeActivity extends Activity {
     private interface Job { String call() throws Exception; }
 
     private void run(Kind kind, String label, Job job) {
-        if (destroyed || operation != null) return;
+        if (destroyed || operation != null || pairingSession != null) return;
         ui.removeCallbacks(reconcileTask);
         Operation current = new Operation(kind);
         operation = current;
@@ -539,6 +621,7 @@ public final class ProbeActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        endPairingSession(null);
         foreground = false;
         ui.removeCallbacks(reconcileTask);
         if (wirelessObserver != null) {
