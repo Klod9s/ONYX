@@ -207,7 +207,10 @@ final class MonitorPageBuilder {
                 displayChoice.setOnClickListener(v -> OverlayDisplayTarget.showPicker(activity, refreshDisplay));
                 activity.add(interactionRows, displayChoice, 0, 0);
                 activity.add(overlaySettings, interactionRows, 0, 12);
-                overlaySection(overlaySettings, "Visible metrics");
+                overlaySection(overlaySettings, "Visible metrics",
+                        "Can't find the metric you want here? Open Overlay Builder under Layout & size "
+                                + "and tap + Element to add more metrics to your custom overlay. "
+                                + "These switches only apply to Classic and Strip overlays.");
                 LinearLayout metricRows = overlayPanel();
                 activity.add(overlaySettings, metricRows, 0, 0);
         
@@ -503,9 +506,17 @@ final class MonitorPageBuilder {
     }
 
     private void overlaySection(LinearLayout parent, String title) {
+        overlaySection(parent, title, null);
+    }
+
+    private void overlaySection(LinearLayout parent, String title, String info) {
         TextView heading = activity.text(title, 13, true, activity.getAppAccentColor());
         activity.appAccentTextViews.add(heading);
-        activity.add(parent, heading, 0, 6);
+        if (info == null) {
+            activity.add(parent, heading, 0, 6);
+        } else {
+            SettingsContentBuilder.addInfoRow(activity, parent, heading, title, info, 6);
+        }
     }
 
     private void overlayDivider(LinearLayout parent, int top, int bottom) {
