@@ -172,6 +172,7 @@ final class ExperimentalLatencyTransport {
             exactSparseProofs.remove(layer);
             throw interrupted;
         }
+        catch (ObsoleteFpsProbeException obsolete) { throw obsolete; }
         catch (Exception | LinkageError error) { raw = ERROR_PREFIX + error.getClass().getSimpleName(); }
         if (Thread.currentThread().isInterrupted()) {
             exactSparseProofs.remove(layer);
@@ -249,6 +250,8 @@ final class ExperimentalLatencyTransport {
         String baseline;
         try {
             baseline = readLegacy(legacy);
+        } catch (ObsoleteFpsProbeException obsolete) {
+            throw obsolete;
         } catch (Exception | LinkageError error) {
             if (auditDue) clearSparseConfidence();
             exactSparseProofs.remove(layer);

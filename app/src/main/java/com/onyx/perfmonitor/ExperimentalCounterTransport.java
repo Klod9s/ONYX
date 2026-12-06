@@ -205,6 +205,8 @@ final class ExperimentalCounterTransport {
             }
             return result;
         } catch (Exception | LinkageError ignored) {
+            if (ignored instanceof ObsoleteFpsProbeException)
+                throw (ObsoleteFpsProbeException) ignored;
             if (Thread.currentThread().isInterrupted() || ignored instanceof InterruptedException)
                 throw new InterruptedException();
             boolean missing = ignored instanceof SfCounterReading.DirectFailure

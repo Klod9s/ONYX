@@ -197,6 +197,11 @@ final class WirelessAdbBackend {
     interface Read<T> { T get(WirelessAdbHelperChannel channel) throws Exception; }
 
     <T> T read(Object token, Read<T> read) throws Exception {
+        return read(token, () -> true, read);
+    }
+
+    <T> T read(Object token, java.util.function.BooleanSupplier current, Read<T> read) throws Exception {
+        ObsoleteFpsProbeException.requireCurrent(current);
         if (Thread.currentThread().isInterrupted())
             throw new InterruptedException("WADB consumer interrupted");
         if (!(token instanceof WirelessAdbOwnership.Ticket))
@@ -210,6 +215,8 @@ final class WirelessAdbBackend {
         }
         AtomicBoolean running = new AtomicBoolean();
         Future<T> task = IO.submit(() -> {
+            // Skip obsolete queued work before entering the protocol failure path.
+            ObsoleteFpsProbeException.requireCurrent(current);
             synchronized (LOCK) {
                 if (!accepts(ticket)) throw new IOException("WADB queued owner retired");
                 running.set(true);
@@ -229,7 +236,11 @@ final class WirelessAdbBackend {
             }
             return value;
         });
-        try { return task.get(6500, TimeUnit.MILLISECONDS); }
+        try {
+            T value = task.get(6500, TimeUnit.MILLISECONDS);
+            ObsoleteFpsProbeException.requireCurrent(current);
+            return value;
+        }
         catch (InterruptedException interrupted) {
             // If already started, drain the reply on IO; never interrupt its stream.
             task.cancel(false);
@@ -246,6 +257,8 @@ final class WirelessAdbBackend {
             }
             throw new IOException("WADB request deadline", timeout);
         } catch (ExecutionException failed) {
+            if (failed.getCause() instanceof ObsoleteFpsProbeException)
+                throw (ObsoleteFpsProbeException) failed.getCause();
             throw new IOException("WADB request failed", failed.getCause());
         }
     }

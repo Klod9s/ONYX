@@ -8,6 +8,35 @@ public class ExperimentalCounterTransportTest {
     private static SfCounterReading reading(long count) {
         return new SfCounterReading("SurfaceView com.example.game#1", count);
     }
+    @Test public void obsoleteDirectReadDoesNotFallbackOrPoisonNextVerification() throws Exception {
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
+        try {
+            t.read(true, PKG, () -> { throw new ObsoleteFpsProbeException(); },
+                    () -> { throw new AssertionError("obsolete fallback"); });
+            fail("expected cancellation");
+        } catch (ObsoleteFpsProbeException expected) { }
+        assertEquals(102, t.read(true, PKG, new ExperimentalCounterTransport.Read() {
+            long value = 100;
+            @Override public SfCounterReading get() { long v = value; value += 2; return reading(v); }
+        }, () -> reading(101)).frames);
+    }
+
+    @Test public void obsoleteFinalCounterReadDoesNotEstablishProof() throws Exception {
+        ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> 1000, null);
+        java.util.concurrent.atomic.AtomicInteger direct = new java.util.concurrent.atomic.AtomicInteger();
+        try {
+            t.read(true, PKG, () -> {
+                if (direct.incrementAndGet() > 1) throw new ObsoleteFpsProbeException();
+                return reading(100);
+            }, () -> reading(101));
+            fail("expected cancellation");
+        } catch (ObsoleteFpsProbeException expected) { }
+        java.util.concurrent.atomic.AtomicInteger legacy = new java.util.concurrent.atomic.AtomicInteger();
+        assertEquals(110, t.read(true, PKG, () -> reading(110),
+                () -> { legacy.incrementAndGet(); return reading(110); }).frames);
+        assertEquals(1, legacy.get());
+    }
+
     @Test public void bracketsLegacyThenUsesDirectForVerifiedLayer() throws Exception {
         long[] now = {1000};
         ExperimentalCounterTransport t = new ExperimentalCounterTransport(() -> now[0], null);

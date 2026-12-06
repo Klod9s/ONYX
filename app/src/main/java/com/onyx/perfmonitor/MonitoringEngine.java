@@ -360,6 +360,7 @@ final class MonitoringEngine {
     private volatile long latestFpsAtMs = 0;
     private volatile String fpsPackage = "";
     private volatile long fpsPackageChangedAtMs = -1;
+    private volatile long fpsPackageEpoch;
     private volatile boolean fpsRunning = false;
     private volatile long fpsGeneration = 0;
     private volatile long lastEnsureMs = 0;
@@ -542,6 +543,7 @@ final class MonitoringEngine {
         if (!fpsPackage.equals(next)) {
             fpsPackageChangedAtMs = android.os.SystemClock.elapsedRealtime();
             fpsPackage = next;
+            fpsPackageEpoch++;
             if ("WADB".equals(lastSamplingMode)) notifyAll();
             latestFps = null;
             latestFpsAtMs = 0;
@@ -733,7 +735,8 @@ final class MonitoringEngine {
                                     pkg, fpsPackage, loopMode, lastSamplingMode)
                                     && (!"WADB".equals(loopMode)
                                         || (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null
-                                            && wadbAdapterToken != null && wadbAdapterToken == wadb.readyToken()))) {
+                                            && wadbAdapterToken != null && wadbAdapterToken == wadb.readyToken()
+                                            && loopShell.probeCurrent()))) {
                                 if (r.valid()) {
                                     if ((!r.frameIntervalsMs.isEmpty() || r.droppedGapCount > 0)
                                             && (!"WADB".equals(loopMode) || acceptsWadbCapture(
@@ -2173,17 +2176,32 @@ final class MonitoringEngine {
             @Override public String surfaceFlingerDump() { return ""; } // compact counter below
             private long lastLayerLog = -1, lastLatencyLog = -1;
             private String probePackage = "";
-            private long probePackageChangedAt;
+            private long probePackageEpoch;
             @Override public void beginProbe(String pkg) {
                 probePackage = pkg;
-                probePackageChangedAt = fpsPackageChangedAtMs;
+                probePackageEpoch = fpsPackageEpoch;
             }
             @Override public boolean probeCurrent() {
                 return isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
                         && "WADB".equals(lastSamplingMode)
                         && probePackage.equals(fpsPackage)
-                        && probePackageChangedAt == fpsPackageChangedAtMs
+                        && probePackageEpoch == fpsPackageEpoch
                         && backend.readyToken() == token;
+            }
+            private <T> T readCurrent(WirelessAdbBackend.Read<T> request) throws Exception {
+                try {
+                    return backend.read(token, this::probeCurrent, request);
+                } catch (InterruptedException interrupted) {
+                    throw interrupted;
+                } catch (Exception failure) {
+                    // A retired ticket can also surface as an IOException.
+                    // The backend handles genuine protocol failures separately.
+                    if (failure instanceof ObsoleteFpsProbeException || !probeCurrent()) {
+                        stats.add(FpsProbeStats.Event.OBSOLETE_REQUEST);
+                        throw new ObsoleteFpsProbeException();
+                    }
+                    throw failure;
+                }
             }
             private void reportLayers(String source, String raw) {
                 long now = android.os.SystemClock.elapsedRealtime();
@@ -2202,7 +2220,7 @@ final class MonitoringEngine {
             }
             @Override public String surfaceFlingerLayers() throws Exception {
                 if (directBinderFpsEnabled()) {
-                    String direct = backend.read(token, WirelessAdbHelperChannel::layers);
+                    String direct = readCurrent(WirelessAdbHelperChannel::layers);
                     if (direct != null && !direct.trim().isEmpty()
                             && !direct.contains(ExperimentalLatencyTransport.ERROR_PREFIX)
                             && !direct.toLowerCase(java.util.Locale.ROOT).contains("permission denial")) {
@@ -2210,15 +2228,15 @@ final class MonitoringEngine {
                         return direct;
                     }
                 }
-                String legacy = backend.read(token, WirelessAdbHelperChannel::legacyLayers);
+                String legacy = readCurrent(WirelessAdbHelperChannel::legacyLayers);
                 reportLayers("legacy", legacy);
                 return legacy;
             }
             @Override public String surfaceFlingerLatency(String layer) throws Exception {
                 String raw = latency.read(directBinderFpsEnabled(),
                         !frameCaptureActive && !frameCaptureRequested, layer,
-                        () -> backend.read(token, c -> c.latency(layer)),
-                        () -> backend.read(token, c -> c.legacyLatency(layer)));
+                        () -> readCurrent(c -> c.latency(layer)),
+                        () -> readCurrent(c -> c.legacyLatency(layer)));
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (timingEnabled && (lastLatencyLog < 0 || now - lastLatencyLog >= 3000)) {
                     lastLatencyLog = now;
@@ -2234,11 +2252,11 @@ final class MonitoringEngine {
                 return counter.read(directBinderFpsEnabled(), pkg,
                         () -> !frameCaptureActive && !frameCaptureRequested,
                         () -> counterForegroundTransition(pkg),
-                        () -> SfCounterReading.decodeDirect(backend.read(token, c -> c.counter(pkg)), pkg),
-                        () -> SfCounterReading.decode(backend.read(token, c -> c.legacyCounter(pkg)), pkg));
+                        () -> SfCounterReading.decodeDirect(readCurrent(c -> c.counter(pkg)), pkg),
+                        () -> SfCounterReading.decode(readCurrent(c -> c.legacyCounter(pkg)), pkg));
             }
             @Override public String surfaceFlingerTimeStatsDump() throws Exception {
-                return backend.read(token, WirelessAdbHelperChannel::timeStats);
+                return readCurrent(WirelessAdbHelperChannel::timeStats);
             }
         };
     }

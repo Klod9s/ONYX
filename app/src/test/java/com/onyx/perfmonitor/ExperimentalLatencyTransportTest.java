@@ -8,6 +8,28 @@ public class ExperimentalLatencyTransportTest {
     private static final String B = "8333333\n0 200 0\n0 300 0\n0 400 0\n";
     private static final String IDLE = "8333333\n0 0 0\n0 0 0\n";
 
+    @Test public void obsoleteDirectLatencyDoesNotRunLegacyOrCreateCooldown() throws Exception {
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
+        for (int i = 0; i < 4; i++) {
+            try {
+                t.read(true, "layer", () -> { throw new ObsoleteFpsProbeException(); },
+                        () -> { throw new AssertionError("obsolete fallback"); });
+                fail("expected cancellation");
+            } catch (ObsoleteFpsProbeException expected) { }
+        }
+        assertEquals(B, t.read(true, "layer", () -> A, () -> B));
+        assertEquals(A, t.read(true, "layer", () -> A, () -> { throw new AssertionError(); }));
+    }
+
+    @Test public void obsoleteLegacyAuditDoesNotCreateProof() throws Exception {
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
+        try {
+            t.read(true, "layer", () -> A, () -> { throw new ObsoleteFpsProbeException(); });
+            fail("expected cancellation");
+        } catch (ObsoleteFpsProbeException expected) { }
+        assertEquals(B, t.read(true, "layer", () -> A, () -> B));
+    }
+
     @Test public void defaultAndDisabledNeverCallDirect() throws Exception {
         ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
         assertEquals(A, t.read(false, "layer", () -> { throw new AssertionError(); }, () -> A));
