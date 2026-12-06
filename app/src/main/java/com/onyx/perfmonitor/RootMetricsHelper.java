@@ -206,6 +206,17 @@ public final class RootMetricsHelper {
         }
     }
 
+    static String firstForegroundComponent(String raw) {
+        if (raw == null) return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+").matcher(raw);
+        while (m.find()) {
+            String pkg = m.group(1);
+            if (!"com.android.systemui".equals(pkg)) return pkg;
+        }
+        return "";
+    }
+
     private static String handle(ShizukuShellService service, String line,
                                  IOnyxTaskChangeCallback taskCallback) {
         try {
@@ -229,6 +240,14 @@ public final class RootMetricsHelper {
                 return service.getSurfaceFlingerLatencyDirect(line.substring(2));
             }
             // Fixed Wireless ADB compatibility commands. No arbitrary shell execution.
+            if (line.equals("WF")) {
+                // Same component ordering as the production Shizuku fallback.
+                String raw = service.getResumedActivityDump();
+                String pkg = firstForegroundComponent(raw);
+                if (pkg.isEmpty() || "com.android.systemui".equals(pkg))
+                    pkg = firstForegroundComponent(service.getWindowDump());
+                return pkg;
+            }
             if (line.equals("WL")) return service.getSurfaceFlingerLayers();
             if (line.equals("WTS")) {
                 String raw = service.getSurfaceFlingerTimeStatsDump();

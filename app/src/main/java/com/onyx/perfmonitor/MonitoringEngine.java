@@ -30,6 +30,8 @@ final class MonitoringEngine {
     // Lazily instantiated only when the user opts into the Android 11+ test mode.
     private volatile WirelessAdbBackend wadb;
     private int wadbFreqCandidate, wadbLoadCandidate;
+    private long wadbForegroundLogAt = -1;
+    private long wadbForegroundLegacyAt = -1;
     private static final String[] WADB_FREQ_PATHS = {
             "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq", "/sys/class/kgsl/kgsl-3d0/gpuclk",
             "/sys/class/kgsl/kgsl-3d0/clock_mhz", "/sys/kernel/gpu/gpu_clock",
@@ -555,6 +557,7 @@ final class MonitoringEngine {
             FpsDetector.Shell rootShellAdapter = rootFpsShell(fpsRootShell, generation);
             FpsDetector.Shell shizukuShellAdapter = null;
             FpsDetector.Shell wadbShellAdapter = null;
+            long wadbResultLogAt = -1;
             IOnyxUserService adapterService = null;
             FpsDemandState.Snapshot previousProbeDemand = null;
             FpsDemandState.Snapshot parkedDemand = null;
@@ -635,6 +638,14 @@ final class MonitoringEngine {
                             loopShell = wadbShellAdapter;
                         }
                     }
+                    if ("WADB".equals(loopMode) && timingEnabled && loopShell == null) {
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (wadbResultLogAt < 0 || now - wadbResultLogAt >= 3000) {
+                            wadbResultLogAt = now;
+                            android.util.Log.d("OnyxWadbFps", "no adapter pkg=" + (pkg.isEmpty() ? "(empty)" : pkg)
+                                    + " scope=" + probeScope.id + " owner=" + probeOwner);
+                        }
+                    }
                     if (loopShell != null) {
                         if (previousScope != probeScope || scopedBase != loopShell) {
                             scopedBase = loopShell;
@@ -668,6 +679,12 @@ final class MonitoringEngine {
                             }
                         }
                         long now = android.os.SystemClock.elapsedRealtime();
+                        if ("WADB".equals(loopMode) && timingEnabled
+                                && (wadbResultLogAt < 0 || now - wadbResultLogAt >= 3000)) {
+                            wadbResultLogAt = now;
+                            android.util.Log.d("OnyxWadbFps", "result pkg=" + pkg + " source=" + r.source
+                                    + " fps=" + r.fps + " valid=" + r.valid() + " pending=" + r.pending);
+                        }
                         synchronized (MonitoringEngine.this) {
                             if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
                                     && fpsDemand.accepts(probeDemand)
@@ -1856,11 +1873,28 @@ final class MonitoringEngine {
             final OverlayMetricsStore.DisplayScope scope = foregroundScope;
             final ScreenSamplingState.Snapshot screen = screenSampling.snapshot();
             if (scope.id >= 0 || screen.suspended || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))) return;
-            String pkg = backend.read(channel -> {
-                String value = channel.foreground();
-                return OverlayProfileStore.validPackage(value) ? value : channel.foregroundFallback();
-            });
-            if (!OverlayProfileStore.validPackage(pkg) || "com.android.systemui".equals(pkg)) return;
+            // Keep each fallback request separate, so the caller deadline is
+            // not shared across multiple potentially slow privileged queries.
+            String pkg = backend.read(WirelessAdbHelperChannel::foreground);
+            String source = "structured";
+            if (!ForegroundLookupPolicy.realApp(pkg)) {
+                pkg = backend.read(WirelessAdbHelperChannel::foregroundFallback);
+                source = "direct-window";
+            }
+            if (!ForegroundLookupPolicy.realApp(pkg) && (wadbForegroundLegacyAt < 0
+                    || now - wadbForegroundLegacyAt >= 3000)) {
+                wadbForegroundLegacyAt = now;
+                pkg = backend.read(WirelessAdbHelperChannel::foregroundLegacy);
+                source = "legacy";
+            }
+            if (timingEnabled && (wadbForegroundLogAt < 0 || now - wadbForegroundLogAt >= 3000
+                    || (ForegroundLookupPolicy.realApp(pkg) && !pkg.equals(cachedForegroundPackage)))) {
+                wadbForegroundLogAt = now;
+                android.util.Log.d("OnyxWadbFps", "foreground source=" + source + " pkg="
+                        + (ForegroundLookupPolicy.realApp(pkg) ? pkg : "(unavailable)")
+                        + " owner=" + owner + " scope=" + scope.id);
+            }
+            if (!ForegroundLookupPolicy.realApp(pkg)) return;
             boolean changed;
             synchronized (this) {
                 if (!backend.ready() || !screenSampling.accepts(screen)
@@ -1880,6 +1914,7 @@ final class MonitoringEngine {
             }
         } catch (Exception ignored) {
             if (ignored instanceof InterruptedException) Thread.currentThread().interrupt();
+            else if (timingEnabled) android.util.Log.d("OnyxWadbFps", "foreground failure=" + ignored.getClass().getSimpleName());
         } finally { foregroundLookupLock.unlock(); }
     }
 
@@ -1936,20 +1971,52 @@ final class MonitoringEngine {
             @Override public FpsProbeStats probeStats() { return stats; }
             @Override public boolean preferSharedLayerDiscovery() { return true; }
             @Override public String surfaceFlingerDump() { return ""; } // compact counter below
+            private long lastLayerLog = -1, lastLatencyLog = -1;
+            private String probePackage = "";
+            @Override public void beginProbe(String pkg) { probePackage = pkg; }
+            private void reportLayers(String source, String raw) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (timingEnabled && (lastLayerLog < 0 || now - lastLayerLog >= 3000)) {
+                    lastLayerLog = now;
+                    int matches = 0, lines = 0;
+                    if (raw != null && !raw.isEmpty()) {
+                        for (String line : raw.split("\n")) {
+                            lines++;
+                            if (!probePackage.isEmpty() && line.contains(probePackage)) matches++;
+                        }
+                    }
+                    android.util.Log.d("OnyxWadbFps", "layers source=" + source
+                            + " pkg=" + probePackage + " count=" + lines + " matching=" + matches);
+                }
+            }
             @Override public String surfaceFlingerLayers() throws Exception {
                 if (directBinderFpsEnabled()) {
                     String direct = backend.read(WirelessAdbHelperChannel::layers);
                     if (direct != null && !direct.trim().isEmpty()
                             && !direct.contains(ExperimentalLatencyTransport.ERROR_PREFIX)
-                            && !direct.toLowerCase(java.util.Locale.ROOT).contains("permission denial"))
+                            && !direct.toLowerCase(java.util.Locale.ROOT).contains("permission denial")) {
+                        reportLayers("direct", direct);
                         return direct;
+                    }
                 }
-                return backend.read(WirelessAdbHelperChannel::legacyLayers);
+                String legacy = backend.read(WirelessAdbHelperChannel::legacyLayers);
+                reportLayers("legacy", legacy);
+                return legacy;
             }
             @Override public String surfaceFlingerLatency(String layer) throws Exception {
-                return latency.read(directBinderFpsEnabled(), layer,
+                String raw = latency.read(directBinderFpsEnabled(), layer,
                         () -> backend.read(c -> c.latency(layer)),
                         () -> backend.read(c -> c.legacyLatency(layer)));
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (timingEnabled && (lastLatencyLog < 0 || now - lastLatencyLog >= 3000)) {
+                    lastLatencyLog = now;
+                    LatencyTimestampBuffer buffer = new LatencyTimestampBuffer();
+                    buffer.parse(raw == null ? "" : raw);
+                    android.util.Log.d("OnyxWadbFps", "latency pkg=" + probePackage
+                            + " chars=" + (raw == null ? 0 : raw.length())
+                            + " presents=" + buffer.size + " refreshMs=" + buffer.refreshPeriodMs);
+                }
+                return raw;
             }
             @Override public SfCounterReading surfaceFlingerCounter(String pkg) throws Exception {
                 return counter.read(directBinderFpsEnabled(), pkg,
