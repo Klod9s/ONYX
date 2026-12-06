@@ -16,7 +16,9 @@ import java.util.function.Consumer;
 /** WADB3.1: fixed-command test of the installed ONYX helper over one ADB stream. */
 final class PersistentHelperProbe {
     private static final String END = "__ONYX_HELPER_END__";
-    private static final int MAX_REPLY = 256 * 1024;
+    private static final int MAX_REPLY = 600 * 1024;
+    private static final String FPS_PREFIX = "__ONYX_FPS_REPLY__\t";
+    private static final String ERROR_PREFIX = "__ONYX_BINDER_ERROR__:";
     private static final long REPLY_TIMEOUT_MS = 5000;
 
     private PersistentHelperProbe() {}
@@ -40,7 +42,7 @@ final class PersistentHelperProbe {
     }
 
     static String test(AbsAdbConnectionManager manager, String apk, int pid, long ticks,
-                       BooleanSupplier cancelled, Consumer<String> report) throws Exception {
+                       BooleanSupplier cancelled, Consumer<String> report, boolean fps) throws Exception {
         if (!apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk") || pid <= 0 || ticks < 0)
             throw new IOException("Invalid helper launch arguments");
         String destination = "shell:CLASSPATH='" + apk + "' exec app_process /system/bin"
@@ -53,6 +55,11 @@ final class PersistentHelperProbe {
             if (!"OK".equals(ping)) throw new IOException("Unexpected helper PING reply");
             long startup = SystemClock.elapsedRealtimeNanos() - start;
             report.accept("Existing ONYX helper responded to PING. Owner watchdog enabled.");
+            if (fps) {
+                String result = testFps(channel, report);
+                channel.send("exit");
+                return result + "\nExit sent; ADB stream closed by client.";
+            }
             long[] pings = new long[20];
             for (int i = 0; i < pings.length; i++) {
                 long t = SystemClock.elapsedRealtimeNanos();
@@ -103,6 +110,123 @@ final class PersistentHelperProbe {
         }
     }
 
+    private static String testFps(Channel channel, Consumer<String> report) throws Exception {
+        report.accept("Switch to a running game now. Sampling begins in 5 seconds.");
+        for (int i = 0; i < 50; i++) {
+            channel.checkCancelled();
+            Thread.sleep(100);
+        }
+        String pkg = channel.request("T");
+        if (!pkg.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+"))
+            throw new IOException("No valid foreground package: try again with a game open");
+        report.accept("Target foreground: " + pkg);
+        long listStart = SystemClock.elapsedRealtimeNanos();
+        String layers = channel.heavy("S");
+        long listTime = SystemClock.elapsedRealtimeNanos() - listStart;
+        if (layers.startsWith(ERROR_PREFIX))
+            return "Direct layer list unavailable: " + layers;
+        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
+        for (String type : new String[]{"SurfaceView", "VRI-", ""}) {
+            for (String raw : layers.split("\\r?\\n")) {
+                if (!raw.contains(pkg) || !raw.contains(type) || raw.contains("InputSink")
+                        || raw.contains("leash") || raw.contains("Bounds")) continue;
+                String name = raw.trim();
+                if (name.startsWith("RequestedLayerState{")) {
+                    int end = name.indexOf(" parentId=");
+                    if (end > 20) name = name.substring("RequestedLayerState{".length(), end).trim();
+                }
+                if (name.length() <= 512 && !name.startsWith("-")
+                        && name.matches("[A-Za-z0-9_ .:/()\\[\\]{}#@+\\-=,]+")) candidates.add(name);
+            }
+        }
+        report.accept("Direct layer list: " + ms(listTime) + " ms; matching layers: " + candidates.size());
+        String chosen = null;
+        int bestRows = 0, tried = 0;
+        for (String layer : candidates) {
+            if (++tried > 12) break;
+            String raw = channel.request("L\t" + layer);
+            int rows = timestamps(raw).size();
+            if (rows > bestRows) { bestRows = rows; chosen = layer; }
+            if (rows >= 8) break;
+        }
+        StringBuilder output = new StringBuilder("FPS helper test finished.")
+                .append("\nTarget: ").append(pkg)
+                .append("\nLayer list: ").append(ms(listTime)).append(" ms")
+                .append("\nMatching layers: ").append(candidates.size());
+        if (chosen == null) {
+            output.append("\nBLAST latency: no valid presented timestamps found.");
+        } else {
+            report.accept("Selected layer: " + chosen);
+            long[] times = new long[10];
+            int valid = 0;
+            long first = -1, last = -1;
+            java.util.TreeSet<Long> observed = new java.util.TreeSet<>();
+            for (int i = 0; i < times.length; i++) {
+                channel.checkCancelled();
+                long start = SystemClock.elapsedRealtimeNanos();
+                java.util.TreeSet<Long> rows = timestamps(channel.request("L\t" + chosen));
+                times[i] = SystemClock.elapsedRealtimeNanos() - start;
+                if (!rows.isEmpty()) {
+                    valid++;
+                    if (first < 0) first = rows.last();
+                    last = rows.last();
+                    for (long value : rows) if (value >= first) observed.add(value);
+                }
+                if (i + 1 < times.length) Thread.sleep(200);
+            }
+            output.append("\nBLAST layer: ").append(chosen)
+                    .append("\nLatency reads x10: ").append(summary(times))
+                    .append("\nValid timestamp replies: ").append(valid).append("/10")
+                    .append("\nNew unique presentations: ").append(Math.max(0, observed.size() - 1));
+            if (last > first && observed.size() >= 2) {
+                output.append("\nObserved presentation rate (diagnostic): ")
+                        .append(String.format(Locale.US, "%.1f FPS", (observed.size() - 1) * 1e9 / (last - first)));
+            } else output.append("\nPresentation timestamps did not advance.");
+        }
+        long counterStart = SystemClock.elapsedRealtimeNanos();
+        String before = channel.heavy("C\t" + pkg);
+        long counterFirst = SystemClock.elapsedRealtimeNanos() - counterStart;
+        Thread.sleep(1000);
+        counterStart = SystemClock.elapsedRealtimeNanos();
+        String after = channel.heavy("C\t" + pkg);
+        long counterSecond = SystemClock.elapsedRealtimeNanos() - counterStart;
+        output.append("\nCounter reads: ").append(ms(counterFirst)).append(" / ").append(ms(counterSecond)).append(" ms");
+        try {
+            String[] first = before.split("\\n", 2), second = after.split("\\n", 2);
+            if (first.length != 2 || second.length != 2 || !first[1].equals(second[1]))
+                throw new IOException("Counter unavailable or layer changed");
+            long low = Long.parseLong(first[0]), high = Long.parseLong(second[0]);
+            if (low < 0 || high < low) throw new IOException("Counter reset");
+            output.append("\nCounter layer: ").append(first[1])
+                    .append("\nFrame counter: ").append(low).append(" -> ").append(high)
+                    .append(" (delta ").append(high - low).append(")");
+        } catch (Exception unavailable) {
+            String reason = before.startsWith(ERROR_PREFIX) ? before : after.startsWith(ERROR_PREFIX) ? after : unavailable.getMessage();
+            output.append("\nFrame counter unavailable: ").append(reason);
+        }
+        String finalPkg = channel.request("T");
+        output.append("\nForeground remained target at end: ").append(pkg.equals(finalPkg) ? "yes" : "no (" + finalPkg + ")");
+        return output.toString();
+    }
+
+    private static java.util.TreeSet<Long> timestamps(String raw) {
+        java.util.TreeSet<Long> values = new java.util.TreeSet<>();
+        if (raw == null || raw.startsWith(ERROR_PREFIX)) return values;
+        String[] lines = raw.trim().split("\\r?\\n");
+        if (lines.length < 2) return values;
+        try {
+            long refresh = Long.parseLong(lines[0].trim());
+            if (refresh < 1000000 || refresh > 100000000) return values;
+            for (int i = 1; i < lines.length; i++) {
+                String[] fields = lines[i].trim().split("\\s+");
+                if (fields.length != 3) continue;
+                long present = Long.parseLong(fields[1]);
+                if (present > 0 && present < Long.MAX_VALUE / 2) values.add(present);
+            }
+        } catch (NumberFormatException invalid) { values.clear(); }
+        return values;
+    }
+
     private static String ms(long nanos) {
         return String.format(Locale.US, "%.2f", nanos / 1000000.0);
     }
@@ -123,6 +247,7 @@ final class PersistentHelperProbe {
         private final byte[] buffer = new byte[4096];
         private final ByteArrayOutputStream line = new ByteArrayOutputStream();
         private int offset, length;
+        private long requestId;
 
         Channel(AdbStream stream, BooleanSupplier cancelled) {
             this.stream = stream;
@@ -141,8 +266,23 @@ final class PersistentHelperProbe {
             stream.flush();
         }
 
+        String heavy(String command) throws Exception {
+            String id = Long.toString(++requestId);
+            send("H\t" + id + "\t" + command);
+            String encoded = readReply(command, FPS_PREFIX + id + "\t");
+            byte[] decoded;
+            try { decoded = java.util.Base64.getDecoder().decode(encoded); }
+            catch (IllegalArgumentException invalid) { throw new IOException("Malformed heavy FPS reply", invalid); }
+            if (decoded.length > 400 * 1024) throw new IOException("Heavy FPS reply exceeds size limit");
+            return new String(decoded, StandardCharsets.UTF_8).trim();
+        }
+
         String request(String command) throws Exception {
             send(command);
+            return readReply(command, null);
+        }
+
+        private String readReply(String command, String prefix) throws Exception {
             long deadline = SystemClock.elapsedRealtime() + REPLY_TIMEOUT_MS;
             StringBuilder reply = new StringBuilder();
             int bytes = 0;
@@ -165,8 +305,13 @@ final class PersistentHelperProbe {
                         String text = new String(line.toByteArray(), StandardCharsets.UTF_8);
                         line.reset();
                         if (text.endsWith("\r")) text = text.substring(0, text.length() - 1);
-                        if (END.equals(text)) return reply.toString().trim();
-                        reply.append(text).append('\n');
+                        if (prefix != null) {
+                            if (text.startsWith(prefix)) return text.substring(prefix.length());
+                            if (!text.isEmpty()) throw new IOException("Unexpected heavy FPS reply framing");
+                        } else {
+                            if (END.equals(text)) return reply.toString().trim();
+                            reply.append(text).append('\n');
+                        }
                     } else {
                         line.write(value);
                     }

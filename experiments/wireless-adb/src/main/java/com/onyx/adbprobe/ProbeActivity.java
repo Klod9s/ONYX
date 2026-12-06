@@ -39,7 +39,7 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe;
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
@@ -84,7 +84,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB3.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB3.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -106,6 +106,7 @@ public final class ProbeActivity extends Activity {
         connect = button(layout, "Connect manually");
         probe = button(layout, "Run read-only telemetry probe");
         helperProbe = button(layout, "Test persistent ONYX helper");
+        fpsProbe = button(layout, "Test FPS helper (switch to game in 5 sec)");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -132,7 +133,8 @@ public final class ProbeActivity extends Activity {
             run(Kind.CONNECT, "Manual connect", () -> connectTo(port));
         });
         probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
-        helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", this::testHelper));
+        helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", () -> testHelper(false)));
+        fpsProbe.setOnClickListener(v -> run(Kind.PROBE, "FPS helper test", () -> testHelper(true)));
         disconnect.setOnClickListener(v -> {
             stopRecovery();
             run(Kind.DISCONNECT, "Disconnect", () -> {
@@ -414,6 +416,7 @@ public final class ProbeActivity extends Activity {
         autoConnect.setEnabled(idle);
         probe.setEnabled(idle && phase == Phase.CONNECTED);
         helperProbe.setEnabled(idle && phase == Phase.CONNECTED);
+        fpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         disconnect.setEnabled(idle && (desiredConnection || phase == Phase.CONNECTED));
         cancel.setEnabled(pairingSession != null || (current != null && !current.cancelled
                 && current.kind != Kind.DISCONNECT && current.kind != Kind.DROP && current.kind != Kind.HEALTH));
@@ -584,7 +587,7 @@ public final class ProbeActivity extends Activity {
         return manager;
     }
 
-    private String testHelper() throws Exception {
+    private String testHelper(boolean fps) throws Exception {
         if (manager == null || !manager.isConnected()) throw new IOException("Connect first.");
         // Use the installed production APK as read-only classpath. No change to its data.
         String packagePaths = shell("pm path com.onyx.perfmonitor");
@@ -605,7 +608,7 @@ public final class ProbeActivity extends Activity {
             return "Helper unavailable: shell cannot verify the probe owner PID/start time.";
         checkCancelled();
         try {
-            return PersistentHelperProbe.test(manager, apk, pid, ownerStart, this::cancelled, this::report);
+            return PersistentHelperProbe.test(manager, apk, pid, ownerStart, this::cancelled, this::report, fps);
         } catch (InterruptedException interrupted) {
             throw interrupted;
         } catch (Exception failure) {

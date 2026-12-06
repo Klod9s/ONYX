@@ -1,4 +1,4 @@
-# WADB3.1 — Existing ONYX helper over Wireless ADB
+# WADB3.2 — Direct FPS telemetry probe
 
 This standalone experimental APK is **not ONYX's production monitoring app**. It installs as com.onyx.adbprobe and can coexist with ONYX. No changes to the existing application, access selection, signing, lockfiles or CI.
 
@@ -51,3 +51,7 @@ Connect using the saved key. Toggle Wireless debugging off and on, return to the
 ## WADB3.1 persistent helper test
 
 Install a recent normal ONYX APK (com.onyx.perfmonitor) containing RootMetricsHelper, as well as this probe. Auto connect with the saved identity and tap Test persistent ONYX helper. The probe obtains the installed base APK path through the already authenticated local shell, validates its own PID/start ticks from both app and shell, and launches the existing RootMetricsHelper via app_process in one ADB shell stream. No su, separate listening socket, app-data modification or arbitrary user command input. The helper's existing owner watchdog remains active. The test sends PING x20, existing read-only metrics M x10 and structured foreground T x10, prints startup/average/median/max, then sends exit and closes the stream. A 1 ms read polling interval affects measured latency; these are transport round trips, not pure Binder timings. Reply waits are bounded, but upstream stream-open/write/close may block and cancellation remains cooperative. FPS and full telemetry parity are not tested in WADB3.1. Helper compatibility depends on the installed ONYX APK and shell SELinux access. If the app reports an unavailable owner PID or a startup error, report it instead of bypassing the watchdog. No production app source changes.
+
+## WADB3.2 FPS test
+
+WADB3.1 passed 20 PING, 10 metrics and 10 structured foreground requests; all eight CPU rows returned. WADB3.2 adds a separate Test FPS helper button. Auto connect, press it, then switch to an already running game within five seconds and keep it rendering until the test finishes. Uses existing RootMetricsHelper H/S (direct layer list), L (direct latency), H/C (direct counter), T (foreground) commands. Measures layer list, ten latency queries and two counter reads, reports timestamp advancement and a diagnostic presentation rate. Idle or unsupported latency layers may return no valid timestamps; the independent counter test still runs. No claim of actual FPS parity or measurement accuracy yet; counter delta is not converted to FPS. No app data writes or additional listening endpoint. Existing helper test remains available. WADB3.2 is untested.
