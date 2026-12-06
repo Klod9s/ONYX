@@ -22,7 +22,12 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private boolean closed;
     private long requestId;
     private boolean foregroundEvents;
-    private long lastEventFallbackLog = -1;
+    private long eventRetryAt;
+    private boolean eventAttempted;
+    private volatile boolean notificationsReady;
+    private int reportedEventStatus = -1;
+
+    boolean notificationsReady() { return notificationsReady; }
     private Runnable taskSignal;
 
     void setTaskSignal(Runnable signal) {
@@ -66,27 +71,45 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     }
 
     void configureForeground(boolean events) throws Exception {
-        if (foregroundEvents && !events) request("WX", null);
+        if (foregroundEvents && !events) {
+            notificationsReady = false;
+            if (eventAttempted) request("WFG\tOFF", null);
+            eventAttempted = false;
+        }
+        if (foregroundEvents != events) {
+            eventRetryAt = 0;
+            reportedEventStatus = -1;
+        }
         foregroundEvents = events;
     }
 
     String foreground(WirelessAdbForegroundPolicy policy, boolean fresh) throws Exception {
         String command = policy.command(fresh);
         if (command.isEmpty()) return "";
-        String result = request(command, null);
-        if (policy.events && WirelessAdbForegroundPolicy.retryPlainStructured(result)) {
-            long now = SystemClock.elapsedRealtime();
-            if (lastEventFallbackLog < 0 || now - lastEventFallbackLog >= 5000) {
-                lastEventFallbackLog = now;
-                android.util.Log.w("OnyxWadb", "Event foreground " + command
-                        + " returned " + (result.isEmpty() ? "(empty)" : result)
-                        + "; retrying plain structured");
-            }
-            // If registration fails, preserve the proven structured transport.
-            // The helper's listener retry lease prevents registration storms.
-            return request("T", null);
+        if (!policy.events) return request("T", null);
+        long now = SystemClock.elapsedRealtime();
+        if (now < eventRetryAt) return request("T", null);
+
+        eventAttempted = true;
+        String raw = request("WFG\t" + command, null);
+        WirelessAdbForegroundPolicy.EventReply reply =
+                WirelessAdbForegroundPolicy.parseEventReply(raw);
+        boolean usable = reply != null
+                && !WirelessAdbForegroundPolicy.retryPlainStructured(reply.result);
+        notificationsReady = usable && reply.active && policy.eager;
+        int status = reply == null ? 0 : reply.active ? (usable ? 2 : 3) : 1;
+        if (reportedEventStatus != status) {
+            reportedEventStatus = status;
+            android.util.Log.i("OnyxWadb", "Event protocol FG2 status="
+                    + (status == 0 ? "unsupported or unframed reply" : status == 1
+                        ? "listener unavailable" : status == 2 ? "listener active" : "listener query failed")
+                    + " reply=" + (reply == null ? (raw.isEmpty() ? "(empty)" : raw) : reply.result));
         }
-        return result;
+        if (reply == null || !reply.active || !usable)
+            eventRetryAt = now + WirelessAdbForegroundPolicy.EVENT_RETRY_MS;
+        // If the helper returned a valid fresh task even without a listener,
+        // use it. Otherwise keep the proven plain structured path available.
+        return usable ? reply.result : request("T", null);
     }
 
     WirelessAdbHelperChannel(AdbStream stream, BooleanSupplier cancelled) {

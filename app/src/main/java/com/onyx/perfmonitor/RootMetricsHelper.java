@@ -82,6 +82,36 @@ public final class RootMetricsHelper {
             String line;
             while ((line = in.readLine()) != null) {
                 if (line.equalsIgnoreCase("exit")) break;
+                // A versioned event command goes directly through this dispatcher.
+                // Always frame an explicit status, even when the listener fails.
+                if (line.startsWith("WFG\t")) {
+                    String command = line.substring(4);
+                    String result;
+                    try {
+                        if ("OFF".equals(command)) {
+                            service.getForegroundPackageStructured();
+                            result = WirelessAdbForegroundPolicy.eventReply(false, "OK");
+                        } else if (command.matches("W[EQVW]")) {
+                            String pkg = service.getWadbForegroundPackage(taskCallback,
+                                    "WQ".equals(command) || "WW".equals(command),
+                                    "WV".equals(command) || "WW".equals(command));
+                            result = WirelessAdbForegroundPolicy.eventReply(
+                                    service.wadbListenerActive(), pkg);
+                        } else {
+                            result = WirelessAdbForegroundPolicy.eventReply(false,
+                                    ExperimentalLatencyTransport.ERROR_PREFIX + "invalid event command");
+                        }
+                    } catch (Throwable failure) {
+                        android.util.Log.w("OnyxTaskEvents", "WADB event dispatcher failed", failure);
+                        result = WirelessAdbForegroundPolicy.eventReply(false,
+                                ExperimentalLatencyTransport.ERROR_PREFIX + failure.getClass().getSimpleName());
+                    }
+                    synchronized (out) {
+                        out.print(result + "\n" + END_MARKER + "\n");
+                        out.flush();
+                    }
+                    continue;
+                }
                 if (line.startsWith("H\t")) {
                     String[] request = line.split("\\t", 3);
                     if (request.length != 3 || !request[1].matches("[0-9]{1,19}")) continue;

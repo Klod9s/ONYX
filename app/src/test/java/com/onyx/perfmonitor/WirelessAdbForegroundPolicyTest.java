@@ -35,6 +35,23 @@ public class WirelessAdbForegroundPolicyTest {
         assertEquals("WQ", push.command(false));
         assertEquals("WW", push.command(true));
     }
+    @Test public void framedEventReplyDistinguishesUnsupportedAndInactive() {
+        assertNull(WirelessAdbForegroundPolicy.parseEventReply(""));
+        assertNull(WirelessAdbForegroundPolicy.parseEventReply("com.example.game"));
+        assertNull(WirelessAdbForegroundPolicy.parseEventReply("ONYX_WADB_FG2:2:bad"));
+        WirelessAdbForegroundPolicy.EventReply inactive =
+                WirelessAdbForegroundPolicy.parseEventReply(
+                        WirelessAdbForegroundPolicy.eventReply(false, "com.example.game"));
+        assertNotNull(inactive);
+        assertFalse(inactive.active);
+        assertEquals("com.example.game", inactive.result);
+        WirelessAdbForegroundPolicy.EventReply active =
+                WirelessAdbForegroundPolicy.parseEventReply(
+                        WirelessAdbForegroundPolicy.eventReply(true, ""));
+        assertNotNull(active);
+        assertTrue(active.active);
+        assertEquals("", active.result);
+    }
     @Test public void eventCacheIsBoundedEvenWhenNoCallbacksArrive() {
         assertEquals(1000L, WirelessAdbForegroundPolicy.eventCacheMaxAge(false));
         assertEquals(5000L, WirelessAdbForegroundPolicy.eventCacheMaxAge(true));

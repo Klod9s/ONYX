@@ -18,6 +18,27 @@ final class WirelessAdbForegroundPolicy {
         if (!events) return "T";
         return eager ? (fresh ? "WW" : "WQ") : (fresh ? "WV" : "WE");
     }
+    static final String EVENT_PREFIX = "ONYX_WADB_FG2:";
+    static final long EVENT_RETRY_MS = 30_000;
+    static String eventReply(boolean active, String result) {
+        return EVENT_PREFIX + (active ? "1:" : "0:") + (result == null ? "" : result);
+    }
+    static final class EventReply {
+        final boolean active;
+        final String result;
+        EventReply(boolean active, String result) {
+            this.active = active;
+            this.result = result;
+        }
+    }
+    static EventReply parseEventReply(String reply) {
+        if (reply == null || !reply.startsWith(EVENT_PREFIX)) return null;
+        int start = EVENT_PREFIX.length();
+        if (reply.length() < start + 2 || reply.charAt(start + 1) != ':') return null;
+        char state = reply.charAt(start);
+        if (state != '0' && state != '1') return null;
+        return new EventReply(state == '1', reply.substring(start + 2).trim());
+    }
     static long eventCacheMaxAge(boolean callbackObserved) {
         return callbackObserved ? 5000L : 1000L;
     }

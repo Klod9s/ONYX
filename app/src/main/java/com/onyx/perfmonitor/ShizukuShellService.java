@@ -651,6 +651,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                 + (direct == null || direct.isEmpty() ? "empty Binder dump" : direct) + "; shell empty";
     }
 
+    boolean wadbListenerActive() { return structuredForeground.wadbListenerActive(); }
+
     String getWadbForegroundPackage(IOnyxTaskChangeCallback callback, boolean notify, boolean fresh) {
         return structuredForeground.readWadbPackage(callback, notify, fresh);
     }

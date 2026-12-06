@@ -72,7 +72,9 @@ final class StructuredForegroundQuery {
     private final TaskEventCache eventCache = new TaskEventCache();
     private boolean reportedEvent;
     private boolean wadbListenerStatusReported;
-    private boolean lastWadbListenerActive;
+    private volatile boolean lastWadbListenerActive;
+
+    boolean wadbListenerActive() { return lastWadbListenerActive; }
     private int eventReads, cachedReads, eventMisses, expiredMisses, initialMisses, forcedMisses;
 
     String readPackage() {
@@ -319,6 +321,8 @@ final class StructuredForegroundQuery {
 
     private boolean stopListener() {
         listenerRegistered = false;
+        lastWadbListenerActive = false;
+        wadbListenerStatusReported = false;
         eventCache.reset();
         taskSignal.clear();
         owners.clear();

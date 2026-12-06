@@ -149,7 +149,10 @@ final class WirelessAdbBackend {
             if (!(token instanceof WirelessAdbOwnership.Ticket)) return;
             WirelessAdbOwnership.Ticket ticket = (WirelessAdbOwnership.Ticket) token;
             if (ticket.client != this || !accepts(ticket)) return;
-            if (callback == null) { clearTaskPumpLocked(); return; }
+            if (callback == null || !session.channel.notificationsReady()) {
+                clearTaskPumpLocked();
+                return;
+            }
             taskOwner = ticket;
             taskCallback = callback;
             taskRenewedAt = SystemClock.elapsedRealtime();
@@ -172,7 +175,8 @@ final class WirelessAdbBackend {
     private static void pumpTasks() {
         final Session current;
         synchronized (LOCK) {
-            if (!accepts(taskOwner) || SystemClock.elapsedRealtime() - taskRenewedAt > 3000) {
+            if (!accepts(taskOwner) || !session.channel.notificationsReady()
+                    || SystemClock.elapsedRealtime() - taskRenewedAt > 3000) {
                 clearTaskPumpLocked();
                 return;
             }
