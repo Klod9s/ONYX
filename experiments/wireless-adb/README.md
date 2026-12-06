@@ -1,4 +1,4 @@
-# WADB3.2.2 — Service-owned FPS test
+# WADB3.2.3 — Special-use foreground FPS test
 
 This standalone experimental APK is **not ONYX's production monitoring app**. It installs as com.onyx.adbprobe and can coexist with ONYX. No changes to the existing application, access selection, signing, lockfiles or CI.
 
@@ -63,3 +63,7 @@ WADB3.2 returned only the probe's own foreground layer and took 58–73 seconds 
 ## WADB3.2.2
 
 WADB3.2.1 still did not finish until returning to the activity (86 seconds). WADB3.2.2 moves the actual FPS worker and its own authenticated localhost ADB transport into the non-exported :fpsprobe foreground service process, not just a service that raises the activity process importance. It uses the last successfully verified port and loads only an existing identity; no new pairing key is created. The production helper's owner watchdog tracks the service process. Results are delivered by a private ResultReceiver; logcat tag OnyxWadbFps records progress and timing even if the activity is suspended. The test service stops itself on completion. UI cancellation requests service stop and interrupts its worker; underlying ADB calls remain cooperatively cancellable. Countdown wall time and largest wake gap are logged. OEM per-package freezing may still affect both processes. No wake lock or battery exemption. Device test required; master unchanged.
+
+## WADB3.2.3
+
+WADB3.2.2 device testing confirmed the :fpsprobe process was frozen by the kernel while the foreground service was active (cgroup.events reported frozen 1). The OEM component responsible is not established. This patch changes only the Android 14+ foreground service classification to specialUse, matching production ONYX, with its required manifest permission and use-case property. Android 11–13 retain the legacy foreground promotion. The separate process, saved ADB identity, helper protocol, test duration, and countdown/wake-gap diagnostics are unchanged. No overlay, wake lock, battery exemption or additional polling is introduced. Compare the same game and battery/Game Turbo settings as the previous run. Keep the game rendering until the FPS notification disappears; if it stays after about 45 seconds, return to the probe and collect OnyxWadbFps logs and, where readable, the service process cgroup.events while the game is foreground. The test remains local and experimental; changing the foreground service type is not proof that HyperOS will stop freezing it. Master is unchanged.

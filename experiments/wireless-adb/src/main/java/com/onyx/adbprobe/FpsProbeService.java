@@ -62,14 +62,16 @@ public final class FpsProbeService extends Service {
                     .setContentText("Switch to your game. Return when this notification disappears.")
                     .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build();
             if (Build.VERSION.SDK_INT >= 34)
-                startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
+                startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(ID, notice);
         } catch (RuntimeException failure) {
             finish("Foreground promotion failed: " + failure.getClass().getSimpleName());
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        report("Foreground service active in separate process PID " + android.os.Process.myPid());
+        report("WADB3.2.3 foreground service active: "
+                + (Build.VERSION.SDK_INT >= 34 ? "specialUse" : "legacy")
+                + ", separate process PID " + android.os.Process.myPid());
         worker = new Thread(() -> execute(port, startId), "OnyxWadbFpsWorker");
         worker.start();
         return START_NOT_STICKY;
