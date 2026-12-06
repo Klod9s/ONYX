@@ -195,6 +195,38 @@ public class BatteryCurrentTest {
         assertEquals(-0.4, c.toMilliampsFromSysfs(-400, true, -1, 130000, () -> Long.MIN_VALUE), 0.001);
     }
 
+    @Test
+    public void manualOverridesAreIndependentAndPersistAcrossInstances() {
+        FakeSharedPreferences prefs = new FakeSharedPreferences();
+        BatteryCurrent current = new BatteryCurrent(prefs, false);
+        prefs.edit().putInt(BatteryCurrent.API_UNIT, BatteryCurrent.MA).apply();
+        assertEquals(-425.0, current.toMilliamps(-425, true, -1, 0, () -> Long.MIN_VALUE), 0.001);
+        assertEquals(-0.425, current.toMilliampsFromSysfs(-425, true, -1, 0, () -> Long.MIN_VALUE), 0.001);
+        prefs.edit().putInt(BatteryCurrent.SYSFS_UNIT, BatteryCurrent.MA).apply();
+        current = new BatteryCurrent(prefs, false);
+        assertEquals(-425.0, current.toMilliampsFromSysfs(-425, true, -1, 0, () -> Long.MIN_VALUE), 0.001);
+        assertTrue(current.sysfsUnitConfirmed());
+        assertTrue(current.unitDiagnostics().contains("Milliamps (mA) (manual)"));
+        current.resetUnitEvidence();
+        assertEquals(-425.0, current.toMilliampsFromSysfs(-425, true, -1, 180000, () -> Long.MIN_VALUE), 0.001);
+        prefs.edit().putInt(BatteryCurrent.SYSFS_UNIT, BatteryCurrent.AUTO).apply();
+        assertEquals(-0.425, current.toMilliampsFromSysfs(-425, true, -1, 181000, () -> Long.MIN_VALUE), 0.001);
+        assertFalse(current.sysfsUnitConfirmed());
+    }
+
+    @Test
+    public void manualMicroampsOverridesManufacturerDefaultAndRejectsBadMa() {
+        FakeSharedPreferences prefs = new FakeSharedPreferences();
+        BatteryCurrent current = new BatteryCurrent(prefs, true);
+        prefs.edit().putInt(BatteryCurrent.API_UNIT, BatteryCurrent.UA).apply();
+        assertEquals(-0.425, current.toMilliamps(-425, true, -1, 0, () -> Long.MIN_VALUE), 0.001);
+        prefs.edit().putInt(BatteryCurrent.API_UNIT, BatteryCurrent.MA).apply();
+        assertTrue(Double.isNaN(current.toMilliamps(-425000, true, -1, 1000, () -> Long.MIN_VALUE)));
+        assertTrue(Double.isNaN(BatteryCurrent.explicitMilliamps(Long.MIN_VALUE, BatteryCurrent.MA)));
+        assertEquals(0.0, BatteryCurrent.explicitMilliamps(0, BatteryCurrent.MA), 0.001);
+        assertEquals(1.784575, MonitoringEngine.calculatePowerWatts(425, 4.199, true), 0.000001);
+    }
+
     private static final class FakeSharedPreferences implements SharedPreferences {
         private final Map<String, Object> values = new HashMap<>();
 

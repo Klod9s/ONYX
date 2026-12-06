@@ -164,6 +164,7 @@ final class MonitoringEngine {
     // so feeding it the same raw reading repeatedly would cast duplicate votes.
     // The "unsupported" state is cached too, so it stays unavailable.
     private boolean currentCacheValid = false;
+    private int cachedApiUnitPreference = BatteryCurrent.AUTO;
     private boolean cachedCurrentIsValid = false;
     private double cachedCurrentMa = -1;
     private boolean cachedCurrentUnplugged = false;
@@ -1583,6 +1584,10 @@ final class MonitoringEngine {
                                 batteryFlow(status, unplugged), android.os.SystemClock.elapsedRealtime(),
                                 this::calibrationChargeCounter)
                         : -1;
+                if (!Double.isFinite(sample.currentMa)) {
+                    sample.currentValid = false;
+                    sample.currentMa = -1;
+                }
                 sample.voltage = mask.needsBatteryVoltage() && batteryValues.hasVoltage()
                         ? batteryValues.voltageMicrovolts / 1000000.0
                         : -1;
@@ -1710,8 +1715,8 @@ final class MonitoringEngine {
                             batteryValues.currentMicroamps, sample.batteryUnplugged,
                             batteryFlow(sample.batteryStatus, sample.batteryUnplugged),
                             android.os.SystemClock.elapsedRealtime(), this::calibrationChargeCounter);
-                    if (!sample.currentValid || !preferApiForAmbiguousSysfs(
-                            batteryCurrent.sysfsUnitConfirmed(), sysfsMa, sample.currentMa)) {
+                    if (Double.isFinite(sysfsMa) && (!sample.currentValid || !preferApiForAmbiguousSysfs(
+                            batteryCurrent.sysfsUnitConfirmed(), sysfsMa, sample.currentMa))) {
                         sample.currentMa = sysfsMa;
                         sample.currentValid = true;
                     }
@@ -1993,7 +1998,9 @@ final class MonitoringEngine {
             boolean currentValid = false;
             sample.currentMa = -1;
             if (mask.needsBatteryCurrent()) {
+                int apiUnitPreference = batteryCurrent.apiUnitPreference();
                 boolean fresh = currentCacheValid
+                        && cachedApiUnitPreference == apiUnitPreference
                         && now - lastCurrentReadMs < BATTERY_CACHE_MS
                         && cachedCurrentUnplugged == unplugged
                         && cachedCurrentFlow == batteryFlow(status, unplugged);
@@ -2005,7 +2012,12 @@ final class MonitoringEngine {
                     cachedCurrentMa = cachedCurrentIsValid
                             ? batteryCurrent.toMilliamps(raw, unplugged, batteryFlow(status, unplugged),
                                     now, this::calibrationChargeCounter) : -1;
-                    if (!cachedCurrentIsValid) batteryCurrent.resetApiUnits();
+                    cachedCurrentIsValid = cachedCurrentIsValid && Double.isFinite(cachedCurrentMa);
+                    if (!cachedCurrentIsValid) {
+                        cachedCurrentMa = -1;
+                        batteryCurrent.resetApiUnits();
+                    }
+                    cachedApiUnitPreference = apiUnitPreference;
                     cachedCurrentFlow = batteryFlow(status, unplugged);
                     cachedCurrentUnplugged = unplugged;
                     lastCurrentReadMs = now;
