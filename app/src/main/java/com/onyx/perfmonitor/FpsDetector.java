@@ -42,6 +42,8 @@ public class FpsDetector {
         default boolean preferSharedLayerDiscovery() { return false; }
         // WADB only: bounded foreground startup recovery, not steady polling.
         default boolean fastStartupRecovery() { return false; }
+        // WADB can abandon the remainder of an obsolete foreground probe.
+        default boolean probeCurrent() { return true; }
         default boolean displayScoped() { return false; }
         default void beginProbe(String pkg) {}
         default FpsProbeStats probeStats() { return null; }
@@ -404,6 +406,10 @@ public class FpsDetector {
         int pacingMode = livePacingMode;
         shell.beginProbe(packageName == null ? "" : packageName);
         Result result = detectInternal(shell, packageName, pacingMode);
+        if (!shell.probeCurrent()) {
+            resetDetection();
+            return NONE;
+        }
         if (result.valid()) {
             // Zero is a genuine idle reading too. Do not increase polling
             // or run heavy fallback probes while a source remains healthy.
@@ -506,6 +512,7 @@ public class FpsDetector {
 
         int[] methods = {M_BLAST, M_LATENCY, M_COUNTER, M_TIMESTATS};
         Result idleResult = null;
+        Result pendingCounter = null;
         DiscoveryPass pass = new DiscoveryPass(shell);
         boolean counterAlreadyRead = false;
         if (!discovery && reuse && !frameCaptureActive && counterPriorityUntil != 0) {
@@ -579,6 +586,7 @@ public class FpsDetector {
         if (discovery) count(shell, FpsProbeStats.Event.DISCOVERY);
 
         for (int method : methods) {
+            if (!shell.probeCurrent()) return NONE;
             if (method == M_COUNTER && counterAlreadyRead) continue;
             if (now < retryAt[method]) {
                 if (method == M_COUNTER || method == M_TIMESTATS)
@@ -587,6 +595,8 @@ public class FpsDetector {
             }
 
             Result result = attempt(method, shell, now, pass);
+            if (!shell.probeCurrent()) return NONE;
+            if (method == M_COUNTER && result.pending) pendingCounter = result;
 
             if (result.valid()) {
                 // A zero means "nothing presented recently". While discovering,
@@ -651,12 +661,19 @@ public class FpsDetector {
             if (recent.counterRetryAt > now) quietUntil = Math.min(quietUntil, recent.counterRetryAt);
             if (recent.statsRetryAt > now) quietUntil = Math.min(quietUntil, recent.statsRetryAt);
         }
+        // Keep a real baseline visible to the WADB worker so it can
+        // schedule the second counter read sooner. Never invent a rate.
+        if (shell.fastStartupRecovery() && startupRecovering(now)
+                && !frameCaptureActive && pendingCounter != null)
+            return pendingCounter;
         return NONE;
     }
 
     private Result tryWarmLayer(Shell shell, DiscoveryPass pass, RecentPackage recent, long now) {
         try {
+            if (!shell.probeCurrent()) return NONE;
             String raw = shell.surfaceFlingerLatency(recent.layer);
+            if (!shell.probeCurrent()) return NONE;
             if (raw == null || raw.isEmpty() || raw.contains("permission")
                     || raw.contains("does not exist")
                     || raw.contains(ExperimentalLatencyTransport.ERROR_PREFIX)) {
@@ -703,7 +720,7 @@ public class FpsDetector {
 
     private Result attempt(int method, Shell shell, long now, DiscoveryPass pass) {
 
-        if (now < retryAt[method]) {
+        if (now < retryAt[method] || !shell.probeCurrent()) {
             return NONE;
         }
 
@@ -780,6 +797,7 @@ public class FpsDetector {
             return NONE; // service not ready: don't touch misses/retryAt
         }
 
+        if (!shell.probeCurrent()) return NONE;
         if (r == NONE) {
             misses[method]++;
 

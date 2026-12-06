@@ -91,6 +91,54 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void wadbPendingCounterCanBeMeasuredOnShortStartupFollowUp() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong reads = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public boolean fastStartupRecovery() { return true; }
+            @Override public String surfaceFlingerLayers() { return "unrelated layer"; }
+            @Override public String surfaceFlingerLatency(String layer) { return ""; }
+            @Override public String surfaceFlingerDump() {
+                reads.incrementAndGet();
+                return "SurfaceView com.example.game\nframe=" + (clock.get() / 10_000_000L) + "\n";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        FpsDetector.Result baseline = detector.detect(shell, "com.example.game");
+        assertFalse(baseline.valid());
+        assertTrue(baseline.pending);
+        clock.addAndGet(250_000_000L);
+        FpsDetector.Result measured = detector.detect(shell, "com.example.game");
+        assertTrue(measured.valid());
+        assertEquals(100.0, measured.fps, .001);
+        assertEquals(2, reads.get());
+    }
+
+    @Test
+    public void obsoleteDiscoveryDoesNotStartCounterOrTimeStats() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong expensiveReads = new AtomicLong();
+        java.util.concurrent.atomic.AtomicBoolean current = new java.util.concurrent.atomic.AtomicBoolean(true);
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public boolean fastStartupRecovery() { return true; }
+            @Override public boolean probeCurrent() { return current.get(); }
+            @Override public String surfaceFlingerLayers() { return "BLAST SurfaceView com.example.game#1"; }
+            @Override public String surfaceFlingerLatency(String layer) {
+                current.set(false);
+                return "";
+            }
+            @Override public String surfaceFlingerDump() { expensiveReads.incrementAndGet(); return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() { expensiveReads.incrementAndGet(); return ""; }
+        };
+        assertFalse(detector.detect(shell, "com.example.game").valid());
+        assertEquals(0, expensiveReads.get());
+    }
+
+    @Test
     public void defaultTimeStatsSnapshotKeepsLayerAndStatsSectionsSeparate() throws Exception {
         FpsDetector.Shell shell = shell(
                 () -> "",

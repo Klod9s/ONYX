@@ -675,6 +675,7 @@ final class MonitoringEngine {
                                     + " scope=" + probeScope.id + " owner=" + probeOwner);
                         }
                     }
+                    boolean fastCounterFollowUp = false;
                     if (loopShell != null) {
                         if (previousScope != probeScope || scopedBase != loopShell) {
                             scopedBase = loopShell;
@@ -709,6 +710,9 @@ final class MonitoringEngine {
                                 }
                             }
                         }
+                        fastCounterFollowUp = "WADB".equals(loopMode)
+                                && !frameCaptureActive && !frameCaptureRequested
+                                && r.pending && "SF Counter".equals(r.source);
                         long now = android.os.SystemClock.elapsedRealtime();
                         if ("WADB".equals(loopMode) && timingEnabled
                                 && (wadbResultLogAt < 0 || now - wadbResultLogAt >= 3000)) {
@@ -756,6 +760,7 @@ final class MonitoringEngine {
                     FpsDetector.Result last = latestFps;
                     long sleepMs = (last != null && last.fps == 0
                             && !("WADB".equals(loopMode) && frameCaptureActive)) ? 900 : 450;
+                    if (fastCounterFollowUp) sleepMs = Math.min(sleepMs, 250L);
                     if ("WADB".equals(loopMode)) {
                         synchronized (MonitoringEngine.this) {
                             // A task event may have changed the package during a slow
@@ -2168,7 +2173,18 @@ final class MonitoringEngine {
             @Override public String surfaceFlingerDump() { return ""; } // compact counter below
             private long lastLayerLog = -1, lastLatencyLog = -1;
             private String probePackage = "";
-            @Override public void beginProbe(String pkg) { probePackage = pkg; }
+            private long probePackageChangedAt;
+            @Override public void beginProbe(String pkg) {
+                probePackage = pkg;
+                probePackageChangedAt = fpsPackageChangedAtMs;
+            }
+            @Override public boolean probeCurrent() {
+                return isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
+                        && "WADB".equals(lastSamplingMode)
+                        && probePackage.equals(fpsPackage)
+                        && probePackageChangedAt == fpsPackageChangedAtMs
+                        && backend.readyToken() == token;
+            }
             private void reportLayers(String source, String raw) {
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (timingEnabled && (lastLayerLog < 0 || now - lastLayerLog >= 3000)) {
