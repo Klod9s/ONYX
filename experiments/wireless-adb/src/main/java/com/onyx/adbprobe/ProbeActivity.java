@@ -43,6 +43,7 @@ public final class ProbeActivity extends Activity {
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
+    private String fpsSession;
     private final Runnable expirePairing = () -> endPairingSession("Notification pairing expired. Start again if needed.");
     private static final String WIFI_DEBUG = "adb_wifi_enabled";
     private static final long HEALTH_INTERVAL_MS = 4000;
@@ -84,7 +85,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB3.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB3.2.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -134,7 +135,7 @@ public final class ProbeActivity extends Activity {
         });
         probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
         helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", () -> testHelper(false)));
-        fpsProbe.setOnClickListener(v -> run(Kind.PROBE, "FPS helper test", () -> testHelper(true)));
+        fpsProbe.setOnClickListener(v -> startFpsTest());
         disconnect.setOnClickListener(v -> {
             stopRecovery();
             run(Kind.DISCONNECT, "Disconnect", () -> {
@@ -530,6 +531,7 @@ public final class ProbeActivity extends Activity {
     private void finish(Operation current, String label, String result, Exception failure, long elapsed) {
         if (destroyed || operation != current) return;
         operation = null;
+        stopFpsService();
         Kind kind = current.kind;
         if (current.cancelled) {
             // A late cancel may arrive after the worker produced a successful result.
@@ -585,6 +587,37 @@ public final class ProbeActivity extends Activity {
     private Manager manager() throws Exception {
         if (manager == null) manager = new Manager(getApplicationContext());
         return manager;
+    }
+
+    private void startFpsTest() {
+        if (destroyed || operation != null || pairingSession != null || !foreground) return;
+        String session = java.util.UUID.randomUUID().toString();
+        fpsSession = session;
+        try {
+            startForegroundService(new Intent(this, FpsProbeService.class).putExtra(FpsProbeService.SESSION, session));
+        } catch (RuntimeException failure) {
+            fpsSession = null;
+            append("Could not start FPS foreground service: " + describeFailure(failure));
+            return;
+        }
+        run(Kind.PROBE, "FPS helper test", () -> {
+            long deadline = SystemClock.elapsedRealtime() + 5000;
+            while (!FpsProbeService.isReady(session) && SystemClock.elapsedRealtime() < deadline) {
+                checkCancelled();
+                Thread.sleep(50);
+            }
+            checkCancelled();
+            if (!FpsProbeService.isReady(session))
+                throw new IOException("FPS foreground service did not start");
+            report("Foreground service active.");
+            return testHelper(true);
+        });
+    }
+
+    private void stopFpsService() {
+        if (fpsSession == null) return;
+        fpsSession = null;
+        stopService(new Intent(this, FpsProbeService.class));
     }
 
     private String testHelper(boolean fps) throws Exception {
@@ -659,6 +692,7 @@ public final class ProbeActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        stopFpsService();
         endPairingSession(null);
         foreground = false;
         ui.removeCallbacks(reconcileTask);

@@ -111,14 +111,36 @@ final class PersistentHelperProbe {
     }
 
     private static String testFps(Channel channel, Consumer<String> report) throws Exception {
-        report.accept("Switch to a running game now. Sampling begins in 5 seconds.");
-        for (int i = 0; i < 50; i++) {
+        report.accept("Switch to a running game now. Waiting for a foreground app other than the probe.");
+        long switchStart = SystemClock.elapsedRealtime();
+        long notBefore = switchStart + 5000;
+        long deadline = switchStart + 25000;
+        while (SystemClock.elapsedRealtime() < notBefore) {
             channel.checkCancelled();
             Thread.sleep(100);
         }
-        String pkg = channel.request("T");
-        if (!pkg.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+"))
-            throw new IOException("No valid foreground package: try again with a game open");
+        String pkg = null;
+        String previous = null;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            channel.checkCancelled();
+            String current = channel.request("T");
+            if (current.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
+                    && !current.equals("com.onyx.adbprobe")
+                    && !current.equals("com.android.systemui")
+                    && !current.equals("com.android.settings")
+                    && !current.toLowerCase(Locale.ROOT).contains("launcher")) {
+                if (current.equals(previous)) {
+                    pkg = current;
+                    break;
+                }
+                previous = current;
+            } else {
+                previous = null;
+            }
+            Thread.sleep(300);
+        }
+        if (pkg == null) throw new IOException("No non-probe foreground app detected within 25 seconds. Check foreground service and switch to the game.");
+        report.accept("Foreground target acquired after " + (SystemClock.elapsedRealtime() - switchStart) + " ms.");
         report.accept("Target foreground: " + pkg);
         long listStart = SystemClock.elapsedRealtimeNanos();
         String layers = channel.heavy("S");
@@ -206,6 +228,8 @@ final class PersistentHelperProbe {
         }
         String finalPkg = channel.request("T");
         output.append("\nForeground remained target at end: ").append(pkg.equals(finalPkg) ? "yes" : "no (" + finalPkg + ")");
+        output.append("\nSampling finished ").append(SystemClock.elapsedRealtime() - switchStart).append(" ms after switch prompt.");
+        if (!pkg.equals(finalPkg)) output.append("\nTarget changed; treat FPS results as inconclusive.");
         return output.toString();
     }
 

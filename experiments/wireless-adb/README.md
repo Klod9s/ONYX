@@ -1,4 +1,4 @@
-# WADB3.2 — Direct FPS telemetry probe
+# WADB3.2.1 — Background FPS test
 
 This standalone experimental APK is **not ONYX's production monitoring app**. It installs as com.onyx.adbprobe and can coexist with ONYX. No changes to the existing application, access selection, signing, lockfiles or CI.
 
@@ -55,3 +55,7 @@ Install a recent normal ONYX APK (com.onyx.perfmonitor) containing RootMetricsHe
 ## WADB3.2 FPS test
 
 WADB3.1 passed 20 PING, 10 metrics and 10 structured foreground requests; all eight CPU rows returned. WADB3.2 adds a separate Test FPS helper button. Auto connect, press it, then switch to an already running game within five seconds and keep it rendering until the test finishes. Uses existing RootMetricsHelper H/S (direct layer list), L (direct latency), H/C (direct counter), T (foreground) commands. Measures layer list, ten latency queries and two counter reads, reports timestamp advancement and a diagnostic presentation rate. Idle or unsupported latency layers may return no valid timestamps; the independent counter test still runs. No claim of actual FPS parity or measurement accuracy yet; counter delta is not converted to FPS. No app data writes or additional listening endpoint. Existing helper test remains available. WADB3.2 is untested.
+
+## WADB3.2.1 background test
+
+WADB3.2 returned only the probe's own foreground layer and took 58–73 seconds after the user switched away. Background suspension is suspected, not yet proven. WADB3.2.1 starts a non-exported, short-lived foreground service from the visible activity for the FPS test, waits for foreground promotion before launching the helper, rejects the probe itself as target, and waits up to 25 seconds for a stable non-probe foreground app. The service stops on completion, cancellation cleanup or activity destruction. No foreground service is used for the ordinary telemetry probe or connection recovery. The user should keep the game rendering until the ongoing FPS test notification disappears, then return to the probe. If notification permission is denied, foreground service can still run but notification shade visibility may differ. OEM background restrictions may still interfere; no exemption or wakelock is requested. This patch is untested.
