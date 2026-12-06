@@ -26,6 +26,8 @@ public final class BatteryCurrent {
 
     private final SignCalibration batteryManagerCalibration;
     private final SignCalibration sysfsCalibration;
+    private final CurrentUnitCalibration apiUnits = new CurrentUnitCalibration();
+    private final CurrentUnitCalibration sysfsUnits = new CurrentUnitCalibration();
 
     public BatteryCurrent(Context context) {
         this(getPreferences(context), manufacturerUsesMilliamps());
@@ -73,7 +75,15 @@ public final class BatteryCurrent {
 
     /** raw = BATTERY_PROPERTY_CURRENT_NOW. Returns mA. */
     public synchronized double toMilliamps(long raw, boolean unplugged) {
-        double ma = rawInMilliamps ? (double) raw : raw / 1000.0;
+        return calibrateApiSign(rawInMilliamps ? (double) raw : raw / 1000.0, unplugged);
+    }
+
+    synchronized double toMilliamps(long raw, boolean unplugged, int flow, long now,
+                                    java.util.function.LongSupplier counter) {
+        return calibrateApiSign(apiUnits.convert(raw, rawInMilliamps, flow, now, counter), unplugged);
+    }
+
+    private double calibrateApiSign(double ma, boolean unplugged) {
         boolean before = batteryManagerCalibration.isInverted();
 
         batteryManagerCalibration.addSample(ma, unplugged);
@@ -90,7 +100,27 @@ public final class BatteryCurrent {
     /** Linux power_supply current_now is reported in microamps. */
     public synchronized double toMilliampsFromSysfs(
             long rawMicroamps, boolean unplugged) {
-        double ma = sysfsMicroampsToMilliamps(rawMicroamps);
+        return calibrateSysfsSign(sysfsMicroampsToMilliamps(rawMicroamps), unplugged);
+    }
+
+    synchronized double toMilliampsFromSysfs(long raw, boolean unplugged, int flow, long now,
+                                             java.util.function.LongSupplier counter) {
+        return calibrateSysfsSign(sysfsUnits.convert(raw, false, flow, now, counter), unplugged);
+    }
+
+    synchronized boolean sysfsUnitConfirmed() { return sysfsUnits.confirmed(); }
+
+    synchronized void resetApiUnits() { apiUnits.reset(); }
+    synchronized void resetSysfsUnits() { sysfsUnits.reset(); }
+    synchronized void resetUnitEvidence() { apiUnits.reset(); sysfsUnits.reset(); }
+
+    synchronized String unitDiagnostics() {
+        return "BatteryManager units: " + apiUnits.description(rawInMilliamps)
+                + "
+Sysfs units: " + sysfsUnits.description(false);
+    }
+
+    private double calibrateSysfsSign(double ma, boolean unplugged) {
         boolean before = sysfsCalibration.isInverted();
 
         sysfsCalibration.addSample(ma, unplugged);

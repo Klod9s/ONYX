@@ -125,7 +125,8 @@ final class HardwareDiagnosticsSettings {
                             + "\nAndroid: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
                             + "\nKernel: " + System.getProperty("os.version", "unknown")
                             + "\nAccess: " + HardwareScanSummary.modeLabel(mode)
-                            + batteryApiSnapshot(a);
+                            + batteryApiSnapshot(a)
+                            + "\n" + a.monitoringEngine.batteryUnitDiagnostics();
                     result = HardwareDiagnostics.collect(reader, () -> cancel.get() || !alive(), metadata);
                 } catch (Exception e) {
                     result = "ONYX HARDWARE DIAGNOSTICS\nScan unavailable: "

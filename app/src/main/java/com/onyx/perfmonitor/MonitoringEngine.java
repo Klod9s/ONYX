@@ -168,6 +168,9 @@ final class MonitoringEngine {
     private double cachedCurrentMa = -1;
     private boolean cachedCurrentUnplugged = false;
     private long lastCurrentReadMs = 0;
+    private int cachedCurrentFlow;
+    private long lastCalibrationCounterMs = -1;
+    private long cachedCalibrationCounter = Long.MIN_VALUE;
     // Metrics something needs right now (set at the start of every sample()).
     private volatile MetricMask activeMask = MetricMask.ALL;
     private static final String SENTINEL_KEY_SUFFIX = "_zones";
@@ -382,6 +385,8 @@ final class MonitoringEngine {
         lastCoolingReadMs = 0;
         lastBatteryManagerReadMs = 0;
         currentCacheValid = false;
+        batteryCurrent.resetUnitEvidence();
+        lastCalibrationCounterMs = -1;
         screenBaseline = screen;
     }
     // Written/read under the engine monitor. The base excludes overlay metrics,
@@ -778,6 +783,7 @@ final class MonitoringEngine {
         // CPU counters and FPS frame baselines are source-dependent. Do not
         // calculate across a transition between ROOT, SHIZUKU, and ANDROID.
         if (!mode.equals(lastSamplingMode)) {
+            batteryCurrent.resetSysfsUnits();
             stopFpsLoop();
             resetBaselines();
             lastThermalReadMs = 0;
@@ -1572,7 +1578,9 @@ final class MonitoringEngine {
                         || status == BatteryManager.BATTERY_STATUS_FULL;
                 sample.currentValid = mask.needsBatteryCurrent() && batteryValues.hasCurrent();
                 sample.currentMa = sample.currentValid
-                        ? batteryCurrent.toMilliampsFromSysfs(batteryValues.currentMicroamps, unplugged)
+                        ? batteryCurrent.toMilliampsFromSysfs(batteryValues.currentMicroamps, unplugged,
+                                batteryFlow(status, unplugged), android.os.SystemClock.elapsedRealtime(),
+                                this::calibrationChargeCounter)
                         : -1;
                 sample.voltage = mask.needsBatteryVoltage() && batteryValues.hasVoltage()
                         ? batteryValues.voltageMicrovolts / 1000000.0
@@ -1584,7 +1592,8 @@ final class MonitoringEngine {
 
             // Fill only requested battery metrics that sysfs missed.
             boolean missingBattery =
-                    (mask.needsBatteryCurrent() && (!sample.currentValid || sample.currentMa == 0))
+                    (mask.needsBatteryCurrent() && (!sample.currentValid || sample.currentMa == 0
+                            || (!batteryCurrent.sysfsUnitConfirmed() && Math.abs(sample.currentMa) < 20)))
                             || (mask.needsBatteryVoltage() && sample.voltage < 0)
                             || (mask.needsBatteryLevel() && sample.battery < 0)
                             || (mask.has(MetricMask.BATTERY_TEMP) && sample.temperatureC < 0);
@@ -1592,7 +1601,9 @@ final class MonitoringEngine {
                 Sample fallback = readAndroidSample(recording);
                 if (fallback != null) {
                     if (mask.needsBatteryCurrent() && fallback.currentValid
-                            && (!sample.currentValid || (sample.currentMa == 0 && fallback.currentMa != 0))) {
+                            && (!sample.currentValid || (sample.currentMa == 0 && fallback.currentMa != 0)
+                            || preferApiForAmbiguousSysfs(batteryCurrent.sysfsUnitConfirmed(),
+                                    sample.currentMa, fallback.currentMa))) {
                         sample.currentMa = fallback.currentMa;
                         sample.currentValid = true;
                     }
@@ -1693,9 +1704,15 @@ final class MonitoringEngine {
                         parseSysfsBatteryValues(batteryBlock);
                 if (mask.needsBatteryCurrent() && batteryValues.hasCurrent()
                         && preferSysfsCurrent(sample.currentValid, batteryValues.currentMicroamps)) {
-                    sample.currentMa = batteryCurrent.toMilliampsFromSysfs(
-                            batteryValues.currentMicroamps, sample.batteryUnplugged);
-                    sample.currentValid = true;
+                    double sysfsMa = batteryCurrent.toMilliampsFromSysfs(
+                            batteryValues.currentMicroamps, sample.batteryUnplugged,
+                            batteryFlow(sample.batteryStatus, sample.batteryUnplugged),
+                            android.os.SystemClock.elapsedRealtime(), this::calibrationChargeCounter);
+                    if (!sample.currentValid || !preferApiForAmbiguousSysfs(
+                            batteryCurrent.sysfsUnitConfirmed(), sysfsMa, sample.currentMa)) {
+                        sample.currentMa = sysfsMa;
+                        sample.currentValid = true;
+                    }
                 }
                 if (mask.needsBatteryVoltage() && batteryValues.hasVoltage()) {
                     sample.voltage = batteryValues.voltageMicrovolts / 1000000.0;
@@ -1976,14 +1993,18 @@ final class MonitoringEngine {
             if (mask.needsBatteryCurrent()) {
                 boolean fresh = currentCacheValid
                         && now - lastCurrentReadMs < BATTERY_CACHE_MS
-                        && cachedCurrentUnplugged == unplugged;
+                        && cachedCurrentUnplugged == unplugged
+                        && cachedCurrentFlow == batteryFlow(status, unplugged);
                 if (!fresh) {
                     BatteryManager bm = (BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
                     long raw = bm == null ? Long.MIN_VALUE
                             : bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
                     cachedCurrentIsValid = BatteryReadPolicy.validCurrent(raw);
                     cachedCurrentMa = cachedCurrentIsValid
-                            ? batteryCurrent.toMilliamps(raw, unplugged) : -1;
+                            ? batteryCurrent.toMilliamps(raw, unplugged, batteryFlow(status, unplugged),
+                                    now, this::calibrationChargeCounter) : -1;
+                    if (!cachedCurrentIsValid) batteryCurrent.resetApiUnits();
+                    cachedCurrentFlow = batteryFlow(status, unplugged);
                     cachedCurrentUnplugged = unplugged;
                     lastCurrentReadMs = now;
                     currentCacheValid = true;
@@ -2588,6 +2609,34 @@ final class MonitoringEngine {
             }
         }
         return new SysfsBatteryValues(current, voltage, percent);
+    }
+
+    private static int batteryFlow(int status, boolean unplugged) {
+        if (unplugged && status == BatteryManager.BATTERY_STATUS_DISCHARGING) return -1;
+        if (!unplugged && status == BatteryManager.BATTERY_STATUS_CHARGING) return 1;
+        return 0;
+    }
+
+    // Only invoked by a unit detector during ambiguous readings. The normal
+    // microamp fast path does not query the counter at all.
+    private long calibrationChargeCounter() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (lastCalibrationCounterMs >= 0 && now - lastCalibrationCounterMs < 4000)
+            return cachedCalibrationCounter;
+        lastCalibrationCounterMs = now;
+        cachedCalibrationCounter = Long.MIN_VALUE;
+        try {
+            BatteryManager bm = (BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
+            if (bm != null) cachedCalibrationCounter =
+                    bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
+        } catch (RuntimeException ignored) {}
+        return cachedCalibrationCounter;
+    }
+
+    String batteryUnitDiagnostics() { return batteryCurrent.unitDiagnostics(); }
+
+    static boolean preferApiForAmbiguousSysfs(boolean sysfsConfirmed, double sysfsMa, double apiMa) {
+        return !sysfsConfirmed && Math.abs(sysfsMa) < 20 && Math.abs(apiMa) >= 100;
     }
 
     static boolean preferSysfsCurrent(boolean apiValid, long sysfsMicroamps) {

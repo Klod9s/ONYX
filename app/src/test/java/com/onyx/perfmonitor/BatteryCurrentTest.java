@@ -179,6 +179,22 @@ public class BatteryCurrentTest {
                 "battery_manager_current_inverted", false));
     }
 
+    @Test
+    public void apiAndSysfsUnitEvidenceRemainIndependent() {
+        BatteryCurrent c = new BatteryCurrent(new FakeSharedPreferences(), false);
+        c.toMilliamps(-400000, true, -1, 0, () -> Long.MIN_VALUE);
+        for (long t = 0; t <= 120000; t += 5000) {
+            final long q = 5_000_000 - Math.round(400 * t / 3600.0);
+            c.toMilliampsFromSysfs(-400, true, -1, t, () -> q);
+            c.toMilliamps(-400000, true, -1, t, () -> Long.MIN_VALUE);
+        }
+        assertEquals(-400.0, c.toMilliampsFromSysfs(-400, true, -1, 125000, () -> 4986111), 0.001);
+        assertEquals(-0.4, c.toMilliamps(-400, true, -1, 125000, () -> Long.MIN_VALUE), 0.001);
+        c.resetSysfsUnits();
+        assertFalse(c.sysfsUnitConfirmed());
+        assertEquals(-0.4, c.toMilliampsFromSysfs(-400, true, -1, 130000, () -> Long.MIN_VALUE), 0.001);
+    }
+
     private static final class FakeSharedPreferences implements SharedPreferences {
         private final Map<String, Object> values = new HashMap<>();
 
