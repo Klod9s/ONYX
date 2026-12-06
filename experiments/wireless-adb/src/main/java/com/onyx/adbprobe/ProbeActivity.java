@@ -94,7 +94,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB3.4.1.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB3.4.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -612,7 +612,7 @@ public final class ProbeActivity extends Activity {
         if (destroyed || operation != null || pairingSession != null || fpsSession != null
                 || !foreground || phase != Phase.CONNECTED) return;
         if (!Settings.canDrawOverlays(this)) {
-            append("WADB3.4.1.1 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
+            append("WADB3.4.2 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         android.net.Uri.parse("package:" + getPackageName())));
@@ -633,13 +633,32 @@ public final class ProbeActivity extends Activity {
         refreshButtons();
         append(live ? "Starting " + durationMs / 60000 + "-minute live telemetry test..." : "Starting service-owned FPS test...");
         android.os.ResultReceiver receiver = new android.os.ResultReceiver(ui) {
+            private boolean recovered;
             @Override protected void onReceiveResult(int resultCode, Bundle data) {
                 if (destroyed || !session.equals(fpsSession)) return;
+                if (resultCode == FpsProbeService.RECOVERING) {
+                    recovered = true;
+                    connectionStatus.setText("Connection: live test recovering");
+                    return;
+                }
+                if (resultCode == FpsProbeService.VERIFIED_PORT && data != null) {
+                    int verified = data.getInt(FpsProbeService.PORT, -1);
+                    if (verified > 0 && verified <= 65535) {
+                        getPreferences(MODE_PRIVATE).edit().putInt("last_port", verified).apply();
+                        connectPort.setText(Integer.toString(verified));
+                        if (recovered) connectionStatus.setText("Connection: live test reconnected");
+                    }
+                    return;
+                }
                 String message = data == null ? "" : data.getString(FpsProbeService.MESSAGE, "");
                 append(message);
                 if (resultCode == FpsProbeService.DONE) {
                     fpsSession = null;
                     ui.removeCallbacks(fpsDeadline);
+                    if (recovered) {
+                        recoveryRemaining = RECOVERY_LIMIT;
+                        setPhase(Phase.FAILED);
+                    }
                     refreshButtons();
                     scheduleReconcile(0);
                 }

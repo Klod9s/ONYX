@@ -29,6 +29,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /** Separate process owns the ADB transport, helper, test and foreground notification. */
 public final class FpsProbeService extends Service {
@@ -40,6 +41,10 @@ public final class FpsProbeService extends Service {
     static final String DURATION = "fps_duration";
     private static final String ACTION_CANCEL = "com.onyx.adbprobe.CANCEL_FPS_TEST";
     static final int DONE = 1;
+    static final int VERIFIED_PORT = 2;
+    static final int RECOVERING = 3;
+    private static final long RECOVERY_LIMIT_MS = 60000;
+    private static final String WIFI_DEBUG = "adb_wifi_enabled";
     private static final String CHANNEL = "wadb_fps_test";
     private static final String TAG = "OnyxWadbFps";
     private static final int ID = 311;
@@ -52,6 +57,8 @@ public final class FpsProbeService extends Service {
     private boolean startingTest;
     private boolean live;
     private long durationMs = 180000;
+    private volatile boolean transportInvalidated;
+    private android.database.ContentObserver wirelessObserver;
     private final Runnable liveDeadline = () -> {
         if (!completed.get()) {
             finish("Live FPS test exceeded service deadline; stopping.");
@@ -112,11 +119,14 @@ public final class FpsProbeService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        report("WADB3.4.1.1 foreground service active: "
+        report("WADB3.4.2 foreground service active: "
                 + (Build.VERSION.SDK_INT >= 34 ? "specialUse" : "legacy")
                 + ", separate process PID " + android.os.Process.myPid());
         startingTest = true;
-        if (live) main.postDelayed(liveDeadline, durationMs + 30000);
+        if (live) {
+            main.postDelayed(liveDeadline, durationMs + 30000);
+            watchWireless();
+        }
         try {
             attachTestOverlay(port, startId);
         } catch (RuntimeException failure) {
@@ -197,51 +207,233 @@ public final class FpsProbeService extends Service {
         overlayManager = null;
     }
 
-    private void execute(int port, int startId) {
-        ProbeActivity.Manager manager = null;
-        String result;
+    private int wirelessEnabled() {
+        try { return Settings.Global.getInt(getContentResolver(), WIFI_DEBUG, -1); }
+        catch (RuntimeException unavailable) { return -1; }
+    }
+
+    private void watchWireless() {
+        wirelessObserver = new android.database.ContentObserver(main) {
+            @Override public void onChange(boolean selfChange) {
+                if (!cancelled && !completed.get() && wirelessEnabled() == 0) {
+                    transportInvalidated = true;
+                    if (overlay != null) overlay.setText("WADB · Waiting for Wireless debugging");
+                    report("Wireless debugging disabled; invalidating active helper.");
+                }
+            }
+        };
         try {
-            checkCancelled();
-            // The UI must already have connected. Never create a new key in this process.
-            manager = new ProbeActivity.Manager(getApplicationContext(), false);
+            getContentResolver().registerContentObserver(Settings.Global.getUriFor(WIFI_DEBUG),
+                    false, wirelessObserver);
+        } catch (RuntimeException unavailable) {
+            wirelessObserver = null;
+        }
+    }
+
+    private static final class Connection {
+        final ProbeActivity.Manager manager;
+        final int port;
+        Connection(ProbeActivity.Manager manager, int port) {
+            this.manager = manager;
+            this.port = port;
+        }
+    }
+
+    private Connection connectVerified(int port) throws Exception {
+        checkCancelled();
+        if (live && wirelessEnabled() == 0) throw new IOException("Wireless debugging disabled");
+        transportInvalidated = false;
+        // Saved identity only; never pair or generate a new key in the service.
+        ProbeActivity.Manager manager = new ProbeActivity.Manager(getApplicationContext(), false);
+        boolean success = false;
+        try {
             if (!manager.connect("127.0.0.1", port)) throw new IOException("Service connection rejected");
             String uid = shell(manager, "id");
             if (!uid.startsWith("uid=2000(shell)") && !uid.startsWith("uid=0(root)"))
                 throw new IOException("Unexpected shell identity");
+            checkCancelled();
+            if (live && (transportInvalidated || wirelessEnabled() == 0))
+                throw new IOException("Wireless debugging changed while connecting");
+            success = true;
             report("Service ADB transport verified on port " + port);
-            String apk = null;
-            for (String line : shell(manager, "pm path com.onyx.perfmonitor").split("\\r?\\n")) {
-                if (line.startsWith("package:") && line.endsWith("/base.apk")) {
-                    apk = line.substring("package:".length()).trim();
-                    break;
+            sendPort(port);
+            return new Connection(manager, port);
+        } finally {
+            if (!success) closeTransport(manager);
+        }
+    }
+
+    private void closeTransport(ProbeActivity.Manager manager) {
+        if (manager == null) return;
+        // Disconnect on the worker thread, including after cooperative cancellation.
+        Thread.interrupted();
+        try { manager.disconnect(); }
+        catch (Exception ignored) { Log.w(TAG, "Service transport cleanup failed"); }
+    }
+
+    private void sendPort(int port) {
+        if (receiver != null && !completed.get()) {
+            Bundle data = new Bundle();
+            data.putInt(PORT, port);
+            receiver.send(VERIFIED_PORT, data);
+        }
+    }
+
+    private Connection tryPort(int port) throws InterruptedException {
+        if (port <= 0 || port > 65535) return null;
+        checkCancelled();
+        try { return connectVerified(port); }
+        catch (Exception failure) {
+            checkCancelled();
+            report("Recovery port " + port + " failed: " + ProbeActivity.describeFailure(failure));
+            return null;
+        }
+    }
+
+    private Connection recover(int lastPort, long deadline) throws Exception {
+        long delay = 1000;
+        int attempts = 0;
+        boolean waitingLogged = false;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            checkCancelled();
+            if (wirelessEnabled() == 0) {
+                if (!waitingLogged) {
+                    report("Recovery paused: waiting for Wireless debugging to be enabled.");
+                    waitingLogged = true;
                 }
+                updateLiveOverlay("WADB · Waiting for Wireless debugging");
+                Thread.sleep(Math.min(1000, Math.max(1, deadline - SystemClock.elapsedRealtime())));
+                continue;
             }
-            if (apk == null || !apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
-                throw new IOException("Installed ONYX helper APK unavailable");
-            int pid = android.os.Process.myPid();
-            long ticks = PersistentHelperProbe.ownerStart(pid);
-            if (PersistentHelperProbe.parseStart(shell(manager, "cat /proc/" + pid + "/stat"), pid) != ticks)
-                throw new IOException("Shell cannot verify service owner identity");
-            result = PersistentHelperProbe.test(manager, apk, pid, ticks, this::isCancelled,
-                    this::report, true, live ? this::updateLiveOverlay : null, durationMs,
-                    live ? new LiveTelemetry(getApplicationContext()) : null);
+            waitingLogged = false;
+            updateLiveOverlay("WADB · Reconnecting…");
+            attempts++;
+            report("Recovery attempt " + attempts + " (saved identity only)");
+            int current = LocalAdbDiscovery.readCurrentPort();
+            Connection connection = tryPort(current > 0 ? current : lastPort);
+            if (connection != null) return connection;
+            if (wirelessEnabled() == 0) continue;
+            if (SystemClock.elapsedRealtime() >= deadline) break;
+            final Connection[] found = new Connection[1];
+            try {
+                LocalAdbDiscovery.findPort(getApplicationContext(),
+                        () -> isCancelled() || wirelessEnabled() == 0
+                                || SystemClock.elapsedRealtime() >= deadline,
+                        this::report, port -> {
+                            if (SystemClock.elapsedRealtime() >= deadline || wirelessEnabled() == 0)
+                                return false;
+                            found[0] = tryPort(port);
+                            return found[0] != null;
+                        });
+            } catch (IOException unavailable) {
+                report("Recovery discovery: " + ProbeActivity.describeFailure(unavailable));
+            }
+            if (found[0] != null) return found[0];
+            checkCancelled();
+            long left = deadline - SystemClock.elapsedRealtime();
+            if (left > 0) Thread.sleep(Math.min(delay, left));
+            delay = Math.min(5000, delay * 2);
+        }
+        throw new IOException("Recovery window expired; check Wireless debugging and saved authorization");
+    }
+
+    private String runHelper(Connection connection, long deadline, Consumer<String> helperReport) throws Exception {
+        ProbeActivity.Manager manager = connection.manager;
+        String apk = null;
+        for (String line : shell(manager, "pm path com.onyx.perfmonitor").split("\\r?\\n")) {
+            if (line.startsWith("package:") && line.endsWith("/base.apk")) {
+                apk = line.substring("package:".length()).trim();
+                break;
+            }
+        }
+        if (apk == null || !apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
+            throw new IOException("Installed ONYX helper APK unavailable");
+        int pid = android.os.Process.myPid();
+        long ticks = PersistentHelperProbe.ownerStart(pid);
+        if (PersistentHelperProbe.parseStart(shell(manager, "cat /proc/" + pid + "/stat"), pid) != ticks)
+            throw new IOException("Shell cannot verify service owner identity");
+        return PersistentHelperProbe.test(manager, apk, pid, ticks,
+                () -> isCancelled() || (live && transportInvalidated),
+                helperReport, true, live ? this::updateLiveOverlay : null,
+                live ? Math.max(1, deadline - SystemClock.elapsedRealtime()) : durationMs,
+                live ? new LiveTelemetry(getApplicationContext()) : null);
+    }
+
+    private void execute(int port, int startId) {
+        Connection connection = null;
+        String result;
+        int recoveries = 0;
+        long sessionStart = SystemClock.elapsedRealtime();
+        long deadline = sessionStart + durationMs;
+        long outageStart = -1;
+        try {
+            while (true) {
+                checkCancelled();
+                try {
+                    if (outageStart < 0) connection = connectVerified(port);
+                    else {
+                        connection = recover(port, Math.min(deadline, outageStart + RECOVERY_LIMIT_MS));
+                        port = connection.port;
+                        recoveries++;
+                        report("Transport restored on port " + port + " after "
+                                + (SystemClock.elapsedRealtime() - outageStart)
+                                + " ms; starting fresh helper and measurement history.");
+                    }
+                    port = connection.port;
+                    long remaining = live ? deadline - SystemClock.elapsedRealtime() : durationMs;
+                    if (live && remaining <= 0) {
+                        result = "Live test wall-clock deadline reached during recovery.";
+                        break;
+                    }
+                    // Recovery budget resets only once the new helper actually
+                    // begins reporting its live sampling loop.
+                    final boolean[] sampling = {false};
+                    try {
+                        result = runHelper(connection, deadline, message -> {
+                            if (message.startsWith("Live heartbeat: ")) sampling[0] = true;
+                            report(message);
+                        });
+                    } catch (Exception failure) {
+                        // A heartbeat confirms that the restarted helper sampled
+                        // successfully, so a subsequent failure is a new outage.
+                        if (sampling[0]) outageStart = -1;
+                        throw failure;
+                    }
+                    break;
+                } catch (Exception failure) {
+                    checkCancelled();
+                    if (!live) throw failure;
+                    if (outageStart < 0) outageStart = SystemClock.elapsedRealtime();
+                    if (SystemClock.elapsedRealtime() >= Math.min(deadline, outageStart + RECOVERY_LIMIT_MS))
+                        throw failure;
+                    updateLiveOverlay("WADB · Connection lost");
+                    if (receiver != null && !completed.get()) receiver.send(RECOVERING, new Bundle());
+                    report("Transport/helper interrupted: " + ProbeActivity.describeFailure(failure)
+                            + "; clearing stale readings and restarting.");
+                } finally {
+                    if (connection != null) closeTransport(connection.manager);
+                    connection = null;
+                }
+                Thread.sleep(1000);
+            }
         } catch (Exception failure) {
             result = isCancelled() ? "FPS test cancelled." : "FPS test FAILED: " + ProbeActivity.describeFailure(failure);
         } finally {
-            Thread.interrupted();
-            if (manager != null) {
-                try { manager.disconnect(); }
-                catch (Exception ignored) { Log.w(TAG, "Service transport cleanup failed"); }
-            }
+            if (connection != null) closeTransport(connection.manager);
         }
-        finish(result);
+        finish(result + (live ? "\nTransport recoveries: " + recoveries
+                + "\nSession wall time: " + (SystemClock.elapsedRealtime() - sessionStart) + " ms"
+                + "\nSampling summary covers the final uninterrupted helper run." : ""));
         stopSelf();
     }
 
     private void updateLiveOverlay(String text) {
         main.post(() -> {
-            if (!cancelled && !completed.get() && overlay != null && overlay.isAttachedToWindow())
-                if (!text.contentEquals(overlay.getText())) overlay.setText(text);
+            if (!cancelled && !completed.get() && overlay != null && overlay.isAttachedToWindow()) {
+                String shown = transportInvalidated && text.contains(" FPS")
+                        ? "WADB · Connection lost" : text;
+                if (!shown.contentEquals(overlay.getText())) overlay.setText(shown);
+            }
         });
     }
 
@@ -294,6 +486,11 @@ public final class FpsProbeService extends Service {
     @Override public void onTimeout(int startId) { stopSelf(startId); }
     @Override public void onDestroy() {
         cancelled = true;
+        if (wirelessObserver != null) {
+            try { getContentResolver().unregisterContentObserver(wirelessObserver); }
+            catch (RuntimeException ignored) {}
+            wirelessObserver = null;
+        }
         main.removeCallbacksAndMessages(null);
         removeTestOverlay();
         if (worker != null) worker.interrupt();

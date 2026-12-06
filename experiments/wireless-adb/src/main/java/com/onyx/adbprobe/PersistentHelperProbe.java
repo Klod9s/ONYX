@@ -268,6 +268,7 @@ final class PersistentHelperProbe {
                                       Consumer<String> display, long durationMs,
                                       LiveTelemetry telemetry) throws Exception {
         final long intervalMs = 250;
+        final long deadline = SystemClock.elapsedRealtime() + durationMs;
         if (telemetry != null) {
             display.accept("WADB · Checking GPU");
             for (int i = 0; i < telemetry.gpuProbeCount() && telemetry.needsGpuDiscovery(); i++) {
@@ -279,7 +280,7 @@ final class PersistentHelperProbe {
             }
             report.accept(telemetry.gpuSources());
         }
-        final long start = SystemClock.elapsedRealtime(), deadline = start + durationMs;
+        final long start = SystemClock.elapsedRealtime();
         long next = start, previous = start, maxGap = 0, nextReport = start + 10000;
         long nextDiscovery = start, lastAdvance = start, latencySum = 0, latencyMax = 0;
         long nextFg = start, nextMetrics = start, metricsSum = 0, metricsMax = 0;
