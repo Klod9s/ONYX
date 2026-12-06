@@ -649,7 +649,7 @@ final class MonitoringEngine {
                             Object token = wadb.readyToken();
                             if (token != null) {
                                 if (wadbShellAdapter == null || wadbAdapterToken != token) {
-                                    wadbShellAdapter = wadbFpsShell(generation);
+                                    wadbShellAdapter = wadbFpsShell(generation, token);
                                     wadbAdapterToken = token;
                                 }
                                 loopShell = wadbShellAdapter;
@@ -1907,6 +1907,7 @@ final class MonitoringEngine {
         final Object token = backend == null ? null : backend.readyToken();
         if (token == null || !foregroundLookupLock.tryLock()) return;
         try {
+            if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
             long now = android.os.SystemClock.elapsedRealtime();
             if (!foregroundDue(now, interval)) return;
             lastForegroundAttemptMs = now;
@@ -2013,9 +2014,8 @@ final class MonitoringEngine {
     }
 
     @androidx.annotation.RequiresApi(30)
-    private FpsDetector.Shell wadbFpsShell(long generation) {
+    private FpsDetector.Shell wadbFpsShell(long generation, Object token) {
         final WirelessAdbBackend backend = wadb;
-        final Object token = backend.readyToken();
         final FpsProbeStats stats = new FpsProbeStats();
         final ExperimentalLatencyTransport latency = new ExperimentalLatencyTransport(
                 message -> logBinderFps("WADB", generation, message));

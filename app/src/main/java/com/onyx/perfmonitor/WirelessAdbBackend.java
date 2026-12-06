@@ -76,6 +76,10 @@ final class WirelessAdbBackend {
         synchronized (LOCK) {
             if (!validGeneration(owner) || !selectedForDisplay(context)) return false;
             if (session != null && session.stopped()) retireLocked(session, "selection changed");
+            WirelessAdbOwnership.Ticket active = OWNERS.current();
+            // A one-shot diagnostic (owner zero) must not steal a live sampling lease.
+            if (owner == 0 && active != null && active.generation != 0
+                    && validGeneration(active.generation)) return false;
             if (session == null) {
                 if (SystemClock.elapsedRealtime() < retryAt) return false;
                 Session next = new Session(context);
@@ -85,6 +89,15 @@ final class WirelessAdbBackend {
             WirelessAdbOwnership.Ticket previous = OWNERS.current();
             WirelessAdbOwnership.Ticket ticket = OWNERS.claim(this, owner, session);
             cancelIdleLocked();
+            if (owner == 0) {
+                Session current = session;
+                idleClose = IO.schedule(() -> {
+                    synchronized (LOCK) {
+                        if (session == current && OWNERS.current() == ticket)
+                            retireLocked(current, "diagnostic idle");
+                    }
+                }, IDLE_GRACE_MS, TimeUnit.MILLISECONDS);
+            }
             if (previous != ticket && session.ready)
                 android.util.Log.i("OnyxWadb", "Sampling owner transferred to " + owner
                         + " (transport reused)");
@@ -127,8 +140,10 @@ final class WirelessAdbBackend {
     interface Read<T> { T get(WirelessAdbHelperChannel channel) throws Exception; }
 
     <T> T read(Object token, Read<T> read) throws Exception {
-        if (!(token instanceof WirelessAdbOwnership.Ticket) || Thread.currentThread().isInterrupted())
-            throw new InterruptedException("WADB consumer retired");
+        if (Thread.currentThread().isInterrupted())
+            throw new InterruptedException("WADB consumer interrupted");
+        if (!(token instanceof WirelessAdbOwnership.Ticket))
+            throw new IOException("WADB sampling owner unavailable");
         WirelessAdbOwnership.Ticket ticket = (WirelessAdbOwnership.Ticket) token;
         final Session transport;
         synchronized (LOCK) {
