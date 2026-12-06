@@ -145,7 +145,7 @@ final class OverlayController {
 
         if (enabled) {
             lastActivityDisplay = -1;
-            FloatingFpsService.requestHide(activity);
+            if (!FloatingFpsService.requestHide(activity)) return;
 
             if (activity.overlayButton != null) {
                 activity.overlayButton.setText("TURN ON OVERLAY");

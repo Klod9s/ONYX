@@ -195,16 +195,25 @@ public class FloatingFpsService extends Service {
 
     static volatile boolean isOverlayAttached = false;
 
+    static boolean isServiceAlive() { return serviceAlive; }
+
     /** Shared app/tile Off action; only a living service can hide an attached window. */
-    static void requestHide(Context context) {
+    static boolean requestHide(Context context) {
         if (serviceAlive) {
-            context.startService(new Intent(context, FloatingFpsService.class).setAction(ACTION_HIDE_OVERLAY));
+            try {
+                context.startService(new Intent(context, FloatingFpsService.class).setAction(ACTION_HIDE_OVERLAY));
+            } catch (RuntimeException error) {
+                android.util.Log.w("FloatingFpsService", "Could not request overlay hide", error);
+                Toast.makeText(context, "Could not hide overlay", Toast.LENGTH_SHORT).show();
+                return false;
+            }
         } else {
             context.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                     .putBoolean("overlay_enabled", false).putBoolean("overlay_engine_active", false).apply();
             isOverlayAttached = false;
             OverlayTileService.requestSync(context);
         }
+        return true;
     }
     private volatile boolean serviceDestroyed = false;
     private int recordingRequestGeneration; // Main thread only.
@@ -367,7 +376,14 @@ public class FloatingFpsService extends Service {
                     if (id == overlayDisplayId && overlayEnabled()) {
                         android.util.Log.i("OnyxDisplay", "removed display=" + id);
                         migrateOverlay(android.view.Display.DEFAULT_DISPLAY);
-                    } else { updateMonitoringDisplay(); syncScreenState(); }
+                    } else {
+                        if (id == overlayDisplayId && overlayRecordingActive() && !overlayEnabled()) {
+                            overlayDisplayId = android.view.Display.DEFAULT_DISPLAY;
+                            OverlayMetricsStore.setDisplayScope(-1);
+                        }
+                        updateMonitoringDisplay();
+                        syncScreenState();
+                    }
                 }
                 @Override public void onDisplayChanged(int id) {
                     if (id == overlayDisplayId) { refreshDisplayGeometry(); syncScreenState(); }
@@ -986,7 +1002,7 @@ public class FloatingFpsService extends Service {
                 : !attached ? "Performance overlay starting"
                 : fullOpacity ? "Full opacity · Drag or tap to record"
                 : overlayLocked ? "Locked · Touch-through enabled" : "Unlocked · Drag or tap to record";
-        if (activeRecording) status += " · Recording";
+        if (activeRecording && enabled) status += " · Recording";
         Intent open = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent content = PendingIntent.getActivity(this, 71, open,
@@ -1051,10 +1067,12 @@ public class FloatingFpsService extends Service {
         }
         overlayPrefs.edit().putBoolean("overlay_enabled", false).apply();
         detachDisplayWindows();
-        // Recording ownership, generation and file remain intact.
-        OverlayMetricsStore.setDisplayScope(-1);
-        OverlayProfileStore.clearForeground();
-        if (!overlayRecordingActive()) stopBackgroundSampling();
+        // Recording ownership, generation, selected display and file remain intact.
+        if (!overlayRecordingActive()) {
+            OverlayMetricsStore.setDisplayScope(-1);
+            OverlayProfileStore.clearForeground();
+            stopBackgroundSampling();
+        }
         refreshNotification();
         sendOverlayStateChanged();
         parkHiddenIfIdle();
@@ -2805,7 +2823,10 @@ public class FloatingFpsService extends Service {
         }
         if (ACTION_SHOW_OVERLAY.equals(action)) {
             if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) {
+                overlayPrefs.edit().putBoolean("overlay_enabled", false).apply();
                 Toast.makeText(this, "Grant overlay permission in ONYX first", Toast.LENGTH_SHORT).show();
+                refreshNotification();
+                sendOverlayStateChanged();
                 parkHiddenIfIdle();
                 return START_NOT_STICKY;
             }
@@ -2865,7 +2886,7 @@ public class FloatingFpsService extends Service {
                     else setBackgroundRecording(false);
                 }
                 parkHiddenIfIdle();
-                return START_NOT_STICKY;
+                return overlayRecordingActive() ? START_STICKY : START_NOT_STICKY;
             }
             if (ACTION_LOCK_OVERLAY.equals(action) || ACTION_UNLOCK_OVERLAY.equals(action)) {
                 // A sample can publish a new foreground between overlay refreshes.

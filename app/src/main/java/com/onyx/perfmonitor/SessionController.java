@@ -15,12 +15,9 @@ final class SessionController {
     void toggle() {
         syncOverlaySessionState();
         if (activity.isOverlaySession()) {
-            android.content.SharedPreferences overlayPrefs =
-                    activity.getSharedPreferences("overlay_settings",
-                            android.content.Context.MODE_PRIVATE);
-            if (!overlayPrefs.getBoolean("overlay_enabled", false)) {
-                // The service may already have been stopped. Clear stale state
-                // locally instead of starting it again just to send STOP.
+            if (!FloatingFpsService.isServiceAlive()) {
+                // Hidden windows can still have a live recorder. Only clear
+                // stale state if no service exists to finalize the session.
                 activity.getSharedPreferences("session_state",
                                 android.content.Context.MODE_PRIVATE).edit()
                         .putBoolean("recording", false)
