@@ -5,6 +5,9 @@ import android.content.Intent;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.database.ContentObserver;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -27,15 +30,41 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-/** WADB2.2: explicit local discovery and connection using persistent identity. */
+/** WADB2.3.1: foreground-only connection lifecycle experiment. */
 public final class ProbeActivity extends Activity {
     private static final String HOST = "127.0.0.1";
     private static final String MARKER = "ONYX_WADB_PROBE_END";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
-    private TextView status;
-    private Button pair, connect, probe, disconnect, autoConnect;
+    private TextView status, connectionStatus;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel;
+    private static final String WIFI_DEBUG = "adb_wifi_enabled";
+    private static final long HEALTH_INTERVAL_MS = 4000;
+    private static final long RETRY_DELAY_MS = 1500;
+    private static final int RECOVERY_LIMIT = 2;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Runnable reconcileTask = this::reconcile;
+    private ContentObserver wirelessObserver;
+    // UI-thread-owned lifecycle; only the worker touches Manager.
+    private boolean foreground, desiredConnection;
+    private int recoveryRemaining = RECOVERY_LIMIT;
+    private int previousWireless = -1;
+    private Phase phase = Phase.DISCONNECTED;
+    private volatile Operation operation;
+
+    private enum Phase { DISCONNECTED, PAIRING, DISCOVERING, CONNECTING, CONNECTED, WAITING, RECOVERING, CANCELLING, FAILED }
+    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, HEALTH, DISCONNECT, DROP }
+
+    private static final class Operation {
+        final Kind kind;
+        volatile boolean cancelled;
+        private Thread runner;
+        Operation(Kind kind) { this.kind = kind; }
+        synchronized void attach() { runner = Thread.currentThread(); if (cancelled) runner.interrupt(); }
+        synchronized void detach() { runner = null; }
+        synchronized void cancel() { cancelled = true; if (runner != null) runner.interrupt(); }
+    }
     private static final int LOCAL_NETWORK_REQUEST = 42;
     private static final String LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
     private volatile boolean destroyed;
@@ -50,8 +79,11 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB2.2.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB2.3.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
+        connectionStatus = new TextView(this);
+        connectionStatus.setTextSize(18);
+        layout.addView(connectionStatus);
         Button settings = button(layout, "Open Developer options");
         settings.setOnClickListener(v -> {
             try { startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)); }
@@ -68,6 +100,7 @@ public final class ProbeActivity extends Activity {
         connect = button(layout, "Connect manually");
         probe = button(layout, "Run read-only telemetry probe");
         disconnect = button(layout, "Disconnect");
+        cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
         status.setTextIsSelectable(true);
         layout.addView(status);
@@ -76,35 +109,61 @@ public final class ProbeActivity extends Activity {
             int port = parsePort(pairingPort);
             if (port < 1 || !code.matches("[0-9]{6}")) { append("Enter a valid pairing port and six-digit code."); return; }
             pairingCode.setText("");
-            run("Pair", () -> {
+            stopRecovery();
+            run(Kind.PAIR, "Pair", () -> {
                 resetConnection();
                 if (!manager().pair(HOST, port, code)) throw new IOException("Pairing rejected.");
                 return "Paired. Tap Auto connect or enter the separate connection port.";
             });
         });
-        autoConnect.setOnClickListener(v -> startAutoConnect());
+        autoConnect.setOnClickListener(v -> startAutoConnect(false));
         connect.setOnClickListener(v -> {
             int port = parsePort(connectPort);
             if (port < 1) { append("Enter the current connection port."); return; }
-            run("Manual connect", () -> connectTo(port));
+            stopRecovery();
+            run(Kind.CONNECT, "Manual connect", () -> connectTo(port));
         });
-        probe.setOnClickListener(v -> run("Probe", this::probe));
-        disconnect.setOnClickListener(v -> run("Disconnect", () -> {
-            resetConnection();
-            return "Disconnected. Pairing remains in Android settings.";
-        }));
+        probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
+        disconnect.setOnClickListener(v -> {
+            stopRecovery();
+            run(Kind.DISCONNECT, "Disconnect", () -> {
+                resetConnection();
+                return "Disconnected. Pairing remains in Android settings.";
+            });
+        });
+        cancel.setOnClickListener(v -> cancelOperation());
+        setPhase(Phase.DISCONNECTED);
+        previousWireless = wirelessEnabled();
+        wirelessObserver = new ContentObserver(ui) {
+            @Override public void onChange(boolean selfChange) {
+                observeWireless();
+                if (foreground) scheduleReconcile(0);
+            }
+        };
+        try {
+            getContentResolver().registerContentObserver(Settings.Global.getUriFor(WIFI_DEBUG), false, wirelessObserver);
+        } catch (RuntimeException unavailable) {
+            wirelessObserver = null;
+        }
     }
 
-    private void startAutoConnect() {
+    private void startAutoConnect(boolean recovery) {
+        if (operation != null || destroyed) return;
+        if (!recovery) stopRecovery();
         if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {LOCAL_NETWORK}, LOCAL_NETWORK_REQUEST);
+            if (recovery) {
+                stopRecovery();
+                setPhase(Phase.FAILED);
+                append("Local network permission unavailable. Tap Auto connect to grant permission.");
+            } else requestPermissions(new String[] {LOCAL_NETWORK}, LOCAL_NETWORK_REQUEST);
             return;
         }
-        run("Discover local ADB", () -> {
+        run(recovery ? Kind.RECOVER : Kind.CONNECT, recovery ? "Automatic recovery" : "Discover local ADB", () -> {
+            workerPhase(Phase.DISCOVERING);
             // Prefer the daemon's current port property when readable by this app.
             // Never scan ports or use a remote service address.
             int propertyPort = LocalAdbDiscovery.readCurrentPort();
-            if (propertyPort > 0 && !destroyed) {
+            if (propertyPort > 0 && !cancelled()) {
                 report("Current port property: " + propertyPort);
                 try {
                     return connectDiscovered(propertyPort);
@@ -118,8 +177,8 @@ public final class ProbeActivity extends Activity {
             }
             final String[] connected = new String[1];
             try {
-                LocalAdbDiscovery.findPort(getApplicationContext(), () -> destroyed, this::report, port -> {
-                    if (destroyed) throw new InterruptedException("Discovery cancelled");
+                LocalAdbDiscovery.findPort(getApplicationContext(), this::cancelled, this::report, port -> {
+                    if (cancelled()) throw new InterruptedException("Discovery cancelled");
                     report("Trying discovered port: " + port);
                     try {
                         connected[0] = connectDiscovered(port);
@@ -141,7 +200,7 @@ public final class ProbeActivity extends Activity {
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode != LOCAL_NETWORK_REQUEST || destroyed) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startAutoConnect();
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startAutoConnect(false);
         else append("Local network permission denied. Use manual connection.");
     }
 
@@ -149,8 +208,24 @@ public final class ProbeActivity extends Activity {
         runOnUiThread(() -> { if (!destroyed) append(message); });
     }
 
+    private boolean cancelled() {
+        Operation current = operation;
+        return destroyed || Thread.currentThread().isInterrupted() || (current != null && current.cancelled);
+    }
+
+    private void checkCancelled() throws InterruptedException {
+        if (cancelled()) throw new InterruptedException("Operation cancelled");
+    }
+
+    private void workerPhase(Phase next) {
+        Operation current = operation;
+        runOnUiThread(() -> {
+            if (!destroyed && current != null && operation == current && !current.cancelled) setPhase(next);
+        });
+    }
+
     private String connectDiscovered(int port) throws Exception {
-        if (destroyed) throw new IOException("Discovery cancelled");
+        checkCancelled();
         String result = connectTo(port);
         runOnUiThread(() -> {
             if (!destroyed) connectPort.setText(Integer.toString(port));
@@ -159,18 +234,26 @@ public final class ProbeActivity extends Activity {
     }
 
     private String connectTo(int port) throws Exception {
+        checkCancelled();
+        workerPhase(Phase.CONNECTING);
         resetConnection();
         Manager local = manager();
         try {
+            checkCancelled();
             if (!local.connect(HOST, port)) throw new IOException("Connection rejected.");
             // Verify that the transport really executes shell commands before declaring success.
+            checkCancelled();
             String identity = shell("id");
+            checkCancelled();
             if (!identity.startsWith("uid=2000(shell)") && !identity.startsWith("uid=0(root)"))
                 throw new IOException("Unexpected shell identity.");
         } catch (Exception failure) {
+            // Clear an interrupt before closing the transport on its owner thread.
+            Thread.interrupted();
             resetConnection();
             throw failure;
         }
+        checkCancelled();
         getPreferences(MODE_PRIVATE).edit().putInt("last_port", port).apply();
         return "Connected using saved identity on port " + port + ". Shell UID verified.";
     }
@@ -227,28 +310,188 @@ public final class ProbeActivity extends Activity {
 
     private void append(String value) { status.append(value + "\n"); }
 
-    private void busy(boolean active) {
-        pair.setEnabled(!active); connect.setEnabled(!active); autoConnect.setEnabled(!active);
-        probe.setEnabled(!active); disconnect.setEnabled(!active);
+    private void setPhase(Phase next) {
+        phase = next;
+        String title;
+        switch (next) {
+            case WAITING: title = "Waiting for Wireless debugging"; break;
+            case RECOVERING: title = "Recovering connection"; break;
+            default: title = next.name().substring(0, 1) + next.name().substring(1).toLowerCase(java.util.Locale.ROOT);
+        }
+        connectionStatus.setText("Connection: " + title);
+        refreshButtons();
+    }
+
+    private void refreshButtons() {
+        Operation current = operation;
+        boolean idle = current == null;
+        pair.setEnabled(idle);
+        connect.setEnabled(idle);
+        autoConnect.setEnabled(idle);
+        probe.setEnabled(idle && phase == Phase.CONNECTED);
+        disconnect.setEnabled(idle && (desiredConnection || phase == Phase.CONNECTED));
+        cancel.setEnabled(!idle && !current.cancelled
+                && current.kind != Kind.DISCONNECT && current.kind != Kind.DROP && current.kind != Kind.HEALTH);
+    }
+
+    private int wirelessEnabled() {
+        try { return Settings.Global.getInt(getContentResolver(), WIFI_DEBUG, -1); }
+        catch (RuntimeException ignored) { return -1; }
+    }
+
+    private void observeWireless() {
+        int value = wirelessEnabled();
+        if (previousWireless == 0 && value == 1) recoveryRemaining = RECOVERY_LIMIT;
+        previousWireless = value;
+    }
+
+    private void stopRecovery() {
+        desiredConnection = false;
+        ui.removeCallbacks(reconcileTask);
+    }
+
+    private void scheduleReconcile(long delayMs) {
+        ui.removeCallbacks(reconcileTask);
+        if (!destroyed && foreground && desiredConnection) ui.postDelayed(reconcileTask, delayMs);
+    }
+
+    private void reconcile() {
+        if (destroyed || !foreground || !desiredConnection || operation != null) return;
+        observeWireless();
+        if (previousWireless == 0) {
+            if (phase == Phase.CONNECTED) {
+                run(Kind.DROP, "Wireless debugging disabled", () -> {
+                    resetConnection();
+                    return "Transport closed. Waiting for Wireless debugging to be enabled.";
+                });
+            } else {
+                setPhase(Phase.WAITING);
+                // No network work while disabled. The observer or onResume restarts recovery.
+            }
+            return;
+        }
+        if (phase == Phase.CONNECTED) {
+            // Local transport-state check only; no repeated shell command.
+            run(Kind.HEALTH, "Connection check", () -> {
+                if (manager == null || !manager.isConnected()) throw new IOException("ADB transport closed");
+                return "";
+            });
+            return;
+        }
+        if (recoveryRemaining <= 0) {
+            setPhase(Phase.FAILED);
+            return;
+        }
+        recoveryRemaining--;
+        setPhase(Phase.RECOVERING);
+        append("Automatic recovery attempt " + (RECOVERY_LIMIT - recoveryRemaining) + "/" + RECOVERY_LIMIT);
+        startAutoConnect(true);
+    }
+
+    private void cancelOperation() {
+        Operation current = operation;
+        if (current == null || current.kind == Kind.HEALTH || current.kind == Kind.DROP
+                || current.kind == Kind.DISCONNECT) return;
+        stopRecovery();
+        current.cancel();
+        setPhase(Phase.CANCELLING);
+        append("Cancellation requested; waiting for worker cleanup.");
     }
 
     private interface Job { String call() throws Exception; }
 
-    private void run(String label, Job job) {
-        busy(true);
-        append(label + "...");
+    private void run(Kind kind, String label, Job job) {
+        if (destroyed || operation != null) return;
+        ui.removeCallbacks(reconcileTask);
+        Operation current = new Operation(kind);
+        operation = current;
+        switch (kind) {
+            case PAIR: setPhase(Phase.PAIRING); break;
+            case CONNECT: setPhase(Phase.CONNECTING); break;
+            case RECOVER: setPhase(Phase.RECOVERING); break;
+            case DISCONNECT: case DROP: setPhase(Phase.DISCONNECTED); break;
+            default: refreshButtons();
+        }
+        if (kind != Kind.HEALTH) append(label + "...");
         worker.execute(() -> {
             long start = SystemClock.elapsedRealtime();
-            String result;
-            try { result = job.call(); }
-            catch (Exception e) { result = "FAILED (" + ("Pair".equals(label) ? e.getClass().getSimpleName() : describeFailure(e)) + "). Check ports and Wireless debugging; retry if needed.";
-                if ("Discover local ADB".equals(label)) result += " Enter the current port from Wireless debugging for manual fallback.";
+            String result = "";
+            Exception error = null;
+            current.attach();
+            try {
+                checkCancelled();
+                result = job.call();
+                checkCancelled();
+            } catch (Exception e) {
+                error = e;
+                if (kind == Kind.PROBE || kind == Kind.HEALTH || kind == Kind.CONNECT || kind == Kind.RECOVER) {
+                    Thread.interrupted();
+                    resetConnection();
+                }
+            } finally {
+                current.detach();
+                Thread.interrupted();
             }
-            String output = result + "\nElapsed: " + (SystemClock.elapsedRealtime() - start) + " ms";
-            runOnUiThread(() -> {
-                if (!destroyed) { append(output); busy(false); }
-            });
+            final String output = result;
+            final Exception failure = error;
+            final long elapsed = SystemClock.elapsedRealtime() - start;
+            runOnUiThread(() -> finish(current, label, output, failure, elapsed));
         });
+    }
+
+    private void finish(Operation current, String label, String result, Exception failure, long elapsed) {
+        if (destroyed || operation != current) return;
+        operation = null;
+        Kind kind = current.kind;
+        if (current.cancelled) {
+            // A late cancel may arrive after the worker produced a successful result.
+            // Always close the transport before re-enabling the controls.
+            run(Kind.DISCONNECT, "Cancel cleanup", () -> {
+                resetConnection();
+                return "Cancelled. Pairing identity retained.";
+            });
+            return;
+        }
+        if (failure == null) {
+            if (kind != Kind.HEALTH) append(result + "\nElapsed: " + elapsed + " ms");
+            switch (kind) {
+                case CONNECT: case RECOVER:
+                    desiredConnection = true;
+                    recoveryRemaining = RECOVERY_LIMIT;
+                    setPhase(Phase.CONNECTED);
+                    break;
+                case PROBE: case HEALTH: setPhase(Phase.CONNECTED); break;
+                case DROP: setPhase(Phase.WAITING); break;
+                default: setPhase(Phase.DISCONNECTED);
+            }
+        } else {
+            String detail = kind == Kind.PAIR ? failure.getClass().getSimpleName() : describeFailure(failure);
+            append("FAILED (" + detail + "). Check Wireless debugging and authorization."
+                    + "\nElapsed: " + elapsed + " ms");
+            if (kind == Kind.CONNECT || kind == Kind.PAIR || kind == Kind.DISCONNECT) stopRecovery();
+            if (desiredConnection && wirelessEnabled() == 0) setPhase(Phase.WAITING);
+            else setPhase(Phase.FAILED);
+        }
+        if (desiredConnection) {
+            observeWireless();
+            long delay = phase == Phase.CONNECTED ? HEALTH_INTERVAL_MS : RETRY_DELAY_MS;
+            // A disabled setting is handled immediately; recovery pauses until it is enabled.
+            if (previousWireless == 0 && phase == Phase.CONNECTED) delay = 0;
+            scheduleReconcile(delay);
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        observeWireless();
+        scheduleReconcile(0);
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        ui.removeCallbacks(reconcileTask);
+        super.onPause();
     }
 
     private Manager manager() throws Exception {
@@ -264,6 +507,7 @@ public final class ProbeActivity extends Activity {
                 "dumpsys SurfaceFlinger --list | head -n 12",
                 "dumpsys activity activities | grep -m 3 -E 'mResumedActivity|topResumedActivity|ResumedActivity'"};
         for (String command : commands) {
+            checkCancelled();
             long start = SystemClock.elapsedRealtime();
             output.append(command).append("\n").append(shell(command)).append("\n")
                   .append("Time: ").append(SystemClock.elapsedRealtime() - start).append(" ms\n\n");
@@ -279,6 +523,7 @@ public final class ProbeActivity extends Activity {
             byte[] buffer = new byte[4096];
             long deadline = SystemClock.elapsedRealtime() + 10000;
             while (SystemClock.elapsedRealtime() < deadline && out.size() < 32768) {
+                checkCancelled();
                 int available = stream.available();
                 if (available <= 0) { Thread.sleep(10); continue; }
                 int read = stream.read(buffer, 0, Math.min(buffer.length, available));
@@ -294,6 +539,14 @@ public final class ProbeActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        foreground = false;
+        ui.removeCallbacks(reconcileTask);
+        if (wirelessObserver != null) {
+            try { getContentResolver().unregisterContentObserver(wirelessObserver); }
+            catch (RuntimeException ignored) {}
+        }
+        Operation current = operation;
+        if (current != null) current.cancel();
         worker.execute(() -> {
             resetConnection();
         });
