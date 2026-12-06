@@ -53,6 +53,8 @@ final class MonitoringEngine {
     private volatile boolean frameCaptureRequested;
     private volatile long frameCaptureEpoch;
     private Object lastWadbSampleToken;
+    private final WirelessAdbRecoveryPolicy.RecordingGap wadbRecordingGap =
+            new WirelessAdbRecoveryPolicy.RecordingGap();
     private volatile boolean frameCaptureActive;
     private volatile boolean frameCaptureStopRequested;
     private volatile long frameCaptureStartNs = Long.MAX_VALUE;
@@ -315,6 +317,7 @@ final class MonitoringEngine {
 
     synchronized void beginFrameCapture() {
         ++frameCaptureEpoch;
+        synchronized (wadbRecordingGap) { wadbRecordingGap.reset(); }
         if ("WADB".equals(lastSamplingMode)) {
             synchronized (pendingFrames) { pendingFrames.clear(); }
         }
@@ -383,7 +386,7 @@ final class MonitoringEngine {
         eagerLastSampleMs = 0;
         setFpsDemandLocked(false, android.os.SystemClock.elapsedRealtime());
         if (suspended) {
-            if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.stop();
+            if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.suspend();
             latestFps = null;
             latestFpsAtMs = 0;
             wakeForegroundUntilMs = 0;
@@ -539,6 +542,7 @@ final class MonitoringEngine {
         if (!fpsPackage.equals(next)) {
             fpsPackageChangedAtMs = android.os.SystemClock.elapsedRealtime();
             fpsPackage = next;
+            if ("WADB".equals(lastSamplingMode)) notifyAll();
             latestFps = null;
             latestFpsAtMs = 0;
             synchronized (pendingFrames) {
@@ -752,7 +756,16 @@ final class MonitoringEngine {
                     FpsDetector.Result last = latestFps;
                     long sleepMs = (last != null && last.fps == 0
                             && !("WADB".equals(loopMode) && frameCaptureActive)) ? 900 : 450;
-                    waitForFpsPoll(generation, probeDemand, sleepMs);
+                    if ("WADB".equals(loopMode)) {
+                        synchronized (MonitoringEngine.this) {
+                            // A task event may have changed the package during a slow
+                            // old-layer query. Do not wait another full poll interval.
+                            if (pkg.equals(fpsPackage))
+                                waitForFpsPoll(generation, probeDemand, sleepMs);
+                        }
+                    } else {
+                        waitForFpsPoll(generation, probeDemand, sleepMs);
+                    }
                 } catch (InterruptedException e) {
                     return;
                 } catch (Exception ignored) {
@@ -863,8 +876,8 @@ final class MonitoringEngine {
         // Explicit opt-in for single-display monitoring, including recording.
         // Default Root/Shizuku priority is unchanged when this option is off.
         Object wadbSampleToken = null;
-        if (android.os.Build.VERSION.SDK_INT >= 30 && sampleScope.id < 0
-                && WirelessAdbBackend.requested(context)) {
+        final boolean wadbSelected = WirelessAdbBackend.selectedForDisplay(context);
+        if (wadbSelected) {
             if (wadb == null) wadb = new WirelessAdbBackend(context);
             if (wadb.ensure(ownerGeneration)) wadbSampleToken = wadb.readyToken();
             mode = wadbSampleToken != null ? "WADB" : "ANDROID";
@@ -990,6 +1003,28 @@ final class MonitoringEngine {
             sample = readWadbSample(recording);
         } else {
             sample = readAndroidSample(recording);
+        }
+
+        // A failure during a WADB read must not publish a row labelled as
+        // privileged or reuse partially collected sysfs/frame data.
+        if ("WADB".equals(mode) && (wadb == null || wadb.readyToken() != wadbSampleToken)) {
+            cachedMonitoringMode = "ANDROID";
+            mode = "ANDROID";
+            sample = readAndroidSample(recording);
+        }
+
+        if (sample != null && screenSampling.accepts(screen)
+                && sampleScope == OverlayMetricsStore.displayScope()
+                && (ownerGeneration == 0 || OverlayMetricsStore.isCurrentGeneration(ownerGeneration))) {
+            boolean gap;
+            synchronized (wadbRecordingGap) {
+                gap = wadbRecordingGap.observe(recording, wadbSelected,
+                        "WADB".equals(mode) ? WirelessAdbBackend.physicalTransport(wadbSampleToken) : null);
+            }
+            if (gap && mask.has(MetricMask.FRAME_PACING)) {
+                sample.droppedFrameGaps++;
+                if (timingEnabled) android.util.Log.i("OnyxWadb", "Recording transport discontinuity marked");
+            }
         }
 
         if (sample != null) {

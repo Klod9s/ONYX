@@ -19,8 +19,8 @@ final class WirelessAdbBackend {
     static final String ENABLED = "live_experimental";
     static final String PORT = "last_verified_port";
     static final String MODE = "WADB";
-    private static final long RETRY_MS = 5000;
-    private static final long IDLE_GRACE_MS = 3000;
+    private static final long IDLE_GRACE_MS = WirelessAdbRecoveryPolicy.IDLE_GRACE_MS;
+    private static final WirelessAdbRecoveryPolicy RECOVERY = new WirelessAdbRecoveryPolicy();
     private static final Object LOCK = new Object();
     private static final ScheduledThreadPoolExecutor IO = new ScheduledThreadPoolExecutor(1, r -> {
         Thread t = new Thread(r, "OnyxWadbTransport");
@@ -35,7 +35,6 @@ final class WirelessAdbBackend {
     private static WirelessAdbOwnership.Ticket taskOwner;
     private static Runnable taskCallback;
     private static long taskRenewedAt;
-    private static long retryAt;
     private final Context context;
 
     WirelessAdbBackend(Context context) { this.context = context.getApplicationContext(); }
@@ -53,6 +52,7 @@ final class WirelessAdbBackend {
         final Context context;
         final AtomicBoolean cancelled = new AtomicBoolean();
         boolean ready;
+        long readySince = -1;
         WirelessAdbConnection connection;
         WirelessAdbHelperChannel channel;
         Session(Context context) { this.context = context; }
@@ -85,7 +85,7 @@ final class WirelessAdbBackend {
             if (owner == 0 && active != null && active.generation != 0
                     && validGeneration(active.generation)) return false;
             if (session == null) {
-                if (SystemClock.elapsedRealtime() < retryAt) return false;
+                if (!RECOVERY.due(SystemClock.elapsedRealtime())) return false;
                 Session next = new Session(context);
                 session = next;
                 IO.execute(() -> connect(next));
@@ -123,6 +123,7 @@ final class WirelessAdbBackend {
                 next.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putInt(PORT, next.connection.port()).apply();
                 next.ready = true;
+                next.readySince = SystemClock.elapsedRealtime();
                 WirelessAdbOwnership.Ticket owner = OWNERS.current();
                 android.util.Log.i("OnyxWadb", "Live transport ready owner="
                         + (owner == null ? "idle" : owner.generation)
@@ -237,7 +238,7 @@ final class WirelessAdbBackend {
             task.cancel(false);
             synchronized (LOCK) {
                 if (running.get() && accepts(ticket)) {
-                    retryAt = SystemClock.elapsedRealtime() + RETRY_MS;
+                    scheduleRetryLocked(transport);
                     retireLocked(transport, "active request deadline");
                 } else {
                     android.util.Log.d("OnyxWadb", "Dropped queued or retired request at deadline");
@@ -254,10 +255,20 @@ final class WirelessAdbBackend {
         synchronized (LOCK) {
             if (session != current || current.cancelled.get()) return; // retirement already queued cleanup
             boolean intentional = current.stopped();
-            if (!intentional) retryAt = SystemClock.elapsedRealtime() + RETRY_MS;
+            if (!intentional) scheduleRetryLocked(current);
             retireLocked(current, intentional ? "selection changed"
                     : "failure: " + failure.getClass().getSimpleName() + ": " + failure.getMessage());
         }
+    }
+
+    private static void scheduleRetryLocked(Session failed) {
+        long delay = RECOVERY.failed(SystemClock.elapsedRealtime(), failed.readySince);
+        android.util.Log.i("OnyxWadb", "Recovery scheduled on next active sample after " + delay + "ms");
+    }
+
+    static Object physicalTransport(Object token) {
+        return token instanceof WirelessAdbOwnership.Ticket
+                ? ((WirelessAdbOwnership.Ticket) token).transport : null;
     }
 
     private static void cancelIdleLocked() {
@@ -277,7 +288,11 @@ final class WirelessAdbBackend {
         IO.execute(current::cleanup);
     }
 
-    void stop() {
+    void stop() { stop(false); }
+
+    void suspend() { stop(true); }
+
+    private void stop(boolean screenIdle) {
         synchronized (LOCK) {
             if (!OWNERS.release(this)) return; // late stop from the previous engine
             clearTaskPumpLocked();
@@ -285,6 +300,10 @@ final class WirelessAdbBackend {
             if (current == null) return;
             if (current.stopped()) {
                 retireLocked(current, "selection changed");
+                return;
+            }
+            if (screenIdle) {
+                retireLocked(current, "screen idle");
                 return;
             }
             // Keep the helper warm during a normal Activity/service handoff,
@@ -302,7 +321,7 @@ final class WirelessAdbBackend {
     static void disableLive() {
         synchronized (LOCK) {
             if (session != null) retireLocked(session, "disabled by user");
-            retryAt = 0;
+            RECOVERY.reset();
         }
     }
 }
