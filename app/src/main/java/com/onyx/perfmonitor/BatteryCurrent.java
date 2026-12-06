@@ -27,6 +27,7 @@ public final class BatteryCurrent {
 
     private final SharedPreferences prefs;
     private final boolean rawInMilliamps;
+    private final boolean sysfsDefaultMa;
 
     private final SignCalibration batteryManagerCalibration;
     private final SignCalibration sysfsCalibration;
@@ -34,14 +35,21 @@ public final class BatteryCurrent {
     private final CurrentUnitCalibration sysfsUnits = new CurrentUnitCalibration();
 
     public BatteryCurrent(Context context) {
-        this(getPreferences(context), manufacturerUsesMilliamps());
+        this(getPreferences(context),
+                manufacturerUsesMilliamps() || knownMilliampDevice(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT),
+                knownMilliampDevice(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT));
     }
 
     // Package-private injection keeps persistence behavior testable without
     // requiring an Android runtime or adding a test-only dependency.
     BatteryCurrent(SharedPreferences preferences, boolean rawInMilliamps) {
+        this(preferences, rawInMilliamps, false);
+    }
+
+    BatteryCurrent(SharedPreferences preferences, boolean rawInMilliamps, boolean sysfsDefaultMa) {
         prefs = preferences;
         this.rawInMilliamps = rawInMilliamps;
+        this.sysfsDefaultMa = sysfsDefaultMa;
 
         // Migrate the previous shared calibration to both sources.
         boolean legacyInverted = prefs.getBoolean("current_inverted", false);
@@ -75,6 +83,19 @@ public final class BatteryCurrent {
         return Build.MANUFACTURER != null
                 && Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT)
                 .contains("honor");
+    }
+
+    // Confirmed by a real CPH2645 Android 15 report and manual mA test.
+    // A default, not a forced override: large raw readings and charge-counter
+    // evidence can still establish microamps. Other models/OS versions learn normally.
+    static boolean knownMilliampDevice(String manufacturer, String model, int sdk) {
+        return "oneplus".equalsIgnoreCase(manufacturer)
+                && "CPH2645".equalsIgnoreCase(model) && sdk == 35;
+    }
+
+    private static double defaultConversion(long raw, boolean defaultMa) {
+        if (!BatteryReadPolicy.validCurrent(raw)) return Double.NaN;
+        return defaultMa && Math.abs(raw) <= 20000 ? raw : raw / 1000.0;
     }
 
     static int selectedUnit(SharedPreferences prefs, String key) {
@@ -115,7 +136,7 @@ public final class BatteryCurrent {
     public synchronized double toMilliamps(long raw, boolean unplugged) {
         refreshOverrides();
         return calibrateApiSign(apiOverride == AUTO
-                ? (rawInMilliamps ? (double) raw : raw / 1000.0)
+                ? defaultConversion(raw, rawInMilliamps)
                 : explicitMilliamps(raw, apiOverride), unplugged);
     }
 
@@ -145,7 +166,7 @@ public final class BatteryCurrent {
     public synchronized double toMilliampsFromSysfs(
             long rawMicroamps, boolean unplugged) {
         refreshOverrides();
-        return calibrateSysfsSign(sysfsOverride == AUTO ? sysfsMicroampsToMilliamps(rawMicroamps)
+        return calibrateSysfsSign(sysfsOverride == AUTO ? defaultConversion(rawMicroamps, sysfsDefaultMa)
                 : explicitMilliamps(rawMicroamps, sysfsOverride), unplugged);
     }
 
@@ -153,7 +174,7 @@ public final class BatteryCurrent {
                                              java.util.function.LongSupplier counter) {
         refreshOverrides();
         return calibrateSysfsSign(sysfsOverride == AUTO
-                ? sysfsUnits.convert(raw, false, flow, now, counter)
+                ? sysfsUnits.convert(raw, sysfsDefaultMa, flow, now, counter)
                 : explicitMilliamps(raw, sysfsOverride), unplugged);
     }
 
@@ -170,7 +191,7 @@ public final class BatteryCurrent {
         refreshOverrides();
         return "BatteryManager units: " + (apiOverride == AUTO ? apiUnits.description(rawInMilliamps)
                 : unitLabel(apiOverride) + " (manual)")
-                + "\nSysfs units: " + (sysfsOverride == AUTO ? sysfsUnits.description(false)
+                + "\nSysfs units: " + (sysfsOverride == AUTO ? sysfsUnits.description(sysfsDefaultMa)
                 : unitLabel(sysfsOverride) + " (manual)");
     }
 

@@ -155,7 +155,7 @@ final class CurrentUnitCalibration {
     String description(boolean defaultMa) {
         if (unit == MICROAMPS) return "uA (confirmed)";
         if (unit == MILLIAMPS) return "mA (counter-confirmed)";
-        return (defaultMa ? "mA (existing manufacturer default)" : "uA (default)")
+        return (defaultMa ? "mA (device compatibility default)" : "uA (default)")
                 + (votes > 0 ? "; evidence windows " + votes + "/2" : "");
     }
 }
