@@ -59,11 +59,11 @@ final class SensorPathValidators {
             case HardwarePathProfile.GPU_LOAD:
                 return gpuLoad(text, path);
             case HardwarePathProfile.POWER_CURRENT:
-                return batteryCurrent(text);
+                return batteryCurrent(BatteryReadPolicy.candidateValue(path, text, 0));
             case HardwarePathProfile.POWER_VOLTAGE:
-                return batteryVoltage(text);
+                return batteryVoltage(BatteryReadPolicy.candidateValue(path, text, 1));
             case HardwarePathProfile.POWER_CAPACITY:
-                return batteryCapacity(text);
+                return batteryCapacity(BatteryReadPolicy.candidateValue(path, text, 2));
             default:
                 return fail("unknown metric");
         }
@@ -187,7 +187,7 @@ final class SensorPathValidators {
         Outcome numeric = requireNumber(line);
         if (numeric != null) return numeric;
         long value = parseLong(line);
-        if (Math.abs(value) > CURRENT_MAX_ABS_UA) return fail("out of range");
+        if (!BatteryReadPolicy.validCurrent(value)) return fail("out of range");
         if (!MonitoringEngine.parseSysfsBatteryValues(value + " - -").hasCurrent()) {
             return fail("rejected by parser");
         }
@@ -199,7 +199,7 @@ final class SensorPathValidators {
         Outcome numeric = requireNumber(line);
         if (numeric != null) return numeric;
         long value = parseLong(line);
-        if (value < VOLTAGE_MIN_UV || value > VOLTAGE_MAX_UV) return fail("out of range");
+        if (BatteryReadPolicy.normalizeVoltage(value) < 0) return fail("out of range");
         if (!MonitoringEngine.parseSysfsBatteryValues("- " + value + " -").hasVoltage()) {
             return fail("rejected by parser");
         }

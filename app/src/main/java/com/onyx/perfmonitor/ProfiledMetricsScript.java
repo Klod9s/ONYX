@@ -86,8 +86,10 @@ final class ProfiledMetricsScript {
     private static void appendFirstMatching(StringBuilder s, String var, List<String> paths, int kind) {
         s.append(var).append("=-; ");
         for (String path : paths) {
-            s.append("if ").append(BatteryReadPolicy.shellNeeds(var, kind)).append("; then rd '")
-                    .append(path).append("'; ").append(BatteryReadPolicy.shellSelect(var, kind)).append("fi; ");
+            s.append("if ").append(BatteryReadPolicy.shellNeeds(var, kind)).append("; then ")
+                    .append(path.endsWith("/uevent") ? BatteryReadPolicy.shellRead(path, kind, true)
+                            : "rd '" + path + "'; ")
+                    .append(BatteryReadPolicy.shellSelect(var, kind)).append("fi; ");
         }
     }
 

@@ -143,8 +143,8 @@ public class SensorPathValidatorsTest {
         assertEquals(SensorPathValidators.Verdict.FAIL, verdict(HardwarePathProfile.CPU_TEMPERATURE, "/sys/x", "-5000"));
         // Load above 100 %.
         assertEquals(SensorPathValidators.Verdict.FAIL, verdict(HardwarePathProfile.GPU_LOAD, KGSL_PERCENT, "150"));
-        // Voltage in mV (4123) would display as 0.004 V.
-        assertEquals(SensorPathValidators.Verdict.FAIL, verdict(HardwarePathProfile.POWER_VOLTAGE, "/sys/x", "4123"));
+        // Plausible millivolt readings are normalized before power calculation.
+        assertEquals(SensorPathValidators.Verdict.PASS, verdict(HardwarePathProfile.POWER_VOLTAGE, "/sys/x", "4123"));
         assertEquals(SensorPathValidators.Verdict.FAIL, verdict(HardwarePathProfile.POWER_VOLTAGE, "/sys/x", "0"));
         // Capacity above 100.
         assertEquals(SensorPathValidators.Verdict.FAIL, verdict(HardwarePathProfile.POWER_CAPACITY, "/sys/x", "101"));

@@ -1981,8 +1981,7 @@ final class MonitoringEngine {
                     BatteryManager bm = (BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
                     long raw = bm == null ? Long.MIN_VALUE
                             : bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
-                    cachedCurrentIsValid = raw != Long.MIN_VALUE && raw != Integer.MIN_VALUE
-                            && raw != Integer.MAX_VALUE && raw != Long.MAX_VALUE;
+                    cachedCurrentIsValid = BatteryReadPolicy.validCurrent(raw);
                     cachedCurrentMa = cachedCurrentIsValid
                             ? batteryCurrent.toMilliamps(raw, unplugged) : -1;
                     cachedCurrentUnplugged = unplugged;
@@ -2575,7 +2574,7 @@ final class MonitoringEngine {
         if (values.length > 1 && !"-".equals(values[1])) {
             try {
                 long parsed = Long.parseLong(values[1]);
-                if (BatteryReadPolicy.validVoltage(parsed)) voltage = parsed;
+                voltage = BatteryReadPolicy.normalizeVoltage(parsed);
             } catch (NumberFormatException ignored) {
                 // Keep only the voltage unavailable.
             }

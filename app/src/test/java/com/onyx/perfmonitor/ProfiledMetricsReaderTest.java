@@ -116,6 +116,19 @@ public class ProfiledMetricsReaderTest {
         assertTrue(ProfiledMetricsReader.read(s, f, 0).contains("__BATTERY_BLOCK__\n0 4200000 -\n"));
     }
 
+    @Test public void profiledBatteryUeventFallbackUsesWholeFile() {
+        FakeFiles f = new FakeFiles();
+        ProfiledReadSpec.Spec s = new ProfiledReadSpec.Spec();
+        String path = "/sys/class/power_supply/battery/uevent";
+        s.batteryCurrent.add("/sys/class/power_supply/battery/current_now");
+        s.batteryCurrent.add(path);
+        s.batteryVoltage.add(path);
+        f.content.put(path, "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CURRENT_NOW=-450000\nPOWER_SUPPLY_VOLTAGE_NOW=4123\n");
+        assertTrue(ProfiledMetricsReader.read(s, f, 0).contains("__BATTERY_BLOCK__\n-450000 4123000 -\n"));
+        String script = ProfiledMetricsScript.build(s, 0);
+        assertTrue(script.contains("bat_uevent \"" + path + "\" POWER_SUPPLY_CURRENT_NOW"));
+    }
+
     // ---- spec ----
 
     @Test

@@ -123,7 +123,7 @@ final class ProfiledMetricsReader {
     private static String firstMatching(Files files, List<String> paths, int kind) {
         String selected = "-";
         for (String path : paths) {
-            selected = BatteryReadPolicy.select(selected, files.firstLine(path), kind);
+            selected = BatteryReadPolicy.select(selected, BatteryReadPolicy.readCandidate(files, path, kind), kind);
             if (BatteryReadPolicy.complete(selected, kind)) break;
         }
         return selected;

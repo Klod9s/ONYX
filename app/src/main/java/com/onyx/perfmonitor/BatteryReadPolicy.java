@@ -1,9 +1,47 @@
 package com.onyx.perfmonitor;
 
-/** Shared read-only battery candidate validation. Current is signed microamps;
- * voltage is microvolts. Vendor unit discovery belongs in a later patch. */
+/** Shared read-only battery candidate validation. Output uses signed microamps
+ * and normalized microvolts. Ambiguous vendor current units are not guessed. */
 final class BatteryReadPolicy {
     private BatteryReadPolicy() {}
+
+    static final String BATTERY = "/sys/class/power_supply/battery";
+    static final String BMS = "/sys/class/power_supply/bms";
+    static final String OPLUS = "/sys/class/oplus_chg/battery";
+    static final String OPLUS_GAUGE = "/sys/devices/platform/soc/soc:oplus,mms_gauge/oplus_mms/gauge/battery";
+
+    // Only battery/fuel-gauge paths. Never use USB/charger input readings.
+    static final String[] EXTRA_CURRENT = {BATTERY + "/current_now",
+            BATTERY + "/batt_current_ua_now", OPLUS_GAUGE + "/current_now",
+            OPLUS + "/current_now", BATTERY + "/uevent", BMS + "/uevent",
+            BATTERY + "/current_avg"};
+    static final String[] EXTRA_VOLTAGE = {BATTERY + "/voltage_now",
+            OPLUS_GAUGE + "/voltage_now", OPLUS + "/voltage_now",
+            BATTERY + "/uevent", BMS + "/uevent"};
+    static final String[] EXTRA_CAPACITY = {BATTERY + "/capacity", BATTERY + "/uevent", BMS + "/uevent"};
+
+    static long normalizeVoltage(long raw) {
+        if (raw >= 2000 && raw <= 25000) return raw * 1000L;
+        return validVoltage(raw) ? raw : -1;
+    }
+
+    static String ueventValue(String raw, int kind) {
+        if (raw == null) return "";
+        String key = kind == 0 ? "POWER_SUPPLY_CURRENT_NOW="
+                : kind == 1 ? "POWER_SUPPLY_VOLTAGE_NOW=" : "POWER_SUPPLY_CAPACITY=";
+        for (String line : raw.split("\n")) {
+            if (line.startsWith(key)) return line.substring(key.length()).trim();
+        }
+        return "";
+    }
+
+    static String candidateValue(String path, String raw, int kind) {
+        return path.endsWith("/uevent") ? ueventValue(raw, kind) : raw;
+    }
+
+    static String readCandidate(ProfiledMetricsReader.Files files, String path, int kind) {
+        return candidateValue(path, path.endsWith("/uevent") ? files.whole(path) : files.firstLine(path), kind);
+    }
 
     static boolean validCurrent(long raw) {
         return raw >= -20_000_000L && raw <= 20_000_000L;
@@ -21,8 +59,12 @@ final class BatteryReadPolicy {
         if (complete(previous, kind) || candidate == null) return previous;
         try {
             long n = Long.parseLong(candidate.trim());
-            if (kind == 0 && validCurrent(n) || kind == 1 && validVoltage(n)
-                    || kind == 2 && n >= 0 && n <= 100) return Long.toString(n);
+            if (kind == 1) {
+                long uv = normalizeVoltage(n);
+                if (uv > 0) return Long.toString(uv);
+            } else if (kind == 0 && validCurrent(n) || kind == 2 && n >= 0 && n <= 100) {
+                return Long.toString(n);
+            }
         } catch (NumberFormatException ignored) {}
         return previous;
     }
@@ -32,9 +74,11 @@ final class BatteryReadPolicy {
         s.append("bc_valid() { case \"$1\" in ''|*[!0-9-]*) return 1;; esac; ")
          .append("[ \"$1\" -ge -20000000 ] 2>/dev/null && [ \"$1\" -le 20000000 ] 2>/dev/null; }; ")
          .append("bv_valid() { case \"$1\" in ''|*[!0-9]*) return 1;; esac; ")
+         .append("if [ \"$1\" -ge 2000 ] 2>/dev/null && [ \"$1\" -le 25000 ] 2>/dev/null; then return 0; fi; ")
          .append("[ \"$1\" -ge 2000000 ] 2>/dev/null && [ \"$1\" -le 25000000 ] 2>/dev/null; }; ")
          .append("bp_valid() { case \"$1\" in ''|*[!0-9]*) return 1;; esac; ")
-         .append("[ \"$1\" -ge 0 ] 2>/dev/null && [ \"$1\" -le 100 ] 2>/dev/null; }; ");
+         .append("[ \"$1\" -ge 0 ] 2>/dev/null && [ \"$1\" -le 100 ] 2>/dev/null; }; ")
+         .append("bat_uevent() { R=; while IFS= read -r U; do case \"$U\" in \"$2\"=*) R=${U#*=}; break;; esac; done < \"$1\" 2>/dev/null; return 0; }; ");
     }
 
     static String shellNeeds(String variable, int kind) {
@@ -47,9 +91,18 @@ final class BatteryReadPolicy {
                 + " \"$R\" && " + variable + "=$R; ";
     }
 
+    static String shellRead(String path, int kind, boolean builtin) {
+        if (path.endsWith("/uevent")) {
+            String key = kind == 0 ? "POWER_SUPPLY_CURRENT_NOW"
+                    : kind == 1 ? "POWER_SUPPLY_VOLTAGE_NOW" : "POWER_SUPPLY_CAPACITY";
+            return "bat_uevent \"" + path + "\" " + key + "; ";
+        }
+        return builtin ? "rd \"" + path + "\"; " : "R=$(cat \"" + path + "\" 2>/dev/null); ";
+    }
+
     private static void appendRead(StringBuilder s, String var, int kind, String path, boolean builtin) {
         s.append("if ").append(shellNeeds(var, kind)).append("; then ")
-                .append(builtin ? "rd \"" + path + "\"; " : "R=$(cat \"" + path + "\" 2>/dev/null); ")
+                .append(shellRead(path, kind, builtin))
                 .append(shellSelect(var, kind)).append("fi; ");
     }
 
@@ -76,9 +129,8 @@ final class BatteryReadPolicy {
         if (current) appendRead(s, "CURRENT", 0, "$B/current_now", builtin);
         if (voltage) appendRead(s, "VOLTAGE", 1, "$B/voltage_now", builtin);
         if (capacity) appendRead(s, "CAPACITY", 2, "$B/capacity", builtin);
-        if (current) {
-            appendRead(s, "CURRENT", 0, "/sys/class/power_supply/battery/batt_current_ua_now", builtin);
-            appendRead(s, "CURRENT", 0, "/sys/class/power_supply/battery/current_avg", builtin);
-        }
+        if (current) for (String path : EXTRA_CURRENT) appendRead(s, "CURRENT", 0, path, builtin);
+        if (voltage) for (String path : EXTRA_VOLTAGE) appendRead(s, "VOLTAGE", 1, path, builtin);
+        if (capacity) for (String path : EXTRA_CAPACITY) appendRead(s, "CAPACITY", 2, path, builtin);
     }
 }

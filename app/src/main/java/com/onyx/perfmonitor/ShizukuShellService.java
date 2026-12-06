@@ -205,6 +205,15 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return sb.toString();
     }
 
+    private static String extraBatteryReading(String value, String[] paths, int kind) {
+        for (String path : paths) {
+            if (BatteryReadPolicy.complete(value, kind)) break;
+            String raw = path.endsWith("/uevent") ? readWhole(path) : readFirstLine(path);
+            value = BatteryReadPolicy.select(value, BatteryReadPolicy.candidateValue(path, raw, kind), kind);
+        }
+        return value;
+    }
+
     private static String readFirstLine(String path) {
         try (FileInputStream in = new FileInputStream(path)) {
             return sensorReader.get().read(in, true);
@@ -290,10 +299,9 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                 vol = BatteryReadPolicy.select(vol, readFirstLine("/sys/class/power_supply/bms/voltage_now"), 1);
             if (needCap && !BatteryReadPolicy.complete(cap, 2))
                 cap = BatteryReadPolicy.select(cap, readFirstLine("/sys/class/power_supply/bms/capacity"), 2);
-            if (needCur && !BatteryReadPolicy.complete(cur, 0))
-                cur = BatteryReadPolicy.select(cur, readFirstLine("/sys/class/power_supply/battery/batt_current_ua_now"), 0);
-            if (needCur && !BatteryReadPolicy.complete(cur, 0))
-                cur = BatteryReadPolicy.select(cur, readFirstLine("/sys/class/power_supply/battery/current_avg"), 0);
+            if (needCur) cur = extraBatteryReading(cur, BatteryReadPolicy.EXTRA_CURRENT, 0);
+            if (needVol) vol = extraBatteryReading(vol, BatteryReadPolicy.EXTRA_VOLTAGE, 1);
+            if (needCap) cap = extraBatteryReading(cap, BatteryReadPolicy.EXTRA_CAPACITY, 2);
             sb.append(cur).append(' ').append(vol).append(' ').append(cap).append('\n');
         }
 

@@ -22,6 +22,22 @@ public class BatteryReadPolicyTest {
         assertEquals("0", BatteryReadPolicy.select("-", "0", 2));
     }
 
+    @Test public void voltageNormalizesBothUnitsAndRejectsAmbiguousValues() {
+        assertEquals(4123000, BatteryReadPolicy.normalizeVoltage(4123));
+        assertEquals(4123000, BatteryReadPolicy.normalizeVoltage(4123000));
+        assertEquals(-1, BatteryReadPolicy.normalizeVoltage(100000));
+        assertEquals("4123000", BatteryReadPolicy.select("-", "4123", 1));
+        assertEquals(4123000, MonitoringEngine.parseSysfsBatteryValues("-400000 4123 70").voltageMicrovolts);
+    }
+
+    @Test public void ueventReadsOnlyRequestedExactField() {
+        String raw = "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CURRENT_AVG=99\nPOWER_SUPPLY_CURRENT_NOW=-450000\nPOWER_SUPPLY_VOLTAGE_NOW=4123\n";
+        assertEquals("-450000", BatteryReadPolicy.ueventValue(raw, 0));
+        assertEquals("4123", BatteryReadPolicy.ueventValue(raw, 1));
+        assertEquals("", BatteryReadPolicy.ueventValue(raw, 2));
+        assertEquals("", BatteryReadPolicy.ueventValue("NOT_POWER_SUPPLY_CURRENT_NOW=7", 0));
+    }
+
     @Test public void signedCurrentAndVoltageParseIndependently() {
         MonitoringEngine.SysfsBatteryValues b = MonitoringEngine.parseSysfsBatteryValues("-1000 4200000 0");
         assertTrue(b.hasCurrent());

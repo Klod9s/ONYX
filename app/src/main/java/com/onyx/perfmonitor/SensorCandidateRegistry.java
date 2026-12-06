@@ -194,8 +194,12 @@ final class SensorCandidateRegistry {
         // Common fixed locations, including fuel-gauge nodes that are not typed "Battery".
         addBattery(POWER_ROOT + "/battery");
         addBattery(POWER_ROOT + "/bms");
-        add(HardwarePathProfile.POWER_CURRENT, POWER_ROOT + "/battery/batt_current_ua_now", "", -1);
-        add(HardwarePathProfile.POWER_CURRENT, POWER_ROOT + "/battery/current_avg", "", -1);
+        for (String path : BatteryReadPolicy.EXTRA_CURRENT)
+            add(HardwarePathProfile.POWER_CURRENT, path, "", -1);
+        for (String path : BatteryReadPolicy.EXTRA_VOLTAGE)
+            add(HardwarePathProfile.POWER_VOLTAGE, path, "", -1);
+        for (String path : BatteryReadPolicy.EXTRA_CAPACITY)
+            add(HardwarePathProfile.POWER_CAPACITY, path, "", -1);
     }
 
     private void addBattery(String dir) {
