@@ -47,7 +47,7 @@ Choose between the original **ONYX** interface and the optional **Material 3** d
 
 ### Custom overlay in gameplay
 
-Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a personalized overlay with an imported neon frame and ONYX background.
+Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a personalized overlay with an imported dragon frame and tinted orange background.
 
 [![Custom ONYX overlay displaying 120 FPS during Mobile Legends gameplay](screenshots/gameplay-custom-overlay.jpg)](screenshots/gameplay-custom-overlay.jpg)
 
