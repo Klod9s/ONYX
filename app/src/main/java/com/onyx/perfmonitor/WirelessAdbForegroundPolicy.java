@@ -18,6 +18,10 @@ final class WirelessAdbForegroundPolicy {
         if (!events) return "T";
         return eager ? (fresh ? "WW" : "WQ") : (fresh ? "WV" : "WE");
     }
+    /** Transient SystemUI focus must not prevent the next fallback from running. */
+    static String candidate(String value) {
+        return value == null || "com.android.systemui".equals(value.trim()) ? "" : value;
+    }
     static boolean isTaskSignal(String line) {
         return RootMetricsHelper.TASK_CHANGED_MARKER.equals(line);
     }

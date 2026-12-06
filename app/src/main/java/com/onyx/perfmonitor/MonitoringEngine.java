@@ -1975,23 +1975,23 @@ final class MonitoringEngine {
             final String[] source = {eager ? "eager-event" : "structured"};
             ExperimentalForegroundTransport.Read legacy = () -> {
                 source[0] = "legacy";
-                return timedRead("OnyxFgPerf", "WADB/dumpsys",
-                        () -> backend.read(token, WirelessAdbHelperChannel::foregroundLegacy));
+                return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/dumpsys",
+                        () -> backend.read(token, WirelessAdbHelperChannel::foregroundLegacy)));
             };
             ExperimentalForegroundTransport.Read direct = () -> {
                 source[0] = "direct-window";
-                return timedRead("OnyxFgPerf", "WADB/binder-dump",
-                        () -> backend.read(token, WirelessAdbHelperChannel::foregroundFallback));
+                return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/binder-dump",
+                        () -> backend.read(token, WirelessAdbHelperChannel::foregroundFallback)));
             };
             ExperimentalForegroundTransport.Read structured = () -> {
                 source[0] = eager ? "eager-event" : "structured";
-                return timedRead("OnyxFgPerf", "WADB/structured-roundtrip",
-                        () -> backend.read(token, c -> c.foreground(policy, false)));
+                return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/structured-roundtrip",
+                        () -> backend.read(token, c -> c.foreground(policy, false))));
             };
             ExperimentalForegroundTransport.Read fresh = () -> {
                 source[0] = eager ? "eager-event-fresh" : "structured-fresh";
-                return timedRead("OnyxFgPerf", "WADB/forced-task-roundtrip",
-                        () -> backend.read(token, c -> c.foreground(policy, true)));
+                return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/forced-task-roundtrip",
+                        () -> backend.read(token, c -> c.foreground(policy, true))));
             };
             String pkg;
             if (eager) {
@@ -2020,6 +2020,7 @@ final class MonitoringEngine {
                         || !"WADB".equals(lastSamplingMode) || owner != eagerOwnerGeneration
                         || scope != OverlayMetricsStore.displayScope()
                         || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))
+                        || policy.flags() != wadbForegroundPolicy(owner).flags()
                         || (eager && !eagerCurrent("WADB", epoch, eventOwner))
                         || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration))) return true;
                 changed = !pkg.equals(cachedForegroundPackage);

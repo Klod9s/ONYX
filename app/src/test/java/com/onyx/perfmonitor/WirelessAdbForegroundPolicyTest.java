@@ -35,6 +35,14 @@ public class WirelessAdbForegroundPolicyTest {
         assertEquals("WQ", push.command(false));
         assertEquals("WW", push.command(true));
     }
+    @Test public void systemUiCannotSuppressForegroundFallback() {
+        assertEquals("", WirelessAdbForegroundPolicy.candidate("com.android.systemui"));
+        assertEquals("", WirelessAdbForegroundPolicy.candidate(" com.android.systemui "));
+        assertEquals("", WirelessAdbForegroundPolicy.candidate(null));
+        assertEquals("com.example.game", WirelessAdbForegroundPolicy.candidate("com.example.game"));
+        String error = ExperimentalLatencyTransport.ERROR_PREFIX + "busy";
+        assertEquals(error, WirelessAdbForegroundPolicy.candidate(error));
+    }
     @Test public void onlyExactNotificationMarkerIsOutOfBand() {
         assertTrue(WirelessAdbForegroundPolicy.isTaskSignal(RootMetricsHelper.TASK_CHANGED_MARKER));
         assertFalse(WirelessAdbForegroundPolicy.isTaskSignal(RootMetricsHelper.END_MARKER));
