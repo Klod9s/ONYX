@@ -39,7 +39,7 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe;
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
@@ -84,7 +84,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB2.3.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB3.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -105,6 +105,7 @@ public final class ProbeActivity extends Activity {
         autoConnect = button(layout, "Auto connect (discover local port)");
         connect = button(layout, "Connect manually");
         probe = button(layout, "Run read-only telemetry probe");
+        helperProbe = button(layout, "Test persistent ONYX helper");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -131,6 +132,7 @@ public final class ProbeActivity extends Activity {
             run(Kind.CONNECT, "Manual connect", () -> connectTo(port));
         });
         probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
+        helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", this::testHelper));
         disconnect.setOnClickListener(v -> {
             stopRecovery();
             run(Kind.DISCONNECT, "Disconnect", () -> {
@@ -411,6 +413,7 @@ public final class ProbeActivity extends Activity {
         connect.setEnabled(idle);
         autoConnect.setEnabled(idle);
         probe.setEnabled(idle && phase == Phase.CONNECTED);
+        helperProbe.setEnabled(idle && phase == Phase.CONNECTED);
         disconnect.setEnabled(idle && (desiredConnection || phase == Phase.CONNECTED));
         cancel.setEnabled(pairingSession != null || (current != null && !current.cancelled
                 && current.kind != Kind.DISCONNECT && current.kind != Kind.DROP && current.kind != Kind.HEALTH));
@@ -579,6 +582,38 @@ public final class ProbeActivity extends Activity {
     private Manager manager() throws Exception {
         if (manager == null) manager = new Manager(getApplicationContext());
         return manager;
+    }
+
+    private String testHelper() throws Exception {
+        if (manager == null || !manager.isConnected()) throw new IOException("Connect first.");
+        // Use the installed production APK as read-only classpath. No change to its data.
+        String packagePaths = shell("pm path com.onyx.perfmonitor");
+        String apk = null;
+        for (String line : packagePaths.split("\\r?\\n")) {
+            if (line.startsWith("package:") && line.endsWith("/base.apk")) {
+                apk = line.substring("package:".length()).trim();
+                break;
+            }
+        }
+        if (apk == null || !apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
+            return "Helper unavailable: install a recent ONYX APK with RootMetricsHelper first.";
+        int pid = android.os.Process.myPid();
+        long ownerStart = PersistentHelperProbe.ownerStart(pid);
+        // Shell must be able to read the app PID, or the existing owner watchdog cannot work.
+        String owner = shell("cat /proc/" + pid + "/stat");
+        if (PersistentHelperProbe.parseStart(owner, pid) != ownerStart)
+            return "Helper unavailable: shell cannot verify the probe owner PID/start time.";
+        checkCancelled();
+        try {
+            return PersistentHelperProbe.test(manager, apk, pid, ownerStart, this::cancelled, this::report);
+        } catch (InterruptedException interrupted) {
+            throw interrupted;
+        } catch (Exception failure) {
+            // A helper-specific failure is not proof of ADB transport loss.
+            if (!manager.isConnected()) throw failure;
+            return "Helper test FAILED: " + describeFailure(failure)
+                    + ". Base ADB connection remains available.";
+        }
     }
 
     private String probe() throws Exception {
