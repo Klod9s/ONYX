@@ -232,6 +232,12 @@ final class SettingsContentBuilder {
                         + "with the developer. This does not change the active hardware profile.", false);
         diagnosticCard.addView(new HardwareDiagnosticsSettings(activity).build());
 
+        LinearLayout displayDiagnosticCard = appearance.panel();
+        addInfoSectionHeader(displayDiagnosticCard, "DISPLAY DIAGNOSTICS",
+                "Inspect detected displays, overlay placement and recent attachment errors. "
+                        + "Useful for Samsung DeX and other external-display compatibility reports.", false);
+        displayDiagnosticCard.addView(DisplayDiagnostics.build(activity));
+
         LinearLayout compatibilityCard = appearance.panel();
         LinearLayout compatibilityHeader = appearance.sectionHeading("Monitoring compatibility", R.drawable.ic_shield_check);
         TextView compatibilityInfo = createInfoIcon(activity, "Monitoring compatibility", "");
@@ -500,9 +506,9 @@ final class SettingsContentBuilder {
                 AppBackupSettings.build(activity));
 
         addGroup(content, "advanced", "ADVANCED", false,
-                () -> "Device check · Hardware diagnostics · Background activity",
+                () -> "Device check · Diagnostics · Background activity",
                 keepPanel(checkCard), keepPanel(pathCard), keepPanel(diagnosticCard),
-                keepPanel(compatibilityCard), keepPanel(backgroundCard));
+                keepPanel(displayDiagnosticCard), keepPanel(compatibilityCard), keepPanel(backgroundCard));
     }
 
     private void addAnalysisVisibility(LinearLayout parent, String label, String key) {

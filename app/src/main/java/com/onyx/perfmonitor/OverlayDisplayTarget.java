@@ -36,9 +36,13 @@ final class OverlayDisplayTarget {
         return (DisplayManager) c.getSystemService(Context.DISPLAY_SERVICE);
     }
 
-    private static boolean usable(Display d) {
+    static boolean usable(Display d) {
         return d != null && d.isValid() && (d.getDisplayId() == Display.DEFAULT_DISPLAY
                 || (d.getState() == Display.STATE_ON && (d.getFlags() & Display.FLAG_PRIVATE) == 0));
+    }
+
+    static String diagnosticSelection() {
+        return selected == AUTOMATIC ? "Automatic" : selected + " (" + selectedName + ")";
     }
 
     static int chooseId(int choice, int hint, int[] available) {
@@ -49,17 +53,26 @@ final class OverlayDisplayTarget {
 
     static Display resolve(Context context, int hint) {
         DisplayManager dm = manager(context);
-        if (dm == null) return null;
+        if (dm == null) {
+            DisplayDiagnostics.event("Resolve: DisplayManager unavailable");
+            return null;
+        }
         int choice = selected;
         Display explicit = choice == AUTOMATIC ? null : dm.getDisplay(choice);
         if (choice != AUTOMATIC && (!usable(explicit) || !explicit.getName().equals(selectedName))) {
+            DisplayDiagnostics.event("Explicit selection unavailable or name changed: " + choice
+                    + "; current=" + DisplayDiagnostics.describe(explicit));
             choice = Display.DEFAULT_DISPLAY;
         }
         Display[] displays = dm.getDisplays();
         int[] ids = new int[displays.length];
         int count = 0;
         for (Display display : displays) if (usable(display)) ids[count++] = display.getDisplayId();
-        return dm.getDisplay(chooseId(choice, hint, java.util.Arrays.copyOf(ids, count)));
+        int resolved = chooseId(choice, hint, java.util.Arrays.copyOf(ids, count));
+        DisplayDiagnostics.event("Resolve: selected=" + diagnosticSelection() + ", activity hint=" + hint
+                + ", eligible=" + java.util.Arrays.toString(java.util.Arrays.copyOf(ids, count))
+                + ", resolved=" + resolved);
+        return dm.getDisplay(resolved);
     }
 
     static String label(Context c) {

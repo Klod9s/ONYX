@@ -45,7 +45,9 @@ final class OverlayController {
         try {
             activity.startService(intent);
             lastActivityDisplay = display;
-        } catch (RuntimeException ignored) {}
+        } catch (RuntimeException failure) {
+            DisplayDiagnostics.error("Request display update " + display, failure);
+        }
     }
 
     OverlayController(MainActivity activity) {

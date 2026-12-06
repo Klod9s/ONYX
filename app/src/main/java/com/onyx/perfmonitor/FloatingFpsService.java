@@ -344,6 +344,7 @@ public class FloatingFpsService extends Service {
             new android.hardware.display.DisplayManager.DisplayListener() {
                 @Override public void onDisplayAdded(int id) { updateMonitoringDisplay(); syncScreenState(); }
                 @Override public void onDisplayRemoved(int id) {
+                    DisplayDiagnostics.event("Display removed: " + id);
                     if (id == activityDisplayHint) activityDisplayHint = android.view.Display.DEFAULT_DISPLAY;
                     if (id == overlayDisplayId && overlayEnabled()) {
                         android.util.Log.i("OnyxDisplay", "removed display=" + id);
@@ -415,6 +416,7 @@ public class FloatingFpsService extends Service {
         boolean changed = (attached != value);
         attached = value;
         isOverlayAttached = value;
+        if (!value && changed) DisplayDiagnostics.detached();
         if (changed) {
             if (value) OverlayProfileStore.setForegroundListener(foregroundRefreshListener);
             else OverlayProfileStore.removeForegroundListener(foregroundRefreshListener);
@@ -795,9 +797,11 @@ public class FloatingFpsService extends Service {
         if (display == null && id != android.view.Display.DEFAULT_DISPLAY)
             throw new IllegalStateException("Display disappeared: " + id);
         overlayDisplayId = id;
+        DisplayDiagnostics.event("Binding target: " + DisplayDiagnostics.describe(display));
         overlayWindowContext = createOverlayContext(display);
         windowManager = (WindowManager) overlayContext().getSystemService(WINDOW_SERVICE);
         readDisplayGeometry();
+        DisplayDiagnostics.bound(id, overlayWindowContext, windowManager, displayWidth, displayHeight, displayDensityDpi);
         updateMonitoringDisplay();
         android.util.Log.i("OnyxDisplay", "attach display=" + overlayDisplayId
                 + " density=" + displayDensityDpi + " bounds=" + displayWidth + "x" + displayHeight);
@@ -857,6 +861,7 @@ public class FloatingFpsService extends Service {
             bindOverlayDisplay(id);
             return attachOverlay();
         } catch (RuntimeException error) {
+            DisplayDiagnostics.error("Bind display " + id, error);
             android.util.Log.w("OnyxDisplay", "Could not bind display=" + id, error);
             return false;
         }
@@ -865,8 +870,11 @@ public class FloatingFpsService extends Service {
     private void migrateOverlay(int target) {
         if (!overlayEnabled() || (attached && overlayDisplayId == target)) return;
         int previous = overlayDisplayId;
+        DisplayDiagnostics.event("Migration requested: " + previous + " -> " + target);
         detachDisplayWindows();
         if (!tryAttachDisplay(target)) {
+            DisplayDiagnostics.event("Attachment failed for display " + target
+                    + (target == android.view.Display.DEFAULT_DISPLAY ? "; no fallback" : "; falling back to phone"));
             detachDisplayWindows();
             if (target == android.view.Display.DEFAULT_DISPLAY
                     || !tryAttachDisplay(android.view.Display.DEFAULT_DISPLAY)) {
@@ -2198,12 +2206,14 @@ public class FloatingFpsService extends Service {
             removeInteractionWindow();
             windowManager.addView(overlayRoot, overlayParams);
             setAttached(true);
+            DisplayDiagnostics.attached(overlayRoot, overlayDisplayId, overlayParams.type);
             syncInteractionWindow();
             overlayRoot.post(this::syncInteractionWindow);
             reattachAttempts = 0;
             handler.removeCallbacks(updater);
             handler.post(updater);
         } catch (Exception e) {
+            DisplayDiagnostics.error("Reattach display " + overlayDisplayId, e);
             android.util.Log.w("FloatingFpsService",
                     "Unable to reattach overlay after app handoff", e);
             if (reattachAttempts++ < 10 && !serviceDestroyed
@@ -2261,9 +2271,15 @@ public class FloatingFpsService extends Service {
     }
 
     private boolean attachOverlay() {
-        if (!overlayEnabled()) return false;
+        if (!overlayEnabled()) {
+            DisplayDiagnostics.event("Attachment skipped: overlay disabled");
+            return false;
+        }
         if (Build.VERSION.SDK_INT >= 23
-                && !android.provider.Settings.canDrawOverlays(this)) return false;
+                && !android.provider.Settings.canDrawOverlays(this)) {
+            DisplayDiagnostics.event("Attachment denied: overlay permission missing");
+            return false;
+        }
 
         effectiveOverlay = OverlayProfileStore.resolveForeground(this, OverlayProfileStore.currentPackage());
         fullOpacity = effectiveOverlay.getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false);
@@ -2402,6 +2418,7 @@ public class FloatingFpsService extends Service {
             if (effectiveOverlay.hidden) setProfileWindowHidden(true);
             windowManager.addView(overlayRoot, overlayParams);
             setAttached(true);
+            DisplayDiagnostics.attached(overlayRoot, overlayDisplayId, overlayParams.type);
             syncInteractionWindow();
             final View attachedOverlay = overlay;
             overlay.post(() -> {
@@ -2415,6 +2432,7 @@ public class FloatingFpsService extends Service {
             handler.post(updater);
             return true;
         } catch (Exception e) {
+            DisplayDiagnostics.error("Add overlay on display " + overlayDisplayId, e);
             android.util.Log.w("OnyxDisplay", "Overlay attachment failed on display=" + overlayDisplayId, e);
             return false;
         }
