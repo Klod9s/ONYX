@@ -26,12 +26,19 @@ final class StatusPillManager {
         }
     }
 
-    void refresh() {
-        if (activity.cachedMonitoringMode.isEmpty()) {
+    void setMonitoringStatus(String actualMode, boolean recording) {
+        boolean connecting = WirelessAdbBackend.selectedForDisplay(activity)
+                && !"WADB".equals(actualMode);
+        if (connecting) {
+            setStatus("WADB · CONNECTING", true);
+        } else if (actualMode == null || actualMode.isEmpty()) {
             setStatus("CHECKING…", false);
         } else {
-            setStatus(activity.cachedMonitoringMode
-                    + (activity.running ? " · RECORDING" : " · READY"), false);
+            setStatus(actualMode + (recording ? " · RECORDING" : " · READY"), false);
         }
+    }
+
+    void refresh() {
+        setMonitoringStatus(activity.cachedMonitoringMode, activity.running);
     }
 }

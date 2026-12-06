@@ -145,8 +145,7 @@ final class SamplingController {
                         return;
                     }
                     if (screenInteractive && activity.isAppForeground && activity.selectedTab == 0) {
-                        activity.setStatus(mode
-                                + (activity.running ? " · RECORDING" : " · READY"), false);
+                        activity.setMonitoringStatus(mode, activity.running);
                     }
                     if (!activity.overlayMetricsStore.publishOwnedSample(sample, mode, generation)) {
                         scheduleAt(sampleStartMs + 500L);
@@ -203,7 +202,7 @@ final class SamplingController {
                 if (!snap.mode.equals(lastMirroredMode)) {
                     lastMirroredMode = snap.mode;
                     activity.cachedMonitoringMode = snap.mode;
-                    activity.setStatus(snap.mode + " · RECORDING", false);
+                    activity.setMonitoringStatus(snap.mode, true);
                 }
                 if (snap.sample != lastMirroredSample) {
                     lastMirroredSample = snap.sample;

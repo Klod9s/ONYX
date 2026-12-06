@@ -66,6 +66,12 @@ final class HardwarePathProfileManager {
     }
 
     /** "ROOT" / "SHIZUKU" map to their own files; anything else is NONE. */
+    /** Selected WADB profiles remain authoritative while the transport reconnects.
+     * This is presentation policy only: the sampling mode remains truthful. */
+    static String presentationMode(String actualMode, boolean wadbSelected) {
+        return wadbSelected ? "WADB" : actualMode;
+    }
+
     static String modeKey(String engineMode) {
         if ("ROOT".equals(engineMode)) return "root";
         if ("SHIZUKU".equals(engineMode)) return "shizuku";

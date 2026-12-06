@@ -3880,7 +3880,7 @@ final class MonitoringEngine {
     /** Resolve access for the hardware profile without starting telemetry or
      * resetting the sampling engine's transport state. Call off the UI thread. */
     String hardwareProfileMode() {
-        if (WirelessAdbBackend.requested(context) && OverlayMetricsStore.displayScope().id < 0)
+        if (WirelessAdbBackend.selectedForDisplay(context))
             return "WADB";
         String mode = probeNormalAccessMode();
         return "ANDROID".equals(mode) && !rootAccess.hasCompletedCheck() ? "CHECKING" : mode;

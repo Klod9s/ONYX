@@ -36,6 +36,11 @@ final class WirelessAdbBackend {
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false);
     }
 
+    /** Selection is independent of lease readiness, including during owner handoff. */
+    static boolean selectedForDisplay(Context context) {
+        return requested(context) && OverlayMetricsStore.displayScope().id < 0;
+    }
+
     private static final class Lease {
         final int owner;
         final AtomicBoolean cancelled = new AtomicBoolean();

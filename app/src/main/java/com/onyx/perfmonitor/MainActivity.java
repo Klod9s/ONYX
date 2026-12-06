@@ -167,6 +167,10 @@ public class MainActivity extends Activity {
         statusPillManager.setStatus(text, error);
     }
 
+    void setMonitoringStatus(String actualMode, boolean recording) {
+        statusPillManager.setMonitoringStatus(actualMode, recording);
+    }
+
     void refreshStatusPill() {
         statusPillManager.refresh();
     }
@@ -319,7 +323,9 @@ public class MainActivity extends Activity {
 
     /** Whether the active hardware path profile still has a data source for a metric. */
     HardwarePathProfile.Support metricSupport(String metric) {
-        String mode = selectedTab == 2 ? hardwareProfileUiMode : monitoringEngine.getMonitoringMode();
+        String mode = HardwarePathProfileManager.presentationMode(
+                selectedTab == 2 ? hardwareProfileUiMode : monitoringEngine.getMonitoringMode(),
+                WirelessAdbBackend.selectedForDisplay(this));
         return HardwarePathProfileManager.get(this).support(mode, metric);
     }
 

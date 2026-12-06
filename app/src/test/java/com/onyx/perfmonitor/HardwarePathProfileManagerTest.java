@@ -244,6 +244,27 @@ public class HardwarePathProfileManagerTest {
     }
 
     @Test
+    public void wadbPruningRemainsStableDuringAndroidFallback() {
+        HardwarePathProfileManager m = manager("fp");
+        assertTrue(m.save(profile("WADB", "fp")));
+        assertTrue(m.save(profile("SHIZUKU", "fp", "/sys/shizuku")));
+        for (String actual : new String[]{"WADB", "ANDROID", "WADB", "ANDROID"}) {
+            String selected = HardwarePathProfileManager.presentationMode(actual, true);
+            assertEquals("WADB", selected);
+            assertEquals(HardwarePathProfile.Support.UNSUPPORTED,
+                    m.support(selected, HardwarePathProfile.GPU_LOAD));
+        }
+        assertEquals("ANDROID", HardwarePathProfileManager.presentationMode("ANDROID", false));
+        assertEquals("ROOT", HardwarePathProfileManager.presentationMode("ROOT", false));
+        assertEquals(HardwarePathProfile.Support.SUPPORTED, m.support(
+                HardwarePathProfileManager.presentationMode("SHIZUKU", false),
+                HardwarePathProfile.GPU_LOAD));
+        assertEquals(HardwarePathProfile.Support.UNKNOWN, m.support(
+                HardwarePathProfileManager.presentationMode("ANDROID", false),
+                HardwarePathProfile.GPU_LOAD));
+    }
+
+    @Test
     public void modeKeysMapEngineModes() {
         assertEquals("wadb", HardwarePathProfileManager.modeKey("WADB"));
         assertEquals("root", HardwarePathProfileManager.modeKey("ROOT"));

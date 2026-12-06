@@ -112,7 +112,9 @@ public class FloatingFpsService extends Service {
      */
     private boolean overlayMetricAvailable(String metric) {
         MonitoringEngine engine = monitoringEngine;
-        String mode = engine == null ? "ANDROID" : engine.getMonitoringMode();
+        String mode = HardwarePathProfileManager.presentationMode(
+                engine == null ? "ANDROID" : engine.getMonitoringMode(),
+                WirelessAdbBackend.selectedForDisplay(this));
         return HardwarePathProfileManager.get(this).support(mode, metric)
                 != HardwarePathProfile.Support.UNSUPPORTED;
     }
