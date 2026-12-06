@@ -273,41 +273,27 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                 java.util.Arrays.sort(supplies);
                 for (File p : supplies) {
                     if (!"Battery".equals(readFirstLine(p.getPath() + "/type"))) continue;
-                    if (needCur) {
-                        String c = readFirstLine(p.getPath() + "/current_now");
-                        if (!c.isEmpty()) cur = c;
-                    }
-                    if (needVol) {
-                        String v = readFirstLine(p.getPath() + "/voltage_now");
-                        if (!v.isEmpty()) vol = v;
-                    }
-                    if (needCap) {
-                        String cp = readFirstLine(p.getPath() + "/capacity");
-                        if (!cp.isEmpty()) cap = cp;
-                    }
-                    break;
+                    if (needCur && !BatteryReadPolicy.complete(cur, 0))
+                        cur = BatteryReadPolicy.select(cur, readFirstLine(p.getPath() + "/current_now"), 0);
+                    if (needVol && !BatteryReadPolicy.complete(vol, 1))
+                        vol = BatteryReadPolicy.select(vol, readFirstLine(p.getPath() + "/voltage_now"), 1);
+                    if (needCap && !BatteryReadPolicy.complete(cap, 2))
+                        cap = BatteryReadPolicy.select(cap, readFirstLine(p.getPath() + "/capacity"), 2);
+                    if ((!needCur || BatteryReadPolicy.complete(cur, 0))
+                            && (!needVol || BatteryReadPolicy.complete(vol, 1))
+                            && (!needCap || BatteryReadPolicy.complete(cap, 2))) break;
                 }
             }
-            if (needCur && "-".equals(cur)) {
-                String c = readFirstLine("/sys/class/power_supply/bms/current_now");
-                if (!c.isEmpty()) cur = c;
-            }
-            if (needVol && "-".equals(vol)) {
-                String v = readFirstLine("/sys/class/power_supply/bms/voltage_now");
-                if (!v.isEmpty()) vol = v;
-            }
-            if (needCap && "-".equals(cap)) {
-                String cp = readFirstLine("/sys/class/power_supply/bms/capacity");
-                if (!cp.isEmpty()) cap = cp;
-            }
-            if (needCur && "-".equals(cur)) {
-                String c = readFirstLine("/sys/class/power_supply/battery/batt_current_ua_now");
-                if (!c.isEmpty()) cur = c;
-            }
-            if (needCur && "-".equals(cur)) {
-                String c = readFirstLine("/sys/class/power_supply/battery/current_avg");
-                if (!c.isEmpty()) cur = c;
-            }
+            if (needCur && !BatteryReadPolicy.complete(cur, 0))
+                cur = BatteryReadPolicy.select(cur, readFirstLine("/sys/class/power_supply/bms/current_now"), 0);
+            if (needVol && !BatteryReadPolicy.complete(vol, 1))
+                vol = BatteryReadPolicy.select(vol, readFirstLine("/sys/class/power_supply/bms/voltage_now"), 1);
+            if (needCap && !BatteryReadPolicy.complete(cap, 2))
+                cap = BatteryReadPolicy.select(cap, readFirstLine("/sys/class/power_supply/bms/capacity"), 2);
+            if (needCur && !BatteryReadPolicy.complete(cur, 0))
+                cur = BatteryReadPolicy.select(cur, readFirstLine("/sys/class/power_supply/battery/batt_current_ua_now"), 0);
+            if (needCur && !BatteryReadPolicy.complete(cur, 0))
+                cur = BatteryReadPolicy.select(cur, readFirstLine("/sys/class/power_supply/battery/current_avg"), 0);
             sb.append(cur).append(' ').append(vol).append(' ').append(cap).append('\n');
         }
 
@@ -438,35 +424,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
             boolean needCur = mask.needsBatteryCurrent();
             boolean needVol = mask.needsBatteryVoltage();
             boolean needCap = mask.needsBatteryLevel();
-            script.append("CURRENT=-; VOLTAGE=-; CAPACITY=-; ")
-                    .append("for P in /sys/class/power_supply/*; do ")
-                    .append(" [ -d \"$P\" ] || continue; ")
-                    .append(" TYPE=$(cat \"$P/type\" 2>/dev/null); ")
-                    .append(" [ \"$TYPE\" = \"Battery\" ] || continue; ");
-            if (needCur) {
-                script.append(" V=$(cat \"$P/current_now\" 2>/dev/null); [ -n \"$V\" ] && CURRENT=$V; ");
-            }
-            if (needVol) {
-                script.append(" V=$(cat \"$P/voltage_now\" 2>/dev/null); [ -n \"$V\" ] && VOLTAGE=$V; ");
-            }
-            if (needCap) {
-                script.append(" V=$(cat \"$P/capacity\" 2>/dev/null); [ -n \"$V\" ] && CAPACITY=$V; ");
-            }
-            script.append(" break; done; ")
-                    .append("B=/sys/class/power_supply/bms; ");
-            if (needCur) {
-                script.append("if [ \"$CURRENT\" = \"-\" ]; then V=$(cat \"$B/current_now\" 2>/dev/null); [ -n \"$V\" ] && CURRENT=$V; fi; ");
-            }
-            if (needVol) {
-                script.append("if [ \"$VOLTAGE\" = \"-\" ]; then V=$(cat \"$B/voltage_now\" 2>/dev/null); [ -n \"$V\" ] && VOLTAGE=$V; fi; ");
-            }
-            if (needCap) {
-                script.append("if [ \"$CAPACITY\" = \"-\" ]; then V=$(cat \"$B/capacity\" 2>/dev/null); [ -n \"$V\" ] && CAPACITY=$V; fi; ");
-            }
-            if (needCur) {
-                script.append("if [ \"$CURRENT\" = \"-\" ]; then V=$(cat /sys/class/power_supply/battery/batt_current_ua_now 2>/dev/null); [ -n \"$V\" ] && CURRENT=$V; fi; ")
-                        .append("if [ \"$CURRENT\" = \"-\" ]; then V=$(cat /sys/class/power_supply/battery/current_avg 2>/dev/null); [ -n \"$V\" ] && CURRENT=$V; fi; ");
-            }
+            BatteryReadPolicy.appendLegacyShell(script, needCur, needVol, needCap, false);
             script.append("echo \"$CURRENT $VOLTAGE $CAPACITY\"; ");
         }
 

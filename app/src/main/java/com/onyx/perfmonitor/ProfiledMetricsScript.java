@@ -24,9 +24,10 @@ final class ProfiledMetricsScript {
         s.append("echo __BATTERY_BLOCK__; ");
         if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
                 || !spec.batteryCapacity.isEmpty()) {
-            appendFirstMatching(s, "BC", spec.batteryCurrent, "''|*[!0-9-]*");
-            appendFirstMatching(s, "BV", spec.batteryVoltage, "''|*[!0-9]*");
-            appendFirstMatching(s, "BP", spec.batteryCapacity, "''|*[!0-9]*");
+            BatteryReadPolicy.appendShellFunctions(s);
+            appendFirstMatching(s, "BC", spec.batteryCurrent, 0);
+            appendFirstMatching(s, "BV", spec.batteryVoltage, 1);
+            appendFirstMatching(s, "BP", spec.batteryCapacity, 2);
             s.append("echo \"$BC $BV $BP\"; ");
         }
 
@@ -82,13 +83,11 @@ final class ProfiledMetricsScript {
         return s.toString();
     }
 
-    private static void appendFirstMatching(StringBuilder s, String var, List<String> paths,
-                                            String rejectPattern) {
+    private static void appendFirstMatching(StringBuilder s, String var, List<String> paths, int kind) {
         s.append(var).append("=-; ");
         for (String path : paths) {
-            s.append("if [ \"$").append(var).append("\" = - ]; then rd '").append(path).append("'; ")
-                    .append("case \"$R\" in ").append(rejectPattern).append(") ;; *) ")
-                    .append(var).append("=$R;; esac; fi; ");
+            s.append("if ").append(BatteryReadPolicy.shellNeeds(var, kind)).append("; then rd '")
+                    .append(path).append("'; ").append(BatteryReadPolicy.shellSelect(var, kind)).append("fi; ");
         }
     }
 

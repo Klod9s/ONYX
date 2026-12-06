@@ -227,7 +227,7 @@ final class SettingsContentBuilder {
         addHardwarePathScan(pathCard);
         LinearLayout diagnosticCard = appearance.panel();
         addInfoSectionHeader(diagnosticCard, "HARDWARE DIAGNOSTICS",
-                "Generate a read-only CPU/GPU compatibility report with raw sensor values, "
+                "Generate a read-only CPU/GPU/battery compatibility report with raw sensor values, "
                         + "frequency tables and parser results. Review the report before sharing it "
                         + "with the developer. This does not change the active hardware profile.", false);
         diagnosticCard.addView(new HardwareDiagnosticsSettings(activity).build());

@@ -98,6 +98,24 @@ public class ProfiledMetricsReaderTest {
         return f;
     }
 
+    @Test public void batteryCandidatesSkipInvalidAndPreferNonzeroCurrent() {
+        FakeFiles f = new FakeFiles();
+        ProfiledReadSpec.Spec s = new ProfiledReadSpec.Spec();
+        String first = "/sys/class/power_supply/battery/";
+        String second = "/sys/class/power_supply/bms/";
+        s.batteryCurrent.add(first + "current_now");
+        s.batteryCurrent.add(second + "current_now");
+        s.batteryVoltage.add(first + "voltage_now");
+        s.batteryVoltage.add(second + "voltage_now");
+        f.content.put(first + "current_now", "0");
+        f.content.put(second + "current_now", "-450000");
+        f.content.put(first + "voltage_now", "0");
+        f.content.put(second + "voltage_now", "4200000");
+        assertTrue(ProfiledMetricsReader.read(s, f, 0).contains("__BATTERY_BLOCK__\n-450000 4200000 -\n"));
+        f.content.remove(second + "current_now");
+        assertTrue(ProfiledMetricsReader.read(s, f, 0).contains("__BATTERY_BLOCK__\n0 4200000 -\n"));
+    }
+
     // ---- spec ----
 
     @Test

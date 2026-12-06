@@ -28,7 +28,7 @@ final class HardwareDiagnosticsSettings {
     LinearLayout build() {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        a.add(card, a.text("CPU or GPU metrics missing or incorrect? Generate a report and send it to the developer to help improve device compatibility.", 12, false, 0xffa6b2c1), 0, 8);
+        a.add(card, a.text("CPU, GPU or battery metrics missing or incorrect? Generate a report and send it to the developer to help improve device compatibility.", 12, false, 0xffa6b2c1), 0, 8);
         SettingsContentBuilder.ActionButton run = new SettingsContentBuilder.ActionButton(a,
                 R.drawable.ic_diagnostic_report, "Generate Diagnostic Report");
         a.add(card, run, 0, 10);
@@ -95,7 +95,7 @@ final class HardwareDiagnosticsSettings {
             cancel.set(false); report = ""; scanning = true;
             enabled(copy, false); enabled(download, false);
             terminal.setVisibility(View.VISIBLE);
-            output.setText("Scanning CPU, GPU and thermal nodes…\nThis may take up to a minute.");
+            output.setText("Scanning battery, CPU, GPU and thermal nodes…\nThis may take up to a minute.");
             run.setText("Cancel diagnostics");
             Thread worker = new Thread(() -> {
                 String result;
@@ -124,7 +124,8 @@ final class HardwareDiagnosticsSettings {
                             + (Build.VERSION.SDK_INT >= 31 ? "\nSoC: " + Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL : "")
                             + "\nAndroid: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
                             + "\nKernel: " + System.getProperty("os.version", "unknown")
-                            + "\nAccess: " + HardwareScanSummary.modeLabel(mode);
+                            + "\nAccess: " + HardwareScanSummary.modeLabel(mode)
+                            + batteryApiSnapshot(a);
                     result = HardwareDiagnostics.collect(reader, () -> cancel.get() || !alive(), metadata);
                 } catch (Exception e) {
                     result = "ONYX HARDWARE DIAGNOSTICS\nScan unavailable: "
@@ -146,6 +147,35 @@ final class HardwareDiagnosticsSettings {
         });
         return card;
     }
+    private static String batteryApiSnapshot(Context context) {
+        StringBuilder out = new StringBuilder("\n\n--- ANDROID BATTERY API ---");
+        android.os.BatteryManager bm = (android.os.BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
+        int[] properties = {android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW,
+                android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE,
+                android.os.BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER,
+                android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY};
+        String[] names = {"CURRENT_NOW (uA)", "CURRENT_AVERAGE (uA)", "CHARGE_COUNTER (uAh)", "CAPACITY (%)"};
+        for (int i = 0; i < properties.length; i++) {
+            out.append('\n').append(names[i]).append(": ");
+            try {
+                long raw = bm == null ? Long.MIN_VALUE : bm.getLongProperty(properties[i]);
+                out.append(raw == Long.MIN_VALUE ? "unsupported (Long.MIN_VALUE)" : Long.toString(raw));
+            } catch (RuntimeException e) { out.append(e.getClass().getSimpleName()); }
+        }
+        try {
+            android.content.Intent intent = context.registerReceiver(null,
+                    new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (intent != null) {
+                out.append("\nBroadcast voltage (mV): ").append(intent.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE, -1))
+                        .append("\nBroadcast status: ").append(intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1))
+                        .append("\nBroadcast plugged: ").append(intent.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, -1))
+                        .append("\nBroadcast current_now extra (vendor unit): ")
+                        .append(intent.hasExtra("current_now") ? Integer.toString(intent.getIntExtra("current_now", Integer.MIN_VALUE)) : "absent");
+            }
+        } catch (RuntimeException e) { out.append("\nBroadcast: ").append(e.getClass().getSimpleName()); }
+        return out.toString();
+    }
+
     private ImageButton icon(int res, String description) {
         ImageButton button = new ImageButton(a);
         button.setImageResource(res);

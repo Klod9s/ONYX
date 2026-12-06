@@ -19,6 +19,8 @@ final class Sample {
 
     double fps = -1;
     double currentMa;
+    // Runtime acquisition validity (a signed -1 mA can be a real reading).
+    boolean currentValid;
     double voltage;
     double power = -1;
     // The legacy -1 sentinel collides with a real signed power reading.

@@ -36,10 +36,11 @@ final class HardwareDiagnostics {
 
     static String collect(PathReader reader, BooleanSupplier cancel, String metadata) {
         HardwareDiagnostics d = new HardwareDiagnostics(reader, cancel);
-        d.line("ONYX HARDWARE DIAGNOSTICS v1");
+        d.line("ONYX HARDWARE DIAGNOSTICS v2");
         d.line(metadata);
         d.line("Read-only snapshot; idle readings may be zero. Unclassified devfreq nodes may be non-GPU devices.");
         d.line("Parser output below is per-node, not a claim that the live engine selected that node.");
+        d.battery();
         d.cpu();
         d.gpu();
         d.thermal();
@@ -115,6 +116,42 @@ final class HardwareDiagnostics {
             if (!unit.isEmpty()) detail += "; parsed: " + (interpreted < 0 ? "unavailable" : interpreted + unit);
         }
         line("  parser: " + detail);
+    }
+
+    private void battery() {
+        line("\n--- BATTERY / POWER SUPPLY ---");
+        line("Raw readings; standard sysfs units are uA/uV. Vendor units may differ.");
+        String root = "/sys/class/power_supply";
+        LinkedHashSet<String> dirs = new LinkedHashSet<>();
+        dirs.add(root + "/battery");
+        dirs.add(root + "/bms");
+        for (String name : list(root)) {
+            if (dirs.size() >= 12) break;
+            dirs.add(root + "/" + name);
+        }
+        dirs.add("/sys/class/oplus_chg/battery");
+        dirs.add("/sys/devices/platform/soc/soc:oplus,mms_gauge/oplus_mms/gauge/battery");
+        for (String dir : dirs) {
+            if (stop()) break;
+            line("directory: " + dir);
+            node(dir + "/type", null);
+            for (String attr : new String[]{"current_now", "current_avg", "batt_current_ua_now",
+                    "batt_current_now", "batt_current", "batt_chg_current", "voltage_now",
+                    "capacity", "status", "charge_counter"}) {
+                node(dir + "/" + attr, null);
+            }
+            if (dir.equals("/sys/class/oplus_chg/battery")) node(dir + "/bcc_parms", null);
+            PathReader.Result raw = read(dir + "/uevent");
+            if (raw != null) {
+                line(dir + "/uevent [" + raw.status + "] (selected fields only)");
+                if (raw.ok()) {
+                    for (String field : raw.text.split("\\r?\\n")) {
+                        if (field.matches("POWER_SUPPLY_(TYPE|STATUS|CURRENT_NOW|CURRENT_AVG|VOLTAGE_NOW|CAPACITY|CHARGE_COUNTER)=.*"))
+                            line("  " + clean(field));
+                    }
+                }
+            }
+        }
     }
 
     private void cpu() {

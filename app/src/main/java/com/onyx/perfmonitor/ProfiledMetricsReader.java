@@ -32,9 +32,9 @@ final class ProfiledMetricsReader {
         out.append("__BATTERY_BLOCK__\n");
         if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
                 || !spec.batteryCapacity.isEmpty()) {
-            out.append(firstMatching(files, spec.batteryCurrent, true)).append(' ')
-                    .append(firstMatching(files, spec.batteryVoltage, false)).append(' ')
-                    .append(firstMatching(files, spec.batteryCapacity, false)).append('\n');
+            out.append(firstMatching(files, spec.batteryCurrent, 0)).append(' ')
+                    .append(firstMatching(files, spec.batteryVoltage, 1)).append(' ')
+                    .append(firstMatching(files, spec.batteryCapacity, 2)).append('\n');
         }
 
         out.append("__PROC_STAT__\n");
@@ -120,12 +120,13 @@ final class ProfiledMetricsReader {
         return false;
     }
 
-    private static String firstMatching(Files files, List<String> paths, boolean signed) {
+    private static String firstMatching(Files files, List<String> paths, int kind) {
+        String selected = "-";
         for (String path : paths) {
-            String v = files.firstLine(path);
-            if (integer(v, signed)) return v;
+            selected = BatteryReadPolicy.select(selected, files.firstLine(path), kind);
+            if (BatteryReadPolicy.complete(selected, kind)) break;
         }
-        return "-";
+        return selected;
     }
 
     private static void appendTemps(StringBuilder out, String kind, List<String> paths, Files files) {

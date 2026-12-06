@@ -953,7 +953,7 @@ final class MonitoringEngine {
             s.frameIntervalsMs.clear();
             s.droppedFrameGaps = 0;
         }
-        if (!m.needsBatteryCurrent()) s.currentMa = -1;
+        if (!m.needsBatteryCurrent()) { s.currentMa = -1; s.currentValid = false; }
         if (!m.needsBatteryVoltage()) s.voltage = -1;
         if (!m.has(MetricMask.BATTERY_POWER)) { s.power = -1; s.powerValid = false; }
         if (!m.needsBatteryLevel()) s.battery = -1;
@@ -1100,23 +1100,7 @@ final class MonitoringEngine {
             boolean needCur = mask.needsBatteryCurrent();
             boolean needVol = mask.needsBatteryVoltage();
             boolean needCap = mask.needsBatteryLevel();
-            script.append("CURRENT=-; VOLTAGE=-; CAPACITY=-; ")
-                    .append("for P in /sys/class/power_supply/*; do ")
-                    .append(" [ -d \"$P\" ] || continue; ")
-                    .append(" TYPE=; IFS= read -r TYPE < \"$P/type\" 2>/dev/null; ")
-                    .append(" [ \"$TYPE\" = \"Battery\" ] || continue; ");
-            if (needCur) script.append(" rd \"$P/current_now\"; [ -n \"$R\" ] && CURRENT=$R; ");
-            if (needVol) script.append(" rd \"$P/voltage_now\"; [ -n \"$R\" ] && VOLTAGE=$R; ");
-            if (needCap) script.append(" rd \"$P/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; ");
-            script.append(" break; done; ")
-                    .append("B=/sys/class/power_supply/bms; ");
-            if (needCur) script.append("[ \"$CURRENT\" = \"-\" ] && { rd \"$B/current_now\"; [ -n \"$R\" ] && CURRENT=$R; }; ");
-            if (needVol) script.append("[ \"$VOLTAGE\" = \"-\" ] && { rd \"$B/voltage_now\"; [ -n \"$R\" ] && VOLTAGE=$R; }; ");
-            if (needCap) script.append("[ \"$CAPACITY\" = \"-\" ] && { rd \"$B/capacity\"; [ -n \"$R\" ] && CAPACITY=$R; }; ");
-            if (needCur) {
-                script.append("[ \"$CURRENT\" = \"-\" ] && { rd /sys/class/power_supply/battery/batt_current_ua_now; [ -n \"$R\" ] && CURRENT=$R; }; ")
-                        .append("[ \"$CURRENT\" = \"-\" ] && { rd /sys/class/power_supply/battery/current_avg; [ -n \"$R\" ] && CURRENT=$R; }; ");
-            }
+            BatteryReadPolicy.appendLegacyShell(script, needCur, needVol, needCap, true);
             script.append("echo \"$CURRENT $VOLTAGE $CAPACITY\"; ");
         }
 
@@ -1586,28 +1570,31 @@ final class MonitoringEngine {
                 sample.batteryStatus = status;
                 sample.charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                         || status == BatteryManager.BATTERY_STATUS_FULL;
-                sample.currentMa = mask.needsBatteryCurrent() && batteryValues.hasCurrent()
+                sample.currentValid = mask.needsBatteryCurrent() && batteryValues.hasCurrent();
+                sample.currentMa = sample.currentValid
                         ? batteryCurrent.toMilliampsFromSysfs(batteryValues.currentMicroamps, unplugged)
                         : -1;
                 sample.voltage = mask.needsBatteryVoltage() && batteryValues.hasVoltage()
                         ? batteryValues.voltageMicrovolts / 1000000.0
                         : -1;
                 setPowerWatts(sample, sample.currentMa, sample.voltage,
-                        batteryValues.hasCurrent() && batteryValues.hasVoltage());
+                        sample.currentValid && batteryValues.hasVoltage());
                 sample.battery = mask.needsBatteryLevel() ? batteryValues.batteryPercent : -1;
             }
 
             // Fill only requested battery metrics that sysfs missed.
             boolean missingBattery =
-                    (mask.needsBatteryCurrent() && sample.currentMa == -1)
+                    (mask.needsBatteryCurrent() && (!sample.currentValid || sample.currentMa == 0))
                             || (mask.needsBatteryVoltage() && sample.voltage < 0)
                             || (mask.needsBatteryLevel() && sample.battery < 0)
                             || (mask.has(MetricMask.BATTERY_TEMP) && sample.temperatureC < 0);
             if (missingBattery) {
                 Sample fallback = readAndroidSample(recording);
                 if (fallback != null) {
-                    if (mask.needsBatteryCurrent() && sample.currentMa == -1) {
+                    if (mask.needsBatteryCurrent() && fallback.currentValid
+                            && (!sample.currentValid || (sample.currentMa == 0 && fallback.currentMa != 0))) {
                         sample.currentMa = fallback.currentMa;
+                        sample.currentValid = true;
                     }
                     if (mask.needsBatteryVoltage() && sample.voltage < 0) {
                         sample.voltage = fallback.voltage;
@@ -1622,7 +1609,7 @@ final class MonitoringEngine {
                     if (sample.batteryStatus < 0) sample.batteryStatus = fallback.batteryStatus;
                     sample.batteryUnplugged = fallback.batteryUnplugged;
                     setPowerWatts(sample, sample.currentMa, sample.voltage,
-                            sample.currentMa != -1 && sample.voltage > 0);
+                            sample.currentValid);
                 }
             }
 
@@ -1705,9 +1692,10 @@ final class MonitoringEngine {
                 SysfsBatteryValues batteryValues =
                         parseSysfsBatteryValues(batteryBlock);
                 if (mask.needsBatteryCurrent() && batteryValues.hasCurrent()
-                        && (batteryValues.currentMicroamps != 0 || sample.currentMa < 0)) {
+                        && preferSysfsCurrent(sample.currentValid, batteryValues.currentMicroamps)) {
                     sample.currentMa = batteryCurrent.toMilliampsFromSysfs(
                             batteryValues.currentMicroamps, sample.batteryUnplugged);
+                    sample.currentValid = true;
                 }
                 if (mask.needsBatteryVoltage() && batteryValues.hasVoltage()) {
                     sample.voltage = batteryValues.voltageMicrovolts / 1000000.0;
@@ -1717,7 +1705,7 @@ final class MonitoringEngine {
                 }
                 setPowerWatts(sample, 
                         sample.currentMa, sample.voltage,
-                        sample.currentMa != -1 && sample.voltage > 0);
+                        sample.currentValid);
             }
         }
 
@@ -1993,7 +1981,8 @@ final class MonitoringEngine {
                     BatteryManager bm = (BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
                     long raw = bm == null ? Long.MIN_VALUE
                             : bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
-                    cachedCurrentIsValid = raw != Long.MIN_VALUE;
+                    cachedCurrentIsValid = raw != Long.MIN_VALUE && raw != Integer.MIN_VALUE
+                            && raw != Integer.MAX_VALUE && raw != Long.MAX_VALUE;
                     cachedCurrentMa = cachedCurrentIsValid
                             ? batteryCurrent.toMilliamps(raw, unplugged) : -1;
                     cachedCurrentUnplugged = unplugged;
@@ -2003,6 +1992,7 @@ final class MonitoringEngine {
                 currentValid = cachedCurrentIsValid;
                 sample.currentMa = currentValid ? cachedCurrentMa : -1;
             }
+            sample.currentValid = currentValid;
             setPowerWatts(sample, sample.currentMa, sample.voltage, currentValid);
 
             return sample;
@@ -2577,7 +2567,7 @@ final class MonitoringEngine {
         if (values.length > 0 && !"-".equals(values[0])) {
             try {
                 long parsed = Long.parseLong(values[0]);
-                if (parsed != Long.MIN_VALUE) current = parsed;
+                if (BatteryReadPolicy.validCurrent(parsed)) current = parsed;
             } catch (NumberFormatException ignored) {
                 // Keep only the current unavailable.
             }
@@ -2585,7 +2575,7 @@ final class MonitoringEngine {
         if (values.length > 1 && !"-".equals(values[1])) {
             try {
                 long parsed = Long.parseLong(values[1]);
-                if (parsed > 0) voltage = parsed;
+                if (BatteryReadPolicy.validVoltage(parsed)) voltage = parsed;
             } catch (NumberFormatException ignored) {
                 // Keep only the voltage unavailable.
             }
@@ -2599,6 +2589,10 @@ final class MonitoringEngine {
             }
         }
         return new SysfsBatteryValues(current, voltage, percent);
+    }
+
+    static boolean preferSysfsCurrent(boolean apiValid, long sysfsMicroamps) {
+        return sysfsMicroamps != Long.MIN_VALUE && (sysfsMicroamps != 0 || !apiValid);
     }
 
     private static void setPowerWatts(Sample sample, double currentMa, double voltageV, boolean currentValid) {

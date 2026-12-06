@@ -41,6 +41,21 @@ public class HardwareDiagnosticsTest {
         assertEquals(new HashSet<>(f.reads).size(), f.reads.size());
     }
 
+    @Test public void batteryReportIncludesRawReadingsButNotSerials() {
+        Fake f = new Fake();
+        String dir = "/sys/class/power_supply/battery";
+        f.values.put(dir + "/current_now", "0");
+        f.values.put(dir + "/voltage_now", "4235000");
+        f.values.put(dir + "/uevent", "POWER_SUPPLY_CURRENT_NOW=-450000\nPOWER_SUPPLY_SERIAL_NUMBER=private");
+        String out = HardwareDiagnostics.collect(f, () -> false, "Test");
+        assertTrue(out.contains("BATTERY / POWER SUPPLY"));
+        assertTrue(out.contains(dir + "/current_now [OK]"));
+        assertTrue(out.contains("raw: 4235000"));
+        assertTrue(out.contains("POWER_SUPPLY_CURRENT_NOW=-450000"));
+        assertFalse(out.contains("SERIAL_NUMBER"));
+        assertFalse(out.contains("=private"));
+    }
+
     @Test public void cancellationReturnsClearlyMarkedPartialReport() {
         Fake f = new Fake();
         String out = HardwareDiagnostics.collect(f, () -> true, "Test");
