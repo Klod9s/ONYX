@@ -19,9 +19,10 @@ import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +38,8 @@ final class LocalAdbDiscovery {
     private static final long TIMEOUT_MS = 12000;
 
     private LocalAdbDiscovery() {}
+
+    interface PortAttempt { boolean connect(int port) throws InterruptedException; }
 
     static int readCurrentPort() throws InterruptedException {
         Process process = null;
@@ -59,12 +62,13 @@ final class LocalAdbDiscovery {
     }
 
     @SuppressWarnings("deprecation")
-    static int findPort(Context context, BooleanSupplier cancelled, Consumer<String> log) throws IOException, InterruptedException {
+    static int findPort(Context context, BooleanSupplier cancelled, Consumer<String> log, PortAttempt attempt) throws IOException, InterruptedException {
         NsdManager nsd = context.getSystemService(NsdManager.class);
         if (nsd == null) throw new IOException("NSD unavailable");
         WifiManager wifi = context.getSystemService(WifiManager.class);
         WifiManager.MulticastLock lock = null;
         ArrayBlockingQueue<NsdServiceInfo> queue = new ArrayBlockingQueue<>(32);
+        Map<String, NsdServiceInfo> activeServices = new ConcurrentHashMap<>();
         AtomicBoolean finished = new AtomicBoolean();
         AtomicBoolean failed = new AtomicBoolean();
         AtomicInteger found = new AtomicInteger();
@@ -85,14 +89,18 @@ final class LocalAdbDiscovery {
                 if (!finished.get() && type != null &&
                         (TYPE.equalsIgnoreCase(type) || "_adb-tls-connect._tcp".equalsIgnoreCase(type))) {
                     found.incrementAndGet();
+                    activeServices.put(service.getServiceName(), service);
                     queue.offer(service);
                 }
             }
             @Override public void onServiceLost(NsdServiceInfo service) {
+                activeServices.remove(service.getServiceName());
                 queue.removeIf(item -> item.getServiceName().equals(service.getServiceName()));
             }
         };
-        Set<String> seen = new HashSet<>();
+        Map<String, Long> lastResolve = new HashMap<>();
+        Map<Integer, Long> lastAttempt = new HashMap<>();
+        int connectionFailures = 0;
         long deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS;
         boolean requested = false;
         try {
@@ -105,7 +113,19 @@ final class LocalAdbDiscovery {
             requested = true;
             while (!cancelled.getAsBoolean() && !failed.get() && SystemClock.elapsedRealtime() < deadline) {
                 NsdServiceInfo candidate = queue.poll(200, TimeUnit.MILLISECONDS);
-                if (candidate == null || !seen.add(candidate.getServiceName())) continue;
+                long now = SystemClock.elapsedRealtime();
+                if (candidate == null) {
+                    for (NsdServiceInfo active : activeServices.values()) {
+                        if (now - lastResolve.getOrDefault(active.getServiceName(), -2000L) >= 1500L) {
+                            candidate = active;
+                            break;
+                        }
+                    }
+                }
+                if (candidate == null || !activeServices.containsKey(candidate.getServiceName())) continue;
+                String name = candidate.getServiceName();
+                if (now - lastResolve.getOrDefault(name, -2000L) < 1500L) continue;
+                lastResolve.put(name, now);
                 AtomicReference<NsdServiceInfo> resolved = new AtomicReference<>();
                 CountDownLatch done = new CountDownLatch(1);
                 nsd.resolveService(candidate, new NsdManager.ResolveListener() {
@@ -122,15 +142,24 @@ final class LocalAdbDiscovery {
                 if (info != null) {
                     resolvedCount.incrementAndGet();
                     if (info.getPort() > 0 && info.getPort() <= 65535 && isLocal(context, info)) {
-                        log.accept("mDNS: verified local service.");
-                        return info.getPort();
+                        int port = info.getPort();
+                        long attemptNow = SystemClock.elapsedRealtime();
+                        if (attemptNow - lastAttempt.getOrDefault(port, -2000L) >= 1500L) {
+                            lastAttempt.put(port, attemptNow);
+                            log.accept("mDNS: verified local service.");
+                            if (attempt.connect(port)) return port;
+                            connectionFailures++;
+                            log.accept("Keeping discovery active for an updated port.");
+                        }
+                        continue;
                     }
                     rejected.incrementAndGet();
                 }
             }
-            throw new IOException("Local ADB service not discovered (found=" + found.get()
+            throw new IOException("No usable local ADB connection (found=" + found.get()
                     + ", resolved=" + resolvedCount.get() + ", nonlocal/invalid=" + rejected.get()
-                    + ", resolveErrors=" + resolveErrors.get() + ", startError=" + startError.get() + ")");
+                    + ", resolveErrors=" + resolveErrors.get() + ", connectionFailures=" + connectionFailures
+                    + ", startError=" + startError.get() + ")");
         } finally {
             finished.set(true);
             if (requested) stop(nsd, listener);
