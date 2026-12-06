@@ -1,0 +1,219 @@
+package com.onyx.perfmonitor;
+
+import android.content.Context;
+import android.os.Build;
+import android.os.SystemClock;
+import androidx.annotation.RequiresApi;
+
+import io.github.muntashirakon.adb.AbsAdbConnectionManager;
+import io.github.muntashirakon.adb.AdbStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.PrivateKey;
+import java.security.cert.Certificate;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/**
+ * WADB4.1 foundation, deliberately not wired to MonitoringEngine yet.
+ * All blocking operations belong to one background worker. No arbitrary host
+ * or shell command is accepted from callers. A connection never creates keys.
+ */
+@RequiresApi(30)
+final class WirelessAdbConnection implements AutoCloseable {
+    private static final String HOST = "127.0.0.1";
+    private static final String SHELL_END = "__ONYX_WADB_SHELL_END__";
+    private final Manager manager;
+    private final Thread owner = Thread.currentThread();
+    private final int port;
+    private boolean closed;
+    private boolean helperOpened;
+
+    private WirelessAdbConnection(Manager manager, int port) {
+        this.manager = manager;
+        this.port = port;
+    }
+
+    static boolean supported() { return Build.VERSION.SDK_INT >= 30; }
+
+    private static void requireSupported() throws IOException {
+        if (!supported()) throw new IOException("Wireless ADB requires Android 11 or later");
+    }
+
+    static boolean validPort(int port) { return port > 1024 && port <= 65535; }
+    static boolean validCode(String code) { return code != null && code.matches("[0-9]{6}"); }
+
+    private static void check(BooleanSupplier cancelled) throws InterruptedException {
+        if (Thread.currentThread().isInterrupted() || cancelled.getAsBoolean())
+            throw new InterruptedException("Wireless ADB operation cancelled");
+    }
+
+    /** Pair only after explicit user action, using a local port and a six-digit code. */
+    static void pair(Context context, int port, String code, BooleanSupplier cancelled) throws Exception {
+        requireSupported();
+        if (!validPort(port) || !validCode(code)) throw new IOException("Invalid local pairing parameters");
+        check(cancelled);
+        Manager manager = new Manager(context.getApplicationContext(), true);
+        try {
+            check(cancelled);
+            if (!manager.pair(HOST, port, code)) throw new IOException("Wireless ADB pairing rejected");
+            check(cancelled);
+        } finally {
+            disconnect(manager);
+        }
+    }
+
+    static WirelessAdbConnection connect(Context context, int port, BooleanSupplier cancelled) throws Exception {
+        requireSupported();
+        if (!validPort(port)) throw new IOException("Invalid local connection port");
+        check(cancelled);
+        Manager manager = new Manager(context.getApplicationContext(), false);
+        boolean success = false;
+        try {
+            check(cancelled);
+            if (!manager.connect(HOST, port)) throw new IOException("Wireless ADB connection rejected");
+            String identity = shell(manager, "id", cancelled);
+            if (!identity.startsWith("uid=2000(shell)") && !identity.startsWith("uid=0(root)"))
+                throw new IOException("Unexpected ADB shell identity");
+            check(cancelled);
+            WirelessAdbConnection connection = new WirelessAdbConnection(manager, port);
+            success = true;
+            return connection;
+        } finally {
+            if (!success) disconnect(manager);
+        }
+    }
+
+    /** Current daemon property, last verified port, then locally verified mDNS. */
+    static WirelessAdbConnection discoverAndConnect(Context context, int lastPort,
+            BooleanSupplier cancelled, Consumer<String> log) throws Exception {
+        requireSupported();
+        check(cancelled);
+        int current = WirelessAdbDiscovery.readCurrentPort();
+        int candidate = validPort(current) ? current : lastPort;
+        if (validPort(candidate)) {
+            try { return connect(context, candidate, cancelled); }
+            catch (InterruptedException interrupted) { throw interrupted; }
+            catch (Exception failure) {
+                check(cancelled);
+                log.accept("Local connection port failed; checking mDNS.");
+            }
+        }
+        WirelessAdbConnection[] found = new WirelessAdbConnection[1];
+        try {
+            WirelessAdbDiscovery.findPort(context.getApplicationContext(), cancelled, log, port -> {
+                check(cancelled);
+                try {
+                    found[0] = connect(context, port, cancelled);
+                    return true;
+                } catch (InterruptedException interrupted) { throw interrupted; }
+                catch (Exception failure) {
+                    check(cancelled);
+                    log.accept("Discovered local port unavailable.");
+                    return false;
+                }
+            });
+            check(cancelled);
+            if (found[0] == null) throw new IOException("No verified Wireless ADB transport");
+            return found[0];
+        } catch (Exception failure) {
+            if (found[0] != null) found[0].close();
+            throw failure;
+        }
+    }
+
+    int port() { return port; }
+
+    /** Launch the helper from this application's own installed APK, not the probe APK. */
+    WirelessAdbHelperChannel openHelper(Context context, BooleanSupplier cancelled) throws Exception {
+        requireOwner();
+        if (closed || helperOpened) throw new IOException("Wireless ADB helper already opened or connection closed");
+        check(cancelled);
+        String apk = context.getApplicationInfo().sourceDir;
+        if (apk == null || !apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
+            throw new IOException("Unsupported installed ONYX APK path");
+        int pid = android.os.Process.myPid();
+        long ticks = HelperProcessIdentity.readStartTime(pid);
+        if (ticks < 0 || HelperProcessIdentity.parseStartTime(
+                shell(manager, "cat /proc/" + pid + "/stat", cancelled), pid) != ticks)
+            throw new IOException("Shell cannot verify ONYX owner identity");
+        String destination = "shell:CLASSPATH='" + apk + "' exec app_process /system/bin"
+                + " --nice-name=onyx_wadb_helper " + RootMetricsHelper.class.getName()
+                + " " + pid + " " + ticks;
+        AdbStream stream = manager.openStream(destination);
+        WirelessAdbHelperChannel channel = new WirelessAdbHelperChannel(stream, cancelled);
+        boolean success = false;
+        try {
+            if (!"OK".equals(channel.ping())) throw new IOException("Unexpected ONYX helper PING");
+            helperOpened = true;
+            success = true;
+            return channel;
+        } finally {
+            if (!success) channel.close();
+        }
+    }
+
+    private void requireOwner() {
+        if (Thread.currentThread() != owner)
+            throw new IllegalStateException("Wireless ADB connection belongs to its worker");
+    }
+
+    @Override public void close() {
+        requireOwner();
+        if (closed) return;
+        closed = true;
+        disconnect(manager);
+    }
+
+    private static void disconnect(Manager manager) {
+        boolean interrupted = Thread.interrupted();
+        try { manager.disconnect(); }
+        catch (Exception failure) {
+            android.util.Log.w("OnyxWadb", "Transport cleanup failed: " + failure.getClass().getSimpleName());
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    private static String shell(Manager manager, String command, BooleanSupplier cancelled) throws Exception {
+        check(cancelled);
+        try (AdbStream stream = manager.openStream("shell:" + command + "; printf '\\n" + SHELL_END + "\\n'")) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            long deadline = SystemClock.elapsedRealtime() + 10000;
+            while (SystemClock.elapsedRealtime() < deadline && out.size() < 32768) {
+                check(cancelled);
+                int available = stream.available();
+                if (available <= 0) { Thread.sleep(10); continue; }
+                int count = stream.read(buffer, 0, Math.min(buffer.length, available));
+                if (count <= 0) break;
+                if (out.size() + count > 32768) throw new IOException("Shell response too large");
+                out.write(buffer, 0, count);
+                String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                int end = text.indexOf("\n" + SHELL_END + "\n");
+                if (end >= 0) return text.substring(0, end).trim();
+            }
+        }
+        throw new IOException("Wireless ADB shell response unavailable");
+    }
+
+    private static final class Manager extends AbsAdbConnectionManager {
+        private final PrivateKey privateKey;
+        private final Certificate certificate;
+
+        Manager(Context context, boolean allowCreate) throws Exception {
+            setApi(Build.VERSION.SDK_INT);
+            setTimeout(10, TimeUnit.SECONDS);
+            setThrowOnUnauthorised(true);
+            WirelessAdbIdentity identity = allowCreate ? WirelessAdbIdentity.loadOrCreate(context)
+                    : WirelessAdbIdentity.loadExisting(context);
+            privateKey = identity.privateKey;
+            certificate = identity.certificate;
+        }
+        @Override protected PrivateKey getPrivateKey() { return privateKey; }
+        @Override protected Certificate getCertificate() { return certificate; }
+        @Override protected String getDeviceName() { return "ONYX Wireless ADB"; }
+    }
+}

@@ -1,0 +1,153 @@
+package com.onyx.perfmonitor;
+
+import android.os.SystemClock;
+import androidx.annotation.RequiresApi;
+import io.github.muntashirakon.adb.AdbStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.function.BooleanSupplier;
+
+/** Serial, bounded helper stream. A failed request invalidates the channel. */
+@RequiresApi(30)
+final class WirelessAdbHelperChannel implements AutoCloseable {
+    private static final int MAX_REPLY = 600 * 1024;
+    private static final long TIMEOUT_MS = 5000;
+    private final AdbStream stream;
+    private final BooleanSupplier cancelled;
+    private final Thread owner = Thread.currentThread();
+    private final byte[] buffer = new byte[4096];
+    private final ByteArrayOutputStream line = new ByteArrayOutputStream();
+    private int offset, length;
+    private boolean closed;
+    private long requestId;
+
+    WirelessAdbHelperChannel(AdbStream stream, BooleanSupplier cancelled) {
+        this.stream = stream;
+        this.cancelled = cancelled;
+    }
+
+    String ping() throws Exception { return request("PING", null); }
+    String foreground() throws Exception { return request("T", null); }
+
+    String latency(String layer) throws Exception {
+        if (!validLayer(layer)) throw new IOException("Invalid SurfaceFlinger layer");
+        return request("L\t" + layer, null);
+    }
+
+    String layers() throws Exception { return heavy("S"); }
+
+    String counter(String pkg) throws Exception {
+        if (pkg == null || !pkg.matches("[A-Za-z0-9_.]{1,256}"))
+            throw new IOException("Invalid counter package");
+        return heavy("C\t" + pkg);
+    }
+
+    // Production metric-mask/profile adaptation is intentionally deferred to WADB4.3.
+    static boolean validLayer(String layer) {
+        return layer != null && !layer.isEmpty() && layer.length() <= 4096
+                && layer.indexOf('\n') < 0 && layer.indexOf('\r') < 0
+                && layer.indexOf('\t') < 0 && layer.indexOf('\0') < 0;
+    }
+
+    private String heavy(String command) throws Exception {
+        requireOwner();
+        String id = Long.toString(++requestId);
+        String encoded = request("H\t" + id + "\t" + command, RootFpsReplyCodec.PREFIX + id + "\t");
+        String decoded = RootFpsReplyCodec.decode(encoded);
+        if (decoded == null) {
+            close();
+            throw new IOException("Malformed heavy FPS response");
+        }
+        return decoded.trim();
+    }
+
+    private void requireOwner() {
+        if (Thread.currentThread() != owner)
+            throw new IllegalStateException("Wireless ADB helper belongs to its worker");
+    }
+
+    private void checkCancelled() throws InterruptedException {
+        if (Thread.currentThread().isInterrupted() || cancelled.getAsBoolean())
+            throw new InterruptedException("Wireless ADB helper cancelled");
+    }
+
+    private void send(String command) throws Exception {
+        byte[] bytes = (command + "\n").getBytes(StandardCharsets.UTF_8);
+        stream.write(bytes, 0, bytes.length);
+        stream.flush();
+    }
+
+    private String request(String command, String prefix) throws Exception {
+        requireOwner();
+        if (closed) throw new IOException("Wireless ADB helper closed");
+        try {
+            checkCancelled();
+            send(command);
+            return readReply(prefix);
+        } catch (Exception failure) {
+            // Never reuse a stream with an unknown outstanding response.
+            closeStream(false);
+            throw failure;
+        }
+    }
+
+    private String readReply(String prefix) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS;
+        StringBuilder reply = new StringBuilder();
+        int bytes = 0;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            checkCancelled();
+            if (offset == length) {
+                int available = stream.available();
+                if (available <= 0) {
+                    Thread.sleep(1);
+                    continue;
+                }
+                length = stream.read(buffer, 0, Math.min(buffer.length, available));
+                offset = 0;
+                if (length <= 0) throw new IOException("Wireless ADB helper stream ended");
+            }
+            while (offset < length) {
+                int value = buffer[offset++] & 0xff;
+                if (++bytes > MAX_REPLY) throw new IOException("Wireless ADB helper reply too large");
+                if (value != '\n') {
+                    line.write(value);
+                    continue;
+                }
+                String text = new String(line.toByteArray(), StandardCharsets.UTF_8);
+                line.reset();
+                if (text.endsWith("\r")) text = text.substring(0, text.length() - 1);
+                if (prefix != null) {
+                    if (text.startsWith(prefix)) return text.substring(prefix.length());
+                    if (!text.isEmpty()) throw new IOException("Unexpected heavy FPS reply");
+                } else {
+                    if (RootMetricsHelper.END_MARKER.equals(text)) return reply.toString().trim();
+                    reply.append(text).append('\n');
+                }
+            }
+        }
+        throw new IOException("Wireless ADB helper reply deadline reached");
+    }
+
+    @Override public void close() {
+        requireOwner();
+        closeStream(true);
+    }
+
+    private void closeStream(boolean graceful) {
+        if (closed) return;
+        closed = true;
+        boolean interrupted = Thread.interrupted();
+        try {
+            if (graceful && !interrupted && !cancelled.getAsBoolean()) {
+                try { send("exit"); }
+                catch (Exception ignored) { /* closing stream also signals EOF */ }
+            }
+        } finally {
+            try { stream.close(); }
+            catch (Exception ignored) { /* connection owner also disconnects */ }
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+}
