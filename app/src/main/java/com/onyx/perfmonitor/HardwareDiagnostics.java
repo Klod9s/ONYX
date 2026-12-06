@@ -21,7 +21,8 @@ final class HardwareDiagnostics {
     private static final Set<String> LOAD = new HashSet<>(Arrays.asList("load", "utilisation", "utilization",
             "gpu_utilization", "gpu_busy_percentage", "gpubusy", "gpu_busy", "gpu_load", "utilization_rate"));
     private static final int MAX_READS = 650, MAX_LISTS = 260, MAX_TEXT = 180_000;
-    private static final long TIME_LIMIT_NS = 60_000_000_000L;
+    static final long TIME_LIMIT_MS = 60_000;
+    private static final long TIME_LIMIT_NS = TIME_LIMIT_MS * 1_000_000L;
     private final PathReader reader;
     private final BooleanSupplier cancelled;
     private final long start = System.nanoTime();

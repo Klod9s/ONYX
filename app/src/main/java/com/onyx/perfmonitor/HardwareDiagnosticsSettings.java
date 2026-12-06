@@ -120,7 +120,8 @@ final class HardwareDiagnosticsSettings {
                             throw new IllegalStateException("Shizuku is not connected");
                         reader = new ShizukuPathReader(service);
                     } else if ("WADB".equals(mode) && Build.VERSION.SDK_INT >= 30) {
-                        reader = new WirelessAdbPathReader(a, () -> cancel.get() || !alive());
+                        reader = new WirelessAdbPathReader(a, () -> cancel.get() || !alive(),
+                                HardwareDiagnostics.TIME_LIMIT_MS);
                     } else reader = new DirectPathReader();
                     String version = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
                     String metadata = "ONYX: " + version + "\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL
@@ -129,6 +130,7 @@ final class HardwareDiagnosticsSettings {
                             + "\nAndroid: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
                             + "\nKernel: " + System.getProperty("os.version", "unknown")
                             + "\nAccess: " + HardwareScanSummary.modeLabel(mode)
+                            + profileSnapshot(a, mode)
                             + batteryApiSnapshot(a)
                             + "\n" + a.monitoringEngine.batteryUnitDiagnostics();
                     result = HardwareDiagnostics.collect(reader, () -> cancel.get() || !alive(), metadata);
@@ -152,6 +154,16 @@ final class HardwareDiagnosticsSettings {
         });
         return card;
     }
+    private static String profileSnapshot(Context context, String mode) {
+        HardwarePathProfile profile = HardwarePathProfileManager.get(context).active(mode);
+        if (profile == null) return "\nSensor paths: built-in defaults (no usable saved profile)";
+        int[] totals = HardwareScanSummary.totals(profile);
+        return "\nSensor paths: saved " + HardwareScanSummary.modeLabel(mode) + " profile"
+                + "\nProfile scanned at (epoch ms): " + profile.scannedAt
+                + "\nProfile counts: " + totals[0] + " valid, " + totals[1] + " pruned, "
+                + totals[2] + " inconclusive";
+    }
+
     private static String batteryApiSnapshot(Context context) {
         StringBuilder out = new StringBuilder("\n\n--- ANDROID BATTERY API ---");
         android.os.BatteryManager bm = (android.os.BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);

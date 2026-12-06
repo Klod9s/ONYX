@@ -15,7 +15,7 @@ import java.util.function.BooleanSupplier;
 final class WirelessAdbPathReader implements PathReader {
     private final Context context;
     private final BooleanSupplier cancelled;
-    private final long deadline = SystemClock.elapsedRealtime() + HardwareScanController.SCAN_TIMEOUT_MS;
+    private final long deadline;
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "OnyxWadbScan");
         t.setDaemon(true);
@@ -27,13 +27,18 @@ final class WirelessAdbPathReader implements PathReader {
     private WirelessAdbHelperChannel channel;
 
     WirelessAdbPathReader(Context context, BooleanSupplier cancelled) {
+        this(context, cancelled, HardwareScanController.SCAN_TIMEOUT_MS);
+    }
+
+    WirelessAdbPathReader(Context context, BooleanSupplier cancelled, long timeoutMs) {
         this.context = context.getApplicationContext();
         this.cancelled = cancelled;
+        this.deadline = SystemClock.elapsedRealtime() + timeoutMs;
     }
 
     private boolean stopped() {
         return closed || broken || cancelled.getAsBoolean()
-                || !WirelessAdbBackend.requested(context)
+                || !WirelessAdbBackend.selectedForDisplay(context)
                 || SystemClock.elapsedRealtime() >= deadline;
     }
 
