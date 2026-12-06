@@ -65,12 +65,18 @@ public class FloatingFpsService extends Service {
             "com.onyx.perfmonitor.ENGINE_STOP";
     /** Boolean extra on ACTION_ENGINE_HANDOFF: also re-add the overlay window. */
     public static final String EXTRA_REATTACH = "reattach";
+    static final String ACTION_SHOW_OVERLAY = "com.onyx.perfmonitor.SHOW_OVERLAY";
+    static final String ACTION_HIDE_OVERLAY = "com.onyx.perfmonitor.HIDE_OVERLAY";
+    static final String ACTION_OVERLAY_STATE_CHANGED = "com.onyx.perfmonitor.OVERLAY_STATE_CHANGED";
     static final String ACTION_DISPLAY_TARGET = "com.onyx.perfmonitor.DISPLAY_TARGET";
     private int activityDisplayHint = android.view.Display.DEFAULT_DISPLAY;
     private long lastReattachRequestMs = 0;
 
     private static final String CHANNEL = "fps_overlay";
     private static final int NOTIFICATION_ID = 71;
+    private static final int IDLE_NOTIFICATION_ID = 76;
+    private boolean parkingHidden;
+    private static boolean serviceAlive;
     private static final String PREFS = "overlay_settings";
 
     private static final int DIVIDER = Color.argb(45, 255, 255, 255);
@@ -136,7 +142,7 @@ public class FloatingFpsService extends Service {
         handler.removeCallbacks(backgroundSampleTick);
         if (!serviceDestroyed && backgroundSamplingEnabled && !backgroundSampleInFlight
                 && OverlayMetricsStore.isCurrentGeneration(tickGeneration)
-                && (attached || overlayPrefs.getBoolean("overlay_enabled", false))
+                && (attached || overlayPrefs.getBoolean("overlay_enabled", false) || overlayRecordingActive())
                 && screenAllowsSampling()) {
             handler.postDelayed(backgroundSampleTick, resumeTickPending ? 0L : delayMs);
             resumeTickPending = false;
@@ -188,6 +194,18 @@ public class FloatingFpsService extends Service {
     private Shizuku.UserServiceArgs backgroundShizukuArgs;
 
     static volatile boolean isOverlayAttached = false;
+
+    /** Shared app/tile Off action; only a living service can hide an attached window. */
+    static void requestHide(Context context) {
+        if (serviceAlive) {
+            context.startService(new Intent(context, FloatingFpsService.class).setAction(ACTION_HIDE_OVERLAY));
+        } else {
+            context.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("overlay_enabled", false).putBoolean("overlay_engine_active", false).apply();
+            isOverlayAttached = false;
+            OverlayTileService.requestSync(context);
+        }
+    }
     private volatile boolean serviceDestroyed = false;
     private int recordingRequestGeneration; // Main thread only.
     private int activeRecordingRequestGeneration; // Sampling executor only.
@@ -213,7 +231,7 @@ public class FloatingFpsService extends Service {
             if (serviceDestroyed || !backgroundSamplingEnabled
                     || !OverlayMetricsStore.isCurrentGeneration(tickGeneration)
                     || backgroundSampleInFlight
-                    || (!attached && !overlayPrefs.getBoolean("overlay_enabled", false))
+                    || (!attached && !overlayPrefs.getBoolean("overlay_enabled", false) && !overlayRecordingActive())
                     || !screenAllowsSampling()) {
                 return;
             }
@@ -520,6 +538,8 @@ public class FloatingFpsService extends Service {
                     }
                     refreshNotification();
                     syncScreenState();
+                    if (!overlayEnabled() && !sessionPrefs.getBoolean("recording", false))
+                        handler.post(this::parkHiddenIfIdle);
                 }
                 if (!screenInteractive || serviceDestroyed) return;
                 // Throttle: at most one refresh per ~16 ms, even during a fast drag
@@ -741,6 +761,9 @@ public class FloatingFpsService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        serviceAlive = true;
+        NotificationManager notificationManager = getSystemService(NotificationManager.class);
+        if (notificationManager != null) notificationManager.cancel(IDLE_NOTIFICATION_ID);
 
         overlayPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         effectiveOverlay = OverlayProfileStore.global(this);
@@ -958,7 +981,9 @@ public class FloatingFpsService extends Service {
 
     private Notification buildOverlayNotification() {
         boolean activeRecording = sessionPrefs.getBoolean("recording", false);
-        String status = !attached ? "Performance overlay starting"
+        boolean enabled = overlayEnabled();
+        String status = !enabled ? (activeRecording ? "Overlay hidden · Recording continues" : "Overlay hidden")
+                : !attached ? "Performance overlay starting"
                 : fullOpacity ? "Full opacity · Drag or tap to record"
                 : overlayLocked ? "Locked · Touch-through enabled" : "Unlocked · Drag or tap to record";
         if (activeRecording) status += " · Recording";
@@ -977,12 +1002,19 @@ public class FloatingFpsService extends Service {
                 .setShowWhen(false)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true);
+        builder.addAction(new Notification.Action.Builder(
+                enabled ? R.drawable.ic_overlay_hide : R.drawable.ic_overlay_show,
+                enabled ? "Hide overlay" : "Show overlay",
+                notificationAction(enabled ? ACTION_HIDE_OVERLAY : ACTION_SHOW_OVERLAY,
+                        enabled ? 77 : 78)).build());
         if (attached) {
             if (!fullOpacity) builder.addAction(new Notification.Action.Builder(
                     overlayLocked ? R.drawable.ic_overlay_unlock : R.drawable.ic_overlay_lock,
                     overlayLocked ? "Unlock" : "Lock",
                     notificationAction(overlayLocked ? ACTION_UNLOCK_OVERLAY : ACTION_LOCK_OVERLAY,
                             overlayLocked ? 73 : 72)).build());
+        }
+        if (attached || activeRecording) {
             builder.addAction(new Notification.Action.Builder(
                     activeRecording ? R.drawable.ic_overlay_record_stop : R.drawable.ic_overlay_record,
                     activeRecording ? "Stop recording" : "Start recording",
@@ -994,7 +1026,7 @@ public class FloatingFpsService extends Service {
 
     private void refreshNotification() {
         if (serviceDestroyed || !foregroundNotificationStarted) return;
-        String state = attached + ":" + fullOpacity + ":" + overlayLocked + ":"
+        String state = overlayEnabled() + ":" + attached + ":" + fullOpacity + ":" + overlayLocked + ":"
                 + sessionPrefs.getBoolean("recording", false) + ":" + AppColors.accent(this);
         if (state.equals(notificationState)) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -1005,6 +1037,77 @@ public class FloatingFpsService extends Service {
         } catch (RuntimeException error) {
             android.util.Log.w("FloatingFpsService", "Could not update overlay notification", error);
         }
+    }
+
+    private void sendOverlayStateChanged() {
+        OverlayTileService.requestSync(this);
+        sendBroadcast(new Intent(ACTION_OVERLAY_STATE_CHANGED).setPackage(getPackageName()));
+    }
+
+    private void hideOverlay() {
+        if (!overlayEnabled() && !attached) {
+            parkHiddenIfIdle();
+            return;
+        }
+        overlayPrefs.edit().putBoolean("overlay_enabled", false).apply();
+        detachDisplayWindows();
+        // Recording ownership, generation and file remain intact.
+        OverlayMetricsStore.setDisplayScope(-1);
+        OverlayProfileStore.clearForeground();
+        if (!overlayRecordingActive()) stopBackgroundSampling();
+        refreshNotification();
+        sendOverlayStateChanged();
+        parkHiddenIfIdle();
+    }
+
+    private void parkHiddenIfIdle() {
+        if (serviceDestroyed || overlayEnabled() || sessionPrefs.getBoolean("recording", false)
+                || parkingHidden) return;
+        parkingHidden = true;
+        if (backgroundSamplingEnabled) stopBackgroundSampling();
+        // Wait for the serialized recorder STOP/finalization before ending
+        // the service. Do not retain a foreground service merely for a shortcut.
+        try {
+            samplingExecutor.execute(() -> handler.post(() -> {
+                parkingHidden = false;
+                if (serviceDestroyed || overlayEnabled() || sessionPrefs.getBoolean("recording", false)) return;
+                postIdleNotification();
+                stopSelf();
+            }));
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            parkingHidden = false;
+            if (!serviceDestroyed && !overlayEnabled() && !sessionPrefs.getBoolean("recording", false)) {
+                postIdleNotification();
+                stopSelf();
+            }
+        }
+    }
+
+    private void postIdleNotification() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        Intent show = new Intent(this, FloatingFpsService.class).setAction(ACTION_SHOW_OVERLAY)
+                .putExtra(OverlayDisplayTarget.EXTRA_DISPLAY_ID, activityDisplayHint);
+        PendingIntent action = Build.VERSION.SDK_INT >= 26
+                ? PendingIntent.getForegroundService(this, 79, show,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+                : PendingIntent.getService(this, 79, show,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = PendingIntent.getActivity(this, 71,
+                new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+                .setContentTitle("ONYX Performance Monitor")
+                .setContentText("Overlay hidden · Tap Show overlay to resume")
+                .setSmallIcon(R.drawable.ic_onyx_notification)
+                .setColor(AppColors.accent(this))
+                .setContentIntent(open)
+                .setShowWhen(false)
+                .setOnlyAlertOnce(true)
+                .setOngoing(false)
+                .addAction(new Notification.Action.Builder(R.drawable.ic_overlay_show, "Show overlay", action).build());
+        try { manager.notify(IDLE_NOTIFICATION_ID, builder.build()); }
+        catch (RuntimeException ignored) {}
     }
 
     private float maximumTouchThroughOpacity() {
@@ -2266,8 +2369,13 @@ public class FloatingFpsService extends Service {
                     .putBoolean("overlay_engine_active", false).apply();
         }
         setAttached(false);
-        OverlayTileService.requestSync(this);
-        stopSelf();
+        sendOverlayStateChanged();
+        if (overlayRecordingActive()) {
+            refreshNotification();
+            startBackgroundSampling();
+        } else {
+            parkHiddenIfIdle();
+        }
     }
 
     private boolean attachOverlay() {
@@ -2691,9 +2799,33 @@ public class FloatingFpsService extends Service {
             activityDisplayHint = intent.getIntExtra(OverlayDisplayTarget.EXTRA_DISPLAY_ID,
                     android.view.Display.DEFAULT_DISPLAY);
         }
+        if (ACTION_HIDE_OVERLAY.equals(action)) {
+            hideOverlay();
+            return overlayRecordingActive() ? START_STICKY : START_NOT_STICKY;
+        }
+        if (ACTION_SHOW_OVERLAY.equals(action)) {
+            if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Grant overlay permission in ONYX first", Toast.LENGTH_SHORT).show();
+                parkHiddenIfIdle();
+                return START_NOT_STICKY;
+            }
+            overlayPrefs.edit().putBoolean("overlay_enabled", true).apply();
+            migrateOverlay(resolveDisplayTarget());
+            if (attached) {
+                startBackgroundSampling();
+                refreshNotification();
+                sendOverlayStateChanged();
+            }
+            return attached ? START_STICKY : START_NOT_STICKY;
+        }
+        if (!overlayEnabled() && !overlayRecordingActive() && intent == null) {
+            parkHiddenIfIdle();
+            return START_NOT_STICKY;
+        }
         if (overlayEnabled() && (initialAttachment || ACTION_DISPLAY_TARGET.equals(action))) {
             migrateOverlay(resolveDisplayTarget());
             if (!attached) return START_NOT_STICKY;
+            sendOverlayStateChanged();
         }
         if (ACTION_DISPLAY_TARGET.equals(action)) return START_STICKY;
         if (ACTION_ENGINE_HANDOFF.equals(action)
@@ -2721,17 +2853,20 @@ public class FloatingFpsService extends Service {
                 return START_STICKY;
             }
             stopBackgroundSampling();
-            if (!attached && !overlayPrefs.getBoolean("overlay_enabled", false)) {
-                stopSelf();
-            }
+            if (!attached && !overlayEnabled()) parkHiddenIfIdle();
         } else if (ACTION_LOCK_OVERLAY.equals(action) || ACTION_UNLOCK_OVERLAY.equals(action)
                 || ACTION_NOTIFICATION_START.equals(action) || ACTION_NOTIFICATION_STOP.equals(action)) {
-            // Stale notification actions must not recreate an intentionally disabled overlay.
-            if (!overlayPrefs.getBoolean("overlay_enabled", false)) {
-                if (!attached) stopSelf();
+            // A hidden overlay may still own a recording. Allow explicit STOP,
+            // but never let a stale Start/Lock action re-enable the overlay.
+            if (!overlayEnabled() || !attached) {
+                if (ACTION_NOTIFICATION_STOP.equals(action) && sessionPrefs.getBoolean("recording", false)) {
+                    if (SESSION_OWNER_APP.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE)))
+                        forwardAppRecordingStop();
+                    else setBackgroundRecording(false);
+                }
+                parkHiddenIfIdle();
                 return START_NOT_STICKY;
             }
-            if (!attached) return START_STICKY;
             if (ACTION_LOCK_OVERLAY.equals(action) || ACTION_UNLOCK_OVERLAY.equals(action)) {
                 // A sample can publish a new foreground between overlay refreshes.
                 // Resolve the latest already-detected app before targeting the action.
@@ -2768,18 +2903,7 @@ public class FloatingFpsService extends Service {
             setBackgroundRecording(true);
         } else if (ACTION_STOP_RECORDING.equals(action)) {
             setBackgroundRecording(false);
-            if (!attached && !overlayPrefs.getBoolean("overlay_enabled", false)) {
-                try {
-                    samplingExecutor.execute(() -> handler.post(() -> {
-                        if (!serviceDestroyed && !attached
-                                && !overlayPrefs.getBoolean("overlay_enabled", false)) {
-                            stopSelf();
-                        }
-                    }));
-                } catch (java.util.concurrent.RejectedExecutionException ignored) {
-                    stopSelf();
-                }
-            }
+            parkHiddenIfIdle();
         }
         return START_STICKY;
     }
@@ -2946,7 +3070,7 @@ public class FloatingFpsService extends Service {
     }
 
     private void startBackgroundSampling() {
-        if (!attached && !overlayPrefs.getBoolean("overlay_enabled", false)) return;
+        if (!attached && !overlayEnabled() && !overlayRecordingActive()) return;
         if (OverlayMetricsStore.isAppSamplingNeeded()) return;
         if (backgroundSamplingEnabled && OverlayMetricsStore.isCurrentGeneration(tickGeneration)) return;
         int generation = OverlayMetricsStore.claimServiceSampling();
@@ -3064,6 +3188,7 @@ public class FloatingFpsService extends Service {
         recordingRequestGeneration++;
         completeRecordingStart(pendingRecordingStart);
         serviceDestroyed = true;
+        serviceAlive = false;
         OverlayMetricsStore.setDisplayScope(-1);
         if (overlayDisplayManager != null) {
             overlayDisplayManager.unregisterDisplayListener(geometryListener);
@@ -3141,8 +3266,10 @@ public class FloatingFpsService extends Service {
                 }
             }
             if (overlayEnabled()) startBackgroundSampling();
+        } else if (overlayRecordingActive()) {
+            startBackgroundSampling();
         } else {
-            stopSelf();
+            parkHiddenIfIdle();
         }
         super.onTaskRemoved(rootIntent);
     }

@@ -221,6 +221,9 @@ public class MainActivity extends Activity {
                             startSession();
                             wakeSampler();
                         }
+                    } else if (FloatingFpsService.ACTION_OVERLAY_STATE_CHANGED.equals(intent.getAction())) {
+                        updateOverlayButton();
+                        if (isAppForeground) syncSamplingOwner();
                     } else if (FloatingFpsService.ACTION_RECORDING_STATE_CHANGED
                             .equals(intent.getAction())) {
                         sessionController.syncOverlaySessionState();
@@ -342,6 +345,7 @@ public class MainActivity extends Activity {
         IntentFilter filter =
                 new IntentFilter(FloatingFpsService.ACTION_TOGGLE);
         filter.addAction(FloatingFpsService.ACTION_RECORDING_STATE_CHANGED);
+        filter.addAction(FloatingFpsService.ACTION_OVERLAY_STATE_CHANGED);
         filter.addAction(FloatingFpsService.ACTION_STOP_APP_RECORDING);
 
         androidx.core.content.ContextCompat.registerReceiver(

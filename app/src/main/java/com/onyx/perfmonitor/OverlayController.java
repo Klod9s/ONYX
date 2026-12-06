@@ -55,10 +55,8 @@ final class OverlayController {
     }
 
     void handoffSampling(boolean reattachWindow) {
-        if (!getPrefs().getBoolean("overlay_enabled", false)
-                && !FloatingFpsService.isOverlayAttached) return;
+        if (!getPrefs().getBoolean("overlay_enabled", false)) return;
         getPrefs().edit()
-                .putBoolean("overlay_enabled", true)
                 .putBoolean("overlay_engine_active", true)
                 .apply();
 
@@ -136,26 +134,18 @@ final class OverlayController {
         else lastActivityDisplay = -1;
 
         if (activity.overlayButton != null) {
-            activity.overlayButton.setText(running
+            activity.overlayButton.setText(getPrefs().getBoolean("overlay_enabled", false)
                     ? "TURN OFF OVERLAY"
                     : "TURN ON OVERLAY");
         }
     }
 
     void toggle() {
-        boolean enabled = getPrefs().getBoolean("overlay_enabled", false)
-                || isServiceRunning();
+        boolean enabled = getPrefs().getBoolean("overlay_enabled", false);
 
         if (enabled) {
             lastActivityDisplay = -1;
-            activity.stopService(
-                    new Intent(activity, FloatingFpsService.class));
-            FloatingFpsService.isOverlayAttached = false;
-            OverlayProfileStore.clearForeground();
-            getPrefs().edit()
-                    .putBoolean("overlay_enabled", false)
-                    .putBoolean("overlay_engine_active", false)
-                    .apply();
+            FloatingFpsService.requestHide(activity);
 
             if (activity.overlayButton != null) {
                 activity.overlayButton.setText("TURN ON OVERLAY");
@@ -174,7 +164,7 @@ final class OverlayController {
         }
 
         Intent serviceIntent =
-                new Intent(activity, FloatingFpsService.class);
+                new Intent(activity, FloatingFpsService.class).setAction(FloatingFpsService.ACTION_SHOW_OVERLAY);
         OverlayDisplayTarget.putActivityHint(activity, serviceIntent);
 
         // Persist user intent before service creation so onCreate() can safely

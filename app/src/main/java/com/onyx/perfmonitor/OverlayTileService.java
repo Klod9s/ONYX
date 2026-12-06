@@ -82,13 +82,7 @@ public class OverlayTileService extends TileService {
         // Repeated start requests before attachment are harmless: the
         // service owns a single overlay window.
         if (isOverlayActive()) {
-            stopService(new Intent(this, FloatingFpsService.class));
-            FloatingFpsService.isOverlayAttached = false;
-            OverlayProfileStore.clearForeground();
-            prefs.edit()
-                    .putBoolean("overlay_enabled", false)
-                    .putBoolean("overlay_engine_active", false)
-                    .apply();
+            FloatingFpsService.requestHide(this);
             updateTile(false);
             return;
         }
@@ -107,13 +101,8 @@ public class OverlayTileService extends TileService {
 
         prefs.edit().putBoolean("overlay_enabled", true).apply();
 
-        Intent serviceIntent = new Intent(this, FloatingFpsService.class);
-        // Only hand off sampling to the service when MainActivity's Monitor tab
-        // isn't already actively sampling, avoiding two engines running at once.
-        if (!OverlayMetricsStore.isAppSamplingNeeded()) {
-            serviceIntent.setAction(FloatingFpsService.ACTION_ENGINE_HANDOFF);
-            serviceIntent.putExtra(FloatingFpsService.EXTRA_REATTACH, true);
-        }
+        Intent serviceIntent = new Intent(this, FloatingFpsService.class)
+                .setAction(FloatingFpsService.ACTION_SHOW_OVERLAY);
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -1,3 +1,9 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,2 L21,7 V17 L12,22 L3,17 V7 Z M8,15 L11,8 L14,15 L17,8" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="72" android:viewportHeight="72">
+    <!-- Existing ONYX launcher monochrome O-and-arrow, cropped for status-bar legibility. -->
+    <group android:translateX="-18" android:translateY="-18">
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M24,32 L58,54 L24,76 L40,54 Z M53,36 L78,36 L84,42 L79,66 L71,72 L45,72 L42,68 L51,62 L68,62 L72,46 L52,46 L45,42 Z"/>
+    </group>
 </vector>
