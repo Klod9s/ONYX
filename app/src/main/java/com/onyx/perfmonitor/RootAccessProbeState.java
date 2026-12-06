@@ -61,6 +61,8 @@ final class RootAccessProbeState {
         if (granted) recoveryUntil = 0;
     }
 
+    synchronized boolean hasCompletedCheck() { return checked; }
+
     synchronized boolean hasRoot() {
         return root;
     }

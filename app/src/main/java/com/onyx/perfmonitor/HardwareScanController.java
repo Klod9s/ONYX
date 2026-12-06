@@ -89,12 +89,14 @@ final class HardwareScanController {
     }
 
     private static Report run(MainActivity activity, Listener listener, AtomicBoolean cancel) {
-        String engineMode = activity.monitoringEngine.currentMonitoringMode();
-        // A reconnecting WADB sampler temporarily reports ANDROID. Do not
-        // accidentally save an unprivileged NONE profile in that interval.
-        if ("ANDROID".equals(engineMode) && WirelessAdbBackend.requested(activity)) {
-            return new Report(HardwarePathScanner.Result.Kind.FAILED, "WADB",
-                    "Wireless ADB is not ready. Wait until WADB is active and retry.", null, false);
+        String engineMode = activity.monitoringEngine.awaitHardwareProfileMode(cancel::get);
+        if (cancel.get()) {
+            return new Report(HardwarePathScanner.Result.Kind.CANCELLED, engineMode,
+                    "Scan cancelled.", null, false);
+        }
+        if ("CHECKING".equals(engineMode)) {
+            return new Report(HardwarePathScanner.Result.Kind.FAILED, engineMode,
+                    "Access detection is still in progress. Try again.", null, false);
         }
         String modeName = "ROOT".equals(engineMode) || "SHIZUKU".equals(engineMode) || "WADB".equals(engineMode)
                 ? engineMode : "NONE";

@@ -101,9 +101,9 @@ final class HardwareDiagnosticsSettings {
                 String result;
                 PathReader reader = null;
                 try {
-                    String mode = a.monitoringEngine.currentMonitoringMode();
-                    if ("ANDROID".equals(mode) && WirelessAdbBackend.requested(a))
-                        throw new IllegalStateException("Wireless ADB is not ready");
+                    String mode = a.monitoringEngine.awaitHardwareProfileMode(() -> cancel.get() || !alive());
+                    if ("CHECKING".equals(mode))
+                        throw new IllegalStateException("Access detection is still in progress");
                     if ("ROOT".equals(mode)) reader = new RootPathReader();
                     else if ("SHIZUKU".equals(mode)) {
                         IOnyxUserService service = a.shizukuService;

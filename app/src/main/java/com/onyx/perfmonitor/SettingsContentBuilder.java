@@ -1151,12 +1151,34 @@ final class SettingsContentBuilder {
     }
 
     /** Status line plus the availability of every metric row, from the active profile. */
-    void refreshHardwareProfileUi() {
-        if (scanStatus != null) {
-            String mode = activity.monitoringEngine.getMonitoringMode();
-            scanStatus.setText(HardwareScanSummary.status(
-                    mode, HardwarePathProfileManager.get(activity).active(mode)));
+    private String lastHardwareStatus = "";
+    void refreshHardwareProfileStatus() {
+        if (scanStatus == null) return;
+        String mode = activity.hardwareProfileUiMode();
+        String status;
+        if ("CHECKING".equals(mode)) {
+            status = "Checking access mode…";
+        } else {
+            HardwarePathProfile profile = HardwarePathProfileManager.get(activity).active(mode);
+            status = HardwareScanSummary.status(mode, profile);
+            if ("WADB".equals(mode)) {
+                OverlayMetricsStore.SampleSnapshot snap = OverlayMetricsStore.readSampleSnapshot();
+                boolean live = snap != null && "WADB".equals(snap.mode)
+                        && android.os.SystemClock.elapsedRealtime() - snap.timestampMs < 3000;
+                if (!live) {
+                    status = profile == null ? "Built-in default paths selected (WADB mode)."
+                            : status.replace("profile active:", "profile selected:");
+                }
+            }
         }
+        if (!status.equals(lastHardwareStatus)) {
+            scanStatus.setText(status);
+            lastHardwareStatus = status;
+        }
+    }
+
+    void refreshHardwareProfileUi() {
+        refreshHardwareProfileStatus();
         for (java.util.Map.Entry<String, SettingsToggle> e : metricBoxes.entrySet()) {
             setBoxAvailability(e.getValue(), profileMetricFor(e.getKey()));
         }

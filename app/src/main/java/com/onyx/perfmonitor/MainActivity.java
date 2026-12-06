@@ -280,10 +280,47 @@ public class MainActivity extends Activity {
      * the foreground, or an app-owned session) the overlay service stops;
      * otherwise the app stops and the service takes over.
      */
+    // The Settings page has no live app sampler. Resolve its profile mode
+    // independently, without waking telemetry or holding a WADB lease.
+    private String hardwareProfileUiMode = "CHECKING";
+    private boolean hardwareProfileCheckRunning;
+    private final Runnable hardwareProfileRefresh = new Runnable() {
+        @Override public void run() {
+            if (!isAppForeground || selectedTab != 2 || isFinishing() || isDestroyed()) return;
+            if (!hardwareProfileCheckRunning) {
+                hardwareProfileCheckRunning = true;
+                worker.execute(() -> {
+                    String mode;
+                    try { mode = monitoringEngine.hardwareProfileMode(); }
+                    catch (Exception | LinkageError failure) { mode = "CHECKING"; }
+                    final String resolved = mode;
+                    runOnUiThread(() -> {
+                        hardwareProfileCheckRunning = false;
+                        if (!isAppForeground || selectedTab != 2 || isFinishing() || isDestroyed()) return;
+                        if (!resolved.equals(hardwareProfileUiMode)) {
+                            hardwareProfileUiMode = resolved;
+                            if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
+                        } else if (settingsContentBuilder != null) {
+                            settingsContentBuilder.refreshHardwareProfileStatus();
+                        }
+                    });
+                });
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    String hardwareProfileUiMode() { return hardwareProfileUiMode; }
+
+    private void refreshHardwareProfileMode() {
+        handler.removeCallbacks(hardwareProfileRefresh);
+        if (isAppForeground && selectedTab == 2) hardwareProfileRefresh.run();
+    }
+
     /** Whether the active hardware path profile still has a data source for a metric. */
     HardwarePathProfile.Support metricSupport(String metric) {
-        return HardwarePathProfileManager.get(this)
-                .support(monitoringEngine.getMonitoringMode(), metric);
+        String mode = selectedTab == 2 ? hardwareProfileUiMode : monitoringEngine.getMonitoringMode();
+        return HardwarePathProfileManager.get(this).support(mode, metric);
     }
 
     void syncSamplingOwner() {
@@ -655,6 +692,8 @@ public class MainActivity extends Activity {
         if (tab == 1 && sessionsAdapter != null) {
             loadHistory(true);
         }
+        if (tab == 2 && settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
+        refreshHardwareProfileMode();
         if (tab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
     }
 
@@ -777,6 +816,7 @@ public class MainActivity extends Activity {
         syncSamplingOwner();
         loadHistory();
         if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
+        refreshHardwareProfileMode();
         if (selectedTab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
     }
 
@@ -804,6 +844,7 @@ public class MainActivity extends Activity {
         super.onPause();
 
         isAppForeground = false;
+        handler.removeCallbacks(hardwareProfileRefresh);
         if (materialBrand != null) materialBrand.stopShine();
         if (!running || isOverlaySession()) {
             samplingController.stop();

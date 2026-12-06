@@ -3877,7 +3877,33 @@ final class MonitoringEngine {
         return false;
     }
 
-    private String detectMonitoringMode() {
+    /** Resolve access for the hardware profile without starting telemetry or
+     * resetting the sampling engine's transport state. Call off the UI thread. */
+    String hardwareProfileMode() {
+        if (WirelessAdbBackend.requested(context) && OverlayMetricsStore.displayScope().id < 0)
+            return "WADB";
+        String mode = probeNormalAccessMode();
+        return "ANDROID".equals(mode) && !rootAccess.hasCompletedCheck() ? "CHECKING" : mode;
+    }
+
+    /** A scan must not save a NONE profile while the root check is pending. */
+    String awaitHardwareProfileMode(java.util.function.BooleanSupplier cancelled) {
+        long deadline = android.os.SystemClock.elapsedRealtime() + 3500;
+        String mode;
+        do {
+            if (cancelled.getAsBoolean()) return "CHECKING";
+            mode = hardwareProfileMode();
+            if (!"CHECKING".equals(mode)) return mode;
+            try { Thread.sleep(100); }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "CHECKING";
+            }
+        } while (android.os.SystemClock.elapsedRealtime() < deadline);
+        return "CHECKING";
+    }
+
+    private String probeNormalAccessMode() {
         long now = android.os.SystemClock.elapsedRealtime();
 
         // Detect permission revocation as well as binder death. Keep the normal
@@ -3906,8 +3932,13 @@ final class MonitoringEngine {
             mode = "ANDROID";
         }
 
+        return mode;
+    }
+
+    private String detectMonitoringMode() {
+        String mode = probeNormalAccessMode();
         cachedMonitoringMode = mode;
-        lastModeCheckMs = now;
+        lastModeCheckMs = android.os.SystemClock.elapsedRealtime();
         if (!"ROOT".equals(mode)) {
             closeRootShell();
         }
