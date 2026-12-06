@@ -1,4 +1,4 @@
-# WADB3.2.1 — Background FPS test
+# WADB3.2.2 — Service-owned FPS test
 
 This standalone experimental APK is **not ONYX's production monitoring app**. It installs as com.onyx.adbprobe and can coexist with ONYX. No changes to the existing application, access selection, signing, lockfiles or CI.
 
@@ -59,3 +59,7 @@ WADB3.1 passed 20 PING, 10 metrics and 10 structured foreground requests; all ei
 ## WADB3.2.1 background test
 
 WADB3.2 returned only the probe's own foreground layer and took 58–73 seconds after the user switched away. Background suspension is suspected, not yet proven. WADB3.2.1 starts a non-exported, short-lived foreground service from the visible activity for the FPS test, waits for foreground promotion before launching the helper, rejects the probe itself as target, and waits up to 25 seconds for a stable non-probe foreground app. The service stops on completion, cancellation cleanup or activity destruction. No foreground service is used for the ordinary telemetry probe or connection recovery. The user should keep the game rendering until the ongoing FPS test notification disappears, then return to the probe. If notification permission is denied, foreground service can still run but notification shade visibility may differ. OEM background restrictions may still interfere; no exemption or wakelock is requested. This patch is untested.
+
+## WADB3.2.2
+
+WADB3.2.1 still did not finish until returning to the activity (86 seconds). WADB3.2.2 moves the actual FPS worker and its own authenticated localhost ADB transport into the non-exported :fpsprobe foreground service process, not just a service that raises the activity process importance. It uses the last successfully verified port and loads only an existing identity; no new pairing key is created. The production helper's owner watchdog tracks the service process. Results are delivered by a private ResultReceiver; logcat tag OnyxWadbFps records progress and timing even if the activity is suspended. The test service stops itself on completion. UI cancellation requests service stop and interrupts its worker; underlying ADB calls remain cooperatively cancellable. Countdown wall time and largest wake gap are logged. OEM per-package freezing may still affect both processes. No wake lock or battery exemption. Device test required; master unchanged.

@@ -52,6 +52,14 @@ final class ProbeIdentity {
     }
 
     static synchronized ProbeIdentity loadOrCreate(Context context) throws Exception {
+        return load(context, true);
+    }
+
+    static synchronized ProbeIdentity loadExisting(Context context) throws Exception {
+        return load(context, false);
+    }
+
+    private static ProbeIdentity load(Context context, boolean allowCreate) throws Exception {
         AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "wadb-identity-v1.bin"));
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
@@ -59,6 +67,7 @@ final class ProbeIdentity {
         try {
             existing = new DataInputStream(file.openRead());
         } catch (FileNotFoundException missing) {
+            if (!allowCreate) throw new IOException("Existing pairing identity unavailable", missing);
             // Do not silently rotate an existing identity if the file is unreadable.
             if (file.getBaseFile().exists()) throw missing;
             SecretKey key = (SecretKey) store.getKey(ALIAS, null);

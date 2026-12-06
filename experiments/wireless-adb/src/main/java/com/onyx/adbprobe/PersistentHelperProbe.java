@@ -115,10 +115,17 @@ final class PersistentHelperProbe {
         long switchStart = SystemClock.elapsedRealtime();
         long notBefore = switchStart + 5000;
         long deadline = switchStart + 25000;
+        long largestGap = 0;
+        long previousWake = SystemClock.elapsedRealtime();
         while (SystemClock.elapsedRealtime() < notBefore) {
             channel.checkCancelled();
             Thread.sleep(100);
+            long now = SystemClock.elapsedRealtime();
+            largestGap = Math.max(largestGap, now - previousWake);
+            previousWake = now;
         }
+        report.accept("Countdown wall time: " + (SystemClock.elapsedRealtime() - switchStart)
+                + " ms; largest worker wake gap: " + largestGap + " ms.");
         String pkg = null;
         String previous = null;
         while (SystemClock.elapsedRealtime() < deadline) {

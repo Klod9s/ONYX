@@ -44,6 +44,14 @@ public final class ProbeActivity extends Activity {
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
     private String fpsSession;
+    private final Runnable fpsDeadline = () -> {
+        if (fpsSession != null) {
+            stopFpsService();
+            append("FPS service did not report completion in 90 seconds. Check OnyxWadbFps logcat.");
+            refreshButtons();
+            scheduleReconcile(0);
+        }
+    };
     private final Runnable expirePairing = () -> endPairingSession("Notification pairing expired. Start again if needed.");
     private static final String WIFI_DEBUG = "adb_wifi_enabled";
     private static final long HEALTH_INTERVAL_MS = 4000;
@@ -85,7 +93,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB3.2.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB3.2.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -145,7 +153,12 @@ public final class ProbeActivity extends Activity {
         });
         cancel.setOnClickListener(v -> {
             if (pairingSession != null) endPairingSession("Notification pairing cancelled.");
-            else cancelOperation();
+            else if (fpsSession != null) {
+                stopFpsService();
+                append("FPS service cancellation requested.");
+                refreshButtons();
+                scheduleReconcile(0);
+            } else cancelOperation();
         });
         setPhase(Phase.DISCONNECTED);
         previousWireless = wirelessEnabled();
@@ -355,7 +368,7 @@ public final class ProbeActivity extends Activity {
         }
     }
 
-    private static String describeFailure(Exception failure) {
+    static String describeFailure(Exception failure) {
         // Only used for transport/probe errors, never the pairing code.
         Throwable cause = failure;
         StringBuilder result = new StringBuilder();
@@ -410,7 +423,7 @@ public final class ProbeActivity extends Activity {
 
     private void refreshButtons() {
         Operation current = operation;
-        boolean idle = current == null && pairingSession == null;
+        boolean idle = current == null && pairingSession == null && fpsSession == null;
         pair.setEnabled(idle);
         notificationPair.setEnabled(idle);
         connect.setEnabled(idle);
@@ -419,7 +432,7 @@ public final class ProbeActivity extends Activity {
         helperProbe.setEnabled(idle && phase == Phase.CONNECTED);
         fpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         disconnect.setEnabled(idle && (desiredConnection || phase == Phase.CONNECTED));
-        cancel.setEnabled(pairingSession != null || (current != null && !current.cancelled
+        cancel.setEnabled(fpsSession != null || pairingSession != null || (current != null && !current.cancelled
                 && current.kind != Kind.DISCONNECT && current.kind != Kind.DROP && current.kind != Kind.HEALTH));
     }
 
@@ -445,7 +458,7 @@ public final class ProbeActivity extends Activity {
     }
 
     private void reconcile() {
-        if (destroyed || !foreground || !desiredConnection || operation != null) return;
+        if (destroyed || !foreground || !desiredConnection || operation != null || fpsSession != null) return;
         observeWireless();
         if (previousWireless == 0) {
             if (phase == Phase.CONNECTED) {
@@ -490,7 +503,7 @@ public final class ProbeActivity extends Activity {
     private interface Job { String call() throws Exception; }
 
     private void run(Kind kind, String label, Job job) {
-        if (destroyed || operation != null || pairingSession != null) return;
+        if (destroyed || operation != null || pairingSession != null || fpsSession != null) return;
         ui.removeCallbacks(reconcileTask);
         Operation current = new Operation(kind);
         operation = current;
@@ -531,7 +544,6 @@ public final class ProbeActivity extends Activity {
     private void finish(Operation current, String label, String result, Exception failure, long elapsed) {
         if (destroyed || operation != current) return;
         operation = null;
-        stopFpsService();
         Kind kind = current.kind;
         if (current.cancelled) {
             // A late cancel may arrive after the worker produced a successful result.
@@ -590,33 +602,49 @@ public final class ProbeActivity extends Activity {
     }
 
     private void startFpsTest() {
-        if (destroyed || operation != null || pairingSession != null || !foreground) return;
-        String session = java.util.UUID.randomUUID().toString();
-        fpsSession = session;
-        try {
-            startForegroundService(new Intent(this, FpsProbeService.class).putExtra(FpsProbeService.SESSION, session));
-        } catch (RuntimeException failure) {
-            fpsSession = null;
-            append("Could not start FPS foreground service: " + describeFailure(failure));
+        if (destroyed || operation != null || pairingSession != null || fpsSession != null
+                || !foreground || phase != Phase.CONNECTED) return;
+        int port = getPreferences(MODE_PRIVATE).getInt("last_port", -1);
+        if (port <= 0 || port > 65535) {
+            append("No verified connection port. Auto connect first.");
             return;
         }
-        run(Kind.PROBE, "FPS helper test", () -> {
-            long deadline = SystemClock.elapsedRealtime() + 5000;
-            while (!FpsProbeService.isReady(session) && SystemClock.elapsedRealtime() < deadline) {
-                checkCancelled();
-                Thread.sleep(50);
+        String session = java.util.UUID.randomUUID().toString();
+        fpsSession = session;
+        ui.removeCallbacks(reconcileTask);
+        refreshButtons();
+        append("Starting service-owned FPS test...");
+        android.os.ResultReceiver receiver = new android.os.ResultReceiver(ui) {
+            @Override protected void onReceiveResult(int resultCode, Bundle data) {
+                if (destroyed || !session.equals(fpsSession)) return;
+                String message = data == null ? "" : data.getString(FpsProbeService.MESSAGE, "");
+                append(message);
+                if (resultCode == FpsProbeService.DONE) {
+                    fpsSession = null;
+                    ui.removeCallbacks(fpsDeadline);
+                    refreshButtons();
+                    scheduleReconcile(0);
+                }
             }
-            checkCancelled();
-            if (!FpsProbeService.isReady(session))
-                throw new IOException("FPS foreground service did not start");
-            report("Foreground service active.");
-            return testHelper(true);
-        });
+        };
+        try {
+            startForegroundService(new Intent(this, FpsProbeService.class)
+                    .putExtra(FpsProbeService.SESSION, session)
+                    .putExtra(FpsProbeService.PORT, port)
+                    .putExtra(FpsProbeService.RECEIVER, receiver));
+            ui.postDelayed(fpsDeadline, 90000);
+        } catch (RuntimeException failure) {
+            stopFpsService();
+            append("Could not start FPS service: " + describeFailure(failure));
+            refreshButtons();
+            scheduleReconcile(0);
+        }
     }
 
     private void stopFpsService() {
         if (fpsSession == null) return;
         fpsSession = null;
+        ui.removeCallbacks(fpsDeadline);
         stopService(new Intent(this, FpsProbeService.class));
     }
 
@@ -709,15 +737,17 @@ public final class ProbeActivity extends Activity {
         super.onDestroy();
     }
 
-    private static final class Manager extends AbsAdbConnectionManager {
+    static final class Manager extends AbsAdbConnectionManager {
         private final PrivateKey privateKey;
         private final Certificate certificate;
 
-        Manager(Context context) throws Exception {
+        Manager(Context context) throws Exception { this(context, true); }
+
+        Manager(Context context, boolean allowCreate) throws Exception {
             setApi(Build.VERSION.SDK_INT);
             setTimeout(10, TimeUnit.SECONDS);
             setThrowOnUnauthorised(true);
-            ProbeIdentity identity = ProbeIdentity.loadOrCreate(context);
+            ProbeIdentity identity = allowCreate ? ProbeIdentity.loadOrCreate(context) : ProbeIdentity.loadExisting(context);
             privateKey = identity.privateKey;
             certificate = identity.certificate;
         }
