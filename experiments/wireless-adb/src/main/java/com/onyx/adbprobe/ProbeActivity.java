@@ -115,7 +115,7 @@ public final class ProbeActivity extends Activity {
         connect = button(layout, "Connect manually");
         probe = button(layout, "Run read-only telemetry probe");
         helperProbe = button(layout, "Test persistent ONYX helper");
-        fpsProbe = button(layout, "Test FPS helper (switch to game in 5 sec)");
+        fpsProbe = button(layout, "Test FPS helper with overlay (switch to game in 5 sec)");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -604,6 +604,16 @@ public final class ProbeActivity extends Activity {
     private void startFpsTest() {
         if (destroyed || operation != null || pairingSession != null || fpsSession != null
                 || !foreground || phase != Phase.CONNECTED) return;
+        if (!Settings.canDrawOverlays(this)) {
+            append("WADB3.2.4 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException failure) {
+                append("Open Android Settings and grant overlay permission manually.");
+            }
+            return;
+        }
         int port = getPreferences(MODE_PRIVATE).getInt("last_port", -1);
         if (port <= 0 || port > 65535) {
             append("No verified connection port. Auto connect first.");

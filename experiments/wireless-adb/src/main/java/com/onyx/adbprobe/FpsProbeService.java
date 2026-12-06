@@ -10,6 +10,16 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.TextView;
 import android.os.ResultReceiver;
 import android.os.SystemClock;
 import android.util.Log;
@@ -36,9 +46,19 @@ public final class FpsProbeService extends Service {
     private Thread worker;
     private ResultReceiver receiver;
     private long started;
+    private boolean startingTest;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private WindowManager overlayManager;
+    private TextView overlay;
+    private final Runnable attachTimeout = () -> {
+        if (startingTest && worker == null) {
+            finish("Visible overlay did not attach; test not started.");
+            stopSelf();
+        }
+    };
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (worker != null) return START_NOT_STICKY;
+        if (worker != null || startingTest) return START_NOT_STICKY;
         String session = intent == null ? null : intent.getStringExtra(SESSION);
         int port = intent == null ? -1 : intent.getIntExtra(PORT, -1);
         if (session == null || port <= 0 || port > 65535) {
@@ -59,7 +79,7 @@ public final class FpsProbeService extends Service {
             Notification notice = new Notification.Builder(this, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_info_details)
                     .setContentTitle("ONYX FPS test running")
-                    .setContentText("Switch to your game. Return when this notification disappears.")
+                    .setContentText("Visible FPS test overlay active during test. Return when notification disappears.")
                     .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build();
             if (Build.VERSION.SDK_INT >= 34)
                 startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -69,12 +89,88 @@ public final class FpsProbeService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        report("WADB3.2.3 foreground service active: "
+        report("WADB3.2.4 foreground service active: "
                 + (Build.VERSION.SDK_INT >= 34 ? "specialUse" : "legacy")
                 + ", separate process PID " + android.os.Process.myPid());
-        worker = new Thread(() -> execute(port, startId), "OnyxWadbFpsWorker");
-        worker.start();
+        startingTest = true;
+        try {
+            attachTestOverlay(port, startId);
+        } catch (RuntimeException failure) {
+            finish("Visible overlay failed: " + ProbeActivity.describeFailure(failure));
+            stopSelf();
+        }
         return START_NOT_STICKY;
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void attachTestOverlay(int port, int startId) {
+        if (!Settings.canDrawOverlays(this)) {
+            throw new SecurityException("Overlay permission is missing");
+        }
+        overlayManager = getSystemService(WindowManager.class);
+        if (overlayManager == null) throw new IllegalStateException("WindowManager unavailable");
+        TextView view = new TextView(this);
+        view.setText("ONYX · FPS TEST");
+        view.setTextColor(Color.WHITE);
+        view.setTextSize(12);
+        view.setPadding(dp(10), dp(6), dp(10), dp(6));
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xff182332);
+        background.setCornerRadius(dp(6));
+        view.setBackground(background);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.x = dp(12);
+        params.y = dp(96);
+        params.setTitle("ONYX WADB FPS test");
+        // Match the permitted touch-through opacity of the production overlay.
+        float alpha = .8f;
+        if (Build.VERSION.SDK_INT >= 31) {
+            android.hardware.input.InputManager input =
+                    getSystemService(android.hardware.input.InputManager.class);
+            if (input != null) alpha = Math.min(alpha, input.getMaximumObscuringOpacityForTouch());
+        }
+        params.alpha = alpha;
+        overlay = view;
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {
+                main.post(() -> {
+                    if (cancelled || overlay != v || worker != null || !v.isAttachedToWindow()) return;
+                    main.removeCallbacks(attachTimeout);
+                    report("Visible TYPE_APPLICATION_OVERLAY attached in FPS service process; alpha=" + params.alpha);
+                    worker = new Thread(() -> execute(port, startId), "OnyxWadbFpsWorker");
+                    worker.start();
+                });
+            }
+            @Override public void onViewDetachedFromWindow(View v) {
+                if (!cancelled && overlay == v) {
+                    report("Test overlay unexpectedly detached; aborting.");
+                    stopSelf();
+                }
+            }
+        });
+        main.postDelayed(attachTimeout, 3000);
+        overlayManager.addView(view, params);
+    }
+
+    private void removeTestOverlay() {
+        main.removeCallbacks(attachTimeout);
+        TextView view = overlay;
+        overlay = null;
+        if (view != null && overlayManager != null) {
+            try { overlayManager.removeViewImmediate(view); }
+            catch (RuntimeException ignored) {}
+        }
+        overlayManager = null;
     }
 
     private void execute(int port, int startId) {
@@ -165,6 +261,8 @@ public final class FpsProbeService extends Service {
     @Override public void onTimeout(int startId) { stopSelf(startId); }
     @Override public void onDestroy() {
         cancelled = true;
+        main.removeCallbacksAndMessages(null);
+        removeTestOverlay();
         if (worker != null) worker.interrupt();
         finish("FPS service stopped before completion.");
         stopForeground(STOP_FOREGROUND_REMOVE);

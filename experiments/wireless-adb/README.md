@@ -1,4 +1,4 @@
-# WADB3.2.3 — Special-use foreground FPS test
+# WADB3.2.4 — Visible overlay FPS test
 
 This standalone experimental APK is **not ONYX's production monitoring app**. It installs as com.onyx.adbprobe and can coexist with ONYX. No changes to the existing application, access selection, signing, lockfiles or CI.
 
@@ -67,3 +67,7 @@ WADB3.2.1 still did not finish until returning to the activity (86 seconds). WAD
 ## WADB3.2.3
 
 WADB3.2.2 device testing confirmed the :fpsprobe process was frozen by the kernel while the foreground service was active (cgroup.events reported frozen 1). The OEM component responsible is not established. This patch changes only the Android 14+ foreground service classification to specialUse, matching production ONYX, with its required manifest permission and use-case property. Android 11–13 retain the legacy foreground promotion. The separate process, saved ADB identity, helper protocol, test duration, and countdown/wake-gap diagnostics are unchanged. No overlay, wake lock, battery exemption or additional polling is introduced. Compare the same game and battery/Game Turbo settings as the previous run. Keep the game rendering until the FPS notification disappears; if it stays after about 45 seconds, return to the probe and collect OnyxWadbFps logs and, where readable, the service process cgroup.events while the game is foreground. The test remains local and experimental; changing the foreground service type is not proof that HyperOS will stop freezing it. Master is unchanged.
+
+## WADB3.2.4
+
+WADB3.2.3 successfully registered specialUse but still reported a 96,065 ms worker wake gap while the game was foreground. This patch adds one user-authorized, visible, non-focusable and touch-through test label in the same service process. It displays ONYX · FPS TEST, not a fabricated live FPS number. The worker starts only after the window attaches; the window is removed when the test completes or is stopped. Grant Display over other apps to the probe before testing. Keep production ONYX overlay disabled during this comparison. The foreground service type, process, helper and timing protocol are unchanged; no wakelock, battery exemption or background polling added. Confirm the label remains visible over the game, and collect the same logcat output. If the label is not visible or the window does not attach, report that separately from the freezing result. Master unchanged.
