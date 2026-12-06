@@ -35,6 +35,16 @@ public class WirelessAdbForegroundPolicyTest {
         assertEquals("WQ", push.command(false));
         assertEquals("WW", push.command(true));
     }
+    @Test public void eventCacheIsBoundedEvenWhenNoCallbacksArrive() {
+        assertEquals(1000L, WirelessAdbForegroundPolicy.eventCacheMaxAge(false));
+        assertEquals(5000L, WirelessAdbForegroundPolicy.eventCacheMaxAge(true));
+    }
+    @Test public void brokenEventPathCanRetryPlainStructured() {
+        assertTrue(WirelessAdbForegroundPolicy.retryPlainStructured(null));
+        assertTrue(WirelessAdbForegroundPolicy.retryPlainStructured(""));
+        assertTrue(WirelessAdbForegroundPolicy.retryPlainStructured(ExperimentalLatencyTransport.ERROR_PREFIX + "busy"));
+        assertFalse(WirelessAdbForegroundPolicy.retryPlainStructured("com.example.game"));
+    }
     @Test public void systemUiCannotSuppressForegroundFallback() {
         assertEquals("", WirelessAdbForegroundPolicy.candidate("com.android.systemui"));
         assertEquals("", WirelessAdbForegroundPolicy.candidate(" com.android.systemui "));

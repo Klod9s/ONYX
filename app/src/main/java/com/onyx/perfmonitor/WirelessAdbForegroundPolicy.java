@@ -18,6 +18,13 @@ final class WirelessAdbForegroundPolicy {
         if (!events) return "T";
         return eager ? (fresh ? "WW" : "WQ") : (fresh ? "WV" : "WE");
     }
+    static long eventCacheMaxAge(boolean callbackObserved) {
+        return callbackObserved ? 5000L : 1000L;
+    }
+    static boolean retryPlainStructured(String result) {
+        return result == null || result.trim().isEmpty()
+                || result.startsWith(ExperimentalLatencyTransport.ERROR_PREFIX);
+    }
     /** Transient SystemUI focus must not prevent the next fallback from running. */
     static String candidate(String value) {
         return value == null || "com.android.systemui".equals(value.trim()) ? "" : value;

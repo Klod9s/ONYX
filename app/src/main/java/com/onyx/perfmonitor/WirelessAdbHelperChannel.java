@@ -22,6 +22,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private boolean closed;
     private long requestId;
     private boolean foregroundEvents;
+    private long lastEventFallbackLog = -1;
     private Runnable taskSignal;
 
     void setTaskSignal(Runnable signal) {
@@ -72,7 +73,20 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     String foreground(WirelessAdbForegroundPolicy policy, boolean fresh) throws Exception {
         String command = policy.command(fresh);
         if (command.isEmpty()) return "";
-        return request(command, null);
+        String result = request(command, null);
+        if (policy.events && WirelessAdbForegroundPolicy.retryPlainStructured(result)) {
+            long now = SystemClock.elapsedRealtime();
+            if (lastEventFallbackLog < 0 || now - lastEventFallbackLog >= 5000) {
+                lastEventFallbackLog = now;
+                android.util.Log.w("OnyxWadb", "Event foreground " + command
+                        + " returned " + (result.isEmpty() ? "(empty)" : result)
+                        + "; retrying plain structured");
+            }
+            // If registration fails, preserve the proven structured transport.
+            // The helper's listener retry lease prevents registration storms.
+            return request("T", null);
+        }
+        return result;
     }
 
     WirelessAdbHelperChannel(AdbStream stream, BooleanSupplier cancelled) {

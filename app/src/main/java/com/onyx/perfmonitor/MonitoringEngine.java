@@ -1986,7 +1986,7 @@ final class MonitoringEngine {
             ExperimentalForegroundTransport.Read structured = () -> {
                 source[0] = eager ? "eager-event" : "structured";
                 return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/structured-roundtrip",
-                        () -> backend.read(token, c -> c.foreground(policy, false))));
+                        () -> backend.read(token, c -> c.foreground(policy, changedPolicy || eager))));
             };
             ExperimentalForegroundTransport.Read fresh = () -> {
                 source[0] = eager ? "eager-event-fresh" : "structured-fresh";

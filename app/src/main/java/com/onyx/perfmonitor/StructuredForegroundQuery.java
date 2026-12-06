@@ -71,6 +71,8 @@ final class StructuredForegroundQuery {
     private long lastOwnedRequestAt = -1;
     private final TaskEventCache eventCache = new TaskEventCache();
     private boolean reportedEvent;
+    private boolean wadbListenerStatusReported;
+    private boolean lastWadbListenerActive;
     private int eventReads, cachedReads, eventMisses, expiredMisses, initialMisses, forcedMisses;
 
     String readPackage() {
@@ -102,8 +104,20 @@ final class StructuredForegroundQuery {
                 owner == null ? null : owner.asBinder(), displayId);
     }
 
+    /** The WADB helper is process-local and has exactly one listener subscriber.
+     * Do not depend on the remote Shizuku ownership ABI for that subscriber. */
+    String readWadbPackage(IOnyxTaskChangeCallback callback, boolean notify, boolean fresh) {
+        return readPackage(true, false, callback, fresh, null, -1, true, notify);
+    }
+
     private String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
                                boolean forceFresh, IBinder owner, int displayId) {
+        return readPackage(useEvents, rootFocus, callback, forceFresh, owner, displayId, false, false);
+    }
+
+    private String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
+                               boolean forceFresh, IBinder owner, int displayId,
+                               boolean wadb, boolean notify) {
         int uid = Process.myUid();
         if (uid != 0 && uid != 2000) return error("structured query requires root or shell");
         if (useEvents) {
@@ -113,7 +127,7 @@ final class StructuredForegroundQuery {
         }
         Future<String> future;
         try {
-            future = executor.submit(() -> query(useEvents, rootFocus, callback, forceFresh, owner, displayId));
+            future = executor.submit(() -> query(useEvents, rootFocus, callback, forceFresh, owner, displayId, wadb, notify));
         } catch (RejectedExecutionException e) {
             return error("previous structured query still busy");
         }
@@ -132,7 +146,8 @@ final class StructuredForegroundQuery {
     }
 
     private String query(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,
-                         boolean forceFresh, IBinder owner, int displayId) {
+                         boolean forceFresh, IBinder owner, int displayId,
+                         boolean wadb, boolean notify) {
         try {
             if (binder == null || !binder.isBinderAlive() || manager == null) {
                 stopListener();
@@ -156,21 +171,34 @@ final class StructuredForegroundQuery {
             boolean events = useEvents && Build.VERSION.SDK_INT >= 31;
             if (events) {
                 ensureListener(now);
+                if (wadb && (!wadbListenerStatusReported || lastWadbListenerActive != listenerRegistered)) {
+                    wadbListenerStatusReported = true;
+                    lastWadbListenerActive = listenerRegistered;
+                    Log.i("OnyxTaskEvents", "WADB listener active=" + listenerRegistered
+                            + " uid=" + Process.myUid());
+                }
                 if (listenerRegistered) {
                     boolean accepted = owner == null || owners.renew(owner, now);
                     if (owner != null && accepted) {
                         lastOwnedRequestAt = now;
                         if (callback == null) taskSignal.unsubscribe(owner);
                     }
-                    if (accepted && callback != null) taskSignal.subscribe(callback.asBinder(), () -> {
-                        try { callback.onTaskChanged(); } catch (android.os.RemoteException ignored) {}
-                    });
+                    if (accepted && callback != null) {
+                        if (wadb && !notify) taskSignal.unsubscribe(callback);
+                        else taskSignal.subscribe(wadb ? callback : callback.asBinder(), () -> {
+                            try { callback.onTaskChanged(); } catch (android.os.RemoteException ignored) {}
+                        });
+                    }
                     if (eventCache.hasObservedEvent() && !reportedEvent) {
                         reportedEvent = true;
-                        if (Log.isLoggable("OnyxTaskEvents", Log.DEBUG))
+                        if (wadb) Log.i("OnyxTaskEvents", "WADB TaskStackListener callback received");
+                        else if (Log.isLoggable("OnyxTaskEvents", Log.DEBUG))
                             Log.d("OnyxTaskEvents", "TaskStackListener callback received; event cache active");
                     }
                     long maxAge = rootFocus ? TaskEventCache.ROOT_MAX_AGE_MS : TaskEventCache.SHIZUKU_MAX_AGE_MS;
+                    // A quiet or unsupported callback must not pin WADB to an old
+                    // package across owner transfers. Force regular safety reads.
+                    if (wadb) maxAge = WirelessAdbForegroundPolicy.eventCacheMaxAge(eventCache.hasObservedEvent());
                     String cached = eventCache.cached(now, maxAge);
                     if (!forceFresh && !cached.isEmpty()) {
                         recordEventRead(true);

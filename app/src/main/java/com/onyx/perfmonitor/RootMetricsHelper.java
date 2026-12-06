@@ -239,15 +239,21 @@ public final class RootMetricsHelper {
             if (line.startsWith("L\t")) {
                 return service.getSurfaceFlingerLatencyDirect(line.substring(2));
             }
-            // WADB has one process-wide helper. Use the owned listener API so
-            // switching eager off unsubscribes notifications without dropping the cache.
+            // One local callback per WADB helper; no remote Binder owner lease.
+            // Turning off eager unsubscribes it without dropping the event cache.
             if (line.equals("WE") || line.equals("WQ") || line.equals("WV") || line.equals("WW")) {
                 boolean notify = line.equals("WQ") || line.equals("WW");
                 boolean fresh = line.equals("WV") || line.equals("WW");
-                return service.getOwnedForegroundPackage(taskCallback, notify, fresh);
+                try {
+                    return service.getWadbForegroundPackage(taskCallback, notify, fresh);
+                } catch (Exception | LinkageError failure) {
+                    android.util.Log.w("OnyxTaskEvents", "WADB " + line + " failed", failure);
+                    return ExperimentalLatencyTransport.ERROR_PREFIX + "WADB event " + failure.getClass().getSimpleName();
+                }
             }
             if (line.equals("WX")) {
-                service.releaseOwnedForegroundEvents(taskCallback, android.os.SystemClock.elapsedRealtime(), false);
+                // Plain query releases the legacy listener on its own worker.
+                service.getForegroundPackageStructured();
                 return "OK";
             }
             // Fixed Wireless ADB compatibility commands. No arbitrary shell execution.
