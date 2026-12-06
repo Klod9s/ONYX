@@ -10,6 +10,21 @@ public class RootAccessProbeStateTest {
         s.complete(token, false, now);
     }
 
+    @Test public void pendingCheckIsNotAConfirmedNoRootResult() {
+        RootAccessProbeState s = new RootAccessProbeState();
+        assertFalse(s.hasCompletedCheck());
+        assertFalse(s.hasRoot());
+        long old = s.dueGeneration(100);
+        s.reset();
+        s.complete(old, false, 200);
+        assertFalse(s.hasCompletedCheck());
+        s.complete(s.dueGeneration(300), false, 300);
+        assertTrue(s.hasCompletedCheck());
+        assertFalse(s.hasRoot());
+        s.reset();
+        assertFalse(s.hasCompletedCheck());
+    }
+
     @Test public void normalRetryIntervalsAreUnchanged() {
         RootAccessProbeState s = new RootAccessProbeState();
         deny(s, 100);
