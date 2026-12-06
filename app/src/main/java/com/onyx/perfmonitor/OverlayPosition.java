@@ -7,6 +7,14 @@ final class OverlayPosition {
     static final int UNSET = -1;
     private OverlayPosition() {}
 
+    static int travel(int displaySize, int scaledSize) {
+        return Math.max(0, displaySize - Math.max(0, scaledSize));
+    }
+
+    static int clamp(int offset, int displaySize, int scaledSize) {
+        return Math.max(0, Math.min(offset, travel(displaySize, scaledSize)));
+    }
+
     static int pack(int x, int y, int travelX, int travelY) {
         return normalize(x, travelX) * BASE + normalize(y, travelY);
     }

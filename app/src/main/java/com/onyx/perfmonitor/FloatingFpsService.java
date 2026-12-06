@@ -1061,7 +1061,7 @@ public class FloatingFpsService extends Service {
                         overlayParams.type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
-                params.gravity = overlayParams.gravity;
+                OverlayWindowLayout.apply(params);
                 params.x = tx; params.y = ty;
                 params.setTitle("ONYX interaction area");
                 view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -1196,13 +1196,13 @@ public class FloatingFpsService extends Service {
     }
 
     private int travelX() {
-        return Math.max(0, displayWidth
-                - Math.round(overlay.getMeasuredWidth() * overlay.getScaleX()));
+        return OverlayPosition.travel(displayWidth,
+                Math.round(overlay.getMeasuredWidth() * overlay.getScaleX()));
     }
 
     private int travelY() {
-        return Math.max(0, displayHeight
-                - Math.round(overlay.getMeasuredHeight() * overlay.getScaleY()));
+        return OverlayPosition.travel(displayHeight,
+                Math.round(overlay.getMeasuredHeight() * overlay.getScaleY()));
     }
 
     private void measureOverlayForPosition() {
@@ -2317,6 +2317,7 @@ public class FloatingFpsService extends Service {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
+        OverlayWindowLayout.apply(overlayParams);
 
         activeInteractionConfig = effectiveOverlay;
         interactionPackage = effectiveOverlay.profilePackage;
@@ -2332,7 +2333,6 @@ public class FloatingFpsService extends Service {
             updateLegacyBackgroundOpacity(effectiveOverlay.getInt("overlay_opacity", 85));
         }
         positionDirty = true;
-        overlayParams.gravity = Gravity.TOP | Gravity.START;
         overlayParams.x = dp(12);
         overlayParams.y = dp(140);
 
@@ -2602,8 +2602,8 @@ public class FloatingFpsService extends Service {
         int screenH = displayHeight;
         int scaledW = Math.round(naturalW * scale);
         int scaledH = Math.round(naturalH * scale);
-        x = Math.max(0, Math.min(x, Math.max(0, screenW - scaledW)));
-        y = Math.max(0, Math.min(y, Math.max(0, screenH - scaledH)));
+        x = OverlayPosition.clamp(x, screenW, scaledW);
+        y = OverlayPosition.clamp(y, screenH, scaledH);
     }
 
     private void applyScale(int percent) {
@@ -2613,7 +2613,7 @@ public class FloatingFpsService extends Service {
         scaleScreenHeight = displayHeight;
         float s = percent / 100f;
 
-        // Shrink further if the overlay is wider than the screen
+        // Fit the complete overlay to the display on either axis.
         overlay.measure(
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
@@ -2625,7 +2625,7 @@ public class FloatingFpsService extends Service {
             float maxScale = Math.max(0.01f, availableW / (float) naturalW);
             s = Math.min(s, maxScale);
         }
-        if (naturalH > 0 && CustomOverlayLayout.isCustom(currentStyle)) {
+        if (naturalH > 0) {
             s = Math.min(s, displayHeight / (float) naturalH);
         }
 
@@ -2646,8 +2646,8 @@ public class FloatingFpsService extends Service {
             int screenH = displayHeight;
             int scaledW = Math.round(naturalW * s);
             int scaledH = Math.round(naturalH * s);
-            x = Math.max(0, Math.min(x, screenW - scaledW));
-            y = Math.max(0, Math.min(y, screenH - scaledH));
+            x = OverlayPosition.clamp(x, screenW, scaledW);
+            y = OverlayPosition.clamp(y, screenH, scaledH);
             overlayParams.x = x;
             overlayParams.y = y;
         }

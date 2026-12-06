@@ -137,6 +137,21 @@ final class DisplayDiagnostics {
                     .append("\nVisibility: ").append(view.getVisibility())
                     .append("\nPosition: ").append(position[0]).append(",").append(position[1])
                     .append("\nSize: ").append(view.getWidth()).append("x").append(view.getHeight()).append('\n');
+            if (view.getLayoutParams() instanceof WindowManager.LayoutParams) {
+                WindowManager.LayoutParams params = (WindowManager.LayoutParams) view.getLayoutParams();
+                out.append("Requested position: ").append(params.x).append(",").append(params.y)
+                        .append("\nWindow flags: 0x").append(Integer.toHexString(params.flags)).append('\n');
+                if (Build.VERSION.SDK_INT >= 28)
+                    out.append("Cutout mode: ").append(params.layoutInDisplayCutoutMode).append('\n');
+                if (Build.VERSION.SDK_INT >= 30)
+                    out.append("Fit inset types: 0x").append(Integer.toHexString(params.getFitInsetsTypes())).append('\n');
+            }
+            if (Build.VERSION.SDK_INT >= 30 && view.getRootWindowInsets() != null) {
+                android.graphics.Insets bars = view.getRootWindowInsets().getInsetsIgnoringVisibility(
+                        android.view.WindowInsets.Type.systemBars());
+                out.append("Reported system bar insets L/T/R/B: ").append(bars.left).append("/")
+                        .append(bars.top).append("/").append(bars.right).append("/").append(bars.bottom).append('\n');
+            }
         }
         out.append("\nRECENT DISPLAY EVENTS (elapsed realtime)\n");
         if (EVENTS.isEmpty()) out.append("No events yet; reproduce the issue first.\n");
@@ -148,7 +163,7 @@ final class DisplayDiagnostics {
     static LinearLayout build(MainActivity activity) {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        activity.add(card, activity.text("Keep the external display connected, reproduce the overlay issue, then generate and copy this report.", 12, false, 0xffa6b2c1), 0, 8);
+        activity.add(card, activity.text("Reproduce the overlay positioning or display issue, keep the relevant display connected, then generate and copy this report.", 12, false, 0xffa6b2c1), 0, 8);
         SettingsContentBuilder.ActionButton generate = new SettingsContentBuilder.ActionButton(activity,
                 R.drawable.ic_diagnostic_report, "Generate Display Report");
         activity.add(card, generate, 0, 0);
