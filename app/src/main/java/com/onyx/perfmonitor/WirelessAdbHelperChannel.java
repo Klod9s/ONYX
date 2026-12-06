@@ -43,7 +43,32 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         return heavy("C\t" + pkg);
     }
 
-    // Production metric-mask/profile adaptation is intentionally deferred to WADB4.3.
+    String metrics(String freq, String load, int bits) throws Exception {
+        if (!validPath(freq) || !validPath(load)) throw new IOException("Invalid metric path");
+        // Never run recursive GPU discovery on the shared telemetry stream.
+        return request("M\t" + freq + "\t" + load + "\t\t0\t" + (bits & MetricMask.ALL_BITS), null);
+    }
+
+    private static boolean validPath(String path) {
+        return path != null && (path.isEmpty() ||
+                (path.length() <= 256 && path.startsWith("/sys/") &&
+                path.matches("[A-Za-z0-9_./,-]+") && !path.contains("/../")));
+    }
+
+    String foregroundFallback() throws Exception { return request("F", null); }
+    String legacyLayers() throws Exception { return request("WL", null); }
+    String legacyLatency(String layer) throws Exception {
+        if (!validLayer(layer)) throw new IOException("Invalid SurfaceFlinger layer");
+        return request("WT\t" + layer, null);
+    }
+    String timeStats() throws Exception { return request("WTS", null); }
+    String legacyCounter(String pkg) throws Exception {
+        if (pkg == null || !pkg.matches("[A-Za-z0-9_.]{1,256}"))
+            throw new IOException("Invalid counter package");
+        return request("WC\t" + pkg, null);
+    }
+
+    // All helper commands are fixed or validated before framing.
     static boolean validLayer(String layer) {
         return layer != null && !layer.isEmpty() && layer.length() <= 4096
                 && layer.indexOf('\n') < 0 && layer.indexOf('\r') < 0

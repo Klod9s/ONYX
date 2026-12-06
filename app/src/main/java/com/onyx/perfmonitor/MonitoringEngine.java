@@ -27,6 +27,19 @@ final class MonitoringEngine {
     private String profiledScript = "";
     private final BatteryCurrent batteryCurrent;
     private volatile IOnyxUserService shizukuService;
+    // Lazily instantiated only when the user opts into the Android 11+ test mode.
+    private volatile WirelessAdbBackend wadb;
+    private int wadbFreqCandidate, wadbLoadCandidate;
+    private static final String[] WADB_FREQ_PATHS = {
+            "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq", "/sys/class/kgsl/kgsl-3d0/gpuclk",
+            "/sys/class/kgsl/kgsl-3d0/clock_mhz", "/sys/kernel/gpu/gpu_clock",
+            "/sys/class/misc/mali0/device/clock"
+    };
+    private static final String[] WADB_LOAD_PATHS = {
+            "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "/sys/class/kgsl/kgsl-3d0/gpubusy",
+            "/sys/kernel/gpu/gpu_busy", "/sys/kernel/ged/hal/gpu_utilization",
+            "/sys/class/misc/mali0/device/utilisation"
+    };
     private final FpsDetector fpsDetector = new FpsDetector();
     private volatile boolean frameCaptureRequested;
     private volatile boolean frameCaptureActive;
@@ -350,6 +363,7 @@ final class MonitoringEngine {
         eagerLastSampleMs = 0;
         setFpsDemandLocked(false, android.os.SystemClock.elapsedRealtime());
         if (suspended) {
+            if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.stop();
             latestFps = null;
             latestFpsAtMs = 0;
             wakeForegroundUntilMs = 0;
@@ -431,7 +445,7 @@ final class MonitoringEngine {
                 : effective;
         fpsDetector.setLivePacingMode(current.has(MetricMask.FRAME_PACING) ? 2
                 : current.has(MetricMask.FRAME_TIME_AVERAGE) ? 1 : 0);
-        boolean privileged = "ROOT".equals(mode) || "SHIZUKU".equals(mode);
+        boolean privileged = "ROOT".equals(mode) || "SHIZUKU".equals(mode) || "WADB".equals(mode);
         setFpsDemandLocked(privileged && current.needsFrameData(), now);
     }
 
@@ -540,6 +554,7 @@ final class MonitoringEngine {
             int consecutiveErrors = 0;
             FpsDetector.Shell rootShellAdapter = rootFpsShell(fpsRootShell, generation);
             FpsDetector.Shell shizukuShellAdapter = null;
+            FpsDetector.Shell wadbShellAdapter = null;
             IOnyxUserService adapterService = null;
             FpsDemandState.Snapshot previousProbeDemand = null;
             FpsDemandState.Snapshot parkedDemand = null;
@@ -592,6 +607,8 @@ final class MonitoringEngine {
                         // trip costs ~46 ms and belongs here, not in sample().
                         IOnyxUserService svc = shizukuService;
                         if (svc != null) refreshForegroundShizukuIfDue(svc, generation, loopMode);
+                    } else if ("WADB".equals(loopMode) && android.os.Build.VERSION.SDK_INT >= 30) {
+                        refreshWadbForeground(1000, generation);
                     }
                     if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
                     if (!fpsDemand.accepts(probeDemand)) continue;
@@ -612,6 +629,10 @@ final class MonitoringEngine {
                             loopShell = shizukuShellAdapter;
                         } else if ("ROOT".equals(loopMode)) {
                             loopShell = rootShellAdapter;
+                        } else if ("WADB".equals(loopMode) && android.os.Build.VERSION.SDK_INT >= 30
+                                && wadb != null && wadb.ready() && probeScope.id < 0) {
+                            if (wadbShellAdapter == null) wadbShellAdapter = wadbFpsShell(generation);
+                            loopShell = wadbShellAdapter;
                         }
                     }
                     if (loopShell != null) {
@@ -716,6 +737,8 @@ final class MonitoringEngine {
 
     FpsDetector.Result getLatestFps() {
         FpsDetector.Result r = latestFps;
+        if ("WADB".equals(lastSamplingMode) && android.os.Build.VERSION.SDK_INT >= 30
+                && (wadb == null || !wadb.ready())) return null;
         if (foregroundScope == OverlayMetricsStore.displayScope() && r != null && r.valid()
                 && android.os.SystemClock.elapsedRealtime() - latestFpsAtMs < 1500) {
             return r;
@@ -779,11 +802,31 @@ final class MonitoringEngine {
         final OverlayMetricsStore.DisplayScope sampleScope = OverlayMetricsStore.displayScope();
         syncForegroundScope(sampleScope);
         if (mask == null) mask = MetricMask.ALL;
-        String mode = detectMonitoringMode();
+        String mode;
+        // Explicit test override only for single-display, non-recording sampling.
+        // Default Root/Shizuku priority is unchanged when this option is off.
+        if (android.os.Build.VERSION.SDK_INT >= 30 && !recording && sampleScope.id < 0
+                && WirelessAdbBackend.requested(context)) {
+            if (wadb == null) wadb = new WirelessAdbBackend(context);
+            mode = wadb.ensure(ownerGeneration) ? "WADB" : "ANDROID";
+            cachedMonitoringMode = mode;
+            closeRootShell();
+        } else {
+            if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.stop();
+            mode = detectMonitoringMode();
+        }
         // CPU counters and FPS frame baselines are source-dependent. Do not
         // calculate across a transition between ROOT, SHIZUKU, and ANDROID.
         if (!mode.equals(lastSamplingMode)) {
             batteryCurrent.resetSysfsUnits();
+            if ("WADB".equals(mode) || "WADB".equals(lastSamplingMode)) {
+                cachedGpuFreqPath = cachedGpuLoadPath = cachedMaliPath = "";
+                maliSearchCompleted = false;
+                wadbFreqCandidate = wadbLoadCandidate = 0;
+                lastGpuScanMs = 0;
+                cpuTempFilter.reset();
+                gpuTempFilter.reset();
+            }
             stopFpsLoop();
             resetBaselines();
             lastThermalReadMs = 0;
@@ -883,6 +926,8 @@ final class MonitoringEngine {
             }
         } else if ("SHIZUKU".equals(mode)) {
             sample = readShizukuSample(recording);
+        } else if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
+            sample = readWadbSample(recording);
         } else {
             sample = readAndroidSample(recording);
         }
@@ -916,6 +961,10 @@ final class MonitoringEngine {
             profileLookupMode = mode;
             lastProfileLookupAttemptMs = 0;
             lastHiddenRecoveryMs = -1;
+        }
+        if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
+            refreshWadbForeground(1000, -1);
+            return now - lastForegroundCheckMs <= 5000 ? cachedForegroundPackage : "";
         }
         if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return "";
         if ("SHIZUKU".equals(mode) && !hasLiveShizukuService()) return "";
@@ -1449,6 +1498,7 @@ final class MonitoringEngine {
     }
 
     void stopOwnedSampling() {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.stop();
         synchronized (this) {
             stopFpsLoop();
             releaseShizukuEvents(true);
@@ -1792,6 +1842,125 @@ final class MonitoringEngine {
             }
             maliSearchCompleted = true;
         }
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private void refreshWadbForeground(long interval, long generation) {
+        WirelessAdbBackend backend = wadb;
+        if (backend == null || !backend.ready() || !foregroundLookupLock.tryLock()) return;
+        try {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (!foregroundDue(now, interval)) return;
+            lastForegroundAttemptMs = now;
+            final int owner = eagerOwnerGeneration;
+            final OverlayMetricsStore.DisplayScope scope = foregroundScope;
+            final ScreenSamplingState.Snapshot screen = screenSampling.snapshot();
+            if (scope.id >= 0 || screen.suspended || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))) return;
+            String pkg = backend.read(channel -> {
+                String value = channel.foreground();
+                return OverlayProfileStore.validPackage(value) ? value : channel.foregroundFallback();
+            });
+            if (!OverlayProfileStore.validPackage(pkg) || "com.android.systemui".equals(pkg)) return;
+            boolean changed;
+            synchronized (this) {
+                if (!backend.ready() || !screenSampling.accepts(screen)
+                        || !"WADB".equals(lastSamplingMode) || owner != eagerOwnerGeneration
+                        || scope != OverlayMetricsStore.displayScope()
+                        || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))
+                        || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration))) return;
+                changed = !pkg.equals(cachedForegroundPackage);
+                cachedForegroundPackage = pkg;
+                lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
+                lastRegularForegroundCheckMs = lastForegroundCheckMs;
+                setFpsPackage(pkg);
+            }
+            if (eagerOverlayActive && owner != 0 && screenSampling.accepts(screen)) {
+                OverlayMetricsStore.publishDisplayForeground(owner, scope, pkg);
+                if (changed) updateFpsDemandForForeground("WADB", owner);
+            }
+        } catch (Exception ignored) {
+            if (ignored instanceof InterruptedException) Thread.currentThread().interrupt();
+        } finally { foregroundLookupLock.unlock(); }
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private Sample readWadbSample(boolean recording) {
+        Sample sample = readAndroidSample(recording);
+        if (sample == null) return null;
+        WirelessAdbBackend backend = wadb;
+        if (backend == null || !backend.ready()) return sample;
+        java.util.Arrays.fill(sample.cpu, -1);
+        java.util.Arrays.fill(sample.cpuFreqMHz, -1);
+        sample.gpuFreqMHz = sample.gpuLoadPercent = -1;
+        try {
+            MetricMask mask = activeMask;
+            MetricMask readMask = sysfsReadMask(mask);
+            boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
+            // Probe only a bounded known candidate per sample, then cache a valid path.
+            String freq = cachedGpuFreqPath, load = cachedGpuLoadPath;
+            if (mask.needsGpuFrequency() && freq.isEmpty() && wadbFreqCandidate < WADB_FREQ_PATHS.length)
+                freq = WADB_FREQ_PATHS[wadbFreqCandidate++];
+            if (mask.needsGpuUsage() && load.isEmpty() && wadbLoadCandidate < WADB_LOAD_PATHS.length)
+                load = WADB_LOAD_PATHS[wadbLoadCandidate++];
+            final String freqPath = freq, loadPath = load;
+            String raw = readMask.needsSysfsMetrics()
+                    ? backend.read(channel -> channel.metrics(freqPath, loadPath, readMask.bits))
+                    : emptyProfiledReply();
+            if (raw != null && raw.contains("__END__")) {
+                applySysfsMetrics(raw, sample, coolingSkipped);
+                if (sample.gpuFreqMHz < 0) cachedGpuFreqPath = "";
+                if (sample.gpuLoadPercent < 0) cachedGpuLoadPath = "";
+            }
+            if (needsApp(recording)) refreshWadbForeground(1000, -1);
+            if (!backend.ready()) { clearFps(sample); return sample; }
+            sample.app = cachedForegroundPackage.isEmpty() ? "Unknown" : cachedForegroundPackage;
+            applyCachedRootFps(sample);
+        } catch (Exception failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            clearFps(sample);
+        }
+        return sample;
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private FpsDetector.Shell wadbFpsShell(long generation) {
+        final WirelessAdbBackend backend = wadb;
+        final FpsProbeStats stats = new FpsProbeStats();
+        final ExperimentalLatencyTransport latency = new ExperimentalLatencyTransport(
+                message -> logBinderFps("WADB", generation, message));
+        latency.setStats(stats);
+        final ExperimentalCounterTransport counter = new ExperimentalCounterTransport(
+                android.os.SystemClock::elapsedRealtime, stats,
+                message -> logBinderFps("WADB", generation, message));
+        return new FpsDetector.Shell() {
+            @Override public FpsProbeStats probeStats() { return stats; }
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerDump() { return ""; } // compact counter below
+            @Override public String surfaceFlingerLayers() throws Exception {
+                if (directBinderFpsEnabled()) {
+                    String direct = backend.read(WirelessAdbHelperChannel::layers);
+                    if (direct != null && !direct.trim().isEmpty()
+                            && !direct.contains(ExperimentalLatencyTransport.ERROR_PREFIX)
+                            && !direct.toLowerCase(java.util.Locale.ROOT).contains("permission denial"))
+                        return direct;
+                }
+                return backend.read(WirelessAdbHelperChannel::legacyLayers);
+            }
+            @Override public String surfaceFlingerLatency(String layer) throws Exception {
+                return latency.read(directBinderFpsEnabled(), layer,
+                        () -> backend.read(c -> c.latency(layer)),
+                        () -> backend.read(c -> c.legacyLatency(layer)));
+            }
+            @Override public SfCounterReading surfaceFlingerCounter(String pkg) throws Exception {
+                return counter.read(directBinderFpsEnabled(), pkg,
+                        () -> true, () -> counterForegroundTransition(pkg),
+                        () -> SfCounterReading.decodeDirect(backend.read(c -> c.counter(pkg)), pkg),
+                        () -> SfCounterReading.decode(backend.read(c -> c.legacyCounter(pkg)), pkg));
+            }
+            @Override public String surfaceFlingerTimeStatsDump() throws Exception {
+                return backend.read(WirelessAdbHelperChannel::timeStats);
+            }
+        };
     }
 
     private Sample readShizukuSample(boolean recording) {

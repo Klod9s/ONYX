@@ -75,11 +75,25 @@ final class WirelessAdbSetupController {
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(content);
 
-        label(content, "Pair once, then test the connection. This experimental setup does not change the active Root or Shizuku monitoring mode.", 13, false);
+        label(content, "Pair once, then test the connection. Enable live monitoring only after a successful test. WADB4.3.1 is limited to single-display, non-recording monitoring.", 13, false);
         status = label(content, prefs.contains(PORT)
                 ? "Previously verified. Test again to check the current connection."
                 : "Not verified yet.", 13, true);
         status.setTextColor(activity.getAppAccentColor());
+        action(content, prefs.getBoolean(WirelessAdbBackend.ENABLED, false)
+                ? "Disable live Wireless ADB" : "Enable live Wireless ADB", () -> {
+            boolean enabled = prefs.getBoolean(WirelessAdbBackend.ENABLED, false);
+            if (!enabled && !prefs.contains(PORT)) {
+                message("Complete a successful connection test first.");
+                return;
+            }
+            if (!enabled && !ready()) return;
+            prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, !enabled).apply();
+            activity.wakeSampler();
+            if (dialog != null) dialog.dismiss();
+            Toast.makeText(activity, enabled ? "Normal access mode restored"
+                    : "Live Wireless ADB enabled (experimental)", Toast.LENGTH_SHORT).show();
+        });
         action(content, "Open developer options", this::openSettings);
         action(content, "Pair using notification (recommended)", this::startNotificationPairing);
         label(content, "Manual pairing (keep Android pairing dialog open, e.g. split screen)", 12, true);
@@ -162,6 +176,10 @@ final class WirelessAdbSetupController {
 
     private boolean ready() {
         if (destroyed || dialog == null || operation != null || nonce != null) return false;
+        if (prefs.getBoolean(WirelessAdbBackend.ENABLED, false)) {
+            message("Disable live Wireless ADB before pairing or running a separate connection test.");
+            return false;
+        }
         if (Build.VERSION.SDK_INT >= 37 &&
                 activity.checkSelfPermission(LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
             message("Allow local network access, then tap the action again.");

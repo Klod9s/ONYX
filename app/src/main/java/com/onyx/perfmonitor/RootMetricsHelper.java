@@ -228,6 +228,19 @@ public final class RootMetricsHelper {
             if (line.startsWith("L\t")) {
                 return service.getSurfaceFlingerLatencyDirect(line.substring(2));
             }
+            // Fixed Wireless ADB compatibility commands. No arbitrary shell execution.
+            if (line.equals("WL")) return service.getSurfaceFlingerLayers();
+            if (line.equals("WTS")) {
+                String raw = service.getSurfaceFlingerTimeStatsDump();
+                return raw != null && raw.length() <= 300000 ? raw : "";
+            }
+            if (line.startsWith("WT\t")) return service.getSurfaceFlingerLatency(line.substring(3));
+            if (line.startsWith("WC\t")) {
+                String pkg = line.substring(3);
+                if (!pkg.matches("[A-Za-z0-9_.]{1,256}")) return "";
+                SfCounterReading counter = SfCounterReading.parse(service.getSurfaceFlingerDump(), pkg);
+                return counter == null ? "" : counter.encode();
+            }
             if (line.startsWith("P\t")) {
                 return service.readMetricsProfiled(line.substring(2));
             }
