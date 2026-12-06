@@ -1,4 +1,4 @@
-# WADB3.4.1 — Live telemetry and layer recovery
+# WADB3.4.1.1 — Bounded GPU probing
 
 This standalone experimental APK is **not ONYX's production monitoring app**. It installs as com.onyx.adbprobe and can coexist with ONYX. No changes to the existing application, access selection, signing, lockfiles or CI.
 
@@ -79,3 +79,7 @@ WADB3.2.4 passed one MLBB test on the user device: 101 ms largest countdown wake
 ## WADB3.4.1
 
 WADB3.3 passed 180.2 seconds, 704/704 valid latency replies, 16.51 ms average latency query, 252 ms largest loop gap, app switching and notification cancellation on one HyperOS device. WADB3.4.1 adds three- and ten-minute live tests, one helper metrics request per second, aggregate CPU usage and peak current CPU clock, GPU usage and recognized Hz clock paths, RAM via ActivityManager, diagnostic battery power magnitude (not signed/calibrated), battery temperature and classified CPU/GPU/SoC thermal readings. Unknown formats show --; these are not production ONYX telemetry parity or calibrated values. GPU discovery is rate limited and successful paths are reused. Foreground polls are spaced 500 ms apart except validation, recent layer IDs cached up to eight packages, activity layers rechecked every 1.5 seconds for a better SurfaceView, and nonadvancing layers rediscovered sooner. Timing metrics are logged; serial metrics queries can delay FPS polling. No automatic reconnection or hidden-overlay recording in this patch; WADB3.4.2 will isolate recovery. Existing short test remains available. Master unchanged.
+
+## WADB3.4.1.1
+
+The first 180-second full telemetry run reported 127/127 metrics replies, 360.53 ms average and 4530.75 ms maximum metrics round trip; largest FPS loop gap 4582 ms, 11 timestamp resets, no GPU frequency/load readings. The recurring legacy GPU search can perform recursive sysfs scans and block the single request loop. Replace it with at most five pairs of known scalar GPU node probes through the helper before timed sampling, using searchMali=0 and GPU-only mask. Log raw replies and durations, retain only validated paths, and omit unavailable GPU bits for the rest of the run rather than repeatedly searching. Distinguish clock_mhz from Hz; other vendor formats may remain unavailable. SoC shows explicitly approximate CPU/GPU hotspot if no dedicated sensor is exposed. Slow metrics requests over 100 ms are logged separately. No changes to the helper or production master. This tests whether legacy scanning caused the stalls; if GPU paths are inaccessible to shell, they remain unavailable and require diagnosis. Serial I/O still can stall and further work may be needed.

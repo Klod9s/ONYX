@@ -268,10 +268,21 @@ final class PersistentHelperProbe {
                                       Consumer<String> display, long durationMs,
                                       LiveTelemetry telemetry) throws Exception {
         final long intervalMs = 250;
+        if (telemetry != null) {
+            display.accept("WADB · Checking GPU");
+            for (int i = 0; i < telemetry.gpuProbeCount() && telemetry.needsGpuDiscovery(); i++) {
+                channel.checkCancelled();
+                long probeStart = SystemClock.elapsedRealtimeNanos();
+                String raw = channel.request(telemetry.gpuProbeCommand(i));
+                report.accept(telemetry.acceptGpuProbe(raw) + "; "
+                        + ms(SystemClock.elapsedRealtimeNanos() - probeStart) + " ms");
+            }
+            report.accept(telemetry.gpuSources());
+        }
         final long start = SystemClock.elapsedRealtime(), deadline = start + durationMs;
         long next = start, previous = start, maxGap = 0, nextReport = start + 10000;
         long nextDiscovery = start, lastAdvance = start, latencySum = 0, latencyMax = 0;
-        long nextFg = start, nextMetrics = start, nextGpuDiscovery = start, metricsSum = 0, metricsMax = 0;
+        long nextFg = start, nextMetrics = start, metricsSum = 0, metricsMax = 0;
         int polls = 0, reads = 0, valid = 0, switches = 0, resets = 0, reports = 0;
         int metricReads = 0, metricValid = 0, discoveries = 0, cacheHits = 0;
         String pkg = "", layer = null, latest = "-- FPS", metrics = "";
@@ -400,14 +411,14 @@ final class PersistentHelperProbe {
             now = SystemClock.elapsedRealtime();
             if (telemetry != null && now >= nextMetrics) {
                 nextMetrics = now + 1000;
-                boolean discoverGpu = telemetry.needsGpuDiscovery() && now >= nextGpuDiscovery;
-                if (discoverGpu) nextGpuDiscovery = now + 15000;
                 long before = SystemClock.elapsedRealtimeNanos();
-                String raw = channel.request(telemetry.command(discoverGpu));
+                String raw = channel.request(telemetry.command());
                 long took = SystemClock.elapsedRealtimeNanos() - before;
                 metricReads++;
                 metricsSum += took;
                 metricsMax = Math.max(metricsMax, took);
+                if (took > 100000000L)
+                    report.accept("Slow metrics request: " + ms(took) + " ms");
                 boolean complete = raw.contains("__PROC_STAT__") && raw.contains("__END__");
                 if (complete) metricValid++;
                 metrics = telemetry.read(raw);

@@ -15,13 +15,78 @@ final class LiveTelemetry {
             |(1<<10)|(1<<11)|(1<<12)|(1<<13)|(1<<17);
     private final Context context;
     private long previousTotal = -1, previousIdle = -1;
-    private String freqPath = "", loadPath = "", maliPath = "";
+    private String freqPath = "", loadPath = "";
     LiveTelemetry(Context context) { this.context = context; }
 
+    // Probe a small fixed list once before timed sampling. Do not trigger
+    // the legacy recursive shell discovery on the shared FPS command stream.
+    private static final String[] FREQ = {
+            "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq",
+            "/sys/class/kgsl/kgsl-3d0/gpuclk",
+            "/sys/class/kgsl/kgsl-3d0/clock_mhz",
+            "/sys/kernel/gpu/gpu_clock",
+            "/sys/class/misc/mali0/device/clock"
+    };
+    private static final String[] LOAD = {
+            "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+            "/sys/class/kgsl/kgsl-3d0/gpubusy",
+            "/sys/kernel/gpu/gpu_busy",
+            "/sys/kernel/ged/hal/gpu_utilization",
+            "/sys/class/misc/mali0/device/utilisation"
+    };
     boolean needsGpuDiscovery() { return freqPath.isEmpty() || loadPath.isEmpty(); }
-    String command(boolean discover) {
-        return "M\t" + freqPath + "\t" + loadPath + "\t" + maliPath
-                + "\t" + (discover ? "1" : "0") + "\t" + MASK;
+    int gpuProbeCount() { return Math.max(FREQ.length, LOAD.length); }
+    String gpuProbeCommand(int index) {
+        String freq = freqPath.isEmpty() && index < FREQ.length ? FREQ[index] : "";
+        String load = loadPath.isEmpty() && index < LOAD.length ? LOAD[index] : "";
+        int mask = (freq.isEmpty() ? 0 : 1<<13) | (load.isEmpty() ? 0 : 1<<11);
+        return "M\t" + freq + "\t" + load + "\t\t0\t" + mask;
+    }
+    String acceptGpuProbe(String raw) {
+        String freq = block(raw, "__GPU_FREQ_BLOCK__", "__GPU_LOAD_BLOCK__");
+        String load = block(raw, "__GPU_LOAD_BLOCK__", "__THERMAL_BLOCK__");
+        if (freqPath.isEmpty()) readGpuFreq(freq);
+        if (loadPath.isEmpty()) readGpuLoad(load);
+        return "GPU probe raw freq=[" + freq.replace('\n', ' ') + "] load=["
+                + load.replace('\n', ' ') + "]";
+    }
+    String gpuSources() { return "GPU selected freq=" + (freqPath.isEmpty() ? "unavailable" : freqPath)
+            + "; load=" + (loadPath.isEmpty() ? "unavailable" : loadPath); }
+    String command() {
+        int mask = MASK;
+        if (freqPath.isEmpty()) mask &= ~(1<<13);
+        if (loadPath.isEmpty()) mask &= ~(1<<11);
+        return "M\t" + freqPath + "\t" + loadPath + "\t\t0\t" + mask;
+    }
+
+    private double readGpuFreq(String raw) {
+        String[] freq = raw.split("\\s+");
+        if (freq.length != 2 || !safePath(freq[1])) return -1;
+        String path = freq[1];
+        double v = number(freq[0]);
+        double divisor = path.endsWith("/clock_mhz") || path.equals("/sys/kernel/gpu/gpu_clock") ? 1
+                : path.endsWith("/gpuclk") || path.endsWith("/devfreq/cur_freq")
+                || (path.contains("/devfreq/") && path.endsWith("/cur_freq"))
+                || (path.contains("mali") && path.endsWith("/clock")) ? 1000000 : 0;
+        double mhz = divisor > 0 ? v / divisor : -1;
+        if (!Double.isFinite(mhz) || mhz < 10 || mhz > 5000) return -1;
+        freqPath = path;
+        return mhz;
+    }
+
+    private double readGpuLoad(String raw) {
+        for (String row : raw.split("\\r?\\n")) {
+            String[] parts = row.trim().split("\\s+");
+            if (parts.length < 2 || parts.length > 3 || !safePath(parts[parts.length-1])) continue;
+            double v = number(parts[0].replace("%", ""));
+            if (parts.length == 3 && !parts[1].equals("%")) {
+                double total = number(parts[1]);
+                if (total > 0 && v >= 0 && v <= total) v = v / total * 100;
+                else if (total != -1) continue;
+            }
+            if (v >= 0 && v <= 100) { loadPath = parts[parts.length-1]; return v; }
+        }
+        return -1;
     }
 
     String read(String raw) {
@@ -35,32 +100,8 @@ final class LiveTelemetry {
             double khz = number(row);
             if (khz >= 10000 && khz <= 10000000) cpuMhz = Math.max(cpuMhz, khz / 1000);
         }
-        String[] freq = block(raw, "__GPU_FREQ_BLOCK__", "__GPU_LOAD_BLOCK__").split("\\s+");
-        double gpuMhz = -1;
-        if (freq.length == 2 && safePath(freq[1])) {
-            freqPath = freq[1];
-            double v = number(freq[0]);
-            // Only use known scalar Hz paths. Do not guess vendor units.
-            if (freqPath.contains("/kgsl/") || freqPath.endsWith("/cur_freq")) {
-                if (v >= 10000000 && v <= 5000000000.0) gpuMhz = v / 1000000;
-            }
-        } else freqPath = "";
-        double gpu = -1;
-        String selectedLoad = "";
-        for (String row : block(raw, "__GPU_LOAD_BLOCK__", "__THERMAL_BLOCK__").split("\\r?\\n")) {
-            String[] parts = row.trim().split("\\s+");
-            if (parts.length < 2 || parts.length > 3 || !safePath(parts[parts.length-1])) continue;
-            double v = number(parts[0].replace("%", ""));
-            if (parts.length == 3 && !parts[1].equals("%")) {
-                double total = number(parts[1]);
-                if (total > 0 && v >= 0 && v <= total) v = v / total * 100;
-                else if (total != -1) continue;
-            }
-            if (v >= 0 && v <= 100) { gpu = v; selectedLoad = parts[parts.length-1]; break; }
-        }
-        loadPath = selectedLoad;
-        String mali = block(raw, "__MALI_BLOCK__", "__END__");
-        maliPath = safePath(mali) ? mali : "";
+        double gpuMhz = readGpuFreq(block(raw, "__GPU_FREQ_BLOCK__", "__GPU_LOAD_BLOCK__"));
+        double gpu = readGpuLoad(block(raw, "__GPU_LOAD_BLOCK__", "__THERMAL_BLOCK__"));
         double cpuTemp = -1, gpuTemp = -1, socTemp = -1;
         for (String row : block(raw, "__THERMAL_BLOCK__", "__COOLING_BLOCK__").split("\\r?\\n")) {
             String[] parts = row.trim().split("\\s+");
@@ -102,11 +143,13 @@ final class LiveTelemetry {
                     && voltage >= 2000000 && voltage <= 25000000)
                 watts = Math.abs(current) * voltage / 1e12;
         } catch (RuntimeException ignored) {}
+        boolean estimatedSoc = socTemp < 0 && (cpuTemp >= 0 || gpuTemp >= 0);
+        if (estimatedSoc) socTemp = Math.max(cpuTemp, gpuTemp);
         return "\nCPU " + fmt(cpu, "%") + " @ " + fmt(cpuMhz, " MHz")
                 + "\nGPU " + fmt(gpu, "%") + " @ " + fmt(gpuMhz, " MHz")
                 + "\nRAM " + fmt(ram, "%") + " · |P| " + fmt(watts, " W")
                 + "\nCPU " + fmt(cpuTemp, "°") + " GPU " + fmt(gpuTemp, "°")
-                + "\nSoC " + fmt(socTemp, "°") + " BAT " + fmt(batteryTemp, "°");
+                + "\nSoC " + (estimatedSoc ? "~" : "") + fmt(socTemp, "°") + " BAT " + fmt(batteryTemp, "°");
     }
     private double cpu(String raw) {
         for (String line : raw.split("\\r?\\n")) {

@@ -112,7 +112,7 @@ public final class FpsProbeService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        report("WADB3.4.1 foreground service active: "
+        report("WADB3.4.1.1 foreground service active: "
                 + (Build.VERSION.SDK_INT >= 34 ? "specialUse" : "legacy")
                 + ", separate process PID " + android.os.Process.myPid());
         startingTest = true;

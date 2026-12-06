@@ -94,7 +94,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB3.4.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB3.4.1.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -612,7 +612,7 @@ public final class ProbeActivity extends Activity {
         if (destroyed || operation != null || pairingSession != null || fpsSession != null
                 || !foreground || phase != Phase.CONNECTED) return;
         if (!Settings.canDrawOverlays(this)) {
-            append("WADB3.4.1 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
+            append("WADB3.4.1.1 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         android.net.Uri.parse("package:" + getPackageName())));
