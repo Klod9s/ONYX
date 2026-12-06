@@ -216,6 +216,33 @@ public class SessionCsvRoundTripTest {
     }
 
     @Test
+    public void wadbSessionRoundTripsCapturedFrameIntervalsAndMode() throws Exception {
+        Sample sample = new Sample();
+        sample.timeMs = 1000;
+        sample.app = "com.example.game";
+        sample.fps = 120;
+        sample.fpsSource = "BLAST SF latency";
+        sample.frameRefreshPeriodMs = 8.333333;
+        sample.frameIntervalsMs.addAll(Arrays.asList(8.333, 8.334, 16.667));
+        sample.droppedFrameGaps = 1;
+        StringBuilder readings = new StringBuilder();
+        SessionCsvFormatter.appendHeader(readings);
+        SessionCsvFormatter.appendSample(readings, sample);
+        File file = temporaryFolder.newFile("wadb_session.csv");
+        try (FileWriter writer = new FileWriter(file)) {
+            writer.write(SessionCsvFormatter.buildSessionCsv(readings, "WADB test", "WADB"));
+        }
+        SessionData data = SessionData.load(file);
+        assertNotNull(data);
+        assertEquals("WADB", data.mode);
+        assertEquals(120.0, data.fps.get(0), 0.001);
+        assertEquals(Arrays.asList(8.333, 8.334, 16.667), data.frameIntervalsMs);
+        assertEquals(Arrays.asList(8.333333, 8.333333, 8.333333),
+                data.frameIntervalRefreshPeriodsMs);
+        assertEquals(1, data.frameCaptureGapCount);
+    }
+
+    @Test
     public void formulaLikeSummaryIsExportedAsPlainText() {
         String csv = SessionCsvFormatter.buildSessionCsv(
                 new StringBuilder(), "=1+1", "ROOT");

@@ -93,6 +93,13 @@ public class MonitoringEngineTest {
         assertFalse(script.contains("__SKIP__"));
     }
 
+    @Test public void wadbCaptureRejectsPreviousSessionAndUnappliedStart() {
+        assertTrue(MonitoringEngine.acceptsWadbCapture(true, false, 3, 3));
+        assertFalse(MonitoringEngine.acceptsWadbCapture(true, false, 2, 3));
+        assertFalse(MonitoringEngine.acceptsWadbCapture(false, false, 3, 3));
+        assertFalse(MonitoringEngine.acceptsWadbCapture(true, true, 3, 3));
+    }
+
     @Test public void oldFpsWorkerNeverBecomesCurrentAfterRestart() {
         assertTrue(MonitoringEngine.isFpsWorkerCurrent(true, 1, 1));
         assertFalse(MonitoringEngine.isFpsWorkerCurrent(false, 1, 2));

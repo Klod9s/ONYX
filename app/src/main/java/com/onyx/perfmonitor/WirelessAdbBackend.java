@@ -86,9 +86,14 @@ final class WirelessAdbBackend {
         return false;
     }
 
-    boolean ready() {
+    boolean ready() { return readyToken() != null; }
+
+    // Opaque identity: direct Binder proof and frame baselines belong to this
+    // authenticated helper, not just the string "WADB".
+    Object readyToken() {
         Lease current = lease;
-        return current != null && current.ready && current.current() && requested(context);
+        return current != null && current.ready && current.current() && requested(context)
+                ? current : null;
     }
 
     interface Read<T> { T get(WirelessAdbHelperChannel channel) throws Exception; }

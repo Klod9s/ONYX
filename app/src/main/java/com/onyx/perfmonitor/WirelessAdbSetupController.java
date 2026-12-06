@@ -75,7 +75,7 @@ final class WirelessAdbSetupController {
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(content);
 
-        label(content, "Pair once, then test the connection. Enable live monitoring only after a successful test. WADB4.3.1 is limited to single-display, non-recording monitoring.", 13, false);
+        label(content, "Pair once, then test the connection. Enable live monitoring only after a successful test. Live monitoring and recording are experimental and limited to single-display mode.", 13, false);
         status = label(content, prefs.contains(PORT)
                 ? "Previously verified. Test again to check the current connection."
                 : "Not verified yet.", 13, true);

@@ -44,6 +44,8 @@ final class MonitoringEngine {
     };
     private final FpsDetector fpsDetector = new FpsDetector();
     private volatile boolean frameCaptureRequested;
+    private volatile long frameCaptureEpoch;
+    private Object lastWadbSampleToken;
     private volatile boolean frameCaptureActive;
     private volatile boolean frameCaptureStopRequested;
     private volatile long frameCaptureStartNs = Long.MAX_VALUE;
@@ -303,14 +305,22 @@ final class MonitoringEngine {
         lastCoolingReadMs = 0;
     }
 
-    void beginFrameCapture() {
+    synchronized void beginFrameCapture() {
+        ++frameCaptureEpoch;
+        if ("WADB".equals(lastSamplingMode)) {
+            synchronized (pendingFrames) { pendingFrames.clear(); }
+        }
         frameCaptureStopRequested = false;
         frameCaptureStartNs = System.nanoTime();
         frameCaptureRequested = true;
         frameCaptureActive = true;
     }
 
-    void endFrameCapture() {
+    synchronized void endFrameCapture() {
+        ++frameCaptureEpoch;
+        if ("WADB".equals(lastSamplingMode)) {
+            synchronized (pendingFrames) { pendingFrames.clear(); }
+        }
         frameCaptureActive = false;
         frameCaptureRequested = false;
         frameCaptureStopRequested = true;
@@ -557,6 +567,7 @@ final class MonitoringEngine {
             FpsDetector.Shell rootShellAdapter = rootFpsShell(fpsRootShell, generation);
             FpsDetector.Shell shizukuShellAdapter = null;
             FpsDetector.Shell wadbShellAdapter = null;
+            Object wadbAdapterToken = null;
             long wadbResultLogAt = -1;
             IOnyxUserService adapterService = null;
             FpsDemandState.Snapshot previousProbeDemand = null;
@@ -634,8 +645,14 @@ final class MonitoringEngine {
                             loopShell = rootShellAdapter;
                         } else if ("WADB".equals(loopMode) && android.os.Build.VERSION.SDK_INT >= 30
                                 && wadb != null && wadb.ready() && probeScope.id < 0) {
-                            if (wadbShellAdapter == null) wadbShellAdapter = wadbFpsShell(generation);
-                            loopShell = wadbShellAdapter;
+                            Object token = wadb.readyToken();
+                            if (token != null) {
+                                if (wadbShellAdapter == null || wadbAdapterToken != token) {
+                                    wadbShellAdapter = wadbFpsShell(generation);
+                                    wadbAdapterToken = token;
+                                }
+                                loopShell = wadbShellAdapter;
+                            }
                         }
                     }
                     if ("WADB".equals(loopMode) && timingEnabled && loopShell == null) {
@@ -659,7 +676,9 @@ final class MonitoringEngine {
                         }
                         loopShell = scopedShell;
                         FpsDetector.Result r;
+                        long captureEpoch;
                         synchronized (fpsDetector) {
+                            captureEpoch = frameCaptureEpoch;
                             if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
                             if (!fpsDemand.accepts(probeDemand) || frameCaptureRequested) continue;
                             if (previousProbeDemand != null && previousProbeDemand != probeDemand)
@@ -683,7 +702,9 @@ final class MonitoringEngine {
                                 && (wadbResultLogAt < 0 || now - wadbResultLogAt >= 3000)) {
                             wadbResultLogAt = now;
                             android.util.Log.d("OnyxWadbFps", "result pkg=" + pkg + " source=" + r.source
-                                    + " fps=" + r.fps + " valid=" + r.valid() + " pending=" + r.pending);
+                                    + " fps=" + r.fps + " valid=" + r.valid() + " pending=" + r.pending
+                                    + " intervals=" + r.frameIntervalsMs.size() + " gaps=" + r.droppedGapCount
+                                    + " capturing=" + frameCaptureActive);
                         }
                         synchronized (MonitoringEngine.this) {
                             if (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)
@@ -693,9 +714,15 @@ final class MonitoringEngine {
                                     && (probeOwner == 0
                                         || OverlayMetricsStore.isCurrentGeneration(probeOwner))
                                     && isFpsProbeCurrent(
-                                    pkg, fpsPackage, loopMode, lastSamplingMode)) {
+                                    pkg, fpsPackage, loopMode, lastSamplingMode)
+                                    && (!"WADB".equals(loopMode)
+                                        || (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null
+                                            && wadbAdapterToken != null && wadbAdapterToken == wadb.readyToken()))) {
                                 if (r.valid()) {
-                                    if (!r.frameIntervalsMs.isEmpty() || r.droppedGapCount > 0) {
+                                    if ((!r.frameIntervalsMs.isEmpty() || r.droppedGapCount > 0)
+                                            && (!"WADB".equals(loopMode) || acceptsWadbCapture(
+                                                frameCaptureActive, frameCaptureRequested,
+                                                captureEpoch, frameCaptureEpoch))) {
                                         synchronized (pendingFrames) {
                                             pendingFrames.add(
                                                     r.frameIntervalsMs,
@@ -715,7 +742,8 @@ final class MonitoringEngine {
                     consecutiveErrors = 0;
                     // Static screen (0 FPS): poll half as often. 450 ms stays well within the 127-frame buffer even at 144 Hz.
                     FpsDetector.Result last = latestFps;
-                    long sleepMs = (last != null && last.fps == 0) ? 900 : 450;
+                    long sleepMs = (last != null && last.fps == 0
+                            && !("WADB".equals(loopMode) && frameCaptureActive)) ? 900 : 450;
                     waitForFpsPoll(generation, probeDemand, sleepMs);
                 } catch (InterruptedException e) {
                     return;
@@ -732,6 +760,10 @@ final class MonitoringEngine {
         }, "OnyxFpsLoop");
         fpsThread.setDaemon(true);
         fpsThread.start();
+    }
+
+    static boolean acceptsWadbCapture(boolean active, boolean requested, long started, long current) {
+        return active && !requested && started == current;
     }
 
     static boolean isFpsWorkerCurrent(boolean running, long worker, long current) {
@@ -820,21 +852,24 @@ final class MonitoringEngine {
         syncForegroundScope(sampleScope);
         if (mask == null) mask = MetricMask.ALL;
         String mode;
-        // Explicit test override only for single-display, non-recording sampling.
+        // Explicit opt-in for single-display monitoring, including recording.
         // Default Root/Shizuku priority is unchanged when this option is off.
-        if (android.os.Build.VERSION.SDK_INT >= 30 && !recording && sampleScope.id < 0
+        Object wadbSampleToken = null;
+        if (android.os.Build.VERSION.SDK_INT >= 30 && sampleScope.id < 0
                 && WirelessAdbBackend.requested(context)) {
             if (wadb == null) wadb = new WirelessAdbBackend(context);
-            mode = wadb.ensure(ownerGeneration) ? "WADB" : "ANDROID";
+            if (wadb.ensure(ownerGeneration)) wadbSampleToken = wadb.readyToken();
+            mode = wadbSampleToken != null ? "WADB" : "ANDROID";
             cachedMonitoringMode = mode;
             closeRootShell();
         } else {
             if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.stop();
             mode = detectMonitoringMode();
         }
-        // CPU counters and FPS frame baselines are source-dependent. Do not
-        // calculate across a transition between ROOT, SHIZUKU, and ANDROID.
-        if (!mode.equals(lastSamplingMode)) {
+        // CPU and FPS baselines must not cross mode or helper identity changes.
+        boolean wadbChanged = lastWadbSampleToken != wadbSampleToken;
+        lastWadbSampleToken = wadbSampleToken;
+        if (!mode.equals(lastSamplingMode) || wadbChanged) {
             batteryCurrent.resetSysfsUnits();
             if ("WADB".equals(mode) || "WADB".equals(lastSamplingMode)) {
                 cachedGpuFreqPath = cachedGpuLoadPath = cachedMaliPath = "";
@@ -1947,9 +1982,14 @@ final class MonitoringEngine {
                 if (sample.gpuLoadPercent < 0) cachedGpuLoadPath = "";
             }
             if (needsApp(recording)) refreshWadbForeground(1000, -1);
-            if (!backend.ready()) { clearFps(sample); return sample; }
+            if (!backend.ready() || backend.readyToken() != lastWadbSampleToken) {
+                clearFps(sample);
+                return sample;
+            }
             sample.app = cachedForegroundPackage.isEmpty() ? "Unknown" : cachedForegroundPackage;
             applyCachedRootFps(sample);
+            if (recording && timingEnabled && sample.droppedFrameGaps > 0)
+                android.util.Log.d("OnyxWadbFps", "recorded capture gaps=" + sample.droppedFrameGaps);
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             clearFps(sample);
@@ -2004,7 +2044,8 @@ final class MonitoringEngine {
                 return legacy;
             }
             @Override public String surfaceFlingerLatency(String layer) throws Exception {
-                String raw = latency.read(directBinderFpsEnabled(), layer,
+                String raw = latency.read(directBinderFpsEnabled(),
+                        !frameCaptureActive && !frameCaptureRequested, layer,
                         () -> backend.read(c -> c.latency(layer)),
                         () -> backend.read(c -> c.legacyLatency(layer)));
                 long now = android.os.SystemClock.elapsedRealtime();
@@ -2020,7 +2061,8 @@ final class MonitoringEngine {
             }
             @Override public SfCounterReading surfaceFlingerCounter(String pkg) throws Exception {
                 return counter.read(directBinderFpsEnabled(), pkg,
-                        () -> true, () -> counterForegroundTransition(pkg),
+                        () -> !frameCaptureActive && !frameCaptureRequested,
+                        () -> counterForegroundTransition(pkg),
                         () -> SfCounterReading.decodeDirect(backend.read(c -> c.counter(pkg)), pkg),
                         () -> SfCounterReading.decode(backend.read(c -> c.legacyCounter(pkg)), pkg));
             }
