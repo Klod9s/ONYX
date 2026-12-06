@@ -253,6 +253,7 @@ final class MonitoringEngine {
             cachedGpuLoadPath = "";
             cachedMaliPath = "";
             maliSearchCompleted = false;
+            wadbFreqCandidate = wadbLoadCandidate = 0;
             lastCoolingReading = null;
             lastCoolingReadMs = 0;
             if (wasInitialized) {
@@ -1973,16 +1974,16 @@ final class MonitoringEngine {
                 raw = ProfiledReadSpec.EMPTY.equals(spec) ? emptyProfiledReply()
                         : backend.read(channel -> channel.profiledMetrics(spec));
             } else {
-            // Probe only a bounded known candidate per sample, then cache a valid path.
-            String freq = cachedGpuFreqPath, load = cachedGpuLoadPath;
-            if (mask.needsGpuFrequency() && freq.isEmpty() && wadbFreqCandidate < WADB_FREQ_PATHS.length)
-                freq = WADB_FREQ_PATHS[wadbFreqCandidate++];
-            if (mask.needsGpuUsage() && load.isEmpty() && wadbLoadCandidate < WADB_LOAD_PATHS.length)
-                load = WADB_LOAD_PATHS[wadbLoadCandidate++];
-            final String freqPath = freq, loadPath = load;
-            raw = readMask.needsSysfsMetrics()
-                    ? backend.read(channel -> channel.metrics(freqPath, loadPath, readMask.bits))
-                    : emptyProfiledReply();
+                // Probe only a bounded known candidate per sample, then cache a valid path.
+                String freq = cachedGpuFreqPath, load = cachedGpuLoadPath;
+                if (mask.needsGpuFrequency() && freq.isEmpty() && wadbFreqCandidate < WADB_FREQ_PATHS.length)
+                    freq = WADB_FREQ_PATHS[wadbFreqCandidate++];
+                if (mask.needsGpuUsage() && load.isEmpty() && wadbLoadCandidate < WADB_LOAD_PATHS.length)
+                    load = WADB_LOAD_PATHS[wadbLoadCandidate++];
+                final String freqPath = freq, loadPath = load;
+                raw = readMask.needsSysfsMetrics()
+                        ? backend.read(channel -> channel.metrics(freqPath, loadPath, readMask.bits))
+                        : emptyProfiledReply();
             }
             if (raw != null && raw.contains("__END__")) {
                 applySysfsMetrics(raw, sample, coolingSkipped);

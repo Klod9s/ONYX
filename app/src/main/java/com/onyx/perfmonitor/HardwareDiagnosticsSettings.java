@@ -102,6 +102,8 @@ final class HardwareDiagnosticsSettings {
                 PathReader reader = null;
                 try {
                     String mode = a.monitoringEngine.currentMonitoringMode();
+                    if ("ANDROID".equals(mode) && WirelessAdbBackend.requested(a))
+                        throw new IllegalStateException("Wireless ADB is not ready");
                     if ("ROOT".equals(mode)) reader = new RootPathReader();
                     else if ("SHIZUKU".equals(mode)) {
                         IOnyxUserService service = a.shizukuService;
@@ -132,7 +134,7 @@ final class HardwareDiagnosticsSettings {
                     result = HardwareDiagnostics.collect(reader, () -> cancel.get() || !alive(), metadata);
                 } catch (Exception e) {
                     result = "ONYX HARDWARE DIAGNOSTICS\nScan unavailable: "
-                            + (e instanceof IllegalStateException ? "Check Root/Shizuku access and retry." : "Could not read hardware.");
+                            + (e instanceof IllegalStateException ? "Check Root/Shizuku/WADB access and retry." : "Could not read hardware.");
                 } finally {
                     if (reader != null) reader.close();
                     RUNNING.set(false);
