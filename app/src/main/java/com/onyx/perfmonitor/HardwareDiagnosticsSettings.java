@@ -117,6 +117,8 @@ final class HardwareDiagnosticsSettings {
                         if (service == null || !service.asBinder().pingBinder())
                             throw new IllegalStateException("Shizuku is not connected");
                         reader = new ShizukuPathReader(service);
+                    } else if ("WADB".equals(mode) && Build.VERSION.SDK_INT >= 30) {
+                        reader = new WirelessAdbPathReader(a, () -> cancel.get() || !alive());
                     } else reader = new DirectPathReader();
                     String version = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
                     String metadata = "ONYX: " + version + "\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL

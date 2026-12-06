@@ -49,6 +49,23 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         return request("M\t" + freq + "\t" + load + "\t\t0\t" + (bits & MetricMask.ALL_BITS), null);
     }
 
+    String profiledMetrics(String spec) throws Exception {
+        if (spec == null || spec.indexOf('\n') >= 0 || spec.indexOf('\r') >= 0
+                || spec.indexOf('\t') >= 0 || spec.length() > 400000)
+            throw new IOException("Invalid hardware profile");
+        return request("P\t" + spec, null);
+    }
+
+    String probeRead(String path) throws Exception {
+        if (!ProbePaths.isSafe(path)) throw new IOException("Invalid scan path");
+        return request("WR\t" + path, null);
+    }
+
+    String probeList(String path) throws Exception {
+        if (!ProbePaths.isSafe(path)) throw new IOException("Invalid scan directory");
+        return request("WD\t" + path, null);
+    }
+
     private static boolean validPath(String path) {
         return path != null && (path.isEmpty() ||
                 (path.length() <= 256 && path.startsWith("/sys/") &&

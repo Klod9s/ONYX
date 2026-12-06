@@ -127,6 +127,14 @@ final class WirelessAdbConnection implements AutoCloseable {
         }
     }
 
+    /** Fixed read-only discovery, on the dedicated scan connection only. */
+    String findScanGpuDirectories(BooleanSupplier cancelled) throws Exception {
+        requireOwner();
+        if (closed) throw new IOException("Wireless ADB connection closed");
+        return shell(manager, "find /sys/devices -maxdepth 9 -type d "
+                + "\\( -name devfreq -o -name '*.mali' \\) 2>/dev/null; echo __FIND_RC$?", cancelled);
+    }
+
     int port() { return port; }
     boolean rootShell() { return rootShell; }
 

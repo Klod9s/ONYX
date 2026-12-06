@@ -244,7 +244,7 @@ final class MonitoringEngine {
      * settings are forgotten so the right source is used from the next sample.
      */
     private HardwarePathProfile profileFor(String mode) {
-        if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return null;
+        if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode) && !"WADB".equals(mode)) return null;
         int generation = hardwareProfiles.generation();
         if (generation != profileGeneration) {
             boolean wasInitialized = profileGeneration != -1;
@@ -1964,8 +1964,15 @@ final class MonitoringEngine {
         sample.gpuFreqMHz = sample.gpuLoadPercent = -1;
         try {
             MetricMask mask = activeMask;
+            HardwarePathProfile profile = profileFor("WADB");
             MetricMask readMask = sysfsReadMask(mask);
             boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
+            String raw;
+            if (profile != null) {
+                String spec = specFor(profile, readMask);
+                raw = ProfiledReadSpec.EMPTY.equals(spec) ? emptyProfiledReply()
+                        : backend.read(channel -> channel.profiledMetrics(spec));
+            } else {
             // Probe only a bounded known candidate per sample, then cache a valid path.
             String freq = cachedGpuFreqPath, load = cachedGpuLoadPath;
             if (mask.needsGpuFrequency() && freq.isEmpty() && wadbFreqCandidate < WADB_FREQ_PATHS.length)
@@ -1973,9 +1980,10 @@ final class MonitoringEngine {
             if (mask.needsGpuUsage() && load.isEmpty() && wadbLoadCandidate < WADB_LOAD_PATHS.length)
                 load = WADB_LOAD_PATHS[wadbLoadCandidate++];
             final String freqPath = freq, loadPath = load;
-            String raw = readMask.needsSysfsMetrics()
+            raw = readMask.needsSysfsMetrics()
                     ? backend.read(channel -> channel.metrics(freqPath, loadPath, readMask.bits))
                     : emptyProfiledReply();
+            }
             if (raw != null && raw.contains("__END__")) {
                 applySysfsMetrics(raw, sample, coolingSkipped);
                 if (sample.gpuFreqMHz < 0) cachedGpuFreqPath = "";

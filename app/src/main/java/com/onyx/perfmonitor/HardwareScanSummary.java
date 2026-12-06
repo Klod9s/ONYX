@@ -13,6 +13,7 @@ final class HardwareScanSummary {
     static String modeLabel(String engineMode) {
         if ("ROOT".equals(engineMode)) return "ROOT";
         if ("SHIZUKU".equals(engineMode)) return "SHIZUKU";
+        if ("WADB".equals(engineMode)) return "WADB";
         return "NONE";
     }
 
@@ -84,7 +85,7 @@ final class HardwareScanSummary {
 
     /** Extra sentence for the dialog when the result cannot change how ONYX samples. */
     static String note(String engineMode) {
-        if ("ROOT".equals(engineMode) || "SHIZUKU".equals(engineMode)) {
+        if ("ROOT".equals(engineMode) || "SHIZUKU".equals(engineMode) || "WADB".equals(engineMode)) {
             return "ONYX now reads only the valid paths in this mode.";
         }
         return "In NONE mode ONYX reads sensor values through Android APIs, not these files, "

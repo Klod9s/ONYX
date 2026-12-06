@@ -90,7 +90,7 @@ final class HardwareScanController {
 
     private static Report run(MainActivity activity, Listener listener, AtomicBoolean cancel) {
         String engineMode = activity.monitoringEngine.currentMonitoringMode();
-        String modeName = "ROOT".equals(engineMode) || "SHIZUKU".equals(engineMode)
+        String modeName = "ROOT".equals(engineMode) || "SHIZUKU".equals(engineMode) || "WADB".equals(engineMode)
                 ? engineMode : "NONE";
 
         PathReader reader;
@@ -117,6 +117,8 @@ final class HardwareScanController {
                         "Shizuku is not connected yet. Open Shizuku, then try again.", null, false);
             }
             reader = new ShizukuPathReader(service);
+        } else if ("WADB".equals(engineMode) && android.os.Build.VERSION.SDK_INT >= 30) {
+            reader = new WirelessAdbPathReader(activity, cancel::get);
         } else {
             reader = new DirectPathReader();
         }

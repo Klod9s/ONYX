@@ -222,7 +222,30 @@ public class HardwarePathProfileManagerTest {
     }
 
     @Test
+    public void wadbProfilesPersistAndRemainIndependent() {
+        HardwarePathProfileManager m = manager("fp");
+        assertTrue(m.save(profile("ROOT", "fp", "/sys/root")));
+        assertTrue(m.save(profile("SHIZUKU", "fp", "/sys/shizuku")));
+        assertTrue(m.save(profile("ANDROID", "fp", "/sys/none")));
+        assertNull(m.active("WADB"));
+        assertEquals(HardwarePathProfile.Support.UNKNOWN, m.support("WADB", HardwarePathProfile.GPU_LOAD));
+        assertTrue(m.save(profile("WADB", "fp", "/sys/wadb")));
+        HardwarePathProfileManager restored = manager("fp");
+        assertEquals("/sys/wadb", restored.active("WADB").entries(HardwarePathProfile.GPU_LOAD).get(0).path);
+        assertEquals("/sys/root", restored.active("ROOT").entries(HardwarePathProfile.GPU_LOAD).get(0).path);
+        assertEquals("/sys/shizuku", restored.active("SHIZUKU").entries(HardwarePathProfile.GPU_LOAD).get(0).path);
+        assertEquals("/sys/none", restored.active("ANDROID").entries(HardwarePathProfile.GPU_LOAD).get(0).path);
+        assertEquals(HardwarePathProfile.Support.SUPPORTED, restored.support("WADB", HardwarePathProfile.GPU_LOAD));
+        assertTrue(restored.save(profile("WADB", "fp")));
+        assertEquals(HardwarePathProfile.Support.UNSUPPORTED, restored.support("WADB", HardwarePathProfile.GPU_LOAD));
+        assertEquals(ProfiledReadSpec.EMPTY, restored.active("WADB").readSpec());
+        restored.resetAll();
+        assertNull(manager("fp").active("WADB"));
+    }
+
+    @Test
     public void modeKeysMapEngineModes() {
+        assertEquals("wadb", HardwarePathProfileManager.modeKey("WADB"));
         assertEquals("root", HardwarePathProfileManager.modeKey("ROOT"));
         assertEquals("shizuku", HardwarePathProfileManager.modeKey("SHIZUKU"));
         assertEquals("none", HardwarePathProfileManager.modeKey("ANDROID"));

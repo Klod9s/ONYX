@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Owns the saved hardware path profiles: one file per access mode in ONYX's
- * private storage, so ROOT, SHIZUKU and NONE never share results. Profiles are
+ * private storage, so ROOT, SHIZUKU, WADB and NONE never share results. Profiles are
  * replaced atomically, kept in memory after the first read (no file access on
  * the sampling path), and never touched by anything except a completed scan or
  * Reset Default Paths. Session data and settings are not stored here.
@@ -69,6 +69,7 @@ final class HardwarePathProfileManager {
     static String modeKey(String engineMode) {
         if ("ROOT".equals(engineMode)) return "root";
         if ("SHIZUKU".equals(engineMode)) return "shizuku";
+        if ("WADB".equals(engineMode)) return "wadb";
         return "none";
     }
 
@@ -108,7 +109,7 @@ final class HardwarePathProfileManager {
      * engine reads no sysfs nodes whatever the scan found.
      */
     HardwarePathProfile.Support support(String engineMode, String metric) {
-        if (!"ROOT".equals(engineMode) && !"SHIZUKU".equals(engineMode)) {
+        if (!"ROOT".equals(engineMode) && !"SHIZUKU".equals(engineMode) && !"WADB".equals(engineMode)) {
             return HardwarePathProfile.Support.UNKNOWN;
         }
         HardwarePathProfile profile = active(engineMode);
@@ -146,7 +147,7 @@ final class HardwarePathProfileManager {
 
     /** Reset Default Paths: forgets every mode's profile and nothing else. */
     synchronized void resetAll() {
-        for (String key : new String[]{"root", "shizuku", "none"}) {
+        for (String key : new String[]{"root", "shizuku", "wadb", "none"}) {
             //noinspection ResultOfMethodCallIgnored
             new File(dir, key + ".json").delete();
             //noinspection ResultOfMethodCallIgnored

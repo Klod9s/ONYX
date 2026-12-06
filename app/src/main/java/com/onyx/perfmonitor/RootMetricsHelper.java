@@ -260,6 +260,12 @@ public final class RootMetricsHelper {
                 SfCounterReading counter = SfCounterReading.parse(service.getSurfaceFlingerDump(), pkg);
                 return counter == null ? "" : counter.encode();
             }
+            if (line.startsWith("WR\t")) {
+                return service.probeRead(line.substring(3), PathReader.MAX_BYTES);
+            }
+            if (line.startsWith("WD\t")) {
+                return "OK:" + service.probeList(line.substring(3));
+            }
             if (line.startsWith("P\t")) {
                 return service.readMetricsProfiled(line.substring(2));
             }
