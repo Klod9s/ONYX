@@ -14,7 +14,8 @@ import androidx.annotation.RequiresApi;
 import java.lang.ref.WeakReference;
 
 /** Notification input is scoped to one explicit, short-lived pairing session. */
-@RequiresApi(30)
+// Android may instantiate a manifest receiver on API 26+. Keep the class
+// itself compatible; only the explicitly invoked WADB operations require 30.
 public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
     static final long SESSION_MS = 120000L;
     private static final int ID = 310;
@@ -29,6 +30,7 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
                 .setData(Uri.parse("onyx-wadb://pair/" + nonce));
     }
 
+    @RequiresApi(30)
     static void show(Context context, WirelessAdbSetupController controller, String nonce) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || !manager.areNotificationsEnabled())
@@ -57,6 +59,7 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
         manager.notify(ID, notice);
     }
 
+    @RequiresApi(30)
     static void clear(Context context, WirelessAdbSetupController controller, String nonce) {
         PendingIntent pending = PendingIntent.getBroadcast(context, ID, reply(context, nonce),
                 PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_ONE_SHOT);
