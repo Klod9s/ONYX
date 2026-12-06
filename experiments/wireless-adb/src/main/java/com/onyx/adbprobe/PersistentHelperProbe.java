@@ -43,12 +43,12 @@ final class PersistentHelperProbe {
 
     static String test(AbsAdbConnectionManager manager, String apk, int pid, long ticks,
                        BooleanSupplier cancelled, Consumer<String> report, boolean fps) throws Exception {
-        return test(manager, apk, pid, ticks, cancelled, report, fps, null);
+        return test(manager, apk, pid, ticks, cancelled, report, fps, null, 180000, null);
     }
 
     static String test(AbsAdbConnectionManager manager, String apk, int pid, long ticks,
                        BooleanSupplier cancelled, Consumer<String> report, boolean fps,
-                       Consumer<String> liveDisplay) throws Exception {
+                       Consumer<String> liveDisplay, long durationMs, LiveTelemetry telemetry) throws Exception {
         if (!apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk") || pid <= 0 || ticks < 0)
             throw new IOException("Invalid helper launch arguments");
         String destination = "shell:CLASSPATH='" + apk + "' exec app_process /system/bin"
@@ -63,7 +63,7 @@ final class PersistentHelperProbe {
             report.accept("Existing ONYX helper responded to PING. Owner watchdog enabled.");
             if (fps) {
                 String result = liveDisplay == null ? testFps(channel, report)
-                        : testLiveFps(channel, report, liveDisplay);
+                        : testLiveFps(channel, report, liveDisplay, durationMs, telemetry);
                 channel.send("exit");
                 return result + "\nExit sent; ADB stream closed by client.";
             }
@@ -259,19 +259,27 @@ final class PersistentHelperProbe {
     }
 
     /** Bounded diagnostic: no production FPS estimator or counter fallback yet. */
+    private static int layerRank(String name) {
+        return name.contains("SurfaceView") && name.contains("BLAST") ? 3
+                : name.contains("SurfaceView") ? 2 : name.contains("ChromeChildSurface") ? 1 : 0;
+    }
+
     private static String testLiveFps(Channel channel, Consumer<String> report,
-                                      Consumer<String> display) throws Exception {
-        final long durationMs = 180000;
+                                      Consumer<String> display, long durationMs,
+                                      LiveTelemetry telemetry) throws Exception {
         final long intervalMs = 250;
-        final long start = SystemClock.elapsedRealtime();
-        final long deadline = start + durationMs;
+        final long start = SystemClock.elapsedRealtime(), deadline = start + durationMs;
         long next = start, previous = start, maxGap = 0, nextReport = start + 10000;
         long nextDiscovery = start, lastAdvance = start, latencySum = 0, latencyMax = 0;
+        long nextFg = start, nextMetrics = start, nextGpuDiscovery = start, metricsSum = 0, metricsMax = 0;
         int polls = 0, reads = 0, valid = 0, switches = 0, resets = 0, reports = 0;
-        String pkg = "", layer = null, latest = "-- FPS";
+        int metricReads = 0, metricValid = 0, discoveries = 0, cacheHits = 0;
+        String pkg = "", layer = null, latest = "-- FPS", metrics = "";
+        java.util.LinkedHashMap<String,String> cache = new java.util.LinkedHashMap<>(16, .75f, true);
         LiveFpsWindow window = new LiveFpsWindow();
         display.accept("WADB · -- FPS");
-        report.accept("Live FPS test started: 180 seconds, 250 ms polling; switch apps freely.");
+        report.accept("Live FPS + telemetry test started: " + durationMs / 1000
+                + " seconds; FPS 250 ms, foreground 500 ms, metrics 1000 ms.");
         while (SystemClock.elapsedRealtime() < deadline) {
             channel.checkCancelled();
             long now = SystemClock.elapsedRealtime();
@@ -281,40 +289,77 @@ final class PersistentHelperProbe {
             maxGap = Math.max(maxGap, now - previous);
             previous = now;
             next = now + intervalMs;
-            polls++;
-            String current = channel.request("T");
-            if (!validTarget(current)) current = "";
-            if (!current.equals(pkg)) {
-                pkg = current;
-                switches++;
-                layer = null;
-                window.reset();
-                nextDiscovery = now;
-                latest = "-- FPS";
-                display.accept("WADB · " + latest);
-                report.accept("Live target: " + (pkg.isEmpty() ? "(no eligible app)" : pkg));
+            if (now >= nextFg) {
+                nextFg = now + 500;
+                polls++;
+                String current = channel.request("T");
+                if (!validTarget(current)) current = "";
+                if (!current.equals(pkg)) {
+                    pkg = current;
+                    switches++;
+                    layer = null;
+                    window.reset();
+                    nextDiscovery = now;
+                    latest = "-- FPS";
+                    report.accept("Live target: " + (pkg.isEmpty() ? "(no eligible app)" : pkg));
+                    String cached = cache.get(pkg);
+                    if (cached != null) {
+                        java.util.TreeSet<Long> rows = timestamps(channel.request("L\t" + cached));
+                        // Only reuse a recent presentation ring, not a stale window ID.
+                        long age = rows.isEmpty() ? Long.MAX_VALUE : System.nanoTime() - rows.last();
+                        if (age >= 0 && age <= 500000000L && pkg.equals(channel.request("T"))) {
+                            polls++;
+                            layer = cached;
+                            cacheHits++;
+                            lastAdvance = SystemClock.elapsedRealtime();
+                            nextDiscovery = now + 1500;
+                            report.accept("Live cached layer: " + layer);
+                        } else cache.remove(pkg);
+                    }
+                }
             }
-            if (!pkg.isEmpty() && layer == null && now >= nextDiscovery) {
-                nextDiscovery = now + 2000;
+            if (!pkg.isEmpty() && now >= nextDiscovery && (layer == null || layerRank(layer) < 2)) {
+                nextDiscovery = now + 1500;
+                discoveries++;
                 String list = channel.heavy("S");
                 if (!list.startsWith(ERROR_PREFIX)) {
+                    String chosen = null;
                     long newest = 0;
                     int tried = 0;
                     for (String candidate : candidates(list, pkg)) {
                         if (++tried > 8) break;
                         channel.checkCancelled();
                         java.util.TreeSet<Long> rows = timestamps(channel.request("L\t" + candidate));
-                        if (!rows.isEmpty() && rows.last() > newest) {
-                            newest = rows.last();
-                            layer = candidate;
+                        if (rows.isEmpty()) continue;
+                        long stamp = rows.last();
+                        long age = System.nanoTime() - stamp;
+                        // Use rank only for a recently presented surface. Otherwise
+                        // use the freshest candidate and revalidate on later polls.
+                        if (chosen == null || (age >= 0 && age <= 500000000L
+                                && layerRank(candidate) > layerRank(chosen))
+                                || (layerRank(candidate) == layerRank(chosen) && stamp > newest)
+                                || (stamp > newest && stamp - newest > 500000000L)) {
+                            chosen = candidate;
+                            newest = stamp;
                         }
                     }
-                    // Do not use results from a window that changed during discovery.
-                    if (layer != null && !pkg.equals(channel.request("T"))) layer = null;
-                    if (layer != null) {
-                        window.reset();
-                        lastAdvance = SystemClock.elapsedRealtime();
-                        report.accept("Live layer: " + layer);
+                    if (chosen != null) {
+                        polls++;
+                        if (!pkg.equals(channel.request("T"))) {
+                            pkg = "";
+                            layer = null;
+                            window.reset();
+                            latest = "-- FPS";
+                            nextFg = 0;
+                        } else if (!chosen.equals(layer)) {
+                            layer = chosen;
+                            window.reset();
+                            latest = "-- FPS";
+                            lastAdvance = SystemClock.elapsedRealtime();
+                            cache.put(pkg, layer);
+                            if (cache.size() > 8) cache.remove(cache.keySet().iterator().next());
+                            report.accept("Live layer: " + layer);
+                        }
                     }
                 }
             }
@@ -329,50 +374,67 @@ final class PersistentHelperProbe {
                 long received = SystemClock.elapsedRealtime();
                 LiveFpsWindow.Result result = window.accept(rows, received);
                 if (result.advanced) lastAdvance = received;
-                if (result.reset) {
-                    resets++;
-                    latest = "-- FPS";
-                    display.accept("WADB · " + latest);
-                }
+                if (result.reset) { resets++; latest = "-- FPS"; }
                 if (result.fps >= 0) {
-                    // Recheck the foreground before publishing an FPS value.
+                    polls++;
+                    nextFg = received + 500;
                     if (pkg.equals(channel.request("T"))) {
                         latest = String.format(Locale.US, "%.1f FPS", result.fps);
-                        display.accept("WADB · " + latest);
                         reports++;
                     } else {
                         pkg = "";
                         layer = null;
                         window.reset();
                         latest = "-- FPS";
-                        display.accept("WADB · " + latest);
+                        nextFg = 0;
                     }
                 }
-                if (rows.isEmpty() || received - lastAdvance >= 4000) {
+                if (layer != null && (rows.isEmpty() || received - lastAdvance >= 2000)) {
+                    cache.remove(pkg);
                     layer = null;
                     window.reset();
-                    nextDiscovery = received + 1000;
+                    nextDiscovery = received + 500;
                     latest = "-- FPS";
-                    display.accept("WADB · " + latest);
                 }
             }
+            now = SystemClock.elapsedRealtime();
+            if (telemetry != null && now >= nextMetrics) {
+                nextMetrics = now + 1000;
+                boolean discoverGpu = telemetry.needsGpuDiscovery() && now >= nextGpuDiscovery;
+                if (discoverGpu) nextGpuDiscovery = now + 15000;
+                long before = SystemClock.elapsedRealtimeNanos();
+                String raw = channel.request(telemetry.command(discoverGpu));
+                long took = SystemClock.elapsedRealtimeNanos() - before;
+                metricReads++;
+                metricsSum += took;
+                metricsMax = Math.max(metricsMax, took);
+                boolean complete = raw.contains("__PROC_STAT__") && raw.contains("__END__");
+                if (complete) metricValid++;
+                metrics = telemetry.read(raw);
+            }
+            display.accept("WADB · " + latest + metrics);
             now = SystemClock.elapsedRealtime();
             if (now >= nextReport) {
                 report.accept("Live heartbeat: " + (now - start) + " ms; target="
                         + (pkg.isEmpty() ? "(none)" : pkg) + "; " + latest + "; latency replies="
-                        + valid + "/" + reads + "; max loop gap=" + maxGap + " ms");
+                        + valid + "/" + reads + "; metrics replies=" + metricValid + "/" + metricReads
+                        + "; max loop gap=" + maxGap + " ms; " + metrics.replace('\n', ' '));
                 nextReport = now + 10000;
             }
         }
-        return "Live FPS test finished."
+        return "Live FPS + telemetry test finished."
                 + "\nDuration: " + (SystemClock.elapsedRealtime() - start) + " ms"
-                + "\nForeground polls: " + polls + "; target transitions: " + switches
+                + "\nForeground requests: " + polls + "; target transitions: " + switches
                 + "\nValid latency replies: " + valid + "/" + reads
                 + "\nFPS updates: " + reports + "; history resets: " + resets
+                + "\nLayer discoveries: " + discoveries + "; cache hits: " + cacheHits
                 + "\nLatency query average/max: " + (reads == 0 ? "unavailable"
                         : ms(latencySum / reads) + " / " + ms(latencyMax) + " ms")
+                + "\nMetrics replies: " + metricValid + "/" + metricReads
+                + "\nMetrics average/max: " + (metricReads == 0 ? "unavailable"
+                        : ms(metricsSum / metricReads) + " / " + ms(metricsMax) + " ms")
                 + "\nLargest loop gap: " + maxGap + " ms"
-                + "\nLast reading: " + latest;
+                + "\nLast reading: " + latest + metrics;
     }
 
     private static java.util.TreeSet<Long> timestamps(String raw) {

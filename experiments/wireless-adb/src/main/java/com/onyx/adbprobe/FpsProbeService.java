@@ -37,6 +37,7 @@ public final class FpsProbeService extends Service {
     static final String RECEIVER = "fps_receiver";
     static final String MESSAGE = "fps_message";
     static final String LIVE = "fps_live";
+    static final String DURATION = "fps_duration";
     private static final String ACTION_CANCEL = "com.onyx.adbprobe.CANCEL_FPS_TEST";
     static final int DONE = 1;
     private static final String CHANNEL = "wadb_fps_test";
@@ -50,6 +51,7 @@ public final class FpsProbeService extends Service {
     private long started;
     private boolean startingTest;
     private boolean live;
+    private long durationMs = 180000;
     private final Runnable liveDeadline = () -> {
         if (!completed.get()) {
             finish("Live FPS test exceeded service deadline; stopping.");
@@ -84,6 +86,7 @@ public final class FpsProbeService extends Service {
                 : intent.getParcelableExtra(RECEIVER);
         started = SystemClock.elapsedRealtime();
         live = intent.getBooleanExtra(LIVE, false);
+        durationMs = intent.getLongExtra(DURATION, 180000) == 600000 ? 600000 : 180000;
         try {
             NotificationManager manager = getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel(CHANNEL,
@@ -96,7 +99,7 @@ public final class FpsProbeService extends Service {
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             Notification notice = new Notification.Builder(this, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                    .setContentTitle(live ? "ONYX live FPS test (3 min)" : "ONYX FPS test running")
+                    .setContentTitle(live ? "ONYX live telemetry test (" + durationMs / 60000 + " min)" : "ONYX FPS test running")
                     .setContentText("Visible FPS test overlay active during test. Return when notification disappears.")
                     .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
                     .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
@@ -109,11 +112,11 @@ public final class FpsProbeService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        report("WADB3.3 foreground service active: "
+        report("WADB3.4.1 foreground service active: "
                 + (Build.VERSION.SDK_INT >= 34 ? "specialUse" : "legacy")
                 + ", separate process PID " + android.os.Process.myPid());
         startingTest = true;
-        if (live) main.postDelayed(liveDeadline, 210000);
+        if (live) main.postDelayed(liveDeadline, durationMs + 30000);
         try {
             attachTestOverlay(port, startId);
         } catch (RuntimeException failure) {
@@ -220,7 +223,8 @@ public final class FpsProbeService extends Service {
             if (PersistentHelperProbe.parseStart(shell(manager, "cat /proc/" + pid + "/stat"), pid) != ticks)
                 throw new IOException("Shell cannot verify service owner identity");
             result = PersistentHelperProbe.test(manager, apk, pid, ticks, this::isCancelled,
-                    this::report, true, live ? this::updateLiveOverlay : null);
+                    this::report, true, live ? this::updateLiveOverlay : null, durationMs,
+                    live ? new LiveTelemetry(getApplicationContext()) : null);
         } catch (Exception failure) {
             result = isCancelled() ? "FPS test cancelled." : "FPS test FAILED: " + ProbeActivity.describeFailure(failure);
         } finally {
@@ -237,7 +241,7 @@ public final class FpsProbeService extends Service {
     private void updateLiveOverlay(String text) {
         main.post(() -> {
             if (!cancelled && !completed.get() && overlay != null && overlay.isAttachedToWindow())
-                overlay.setText(text);
+                if (!text.contentEquals(overlay.getText())) overlay.setText(text);
         });
     }
 
