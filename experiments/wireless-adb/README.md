@@ -1,4 +1,4 @@
-# WADB3.2.4 — Visible overlay FPS test
+# WADB3.3 — Continuous live FPS overlay
 
 This standalone experimental APK is **not ONYX's production monitoring app**. It installs as com.onyx.adbprobe and can coexist with ONYX. No changes to the existing application, access selection, signing, lockfiles or CI.
 
@@ -71,3 +71,7 @@ WADB3.2.2 device testing confirmed the :fpsprobe process was frozen by the kerne
 ## WADB3.2.4
 
 WADB3.2.3 successfully registered specialUse but still reported a 96,065 ms worker wake gap while the game was foreground. This patch adds one user-authorized, visible, non-focusable and touch-through test label in the same service process. It displays ONYX · FPS TEST, not a fabricated live FPS number. The worker starts only after the window attaches; the window is removed when the test completes or is stopped. Grant Display over other apps to the probe before testing. Keep production ONYX overlay disabled during this comparison. The foreground service type, process, helper and timing protocol are unchanged; no wakelock, battery exemption or background polling added. Confirm the label remains visible over the game, and collect the same logcat output. If the label is not visible or the window does not attach, report that separately from the freezing result. Master unchanged.
+
+## WADB3.3
+
+WADB3.2.4 passed one MLBB test on the user device: 101 ms largest countdown wake gap, 10/10 valid latency replies, 120.1 diagnostic presentation FPS, and 9.55 s total runtime. WADB3.3 retains the short test and adds an explicit 180-second live FPS mode (210-second service watchdog, 240-second activity watchdog). It uses the same visible touch-through window, same authenticated persistent helper and specialUse service. The worker polls foreground and latency about four times a second, bounds candidate discovery, resets timestamp history on target changes, validates ring overlap, rejects long gaps, and updates FPS from new unique presentations per elapsed window of at least one second. No previous-app FPS is retained on detected switches. Unsupported or stale layers display -- FPS; there is no counter fallback, reconnect or production estimator in this patch. Ten-second heartbeat logs and final summary report query latency, valid replies, transitions and loop gaps. Stop via notification or the activity Cancel button. Cleanup removes the window and notification; upstream transport cancellation remains cooperative. Test with production ONYX overlay disabled first, then compare a separate run at the same game cap. Master unchanged.

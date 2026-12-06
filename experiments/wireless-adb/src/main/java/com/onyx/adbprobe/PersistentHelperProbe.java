@@ -43,6 +43,12 @@ final class PersistentHelperProbe {
 
     static String test(AbsAdbConnectionManager manager, String apk, int pid, long ticks,
                        BooleanSupplier cancelled, Consumer<String> report, boolean fps) throws Exception {
+        return test(manager, apk, pid, ticks, cancelled, report, fps, null);
+    }
+
+    static String test(AbsAdbConnectionManager manager, String apk, int pid, long ticks,
+                       BooleanSupplier cancelled, Consumer<String> report, boolean fps,
+                       Consumer<String> liveDisplay) throws Exception {
         if (!apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk") || pid <= 0 || ticks < 0)
             throw new IOException("Invalid helper launch arguments");
         String destination = "shell:CLASSPATH='" + apk + "' exec app_process /system/bin"
@@ -56,7 +62,8 @@ final class PersistentHelperProbe {
             long startup = SystemClock.elapsedRealtimeNanos() - start;
             report.accept("Existing ONYX helper responded to PING. Owner watchdog enabled.");
             if (fps) {
-                String result = testFps(channel, report);
+                String result = liveDisplay == null ? testFps(channel, report)
+                        : testLiveFps(channel, report, liveDisplay);
                 channel.send("exit");
                 return result + "\nExit sent; ADB stream closed by client.";
             }
@@ -154,20 +161,7 @@ final class PersistentHelperProbe {
         long listTime = SystemClock.elapsedRealtimeNanos() - listStart;
         if (layers.startsWith(ERROR_PREFIX))
             return "Direct layer list unavailable: " + layers;
-        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
-        for (String type : new String[]{"SurfaceView", "VRI-", ""}) {
-            for (String raw : layers.split("\\r?\\n")) {
-                if (!raw.contains(pkg) || !raw.contains(type) || raw.contains("InputSink")
-                        || raw.contains("leash") || raw.contains("Bounds")) continue;
-                String name = raw.trim();
-                if (name.startsWith("RequestedLayerState{")) {
-                    int end = name.indexOf(" parentId=");
-                    if (end > 20) name = name.substring("RequestedLayerState{".length(), end).trim();
-                }
-                if (name.length() <= 512 && !name.startsWith("-")
-                        && name.matches("[A-Za-z0-9_ .:/()\\[\\]{}#@+\\-=,]+")) candidates.add(name);
-            }
-        }
+        java.util.LinkedHashSet<String> candidates = candidates(layers, pkg);
         report.accept("Direct layer list: " + ms(listTime) + " ms; matching layers: " + candidates.size());
         String chosen = null;
         int bestRows = 0, tried = 0;
@@ -238,6 +232,147 @@ final class PersistentHelperProbe {
         output.append("\nSampling finished ").append(SystemClock.elapsedRealtime() - switchStart).append(" ms after switch prompt.");
         if (!pkg.equals(finalPkg)) output.append("\nTarget changed; treat FPS results as inconclusive.");
         return output.toString();
+    }
+
+    private static java.util.LinkedHashSet<String> candidates(String layers, String pkg) {
+        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
+        for (String type : new String[]{"SurfaceView", "VRI-", ""}) {
+            for (String raw : layers.split("\\r?\\n")) {
+                if (!raw.contains(pkg) || !raw.contains(type) || raw.contains("InputSink")
+                        || raw.contains("leash") || raw.contains("Bounds")) continue;
+                String name = raw.trim();
+                if (name.startsWith("RequestedLayerState{")) {
+                    int end = name.indexOf(" parentId=");
+                    if (end > 20) name = name.substring("RequestedLayerState{".length(), end).trim();
+                }
+                if (name.length() <= 512 && !name.startsWith("-")
+                        && name.matches("[A-Za-z0-9_ .:/()\\[\\]{}#@+\\-=,]+")) candidates.add(name);
+            }
+        }
+        return candidates;
+    }
+
+    private static boolean validTarget(String pkg) {
+        return pkg.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
+                && !pkg.equals("com.onyx.adbprobe") && !pkg.equals("com.android.systemui")
+                && !pkg.equals("com.android.settings");
+    }
+
+    /** Bounded diagnostic: no production FPS estimator or counter fallback yet. */
+    private static String testLiveFps(Channel channel, Consumer<String> report,
+                                      Consumer<String> display) throws Exception {
+        final long durationMs = 180000;
+        final long intervalMs = 250;
+        final long start = SystemClock.elapsedRealtime();
+        final long deadline = start + durationMs;
+        long next = start, previous = start, maxGap = 0, nextReport = start + 10000;
+        long nextDiscovery = start, lastAdvance = start, latencySum = 0, latencyMax = 0;
+        int polls = 0, reads = 0, valid = 0, switches = 0, resets = 0, reports = 0;
+        String pkg = "", layer = null, latest = "-- FPS";
+        LiveFpsWindow window = new LiveFpsWindow();
+        display.accept("WADB · -- FPS");
+        report.accept("Live FPS test started: 180 seconds, 250 ms polling; switch apps freely.");
+        while (SystemClock.elapsedRealtime() < deadline) {
+            channel.checkCancelled();
+            long now = SystemClock.elapsedRealtime();
+            if (now < next) Thread.sleep(next - now);
+            now = SystemClock.elapsedRealtime();
+            if (now >= deadline) break;
+            maxGap = Math.max(maxGap, now - previous);
+            previous = now;
+            next = now + intervalMs;
+            polls++;
+            String current = channel.request("T");
+            if (!validTarget(current)) current = "";
+            if (!current.equals(pkg)) {
+                pkg = current;
+                switches++;
+                layer = null;
+                window.reset();
+                nextDiscovery = now;
+                latest = "-- FPS";
+                display.accept("WADB · " + latest);
+                report.accept("Live target: " + (pkg.isEmpty() ? "(no eligible app)" : pkg));
+            }
+            if (!pkg.isEmpty() && layer == null && now >= nextDiscovery) {
+                nextDiscovery = now + 2000;
+                String list = channel.heavy("S");
+                if (!list.startsWith(ERROR_PREFIX)) {
+                    long newest = 0;
+                    int tried = 0;
+                    for (String candidate : candidates(list, pkg)) {
+                        if (++tried > 8) break;
+                        channel.checkCancelled();
+                        java.util.TreeSet<Long> rows = timestamps(channel.request("L\t" + candidate));
+                        if (!rows.isEmpty() && rows.last() > newest) {
+                            newest = rows.last();
+                            layer = candidate;
+                        }
+                    }
+                    // Do not use results from a window that changed during discovery.
+                    if (layer != null && !pkg.equals(channel.request("T"))) layer = null;
+                    if (layer != null) {
+                        window.reset();
+                        lastAdvance = SystemClock.elapsedRealtime();
+                        report.accept("Live layer: " + layer);
+                    }
+                }
+            }
+            if (layer != null) {
+                long before = SystemClock.elapsedRealtimeNanos();
+                java.util.TreeSet<Long> rows = timestamps(channel.request("L\t" + layer));
+                long took = SystemClock.elapsedRealtimeNanos() - before;
+                reads++;
+                latencySum += took;
+                latencyMax = Math.max(latencyMax, took);
+                if (!rows.isEmpty()) valid++;
+                long received = SystemClock.elapsedRealtime();
+                LiveFpsWindow.Result result = window.accept(rows, received);
+                if (result.advanced) lastAdvance = received;
+                if (result.reset) {
+                    resets++;
+                    latest = "-- FPS";
+                    display.accept("WADB · " + latest);
+                }
+                if (result.fps >= 0) {
+                    // Recheck the foreground before publishing an FPS value.
+                    if (pkg.equals(channel.request("T"))) {
+                        latest = String.format(Locale.US, "%.1f FPS", result.fps);
+                        display.accept("WADB · " + latest);
+                        reports++;
+                    } else {
+                        pkg = "";
+                        layer = null;
+                        window.reset();
+                        latest = "-- FPS";
+                        display.accept("WADB · " + latest);
+                    }
+                }
+                if (rows.isEmpty() || received - lastAdvance >= 4000) {
+                    layer = null;
+                    window.reset();
+                    nextDiscovery = received + 1000;
+                    latest = "-- FPS";
+                    display.accept("WADB · " + latest);
+                }
+            }
+            now = SystemClock.elapsedRealtime();
+            if (now >= nextReport) {
+                report.accept("Live heartbeat: " + (now - start) + " ms; target="
+                        + (pkg.isEmpty() ? "(none)" : pkg) + "; " + latest + "; latency replies="
+                        + valid + "/" + reads + "; max loop gap=" + maxGap + " ms");
+                nextReport = now + 10000;
+            }
+        }
+        return "Live FPS test finished."
+                + "\nDuration: " + (SystemClock.elapsedRealtime() - start) + " ms"
+                + "\nForeground polls: " + polls + "; target transitions: " + switches
+                + "\nValid latency replies: " + valid + "/" + reads
+                + "\nFPS updates: " + reports + "; history resets: " + resets
+                + "\nLatency query average/max: " + (reads == 0 ? "unavailable"
+                        : ms(latencySum / reads) + " / " + ms(latencyMax) + " ms")
+                + "\nLargest loop gap: " + maxGap + " ms"
+                + "\nLast reading: " + latest;
     }
 
     private static java.util.TreeSet<Long> timestamps(String raw) {

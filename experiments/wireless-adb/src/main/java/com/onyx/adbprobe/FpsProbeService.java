@@ -36,6 +36,8 @@ public final class FpsProbeService extends Service {
     static final String PORT = "fps_port";
     static final String RECEIVER = "fps_receiver";
     static final String MESSAGE = "fps_message";
+    static final String LIVE = "fps_live";
+    private static final String ACTION_CANCEL = "com.onyx.adbprobe.CANCEL_FPS_TEST";
     static final int DONE = 1;
     private static final String CHANNEL = "wadb_fps_test";
     private static final String TAG = "OnyxWadbFps";
@@ -47,6 +49,13 @@ public final class FpsProbeService extends Service {
     private ResultReceiver receiver;
     private long started;
     private boolean startingTest;
+    private boolean live;
+    private final Runnable liveDeadline = () -> {
+        if (!completed.get()) {
+            finish("Live FPS test exceeded service deadline; stopping.");
+            stopSelf();
+        }
+    };
     private final Handler main = new Handler(Looper.getMainLooper());
     private WindowManager overlayManager;
     private TextView overlay;
@@ -58,6 +67,11 @@ public final class FpsProbeService extends Service {
     };
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_CANCEL.equals(intent.getAction())) {
+            finish("FPS test cancelled from notification.");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (worker != null || startingTest) return START_NOT_STICKY;
         String session = intent == null ? null : intent.getStringExtra(SESSION);
         int port = intent == null ? -1 : intent.getIntExtra(PORT, -1);
@@ -69,6 +83,7 @@ public final class FpsProbeService extends Service {
                 ? intent.getParcelableExtra(RECEIVER, ResultReceiver.class)
                 : intent.getParcelableExtra(RECEIVER);
         started = SystemClock.elapsedRealtime();
+        live = intent.getBooleanExtra(LIVE, false);
         try {
             NotificationManager manager = getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel(CHANNEL,
@@ -76,11 +91,16 @@ public final class FpsProbeService extends Service {
             PendingIntent open = PendingIntent.getActivity(this, ID,
                     new Intent(this, ProbeActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent cancel = PendingIntent.getService(this, ID + 1,
+                    new Intent(this, FpsProbeService.class).setAction(ACTION_CANCEL),
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             Notification notice = new Notification.Builder(this, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                    .setContentTitle("ONYX FPS test running")
+                    .setContentTitle(live ? "ONYX live FPS test (3 min)" : "ONYX FPS test running")
                     .setContentText("Visible FPS test overlay active during test. Return when notification disappears.")
-                    .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build();
+                    .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+                    .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
+                            "Stop test", cancel).build()).build();
             if (Build.VERSION.SDK_INT >= 34)
                 startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(ID, notice);
@@ -89,10 +109,11 @@ public final class FpsProbeService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        report("WADB3.2.4 foreground service active: "
+        report("WADB3.3 foreground service active: "
                 + (Build.VERSION.SDK_INT >= 34 ? "specialUse" : "legacy")
                 + ", separate process PID " + android.os.Process.myPid());
         startingTest = true;
+        if (live) main.postDelayed(liveDeadline, 210000);
         try {
             attachTestOverlay(port, startId);
         } catch (RuntimeException failure) {
@@ -113,7 +134,7 @@ public final class FpsProbeService extends Service {
         overlayManager = getSystemService(WindowManager.class);
         if (overlayManager == null) throw new IllegalStateException("WindowManager unavailable");
         TextView view = new TextView(this);
-        view.setText("ONYX · FPS TEST");
+        view.setText(live ? "WADB · -- FPS" : "ONYX · FPS TEST");
         view.setTextColor(Color.WHITE);
         view.setTextSize(12);
         view.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -198,7 +219,8 @@ public final class FpsProbeService extends Service {
             long ticks = PersistentHelperProbe.ownerStart(pid);
             if (PersistentHelperProbe.parseStart(shell(manager, "cat /proc/" + pid + "/stat"), pid) != ticks)
                 throw new IOException("Shell cannot verify service owner identity");
-            result = PersistentHelperProbe.test(manager, apk, pid, ticks, this::isCancelled, this::report, true);
+            result = PersistentHelperProbe.test(manager, apk, pid, ticks, this::isCancelled,
+                    this::report, true, live ? this::updateLiveOverlay : null);
         } catch (Exception failure) {
             result = isCancelled() ? "FPS test cancelled." : "FPS test FAILED: " + ProbeActivity.describeFailure(failure);
         } finally {
@@ -209,7 +231,14 @@ public final class FpsProbeService extends Service {
             }
         }
         finish(result);
-        stopSelf(startId);
+        stopSelf();
+    }
+
+    private void updateLiveOverlay(String text) {
+        main.post(() -> {
+            if (!cancelled && !completed.get() && overlay != null && overlay.isAttachedToWindow())
+                overlay.setText(text);
+        });
     }
 
     private String shell(ProbeActivity.Manager manager, String command) throws Exception {

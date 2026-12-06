@@ -39,15 +39,16 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe;
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
     private String fpsSession;
+    private boolean liveFpsSession;
     private final Runnable fpsDeadline = () -> {
         if (fpsSession != null) {
             stopFpsService();
-            append("FPS service did not report completion in 90 seconds. Check OnyxWadbFps logcat.");
+            append("FPS service did not report completion within its deadline. Check OnyxWadbFps logcat.");
             refreshButtons();
             scheduleReconcile(0);
         }
@@ -93,7 +94,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB3.2.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB3.3 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -116,6 +117,7 @@ public final class ProbeActivity extends Activity {
         probe = button(layout, "Run read-only telemetry probe");
         helperProbe = button(layout, "Test persistent ONYX helper");
         fpsProbe = button(layout, "Test FPS helper with overlay (switch to game in 5 sec)");
+        liveFpsProbe = button(layout, "Start live FPS overlay (3 minutes)");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -143,7 +145,8 @@ public final class ProbeActivity extends Activity {
         });
         probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
         helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", () -> testHelper(false)));
-        fpsProbe.setOnClickListener(v -> startFpsTest());
+        fpsProbe.setOnClickListener(v -> startFpsTest(false));
+        liveFpsProbe.setOnClickListener(v -> startFpsTest(true));
         disconnect.setOnClickListener(v -> {
             stopRecovery();
             run(Kind.DISCONNECT, "Disconnect", () -> {
@@ -431,6 +434,7 @@ public final class ProbeActivity extends Activity {
         probe.setEnabled(idle && phase == Phase.CONNECTED);
         helperProbe.setEnabled(idle && phase == Phase.CONNECTED);
         fpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
+        liveFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         disconnect.setEnabled(idle && (desiredConnection || phase == Phase.CONNECTED));
         cancel.setEnabled(fpsSession != null || pairingSession != null || (current != null && !current.cancelled
                 && current.kind != Kind.DISCONNECT && current.kind != Kind.DROP && current.kind != Kind.HEALTH));
@@ -601,11 +605,11 @@ public final class ProbeActivity extends Activity {
         return manager;
     }
 
-    private void startFpsTest() {
+    private void startFpsTest(boolean live) {
         if (destroyed || operation != null || pairingSession != null || fpsSession != null
                 || !foreground || phase != Phase.CONNECTED) return;
         if (!Settings.canDrawOverlays(this)) {
-            append("WADB3.2.4 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
+            append("WADB3.3 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         android.net.Uri.parse("package:" + getPackageName())));
@@ -621,9 +625,10 @@ public final class ProbeActivity extends Activity {
         }
         String session = java.util.UUID.randomUUID().toString();
         fpsSession = session;
+        liveFpsSession = live;
         ui.removeCallbacks(reconcileTask);
         refreshButtons();
-        append("Starting service-owned FPS test...");
+        append(live ? "Starting 3-minute live FPS test..." : "Starting service-owned FPS test...");
         android.os.ResultReceiver receiver = new android.os.ResultReceiver(ui) {
             @Override protected void onReceiveResult(int resultCode, Bundle data) {
                 if (destroyed || !session.equals(fpsSession)) return;
@@ -641,8 +646,9 @@ public final class ProbeActivity extends Activity {
             startForegroundService(new Intent(this, FpsProbeService.class)
                     .putExtra(FpsProbeService.SESSION, session)
                     .putExtra(FpsProbeService.PORT, port)
+                    .putExtra(FpsProbeService.LIVE, live)
                     .putExtra(FpsProbeService.RECEIVER, receiver));
-            ui.postDelayed(fpsDeadline, 90000);
+            ui.postDelayed(fpsDeadline, liveFpsSession ? 240000 : 90000);
         } catch (RuntimeException failure) {
             stopFpsService();
             append("Could not start FPS service: " + describeFailure(failure));
