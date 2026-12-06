@@ -40,6 +40,8 @@ public final class FpsProbeService extends Service {
     static final String LIVE = "fps_live";
     static final String DURATION = "fps_duration";
     private static final String ACTION_CANCEL = "com.onyx.adbprobe.CANCEL_FPS_TEST";
+    private static final String ACTION_HIDE = "com.onyx.adbprobe.HIDE_FPS_TEST";
+    private static final String ACTION_SHOW = "com.onyx.adbprobe.SHOW_FPS_TEST";
     static final int DONE = 1;
     static final int VERIFIED_PORT = 2;
     static final int RECOVERING = 3;
@@ -55,6 +57,10 @@ public final class FpsProbeService extends Service {
     private ResultReceiver receiver;
     private long started;
     private boolean startingTest;
+    private String sessionId;
+    private volatile boolean hidden;
+    private boolean overlayReady;
+    private final HiddenProbeStats hiddenStats = new HiddenProbeStats();
     private boolean live;
     private long durationMs = 180000;
     private volatile boolean transportInvalidated;
@@ -69,16 +75,35 @@ public final class FpsProbeService extends Service {
     private WindowManager overlayManager;
     private TextView overlay;
     private final Runnable attachTimeout = () -> {
-        if (startingTest && worker == null) {
-            finish("Visible overlay did not attach; test not started.");
-            stopSelf();
+        if (startingTest && !overlayReady && overlay != null) {
+            if (hidden && worker != null) {
+                removeTestOverlay();
+                report("Overlay restore timed out; monitoring remains hidden. Try Show overlay again.");
+                refreshNotice();
+            } else {
+                finish("Visible overlay did not attach; test not started.");
+                stopSelf();
+            }
         }
     };
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_CANCEL.equals(intent.getAction())) {
-            finish("FPS test cancelled from notification.");
-            stopSelf();
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_CANCEL.equals(action) || ACTION_HIDE.equals(action) || ACTION_SHOW.equals(action)) {
+            if (sessionId == null) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            if (!sessionId.equals(intent.getStringExtra(SESSION)) || cancelled || completed.get())
+                return START_NOT_STICKY;
+            if (ACTION_CANCEL.equals(action)) {
+                cancelled = true;
+                finish("FPS test cancelled from notification.");
+                stopSelf();
+            } else if (live && worker != null) {
+                if (ACTION_HIDE.equals(action)) hideOverlay();
+                else showOverlay();
+            }
             return START_NOT_STICKY;
         }
         if (worker != null || startingTest) return START_NOT_STICKY;
@@ -91,6 +116,7 @@ public final class FpsProbeService extends Service {
         receiver = Build.VERSION.SDK_INT >= 33
                 ? intent.getParcelableExtra(RECEIVER, ResultReceiver.class)
                 : intent.getParcelableExtra(RECEIVER);
+        sessionId = session;
         started = SystemClock.elapsedRealtime();
         live = intent.getBooleanExtra(LIVE, false);
         durationMs = intent.getLongExtra(DURATION, 180000) == 600000 ? 600000 : 180000;
@@ -98,19 +124,7 @@ public final class FpsProbeService extends Service {
             NotificationManager manager = getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel(CHANNEL,
                     "Wireless ADB FPS test", NotificationManager.IMPORTANCE_LOW));
-            PendingIntent open = PendingIntent.getActivity(this, ID,
-                    new Intent(this, ProbeActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            PendingIntent cancel = PendingIntent.getService(this, ID + 1,
-                    new Intent(this, FpsProbeService.class).setAction(ACTION_CANCEL),
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            Notification notice = new Notification.Builder(this, CHANNEL)
-                    .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                    .setContentTitle(live ? "ONYX live telemetry test (" + durationMs / 60000 + " min)" : "ONYX FPS test running")
-                    .setContentText("Visible FPS test overlay active during test. Return when notification disappears.")
-                    .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-                    .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
-                            "Stop test", cancel).build()).build();
+            Notification notice = buildNotice();
             if (Build.VERSION.SDK_INT >= 34)
                 startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(ID, notice);
@@ -119,7 +133,7 @@ public final class FpsProbeService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        report("WADB3.4.2 foreground service active: "
+        report("WADB3.4.3 foreground service active: "
                 + (Build.VERSION.SDK_INT >= 34 ? "specialUse" : "legacy")
                 + ", separate process PID " + android.os.Process.myPid());
         startingTest = true;
@@ -136,6 +150,75 @@ public final class FpsProbeService extends Service {
         return START_NOT_STICKY;
     }
 
+    private PendingIntent actionIntent(String action, int requestCode) {
+        Intent intent = new Intent(this, FpsProbeService.class).setAction(action)
+                .setData(android.net.Uri.parse("onyx-wadb://fps/" + sessionId + "/" + requestCode))
+                .putExtra(SESSION, sessionId);
+        return PendingIntent.getService(this, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private Notification buildNotice() {
+        PendingIntent open = PendingIntent.getActivity(this, ID,
+                new Intent(this, ProbeActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                .setContentTitle(live ? "ONYX live telemetry test (" + durationMs / 60000 + " min)"
+                        : "ONYX FPS test running")
+                .setContentText(hidden ? "Overlay hidden. Sampling requested in background."
+                        : "Visible FPS test overlay active during test.")
+                .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true);
+        if (live) {
+            builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_view,
+                    hidden ? "Show overlay" : "Hide overlay",
+                    actionIntent(hidden ? ACTION_SHOW : ACTION_HIDE, hidden ? ID + 3 : ID + 2)).build());
+        }
+        builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop test", actionIntent(ACTION_CANCEL, ID + 1)).build());
+        return builder.build();
+    }
+
+    private void refreshNotice() {
+        try {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.notify(ID, buildNotice());
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Notification update failed: " + failure.getClass().getSimpleName());
+        }
+    }
+
+    private void hideOverlay() {
+        if (hidden || !overlayReady || overlay == null) return;
+        // Remove the real window, rather than leaving a transparent overlay.
+        // This deliberately tests behavior without the overlay process boost.
+        hiddenStats.begin(SystemClock.elapsedRealtime());
+        hidden = true;
+        if (!removeTestOverlay()) {
+            hiddenStats.end(SystemClock.elapsedRealtime());
+            hidden = false;
+            finish("Could not remove test overlay; stopping to avoid an invalid hidden test.");
+            stopSelf();
+            return;
+        }
+        report("Overlay hidden: window removed; worker and ADB transport left running.");
+        refreshNotice();
+    }
+
+    private void showOverlay() {
+        if (!hidden || overlay != null) return;
+        report("Show overlay requested; restoring window without restarting worker.");
+        try {
+            attachTestOverlay(-1, -1);
+        } catch (RuntimeException failure) {
+            removeTestOverlay();
+            report("Overlay restore failed: " + ProbeActivity.describeFailure(failure)
+                    + "; monitoring remains hidden.");
+            refreshNotice();
+        }
+    }
+
     private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -147,7 +230,7 @@ public final class FpsProbeService extends Service {
         overlayManager = getSystemService(WindowManager.class);
         if (overlayManager == null) throw new IllegalStateException("WindowManager unavailable");
         TextView view = new TextView(this);
-        view.setText(live ? "WADB · -- FPS" : "ONYX · FPS TEST");
+        view.setText(live ? (hidden ? "WADB · Resuming display…" : "WADB · -- FPS") : "ONYX · FPS TEST");
         view.setTextColor(Color.WHITE);
         view.setTextSize(12);
         view.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -175,14 +258,24 @@ public final class FpsProbeService extends Service {
         }
         params.alpha = alpha;
         overlay = view;
+        overlayReady = false;
         view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {
                 main.post(() -> {
-                    if (cancelled || overlay != v || worker != null || !v.isAttachedToWindow()) return;
+                    if (cancelled || completed.get() || overlay != v || !v.isAttachedToWindow()) return;
                     main.removeCallbacks(attachTimeout);
+                    overlayReady = true;
                     report("Visible TYPE_APPLICATION_OVERLAY attached in FPS service process; alpha=" + params.alpha);
-                    worker = new Thread(() -> execute(port, startId), "OnyxWadbFpsWorker");
-                    worker.start();
+                    if (hidden) {
+                        hidden = false;
+                        report(hiddenStats.end(SystemClock.elapsedRealtime()));
+                        report("Overlay restored; existing worker retained.");
+                        refreshNotice();
+                    }
+                    if (worker == null) {
+                        worker = new Thread(() -> execute(port, startId), "OnyxWadbFpsWorker");
+                        worker.start();
+                    }
                 });
             }
             @Override public void onViewDetachedFromWindow(View v) {
@@ -196,15 +289,30 @@ public final class FpsProbeService extends Service {
         overlayManager.addView(view, params);
     }
 
-    private void removeTestOverlay() {
+    private boolean removeTestOverlay() {
         main.removeCallbacks(attachTimeout);
         TextView view = overlay;
         overlay = null;
+        overlayReady = false;
         if (view != null && overlayManager != null) {
             try { overlayManager.removeViewImmediate(view); }
-            catch (RuntimeException ignored) {}
+            catch (RuntimeException failure) {
+                Log.w(TAG, "Overlay removal failed: " + failure.getClass().getSimpleName());
+                if (view.isAttachedToWindow()) {
+                    overlay = view;
+                    overlayReady = true;
+                    return false;
+                }
+            }
+            if (view.isAttachedToWindow()) {
+                overlay = view;
+                overlayReady = true;
+                return false;
+            }
+            Log.i(TAG, "Overlay window removed.");
         }
         overlayManager = null;
+        return true;
     }
 
     private int wirelessEnabled() {
@@ -267,8 +375,10 @@ public final class FpsProbeService extends Service {
         if (manager == null) return;
         // Disconnect on the worker thread, including after cooperative cancellation.
         Thread.interrupted();
-        try { manager.disconnect(); }
-        catch (Exception ignored) { Log.w(TAG, "Service transport cleanup failed"); }
+        try {
+            manager.disconnect();
+            Log.i(TAG, "Service ADB transport disconnected.");
+        } catch (Exception ignored) { Log.w(TAG, "Service transport cleanup failed"); }
     }
 
     private void sendPort(int port) {
@@ -354,7 +464,7 @@ public final class FpsProbeService extends Service {
             throw new IOException("Shell cannot verify service owner identity");
         return PersistentHelperProbe.test(manager, apk, pid, ticks,
                 () -> isCancelled() || (live && transportInvalidated),
-                helperReport, true, live ? this::updateLiveOverlay : null,
+                helperReport, true, live ? this::onLiveDisplay : null,
                 live ? Math.max(1, deadline - SystemClock.elapsedRealtime()) : durationMs,
                 live ? new LiveTelemetry(getApplicationContext()) : null);
     }
@@ -390,7 +500,10 @@ public final class FpsProbeService extends Service {
                     final boolean[] sampling = {false};
                     try {
                         result = runHelper(connection, deadline, message -> {
-                            if (message.startsWith("Live heartbeat: ")) sampling[0] = true;
+                            if (message.startsWith("Live heartbeat: ")) {
+                                sampling[0] = true;
+                                message += "; overlay=" + (hidden ? "hidden" : "visible");
+                            }
                             report(message);
                         });
                     } catch (Exception failure) {
@@ -424,12 +537,24 @@ public final class FpsProbeService extends Service {
         finish(result + (live ? "\nTransport recoveries: " + recoveries
                 + "\nSession wall time: " + (SystemClock.elapsedRealtime() - sessionStart) + " ms"
                 + "\nSampling summary covers the final uninterrupted helper run." : ""));
+        Log.i(TAG, "FPS worker exiting; transport cleanup attempted.");
         stopSelf();
     }
 
+    private void onLiveDisplay(String text) {
+        // Count callbacks from the actual helper loop, not from recovery UI.
+        // No main-thread render work while the window is absent.
+        if (hidden) {
+            hiddenStats.tick(SystemClock.elapsedRealtime());
+            return;
+        }
+        updateLiveOverlay(text);
+    }
+
     private void updateLiveOverlay(String text) {
+        if (hidden) return;
         main.post(() -> {
-            if (!cancelled && !completed.get() && overlay != null && overlay.isAttachedToWindow()) {
+            if (!hidden && !cancelled && !completed.get() && overlay != null && overlay.isAttachedToWindow()) {
                 String shown = transportInvalidated && text.contains(" FPS")
                         ? "WADB · Connection lost" : text;
                 if (!shown.contentEquals(overlay.getText())) overlay.setText(shown);
@@ -492,10 +617,13 @@ public final class FpsProbeService extends Service {
             wirelessObserver = null;
         }
         main.removeCallbacksAndMessages(null);
+        if (hidden) Log.i(TAG, hiddenStats.end(SystemClock.elapsedRealtime()));
+        Log.i(TAG, "FPS service destroying; removing overlay and interrupting worker.");
         removeTestOverlay();
         if (worker != null) worker.interrupt();
         finish("FPS service stopped before completion.");
         stopForeground(STOP_FOREGROUND_REMOVE);
+        Log.i(TAG, "FPS foreground notification removed.");
         super.onDestroy();
     }
 }

@@ -94,7 +94,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB3.4.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB3.4.3 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -612,13 +612,19 @@ public final class ProbeActivity extends Activity {
         if (destroyed || operation != null || pairingSession != null || fpsSession != null
                 || !foreground || phase != Phase.CONNECTED) return;
         if (!Settings.canDrawOverlays(this)) {
-            append("WADB3.4.2 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
+            append("WADB3.4.3 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         android.net.Uri.parse("package:" + getPackageName())));
             } catch (RuntimeException failure) {
                 append("Open Android Settings and grant overlay permission manually.");
             }
+            return;
+        }
+        if (live && Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            append("Allow notifications to test Hide overlay, Show overlay and Stop test. Then start the live test again.");
+            requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 45);
             return;
         }
         int port = getPreferences(MODE_PRIVATE).getInt("last_port", -1);
