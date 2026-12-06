@@ -115,7 +115,7 @@ final class WirelessAdbBackend {
             if (next.stopped()) throw new InterruptedException();
             int port = next.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(PORT, -1);
             next.connection = WirelessAdbConnection.discoverAndConnect(next.context, port,
-                    next::stopped, ignored -> {});
+                    next::stopped, ignored -> {}, new WirelessAdbDiscoveryBudget());
             next.channel = next.connection.openHelper(next.context, next::stopped);
             next.channel.setTaskSignal(() -> dispatchTask(next));
             synchronized (LOCK) {

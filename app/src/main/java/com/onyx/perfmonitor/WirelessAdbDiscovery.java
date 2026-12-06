@@ -63,15 +63,21 @@ final class WirelessAdbDiscovery {
     }
 
     static int findPort(Context context, BooleanSupplier cancelled, Consumer<String> log, PortAttempt attempt) throws IOException, InterruptedException {
-        return discover(context, CONNECT_TYPE, cancelled, log, attempt);
+        return findPort(context, cancelled, log, attempt, null);
+    }
+
+    static int findPort(Context context, BooleanSupplier cancelled, Consumer<String> log,
+                        PortAttempt attempt, WirelessAdbDiscoveryBudget budget)
+            throws IOException, InterruptedException {
+        return discover(context, CONNECT_TYPE, cancelled, log, attempt, budget);
     }
 
     static int findPairingPort(Context context, BooleanSupplier cancelled, Consumer<String> log) throws IOException, InterruptedException {
-        return discover(context, PAIR_TYPE, cancelled, log, port -> true);
+        return discover(context, PAIR_TYPE, cancelled, log, port -> true, null);
     }
 
     @SuppressWarnings("deprecation")
-    private static int discover(Context context, String serviceType, BooleanSupplier cancelled, Consumer<String> log, PortAttempt attempt) throws IOException, InterruptedException {
+    private static int discover(Context context, String serviceType, BooleanSupplier cancelled, Consumer<String> log, PortAttempt attempt, WirelessAdbDiscoveryBudget budget) throws IOException, InterruptedException {
         NsdManager nsd = context.getSystemService(NsdManager.class);
         if (nsd == null) throw new IOException("NSD unavailable");
         WifiManager wifi = context.getSystemService(WifiManager.class);
@@ -111,6 +117,7 @@ final class WirelessAdbDiscovery {
         Map<Integer, Long> lastAttempt = new HashMap<>();
         int connectionFailures = 0;
         long deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS;
+        long resolveInterval = budget == null ? 1500L : WirelessAdbDiscoveryBudget.RESOLVE_INTERVAL_MS;
         boolean requested = false;
         try {
             if (wifi != null) {
@@ -120,12 +127,13 @@ final class WirelessAdbDiscovery {
             }
             nsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener);
             requested = true;
-            while (!cancelled.getAsBoolean() && !failed.get() && SystemClock.elapsedRealtime() < deadline) {
+            while (!cancelled.getAsBoolean() && !failed.get() && SystemClock.elapsedRealtime() < deadline
+                    && (budget == null || !budget.exhausted())) {
                 NsdServiceInfo candidate = queue.poll(200, TimeUnit.MILLISECONDS);
                 long now = SystemClock.elapsedRealtime();
                 if (candidate == null) {
                     for (NsdServiceInfo active : activeServices.values()) {
-                        if (now - lastResolve.getOrDefault(active.getServiceName(), -2000L) >= 1500L) {
+                        if (now - lastResolve.getOrDefault(active.getServiceName(), -resolveInterval) >= resolveInterval) {
                             candidate = active;
                             break;
                         }
@@ -133,7 +141,7 @@ final class WirelessAdbDiscovery {
                 }
                 if (candidate == null || !activeServices.containsKey(candidate.getServiceName())) continue;
                 String name = candidate.getServiceName();
-                if (now - lastResolve.getOrDefault(name, -2000L) < 1500L) continue;
+                if (now - lastResolve.getOrDefault(name, -resolveInterval) < resolveInterval) continue;
                 lastResolve.put(name, now);
                 AtomicReference<NsdServiceInfo> resolved = new AtomicReference<>();
                 CountDownLatch done = new CountDownLatch(1);
@@ -153,7 +161,8 @@ final class WirelessAdbDiscovery {
                     if (info.getPort() > 0 && info.getPort() <= 65535 && isLocal(context, info)) {
                         int port = info.getPort();
                         long attemptNow = SystemClock.elapsedRealtime();
-                        if (attemptNow - lastAttempt.getOrDefault(port, -2000L) >= 1500L) {
+                        if (budget != null ? budget.acquire(port, attemptNow)
+                                : attemptNow - lastAttempt.getOrDefault(port, -2000L) >= 1500L) {
                             lastAttempt.put(port, attemptNow);
                             log.accept("mDNS: verified local service.");
                             if (attempt.connect(port)) return port;
@@ -168,7 +177,8 @@ final class WirelessAdbDiscovery {
             throw new IOException("No usable local " + serviceType + " service (found=" + found.get()
                     + ", resolved=" + resolvedCount.get() + ", nonlocal/invalid=" + rejected.get()
                     + ", resolveErrors=" + resolveErrors.get() + ", connectionFailures=" + connectionFailures
-                    + ", startError=" + startError.get() + ")");
+                    + ", startError=" + startError.get()
+                    + (budget == null ? "" : ", totalAttempts=" + budget.attempts()) + ")");
         } finally {
             finished.set(true);
             if (requested) stop(nsd, listener);

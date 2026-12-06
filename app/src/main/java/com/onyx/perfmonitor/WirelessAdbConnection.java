@@ -91,12 +91,19 @@ final class WirelessAdbConnection implements AutoCloseable {
     /** Current daemon property, last verified port, then locally verified mDNS. */
     static WirelessAdbConnection discoverAndConnect(Context context, int lastPort,
             BooleanSupplier cancelled, Consumer<String> log) throws Exception {
+        return discoverAndConnect(context, lastPort, cancelled, log, null);
+    }
+
+    static WirelessAdbConnection discoverAndConnect(Context context, int lastPort,
+            BooleanSupplier cancelled, Consumer<String> log,
+            WirelessAdbDiscoveryBudget budget) throws Exception {
         requireSupported();
         check(cancelled);
         int current = WirelessAdbDiscovery.readCurrentPort();
         int[] candidates = current == lastPort ? new int[]{current} : new int[]{current, lastPort};
         for (int candidate : candidates) {
-            if (!validPort(candidate)) continue;
+            if (!validPort(candidate) || (budget != null
+                    && !budget.acquire(candidate, SystemClock.elapsedRealtime()))) continue;
             try { return connect(context, candidate, cancelled); }
             catch (InterruptedException interrupted) { throw interrupted; }
             catch (Exception failure) {
@@ -117,7 +124,7 @@ final class WirelessAdbConnection implements AutoCloseable {
                     log.accept("Discovered local port unavailable.");
                     return false;
                 }
-            });
+            }, budget);
             check(cancelled);
             if (found[0] == null) throw new IOException("No verified Wireless ADB transport");
             return found[0];
