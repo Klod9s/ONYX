@@ -10,6 +10,8 @@ final class ExperimentalCounterTransport {
     private final FpsProbeStats stats;
     private final java.util.function.Consumer<String> log;
     private Object connection;
+    private WadbFpsProofCache.Access handoff;
+    void setHandoffProofs(WadbFpsProofCache.Access access) { handoff = access; }
 
     void setConnection(Object next) {
         if (connection == next) return;
@@ -96,6 +98,7 @@ final class ExperimentalCounterTransport {
     SfCounterReading read(boolean enabled, String pkg, BooleanSupplier allowDeferral,
                           BooleanSupplier transitioning, Read direct, Read legacy) throws Exception {
         if (!enabled) {
+            if (handoff != null) handoff.clear();
             proofs.clear();
             return legacy(legacy);
         }
@@ -116,6 +119,16 @@ final class ExperimentalCounterTransport {
         if (a != null && a.layer.equals(proof.layer)
                 && now >= proof.verifiedAt && now - proof.verifiedAt < VERIFIED_MS) {
             return a;
+        }
+        // Only a fresh, successfully decoded direct reading can consume
+        // a handoff proof. Keep the original audit timestamp (no sliding TTL).
+        String handoffKey = handoff == null ? null : "counter:" + pkg;
+        if (handoff != null) {
+            if (defer && a != null && handoff.matches(handoffKey, a.layer, clock.getAsLong())) {
+                count(FpsProbeStats.Event.HANDOFF_COUNTER_REUSE);
+                return a;
+            }
+            handoff.revoke(handoffKey);
         }
         proof.layer = "";
         if (a == null) {
@@ -175,6 +188,8 @@ final class ExperimentalCounterTransport {
             proof.legacyOnly = false;
             proof.clearNegative();
             count(FpsProbeStats.Event.COUNTER_VERIFIED);
+            if (handoff != null && allowDeferral.getAsBoolean())
+                handoff.verified(handoffKey, z.layer, finished);
             // Most recent read, avoiding a stale baseline after verification.
             return z;
         }

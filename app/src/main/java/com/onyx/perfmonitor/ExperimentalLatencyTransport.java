@@ -124,6 +124,8 @@ final class ExperimentalLatencyTransport {
             new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
     private long lastVerifiedReadAt;
     private Object connection;
+    private WadbFpsProofCache.Access handoff;
+    void setHandoffProofs(WadbFpsProofCache.Access access) { handoff = access; }
     interface Read { String get() throws Exception; }
 
     private final LatencyTimestampBuffer candidate = new LatencyTimestampBuffer();
@@ -152,6 +154,7 @@ final class ExperimentalLatencyTransport {
     String read(boolean enabled, boolean allowSessionSparse, String layer, Read direct, Read legacy)
             throws Exception {
         if (!enabled) {
+            if (handoff != null) handoff.clear();
             if (enabledLast) clearVerification();
             enabledLast = false;
             return readLegacy(legacy);
@@ -180,6 +183,17 @@ final class ExperimentalLatencyTransport {
         }
         String directError = error(raw);
         boolean directFrames = directError == null && valid(raw, candidate);
+        String handoffKey = handoff == null ? null : "latency:" + layer;
+        if (handoff != null) {
+            if (!directFrames) handoff.revoke(handoffKey);
+            else if (allowSessionSparse && !verified
+                    && handoff.matches(handoffKey, layer, clock.getAsLong())) {
+                // Do not promote to local verified state or sparse confidence.
+                // Recording and expiry still require independent verification.
+                count(FpsProbeStats.Event.HANDOFF_LATENCY_REUSE);
+                return raw;
+            }
+        }
         SparseProof sparse = sparseProofs.get(layer);
         long checkedAt = clock.getAsLong();
         boolean hadSessionProof = sessionProven(checkedAt);
@@ -314,6 +328,7 @@ final class ExperimentalLatencyTransport {
             if (hadSessionProof) count(FpsProbeStats.Event.SESSION_SPARSE_REVOKED);
         }
         if (!baselineFrames) {
+            if (handoff != null) handoff.revoke(handoffKey);
             if (directError != null) count(FpsProbeStats.Event.VERIFY_DIRECT_ERROR);
             else if (!directFrames) count(FpsProbeStats.Event.VERIFY_SPARSE_BOTH);
             else count(FpsProbeStats.Event.VERIFY_MISMATCH);
@@ -350,8 +365,11 @@ final class ExperimentalLatencyTransport {
             failures = 0;
             retryAt = 0;
             count(FpsProbeStats.Event.VERIFIED);
+            if (handoff != null && allowSessionSparse)
+                handoff.verified(handoffKey, layer, verifiedAt);
             log.accept("Verified direct Binder latency; using it for this layer");
         } else {
+            if (handoff != null) handoff.revoke(handoffKey);
             clearSparseConfidence();
             count(directError != null ? FpsProbeStats.Event.VERIFY_DIRECT_ERROR
                     : FpsProbeStats.Event.VERIFY_MISMATCH);

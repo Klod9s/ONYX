@@ -2177,6 +2177,11 @@ final class MonitoringEngine {
             private long lastLayerLog = -1, lastLatencyLog = -1;
             private String probePackage = "";
             private long probePackageEpoch;
+            {
+                WadbFpsProofCache.Access proofs = backend.fpsProofs(token, this::probeCurrent);
+                latency.setHandoffProofs(proofs);
+                counter.setHandoffProofs(proofs);
+            }
             @Override public void beginProbe(String pkg) {
                 probePackage = pkg;
                 probePackageEpoch = fpsPackageEpoch;

@@ -51,6 +51,7 @@ final class WirelessAdbBackend {
     private static final class Session {
         final Context context;
         final AtomicBoolean cancelled = new AtomicBoolean();
+        final WadbFpsProofCache fpsProofs = new WadbFpsProofCache();
         boolean ready;
         long readySince = -1;
         WirelessAdbConnection connection;
@@ -142,6 +143,41 @@ final class WirelessAdbBackend {
             WirelessAdbOwnership.Ticket ticket = OWNERS.current();
             return ticket != null && ticket.client == this && accepts(ticket) ? ticket : null;
         }
+    }
+
+    WadbFpsProofCache.Access fpsProofs(Object token, java.util.function.BooleanSupplier current) {
+        return new WadbFpsProofCache.Access() {
+            private WadbFpsProofCache active() {
+                if (!(token instanceof WirelessAdbOwnership.Ticket)) return null;
+                WirelessAdbOwnership.Ticket ticket = (WirelessAdbOwnership.Ticket) token;
+                return ticket.client == WirelessAdbBackend.this && accepts(ticket)
+                        && current.getAsBoolean() ? session.fpsProofs : null;
+            }
+            @Override public boolean matches(String key, String layer, long now) {
+                synchronized (LOCK) {
+                    WadbFpsProofCache cache = active();
+                    return cache != null && cache.matches(key, layer, now);
+                }
+            }
+            @Override public void verified(String key, String layer, long now) {
+                synchronized (LOCK) {
+                    WadbFpsProofCache cache = active();
+                    if (cache != null) cache.verified(key, layer, now);
+                }
+            }
+            @Override public void revoke(String key) {
+                synchronized (LOCK) {
+                    WadbFpsProofCache cache = active();
+                    if (cache != null) cache.revoke(key);
+                }
+            }
+            @Override public void clear() {
+                synchronized (LOCK) {
+                    WadbFpsProofCache cache = active();
+                    if (cache != null) cache.clear();
+                }
+            }
+        };
     }
 
     /** Local notification pump: no extra ADB commands or second socket. */
