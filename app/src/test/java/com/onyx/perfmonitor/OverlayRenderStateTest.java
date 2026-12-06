@@ -49,13 +49,23 @@ public class OverlayRenderStateTest {
         assertEquals(Arrays.asList(8f, 8f, 16f), history);
     }
 
-    @Test public void invalidPointsDoNotAlterHistoryAndClearStartsFresh() {
+    @Test public void invalidPointsAdvanceTimeAndDoNotBridgeValidHistory() {
         List<Float> history = new ArrayList<>(Arrays.asList(8f, 8f, 8f));
-        for (float value : new float[]{0f, -1f, Float.NaN, Float.POSITIVE_INFINITY})
-            assertFalse(OverlayRenderState.appendGraphPoint(history, value, 3));
-        assertEquals(Arrays.asList(8f, 8f, 8f), history);
+        for (float value : new float[]{0f, -1f, Float.NaN})
+            assertTrue(OverlayRenderState.appendGraphPoint(history, value, 3));
+        assertEquals(Arrays.asList(-1f, -1f, -1f), history);
+        assertFalse(OverlayRenderState.appendGraphPoint(history, Float.POSITIVE_INFINITY, 3));
+        assertTrue(OverlayRenderState.appendGraphPoint(history, 16f, 3));
+        assertEquals(Arrays.asList(-1f, -1f, 16f), history);
         history.clear();
         assertTrue(OverlayRenderState.appendGraphPoint(history, 8f, 3));
         assertEquals(Arrays.asList(8f), history);
     }
+
+    @Test public void mixedHistoryShiftsEvenWhenNewestIsAnotherGap() {
+        List<Float> history = new ArrayList<>(Arrays.asList(16f, -1f, -1f));
+        assertTrue(OverlayRenderState.appendGraphPoint(history, -1f, 3));
+        assertEquals(Arrays.asList(-1f, -1f, -1f), history);
+    }
+
 }
