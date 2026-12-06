@@ -86,6 +86,10 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    // WADB4.1: same versions as the separately tested WADB3 probe.
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
