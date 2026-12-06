@@ -97,7 +97,7 @@ final class SettingsContentBuilder {
                 // fit wraps inside its own cell instead of pushing the next
                 // entry out of place.
                 String[] legendMarks = {"✓", "●", "–"};
-                String[] legendLabels = {"supported", "test in a game", "not available"};
+                String[] legendLabels = {"supported", "not tested", "not available"};
                 int[] legendColors = {tick, dot, dash};
 
                 LinearLayout legendRow = new LinearLayout(activity);
@@ -209,7 +209,8 @@ final class SettingsContentBuilder {
                 // Explain the one state that isn't pass/fail.
                 TextView hint = new TextView(activity);
                 hint.setText("Frame pacing needs a game open — start a session "
-                        + "in a game to confirm it.");
+                        + "in a game to confirm it. If Wireless ADB is reconnecting, "
+                        + "retry the check once connected.");
                 hint.setTextSize(11);
                 hint.setTextColor(Color.rgb(145, 158, 175));
                 hint.setPadding(0, activity.dp(8), 0, 0);

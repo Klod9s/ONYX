@@ -243,7 +243,10 @@ final class SamplingController {
     boolean isNeeded() {
         if (activity.isOverlaySession()) return false;   // service owns it
         if (activity.running) return true;               // app-owned session
-        return screenInteractive && activity.isAppForeground && activity.selectedTab == 0;
+        return screenInteractive && activity.isAppForeground
+                && (activity.selectedTab == 0
+                    || (WirelessAdbBackend.selectedForDisplay(activity)
+                        && DeviceCapabilityCheck.activeLive(android.os.SystemClock.elapsedRealtime()) != null));
     }
 
     private void resetCpuBaselineAsync() {

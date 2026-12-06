@@ -877,6 +877,9 @@ final class MonitoringEngine {
         // Default Root/Shizuku priority is unchanged when this option is off.
         Object wadbSampleToken = null;
         final boolean wadbSelected = WirelessAdbBackend.selectedForDisplay(context);
+        final DeviceCapabilityCheck.LiveCheck capabilityCheck = wadbSelected && ownerGeneration != 0
+                ? DeviceCapabilityCheck.activeLive(android.os.SystemClock.elapsedRealtime()) : null;
+        if (capabilityCheck != null) mask = MetricMask.ALL;
         if (wadbSelected) {
             if (wadb == null) wadb = new WirelessAdbBackend(context);
             if (wadb.ensure(ownerGeneration)) wadbSampleToken = wadb.readyToken();
@@ -1041,8 +1044,12 @@ final class MonitoringEngine {
         }
 
         if (sample != null) sample.displayScope = sampleScope;
-        return screenSampling.accepts(screen) && sampleScope == OverlayMetricsStore.displayScope()
-                ? sample : null;
+        boolean validScope = screenSampling.accepts(screen) && sampleScope == OverlayMetricsStore.displayScope();
+        if (capabilityCheck != null && validScope && OverlayMetricsStore.isCurrentGeneration(ownerGeneration)
+                && capabilityCheck == DeviceCapabilityCheck.activeLive(android.os.SystemClock.elapsedRealtime())
+                && wadb != null && wadbSampleToken != null && wadb.readyToken() == wadbSampleToken)
+            capabilityCheck.accept(sample, mode);
+        return validScope ? sample : null;
     }
 
     /**

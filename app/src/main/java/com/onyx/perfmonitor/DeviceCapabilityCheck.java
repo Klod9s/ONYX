@@ -34,6 +34,49 @@ final class DeviceCapabilityCheck {
     private DeviceCapabilityCheck() {
     }
 
+    // A bounded, read-only demand on the normal sampling owner. Do not
+    // acquire an owner-zero WADB lease or stop a running recording.
+    static final long LIVE_TIMEOUT_MS = 10_000;
+    static final int LIVE_READINGS = 4;
+    private static volatile LiveCheck live;
+
+    static final class LiveCheck {
+        final long deadline;
+        private final List<Sample> samples = new ArrayList<>();
+        LiveCheck(long now) { deadline = now + LIVE_TIMEOUT_MS; }
+        synchronized void accept(Sample sample, String mode) {
+            if (sample != null && "WADB".equals(mode) && samples.size() < LIVE_READINGS)
+                samples.add(sample);
+        }
+        synchronized boolean complete() { return samples.size() >= LIVE_READINGS; }
+        synchronized List<Row> results() {
+            List<Row> rows = evaluate(samples);
+            if (!complete()) {
+                // No connection or too few privileged samples: a negative
+                // result is inconclusive, not evidence of unsupported hardware.
+                for (int i = 0; i < rows.size(); i++) {
+                    Row row = rows.get(i);
+                    if (row.state == UNAVAILABLE) rows.set(i, new Row(row.label, UNTESTED));
+                }
+            }
+            return rows;
+        }
+    }
+
+    static synchronized LiveCheck beginLive(long now) {
+        live = new LiveCheck(now);
+        return live;
+    }
+
+    static LiveCheck activeLive(long now) {
+        LiveCheck check = live;
+        return check != null && now < check.deadline && !check.complete() ? check : null;
+    }
+
+    static synchronized void finishLive(LiveCheck check) {
+        if (live == check) live = null;
+    }
+
     static List<Row> evaluate(List<Sample> samples) {
         List<Row> rows = new ArrayList<>();
 

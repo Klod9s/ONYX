@@ -1017,6 +1017,30 @@ public class MainActivity extends Activity {
 
     void checkDeviceCapabilities(
             java.util.function.Consumer<java.util.List<DeviceCapabilityCheck.Row>> done) {
+        if (WirelessAdbBackend.selectedForDisplay(this)) {
+            // Request full-metric reads through the existing app/service
+            // sampling machinery instead of competing for the WADB lease.
+            final DeviceCapabilityCheck.LiveCheck check =
+                    DeviceCapabilityCheck.beginLive(android.os.SystemClock.elapsedRealtime());
+            if (!isOverlaySession()) syncSamplingOwner();
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    boolean finished = isFinishing() || isDestroyed();
+                    if (!finished && isAppForeground
+                            && WirelessAdbBackend.selectedForDisplay(MainActivity.this)
+                            && !check.complete()
+                            && android.os.SystemClock.elapsedRealtime() < check.deadline) {
+                        handler.postDelayed(this, 200);
+                        return;
+                    }
+                    DeviceCapabilityCheck.finishLive(check);
+                    if (finished) return;
+                    if (isAppForeground && !isOverlaySession()) syncSamplingOwner();
+                    done.accept(check.results());
+                }
+            });
+            return;
+        }
         // Stop the regular sampler so the check does not race with it.
         samplingController.stop();
 
