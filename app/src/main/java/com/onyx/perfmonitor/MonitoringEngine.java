@@ -1059,7 +1059,9 @@ final class MonitoringEngine {
         }
         if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
             refreshWadbForeground(1000, -1);
-            return now - lastForegroundCheckMs <= 5000 ? cachedForegroundPackage : "";
+            return android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs <= 5000
+                    && ForegroundLookupPolicy.realApp(cachedForegroundPackage)
+                    ? cachedForegroundPackage : "";
         }
         if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return "";
         if ("SHIZUKU".equals(mode) && !hasLiveShizukuService()) return "";
@@ -1989,10 +1991,16 @@ final class MonitoringEngine {
             long now = android.os.SystemClock.elapsedRealtime();
             WirelessAdbForegroundPolicy policy = wadbForegroundPolicy(owner);
             boolean changedPolicy = wadbForegroundToken != token || wadbForegroundFlags != policy.flags();
+            // A missed event or a stale resumed task must not trap an overlay
+            // in an auto-hidden profile, even with its FPS worker parked.
+            boolean hiddenRecovery = !eager && eagerOverlayActive && profileLookupRequired
+                    && ForegroundLookupPolicy.hiddenRecoveryDue(
+                        OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden,
+                        lastHiddenRecoveryMs, now);
             if (eager && (changedPolicy || !policy.eager)) return true;
             if (!eager) {
                 backend.taskNotifications(token, policy.eager ? () -> requestWadbEager(token) : null);
-                if (!changedPolicy && !foregroundDue(now, interval)) return true;
+                if (!changedPolicy && !hiddenRecovery && !foregroundDue(now, interval)) return true;
                 if (!changedPolicy && lastForegroundAttemptMs > 0 && now - lastForegroundAttemptMs < 400)
                     return true;
             }
@@ -2029,7 +2037,15 @@ final class MonitoringEngine {
                         () -> backend.read(token, c -> c.foreground(policy, true))));
             };
             String pkg;
-            if (eager) {
+            if (hiddenRecovery) {
+                lastHiddenRecoveryMs = now;
+                pkg = policy.recoverHidden(direct, fresh, legacy);
+                if (timingEnabled) android.util.Log.d("OnyxOverlayVisibility",
+                        "WADB hidden recovery: " + (ForegroundLookupPolicy.realApp(pkg) ? pkg : "unknown"));
+                // Revalidate the cached task after an independent observation.
+                if (ForegroundLookupPolicy.realApp(pkg) && !pkg.equals(cachedForegroundPackage))
+                    wadbStructuredForeground.invalidate();
+            } else if (eager) {
                 pkg = wadbStructuredForeground.readEager(true, token, now, structured);
                 if (!ForegroundLookupPolicy.realApp(pkg) && policy.direct
                         && OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden) {

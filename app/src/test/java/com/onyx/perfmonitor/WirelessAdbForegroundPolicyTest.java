@@ -70,6 +70,23 @@ public class WirelessAdbForegroundPolicyTest {
         String error = ExperimentalLatencyTransport.ERROR_PREFIX + "busy";
         assertEquals(error, WirelessAdbForegroundPolicy.candidate(error));
     }
+    @Test public void hiddenRecoveryBypassesStaleTaskAndPreservesToggles() throws Exception {
+        WirelessAdbForegroundPolicy all = new WirelessAdbForegroundPolicy(true, true, true, true, 37, true);
+        assertEquals("com.example.visible", all.recoverHidden(
+                () -> "com.example.visible",
+                () -> { throw new AssertionError("Unneeded task query"); },
+                () -> { throw new AssertionError("Unneeded dumpsys"); }));
+        assertEquals("com.example.visible", all.recoverHidden(
+                () -> "com.android.systemui",
+                () -> "com.example.visible",
+                () -> { throw new AssertionError("Unneeded dumpsys"); }));
+        WirelessAdbForegroundPolicy legacy = new WirelessAdbForegroundPolicy(false, false, true, true, 37, true);
+        assertEquals("com.example.visible", legacy.recoverHidden(
+                () -> { throw new AssertionError("Disabled window query"); },
+                () -> { throw new AssertionError("Disabled task query"); },
+                () -> "com.example.visible"));
+        assertEquals("", all.recoverHidden(() -> "", () -> "", () -> "com.android.systemui"));
+    }
     @Test public void onlyExactNotificationMarkerIsOutOfBand() {
         assertTrue(WirelessAdbForegroundPolicy.isTaskSignal(RootMetricsHelper.TASK_CHANGED_MARKER));
         assertFalse(WirelessAdbForegroundPolicy.isTaskSignal(RootMetricsHelper.END_MARKER));

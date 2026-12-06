@@ -10,6 +10,18 @@ final class WirelessAdbForegroundPolicy {
         this.events = structured && events && sdk >= 31;
         this.eager = this.events && eager && liveOwner;
     }
+    // Independent visibility check, bypassing both foreground verification
+    // caches. A fresh event query preserves the helper's listener subscription.
+    String recoverHidden(ExperimentalForegroundTransport.Read window,
+                         ExperimentalForegroundTransport.Read fresh,
+                         ExperimentalForegroundTransport.Read legacy) throws Exception {
+        String result = "";
+        if (direct) result = candidate(window.get());
+        if (!ForegroundLookupPolicy.realApp(result) && structured) result = candidate(fresh.get());
+        if (!ForegroundLookupPolicy.realApp(result)) result = candidate(legacy.get());
+        return ForegroundLookupPolicy.realApp(result) ? result : "";
+    }
+
     int flags() {
         return (direct ? 1 : 0) | (structured ? 2 : 0) | (events ? 4 : 0) | (eager ? 8 : 0);
     }
