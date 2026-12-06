@@ -3233,6 +3233,7 @@ public class FloatingFpsService extends Service {
         samplingExecutor.shutdown();
         if (monitoringEngine != null) {
             final MonitoringEngine engine = monitoringEngine;
+            engine.releaseWirelessAdb();
             engine.stopFpsLoop();
             Thread cleanup = new Thread(engine::closeRootShell,
                     "OnyxRootShellCleanup");

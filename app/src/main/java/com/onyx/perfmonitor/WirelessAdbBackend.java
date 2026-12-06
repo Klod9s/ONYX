@@ -9,9 +9,9 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * One serial transport lane shared by the Activity and overlay engine. A
- * sampling owner retires its lease asynchronously; all stream access and
- * cleanup stay on the same worker. No request runs on the UI thread.
+ * Process-wide authenticated transport with separate sampling ownership.
+ * A retired consumer cannot submit or publish a request for its successor.
+ * In-flight replies are drained on the serial worker before the next command.
  */
 @RequiresApi(30)
 final class WirelessAdbBackend {
@@ -20,14 +20,19 @@ final class WirelessAdbBackend {
     static final String PORT = "last_verified_port";
     static final String MODE = "WADB";
     private static final long RETRY_MS = 5000;
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
+    private static final long IDLE_GRACE_MS = 3000;
+    private static final Object LOCK = new Object();
+    private static final ScheduledThreadPoolExecutor IO = new ScheduledThreadPoolExecutor(1, r -> {
         Thread t = new Thread(r, "OnyxWadbTransport");
         t.setDaemon(true);
         return t;
     });
+    static { IO.setRemoveOnCancelPolicy(true); }
+    private static final WirelessAdbOwnership OWNERS = new WirelessAdbOwnership();
+    private static Session session;
+    private static ScheduledFuture<?> idleClose;
+    private static long retryAt;
     private final Context context;
-    private volatile Lease lease;
-    private long retryAt;
 
     WirelessAdbBackend(Context context) { this.context = context.getApplicationContext(); }
 
@@ -36,23 +41,19 @@ final class WirelessAdbBackend {
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false);
     }
 
-    /** Selection is independent of lease readiness, including during owner handoff. */
     static boolean selectedForDisplay(Context context) {
         return requested(context) && OverlayMetricsStore.displayScope().id < 0;
     }
 
-    private static final class Lease {
-        final int owner;
+    private static final class Session {
+        final Context context;
         final AtomicBoolean cancelled = new AtomicBoolean();
-        volatile boolean ready;
+        boolean ready;
         WirelessAdbConnection connection;
         WirelessAdbHelperChannel channel;
-        Lease(int owner) { this.owner = owner; }
-        boolean current() {
-            return !cancelled.get() && (owner == 0 || OverlayMetricsStore.isCurrentGeneration(owner));
-        }
+        Session(Context context) { this.context = context; }
+        boolean stopped() { return cancelled.get() || !selectedForDisplay(context); }
         void cleanup() {
-            ready = false;
             try { if (channel != null) channel.close(); }
             finally {
                 channel = null;
@@ -62,74 +63,113 @@ final class WirelessAdbBackend {
         }
     }
 
-    synchronized boolean ensure(int owner) {
-        if (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner)) return false;
-        Lease old = lease;
-        if (old != null && old.current() && old.owner == owner) return old.ready;
-        if (old != null) retire(old);
-        if (SystemClock.elapsedRealtime() < retryAt) return false;
-        Lease next = new Lease(owner);
-        lease = next;
-        IO.execute(() -> {
-            try {
-                if (!next.current() || !requested(context)) throw new InterruptedException();
-                int port = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(PORT, -1);
-                next.connection = WirelessAdbConnection.discoverAndConnect(context, port,
-                        () -> !next.current() || !requested(context), ignored -> {});
-                next.channel = next.connection.openHelper(context,
-                        () -> !next.current() || !requested(context));
-                if (!next.current() || !requested(context)) throw new InterruptedException();
-                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    private static boolean validGeneration(int owner) {
+        return owner == 0 || OverlayMetricsStore.isCurrentGeneration(owner);
+    }
+
+    private static boolean accepts(WirelessAdbOwnership.Ticket ticket) {
+        return OWNERS.accepts(ticket, WirelessAdbBackend::validGeneration)
+                && session != null && ticket.transport == session && session.ready && !session.stopped();
+    }
+
+    boolean ensure(int owner) {
+        synchronized (LOCK) {
+            if (!validGeneration(owner) || !selectedForDisplay(context)) return false;
+            if (session != null && session.stopped()) retireLocked(session, "selection changed");
+            if (session == null) {
+                if (SystemClock.elapsedRealtime() < retryAt) return false;
+                Session next = new Session(context);
+                session = next;
+                IO.execute(() -> connect(next));
+            }
+            WirelessAdbOwnership.Ticket previous = OWNERS.current();
+            WirelessAdbOwnership.Ticket ticket = OWNERS.claim(this, owner, session);
+            cancelIdleLocked();
+            if (previous != ticket && session.ready)
+                android.util.Log.i("OnyxWadb", "Sampling owner transferred to " + owner
+                        + " (transport reused)");
+            return accepts(ticket);
+        }
+    }
+
+    private static void connect(Session next) {
+        try {
+            if (next.stopped()) throw new InterruptedException();
+            int port = next.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(PORT, -1);
+            next.connection = WirelessAdbConnection.discoverAndConnect(next.context, port,
+                    next::stopped, ignored -> {});
+            next.channel = next.connection.openHelper(next.context, next::stopped);
+            synchronized (LOCK) {
+                if (session != next || next.stopped()) throw new InterruptedException();
+                next.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putInt(PORT, next.connection.port()).apply();
                 next.ready = true;
-                android.util.Log.i("OnyxWadb", "Live transport ready owner=" + owner
+                WirelessAdbOwnership.Ticket owner = OWNERS.current();
+                android.util.Log.i("OnyxWadb", "Live transport ready owner="
+                        + (owner == null ? "idle" : owner.generation)
                         + " uid=" + (next.connection.rootShell() ? "root" : "shell"));
-            } catch (Exception | LinkageError failure) {
-                fail(next, failure);
             }
-        });
-        return false;
+        } catch (Exception | LinkageError failure) {
+            fail(next, failure);
+        }
     }
 
     boolean ready() { return readyToken() != null; }
 
-    // Opaque identity: direct Binder proof and frame baselines belong to this
-    // authenticated helper, not just the string "WADB".
+    // Changes on either a physical reconnect or sampling owner change.
     Object readyToken() {
-        Lease current = lease;
-        return current != null && current.ready && current.current() && requested(context)
-                ? current : null;
+        synchronized (LOCK) {
+            WirelessAdbOwnership.Ticket ticket = OWNERS.current();
+            return ticket != null && ticket.client == this && accepts(ticket) ? ticket : null;
+        }
     }
 
     interface Read<T> { T get(WirelessAdbHelperChannel channel) throws Exception; }
 
-    <T> T read(Read<T> read) throws Exception {
-        Lease current = lease;
-        if (current == null || !current.ready || !current.current() || !requested(context))
-            throw new IOException("WADB transport unavailable");
+    <T> T read(Object token, Read<T> read) throws Exception {
+        if (!(token instanceof WirelessAdbOwnership.Ticket) || Thread.currentThread().isInterrupted())
+            throw new InterruptedException("WADB consumer retired");
+        WirelessAdbOwnership.Ticket ticket = (WirelessAdbOwnership.Ticket) token;
+        final Session transport;
+        synchronized (LOCK) {
+            if (ticket.client != this || !accepts(ticket))
+                throw new IOException("WADB sampling owner retired");
+            transport = session;
+        }
+        AtomicBoolean running = new AtomicBoolean();
         Future<T> task = IO.submit(() -> {
-            if (!current.current() || !current.ready || !requested(context))
-                throw new IOException("WADB lease retired");
-            try {
-                T value = read.get(current.channel);
-                if (!current.current() || !requested(context)) throw new InterruptedException();
-                return value;
-            } catch (Exception | LinkageError failure) {
-                fail(current, failure);
-                throw failure;
+            synchronized (LOCK) {
+                if (!accepts(ticket)) throw new IOException("WADB queued owner retired");
+                running.set(true);
             }
+            T value;
+            try {
+                value = read.get(transport.channel);
+            } catch (Exception | LinkageError failure) {
+                // Only a failure inside an actual protocol request can poison the stream.
+                fail(transport, failure);
+                throw failure;
+            } finally {
+                running.set(false);
+            }
+            synchronized (LOCK) {
+                if (!accepts(ticket)) throw new IOException("WADB reply owner retired");
+            }
+            return value;
         });
         try { return task.get(6500, TimeUnit.MILLISECONDS); }
         catch (InterruptedException interrupted) {
-            // A retired FPS consumer must not tear down a healthy shared lane.
+            // If already started, drain the reply on IO; never interrupt its stream.
             task.cancel(false);
             throw interrupted;
         } catch (TimeoutException timeout) {
             task.cancel(false);
-            synchronized (this) {
-                if (lease == current) {
+            synchronized (LOCK) {
+                if (running.get() && accepts(ticket)) {
                     retryAt = SystemClock.elapsedRealtime() + RETRY_MS;
-                    retire(current);
+                    retireLocked(transport, "active request deadline");
+                } else {
+                    android.util.Log.d("OnyxWadb", "Dropped queued or retired request at deadline");
                 }
             }
             throw new IOException("WADB request deadline", timeout);
@@ -138,28 +178,58 @@ final class WirelessAdbBackend {
         }
     }
 
-    private void fail(Lease current, Throwable failure) {
-        current.cancelled.set(true);
-        current.ready = false;
-        synchronized (this) {
-            if (lease == current) {
-                lease = null;
-                retryAt = SystemClock.elapsedRealtime() + RETRY_MS;
-            }
+    // Called on the transport worker; cleanup is always performed on this lane.
+    private static void fail(Session current, Throwable failure) {
+        synchronized (LOCK) {
+            if (session != current || current.cancelled.get()) return; // retirement already queued cleanup
+            boolean intentional = current.stopped();
+            if (!intentional) retryAt = SystemClock.elapsedRealtime() + RETRY_MS;
+            retireLocked(current, intentional ? "selection changed"
+                    : "failure: " + failure.getClass().getSimpleName() + ": " + failure.getMessage());
         }
-        current.cleanup();
-        android.util.Log.w("OnyxWadb", "Live transport closed: " + failure.getClass().getSimpleName());
     }
 
-    private void retire(Lease current) {
+    private static void cancelIdleLocked() {
+        if (idleClose != null) idleClose.cancel(false);
+        idleClose = null;
+    }
+
+    private static void retireLocked(Session current, String reason) {
+        if (session != current) return;
+        cancelIdleLocked();
+        session = null;
+        OWNERS.clear();
         current.cancelled.set(true);
         current.ready = false;
-        if (lease == current) lease = null;
+        android.util.Log.i("OnyxWadb", "Live transport retiring: " + reason);
         IO.execute(current::cleanup);
     }
 
-    synchronized void stop() {
-        if (lease != null) retire(lease);
-        retryAt = 0;
+    void stop() {
+        synchronized (LOCK) {
+            if (!OWNERS.release(this)) return; // late stop from the previous engine
+            Session current = session;
+            if (current == null) return;
+            if (current.stopped()) {
+                retireLocked(current, "selection changed");
+                return;
+            }
+            // Keep the helper warm during a normal Activity/service handoff,
+            // but release it when sampling really stops.
+            cancelIdleLocked();
+            idleClose = IO.schedule(() -> {
+                synchronized (LOCK) {
+                    if (session == current && OWNERS.current() == null)
+                        retireLocked(current, "sampling idle");
+                }
+            }, IDLE_GRACE_MS, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    static void disableLive() {
+        synchronized (LOCK) {
+            if (session != null) retireLocked(session, "disabled by user");
+            retryAt = 0;
+        }
     }
 }

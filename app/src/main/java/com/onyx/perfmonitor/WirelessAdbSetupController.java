@@ -89,6 +89,7 @@ final class WirelessAdbSetupController {
             }
             if (!enabled && !ready()) return;
             prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, !enabled).apply();
+            if (enabled) WirelessAdbBackend.disableLive();
             activity.wakeSampler();
             if (dialog != null) dialog.dismiss();
             Toast.makeText(activity, enabled ? "Normal access mode restored"

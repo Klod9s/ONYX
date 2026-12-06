@@ -1550,8 +1550,12 @@ final class MonitoringEngine {
         cleanup.start();
     }
 
-    void stopOwnedSampling() {
+    void releaseWirelessAdb() {
         if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.stop();
+    }
+
+    void stopOwnedSampling() {
+        releaseWirelessAdb();
         synchronized (this) {
             stopFpsLoop();
             releaseShizukuEvents(true);
@@ -1900,7 +1904,8 @@ final class MonitoringEngine {
     @androidx.annotation.RequiresApi(30)
     private void refreshWadbForeground(long interval, long generation) {
         WirelessAdbBackend backend = wadb;
-        if (backend == null || !backend.ready() || !foregroundLookupLock.tryLock()) return;
+        final Object token = backend == null ? null : backend.readyToken();
+        if (token == null || !foregroundLookupLock.tryLock()) return;
         try {
             long now = android.os.SystemClock.elapsedRealtime();
             if (!foregroundDue(now, interval)) return;
@@ -1911,16 +1916,16 @@ final class MonitoringEngine {
             if (scope.id >= 0 || screen.suspended || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))) return;
             // Keep each fallback request separate, so the caller deadline is
             // not shared across multiple potentially slow privileged queries.
-            String pkg = backend.read(WirelessAdbHelperChannel::foreground);
+            String pkg = backend.read(token, WirelessAdbHelperChannel::foreground);
             String source = "structured";
             if (!ForegroundLookupPolicy.realApp(pkg)) {
-                pkg = backend.read(WirelessAdbHelperChannel::foregroundFallback);
+                pkg = backend.read(token, WirelessAdbHelperChannel::foregroundFallback);
                 source = "direct-window";
             }
             if (!ForegroundLookupPolicy.realApp(pkg) && (wadbForegroundLegacyAt < 0
                     || now - wadbForegroundLegacyAt >= 3000)) {
                 wadbForegroundLegacyAt = now;
-                pkg = backend.read(WirelessAdbHelperChannel::foregroundLegacy);
+                pkg = backend.read(token, WirelessAdbHelperChannel::foregroundLegacy);
                 source = "legacy";
             }
             if (timingEnabled && (wadbForegroundLogAt < 0 || now - wadbForegroundLogAt >= 3000
@@ -1933,7 +1938,7 @@ final class MonitoringEngine {
             if (!ForegroundLookupPolicy.realApp(pkg)) return;
             boolean changed;
             synchronized (this) {
-                if (!backend.ready() || !screenSampling.accepts(screen)
+                if (backend.readyToken() != token || !screenSampling.accepts(screen)
                         || !"WADB".equals(lastSamplingMode) || owner != eagerOwnerGeneration
                         || scope != OverlayMetricsStore.displayScope()
                         || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))
@@ -1959,7 +1964,8 @@ final class MonitoringEngine {
         Sample sample = readAndroidSample(recording);
         if (sample == null) return null;
         WirelessAdbBackend backend = wadb;
-        if (backend == null || !backend.ready()) return sample;
+        final Object token = lastWadbSampleToken;
+        if (backend == null || token == null || backend.readyToken() != token) return sample;
         java.util.Arrays.fill(sample.cpu, -1);
         java.util.Arrays.fill(sample.cpuFreqMHz, -1);
         sample.gpuFreqMHz = sample.gpuLoadPercent = -1;
@@ -1972,7 +1978,7 @@ final class MonitoringEngine {
             if (profile != null) {
                 String spec = specFor(profile, readMask);
                 raw = ProfiledReadSpec.EMPTY.equals(spec) ? emptyProfiledReply()
-                        : backend.read(channel -> channel.profiledMetrics(spec));
+                        : backend.read(token, channel -> channel.profiledMetrics(spec));
             } else {
                 // Probe only a bounded known candidate per sample, then cache a valid path.
                 String freq = cachedGpuFreqPath, load = cachedGpuLoadPath;
@@ -1982,7 +1988,7 @@ final class MonitoringEngine {
                     load = WADB_LOAD_PATHS[wadbLoadCandidate++];
                 final String freqPath = freq, loadPath = load;
                 raw = readMask.needsSysfsMetrics()
-                        ? backend.read(channel -> channel.metrics(freqPath, loadPath, readMask.bits))
+                        ? backend.read(token, channel -> channel.metrics(freqPath, loadPath, readMask.bits))
                         : emptyProfiledReply();
             }
             if (raw != null && raw.contains("__END__")) {
@@ -1991,7 +1997,7 @@ final class MonitoringEngine {
                 if (sample.gpuLoadPercent < 0) cachedGpuLoadPath = "";
             }
             if (needsApp(recording)) refreshWadbForeground(1000, -1);
-            if (!backend.ready() || backend.readyToken() != lastWadbSampleToken) {
+            if (backend.readyToken() != token) {
                 clearFps(sample);
                 return sample;
             }
@@ -2009,6 +2015,7 @@ final class MonitoringEngine {
     @androidx.annotation.RequiresApi(30)
     private FpsDetector.Shell wadbFpsShell(long generation) {
         final WirelessAdbBackend backend = wadb;
+        final Object token = backend.readyToken();
         final FpsProbeStats stats = new FpsProbeStats();
         final ExperimentalLatencyTransport latency = new ExperimentalLatencyTransport(
                 message -> logBinderFps("WADB", generation, message));
@@ -2040,7 +2047,7 @@ final class MonitoringEngine {
             }
             @Override public String surfaceFlingerLayers() throws Exception {
                 if (directBinderFpsEnabled()) {
-                    String direct = backend.read(WirelessAdbHelperChannel::layers);
+                    String direct = backend.read(token, WirelessAdbHelperChannel::layers);
                     if (direct != null && !direct.trim().isEmpty()
                             && !direct.contains(ExperimentalLatencyTransport.ERROR_PREFIX)
                             && !direct.toLowerCase(java.util.Locale.ROOT).contains("permission denial")) {
@@ -2048,15 +2055,15 @@ final class MonitoringEngine {
                         return direct;
                     }
                 }
-                String legacy = backend.read(WirelessAdbHelperChannel::legacyLayers);
+                String legacy = backend.read(token, WirelessAdbHelperChannel::legacyLayers);
                 reportLayers("legacy", legacy);
                 return legacy;
             }
             @Override public String surfaceFlingerLatency(String layer) throws Exception {
                 String raw = latency.read(directBinderFpsEnabled(),
                         !frameCaptureActive && !frameCaptureRequested, layer,
-                        () -> backend.read(c -> c.latency(layer)),
-                        () -> backend.read(c -> c.legacyLatency(layer)));
+                        () -> backend.read(token, c -> c.latency(layer)),
+                        () -> backend.read(token, c -> c.legacyLatency(layer)));
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (timingEnabled && (lastLatencyLog < 0 || now - lastLatencyLog >= 3000)) {
                     lastLatencyLog = now;
@@ -2072,11 +2079,11 @@ final class MonitoringEngine {
                 return counter.read(directBinderFpsEnabled(), pkg,
                         () -> !frameCaptureActive && !frameCaptureRequested,
                         () -> counterForegroundTransition(pkg),
-                        () -> SfCounterReading.decodeDirect(backend.read(c -> c.counter(pkg)), pkg),
-                        () -> SfCounterReading.decode(backend.read(c -> c.legacyCounter(pkg)), pkg));
+                        () -> SfCounterReading.decodeDirect(backend.read(token, c -> c.counter(pkg)), pkg),
+                        () -> SfCounterReading.decode(backend.read(token, c -> c.legacyCounter(pkg)), pkg));
             }
             @Override public String surfaceFlingerTimeStatsDump() throws Exception {
-                return backend.read(WirelessAdbHelperChannel::timeStats);
+                return backend.read(token, WirelessAdbHelperChannel::timeStats);
             }
         };
     }
