@@ -30,8 +30,13 @@ public final class OfflineHelperMain {
 
     public static void main(String[] args) {
         Log.i(TAG, "Helper main entered pid=" + Process.myPid() + " uid=" + Process.myUid());
+        final boolean extended = args != null && args.length == 5
+                && "600000".equals(args[4]) && OfflineBinderProvider.FPS_AUTHORITY.equals(args[3]);
+        final long lifetimeMs = extended ? 660000L : 120000L;
         Thread watchdog = new Thread(() -> {
-            SystemClock.sleep(120000);
+            long end = SystemClock.elapsedRealtime() + lifetimeMs;
+            while (SystemClock.elapsedRealtime() < end)
+                SystemClock.sleep(Math.max(1L, Math.min(1000L, end - SystemClock.elapsedRealtime())));
             Log.w(TAG, "Helper hard deadline reached");
             System.exit(1);
         }, "offline-probe-deadline");
@@ -40,13 +45,15 @@ public final class OfflineHelperMain {
         int result = 1;
         String stage = "validate";
         try {
-            if (Process.myUid() != 2000 || args.length != 4
+            if (Process.myUid() != 2000 || args.length != 5
                     || !args[0].matches("onyx_offline_[a-f0-9]{32}"))
                 throw new IOException("Expected shell UID and valid launch arguments");
             String authority = args[3];
             if (!OfflineBinderProvider.AUTHORITY.equals(authority)
                     && !OfflineBinderProvider.FPS_AUTHORITY.equals(authority))
                 throw new IOException("Unexpected provider authority");
+            if (!"90000".equals(args[4]) && !extended)
+                throw new IOException("Invalid diagnostic duration");
             int ownerUid = Integer.parseInt(args[1]);
             int ownerPid = Integer.parseInt(args[2]);
             if (ownerUid < 10000 || ownerPid <= 0) throw new IOException("Invalid owner");
@@ -225,6 +232,9 @@ public final class OfflineHelperMain {
                         reply.writeInt(Process.myUid());
                         reply.writeInt(Process.myPid());
                         reply.writeString(cpu);
+                        Runtime runtime = Runtime.getRuntime();
+                        reply.writeLong(runtime.totalMemory() - runtime.freeMemory());
+                        reply.writeLong(runtime.totalMemory());
                     } catch (IOException e) {
                         throw new IllegalStateException("CPU read failed", e);
                     }
@@ -237,7 +247,7 @@ public final class OfflineHelperMain {
             stage = "owner death link";
             owner.linkToDeath(stop::countDown, 0);
             Log.i(TAG, "Binder attached pid=" + Process.myPid() + " owner=" + ownerPid);
-            stop.await(115, TimeUnit.SECONDS);
+            stop.await(lifetimeMs - 5000L, TimeUnit.MILLISECONDS);
             eventClient.set(null);
             layerLane.close();
             latencyLane.close();

@@ -270,6 +270,8 @@ final class PersistentHelperProbe {
         String heavy(String command) throws Exception;
         default long taskEvents() { return 0; }
         default boolean listenerActive() { return false; }
+        default boolean interactive() { return true; }
+        default String diagnostics() throws Exception { return ""; }
         default void awaitTick(long delay, long seen) throws InterruptedException { if (delay > 0) Thread.sleep(delay); }
         default String verifyForeground() throws Exception { return request("T"); }
     }
@@ -305,7 +307,8 @@ final class PersistentHelperProbe {
         String pkg = "", layer = null, latest = "-- FPS", metrics = "";
         java.util.LinkedHashMap<String,String> cache = new java.util.LinkedHashMap<>(16, .75f, true);
         LiveFpsWindow window = new LiveFpsWindow();
-        boolean offline = false;
+        boolean offline = false, interactive = channel.interactive();
+        int screenOffs = 0, screenOns = 0, screenOffMetrics = 0, resumedWindows = 0, longGaps = 0;
         int offlineWindows = 0, offlineMetrics = 0, offlineTransitions = 0;
         long seenEvents = channel.taskEvents(), offlineEvents = 0, eventRefreshes = 0;
         display.accept("WADB · -- FPS");
@@ -317,8 +320,29 @@ final class PersistentHelperProbe {
             if (now < next) channel.awaitTick(next - now, seenEvents);
             now = SystemClock.elapsedRealtime();
             if (now >= deadline) break;
-            maxGap = Math.max(maxGap, now - previous);
+            long loopGap = now - previous;
+            maxGap = Math.max(maxGap, loopGap);
             previous = now;
+            if (offlineState != null) {
+                boolean screenNow = channel.interactive();
+                if (screenNow != interactive || loopGap > 750) {
+                    if (screenNow != interactive) {
+                        if (screenNow) screenOns++; else screenOffs++;
+                        report.accept("Screen interactive=" + screenNow + "; reset FPS history");
+                    }
+                    if (loopGap > 750) {
+                        longGaps++;
+                        report.accept("Sampling gap=" + loopGap + " ms; reset FPS history");
+                    }
+                    interactive = screenNow;
+                    pkg = "";
+                    layer = null;
+                    window.reset();
+                    latest = "-- FPS";
+                    nextFg = nextDiscovery = 0;
+                    display.accept("WADB Binder · -- FPS" + metrics);
+                }
+            }
             next = now + intervalMs;
             if (offlineState != null) {
                 boolean currentOffline = offlineState.getAsBoolean();
@@ -336,7 +360,7 @@ final class PersistentHelperProbe {
                 seenEvents = eventCount;
                 eventRefreshes++;
             }
-            if (now >= nextFg || signalled) {
+            if (interactive && (now >= nextFg || signalled)) {
                 nextFg = now + 500;
                 polls++;
                 String current = signalled || !channel.listenerActive()
@@ -369,7 +393,7 @@ final class PersistentHelperProbe {
                     }
                 }
             }
-            if (!pkg.isEmpty() && now >= nextDiscovery && (layer == null || layerRank(layer) < 2)) {
+            if (interactive && !pkg.isEmpty() && now >= nextDiscovery && (layer == null || layerRank(layer) < 2)) {
                 nextDiscovery = now + 1500;
                 discoveries++;
                 if (offlineState != null && layer == null) report.accept("Discovering layers for " + pkg);
@@ -434,7 +458,10 @@ final class PersistentHelperProbe {
                     if (pkg.equals(channel.verifyForeground())) {
                         latest = offlineState == null ? String.format(Locale.US, "%.1f FPS", result.fps)
                                 : String.format(Locale.US, "%.1f FPS · %.2f ms", result.fps, result.intervalMs);
-                        if (offline && result.intervalMs > 0) offlineWindows++;
+                        if (offline && result.intervalMs > 0) {
+                            offlineWindows++;
+                            if (screenOns > 0) resumedWindows++;
+                        }
                         reports++;
                     } else {
                         pkg = "";
@@ -464,12 +491,13 @@ final class PersistentHelperProbe {
                 if (took > 100000000L)
                     report.accept("Slow metrics request: " + ms(took) + " ms");
                 boolean complete = raw.contains("__PROC_STAT__") && raw.contains("__END__");
-                if (complete) { metricValid++; if (offline) offlineMetrics++; }
+                if (complete) { metricValid++; if (offline) { offlineMetrics++; if (!interactive) screenOffMetrics++; } }
                 metrics = telemetry.read(raw);
             }
             display.accept((offlineState == null ? "WADB · " : "WADB Binder · ") + latest + metrics);
             now = SystemClock.elapsedRealtime();
             if (now >= nextReport) {
+                String health = offlineState == null ? "" : channel.diagnostics();
                 report.accept("Live heartbeat: " + (now - start) + " ms; target="
                         + (pkg.isEmpty() ? "(none)" : pkg) + "; " + latest + "; latency replies="
                         + valid + "/" + reads + "; metrics replies=" + metricValid + "/" + metricReads
@@ -477,6 +505,9 @@ final class PersistentHelperProbe {
                         + (offlineState == null ? "" : "; task signals=" + seenEvents
                                 + "; offline signals=" + offlineEvents + "; event refreshes=" + eventRefreshes
                                 + "; offline transitions=" + offlineTransitions + "; listener=" + channel.listenerActive())
+                        + (offlineState == null ? "" : "; interactive=" + interactive
+                                + "; screenOffMetrics=" + screenOffMetrics + "; resumedWindows=" + resumedWindows
+                                + "; " + health)
                         + "; max loop gap=" + maxGap + " ms; " + metrics.replace('\n', ' '));
                 nextReport = now + 10000;
             }
@@ -502,6 +533,11 @@ final class PersistentHelperProbe {
                         + "; event-triggered refreshes: " + eventRefreshes
                         + "; offline target transitions: " + offlineTransitions
                         + "; listener active at end: " + channel.listenerActive()
+                        + "\nScreen off/on observations: " + screenOffs + "/" + screenOns
+                        + "; offline screen-off metrics: " + screenOffMetrics
+                        + "; offline FPS windows after screen on: " + resumedWindows
+                        + "; gaps over 750 ms: " + longGaps
+                        + "\nFinal identity/heap: " + channel.diagnostics()
                         + "\n" + (offlineEvents >= 2 && offlineTransitions >= 2
                                 ? "OFFLINE TASK EVENTS PASS"
                                 : "INCONCLUSIVE: insufficient offline task events/transitions"));

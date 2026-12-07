@@ -63,6 +63,7 @@ public final class FpsProbeService extends Service {
     private boolean overlayReady;
     private final HiddenProbeStats hiddenStats = new HiddenProbeStats();
     private boolean live, offline;
+    private volatile boolean offlineSampling;
     private long durationMs = 180000;
     private volatile boolean transportInvalidated;
     private android.database.ContentObserver wirelessObserver;
@@ -101,7 +102,7 @@ public final class FpsProbeService extends Service {
                 cancelled = true;
                 finish("FPS test cancelled from notification.");
                 stopSelf();
-            } else if (live && !offline && worker != null) {
+            } else if (live && worker != null && (!offline || offlineSampling)) {
                 if (ACTION_HIDE.equals(action)) hideOverlay();
                 else showOverlay();
             }
@@ -121,7 +122,7 @@ public final class FpsProbeService extends Service {
         started = SystemClock.elapsedRealtime();
         live = intent.getBooleanExtra(LIVE, false);
         offline = intent.getBooleanExtra(OFFLINE, false);
-        durationMs = offline ? 90000 : intent.getLongExtra(DURATION, 180000) == 600000 ? 600000 : 180000;
+        durationMs = intent.getLongExtra(DURATION, 180000) == 600000 ? 600000 : offline ? 90000 : 180000;
         try {
             NotificationManager manager = getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel(CHANNEL,
@@ -167,12 +168,12 @@ public final class FpsProbeService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                .setContentTitle(offline ? "ONYX offline Binder FPS test" : live ? "ONYX live telemetry test (" + durationMs / 60000 + " min)"
+                .setContentTitle(offline ? "ONYX offline Binder FPS test (" + durationMs / 1000 + "s)" : live ? "ONYX live telemetry test (" + durationMs / 60000 + " min)"
                         : "ONYX FPS test running")
                 .setContentText(hidden ? "Overlay hidden. Sampling requested in background."
                         : "Visible FPS test overlay active during test.")
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true);
-        if (live && !offline) {
+        if (live && (!offline || offlineSampling)) {
             builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_view,
                     hidden ? "Show overlay" : "Hide overlay",
                     actionIntent(hidden ? ACTION_SHOW : ACTION_HIDE, hidden ? ID + 3 : ID + 2)).build());
@@ -204,7 +205,7 @@ public final class FpsProbeService extends Service {
             stopSelf();
             return;
         }
-        report("Overlay hidden: window removed; worker and ADB transport left running.");
+        report(offline ? "Overlay hidden: window removed; offline Binder worker retained." : "Overlay hidden: window removed; worker and ADB transport left running.");
         refreshNotice();
     }
 
@@ -555,14 +556,19 @@ public final class FpsProbeService extends Service {
             connection = connectVerified(port);
             final ProbeActivity.Manager manager = connection.manager;
             result = OfflineHelperProbe.run(this, command -> shell(manager, command),
-                    () -> { if (closed.compareAndSet(false, true)) closeTransport(manager); },
-                    this::isCancelled, this::report, this::onLiveDisplay);
+                    () -> {
+                        if (closed.compareAndSet(false, true)) closeTransport(manager);
+                        offlineSampling = true;
+                        main.post(() -> { if (!cancelled && !completed.get()) refreshNotice(); });
+                    },
+                    this::isCancelled, this::report, this::onLiveDisplay, durationMs);
         } catch (Exception failure) {
             result = isCancelled() ? "Offline FPS test cancelled."
                     : "Offline FPS test FAILED: " + ProbeActivity.describeFailure(failure);
         } finally {
             if (connection != null && closed.compareAndSet(false, true)) closeTransport(connection.manager);
         }
+        if (hidden) result += "\n" + hiddenStats.end(SystemClock.elapsedRealtime());
         finish(result);
         stopSelf();
     }

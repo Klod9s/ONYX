@@ -40,7 +40,7 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe, offlineFpsProbe;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe, offlineFpsProbe, extendedOfflineProbe;
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
@@ -70,6 +70,7 @@ public final class ProbeActivity extends Activity {
     private volatile Operation operation;
     private AlertDialog usbConsentDialog;
     private boolean offlineFpsRequested;
+    private long offlineDurationMs = 90000L;
 
     private enum Phase { DISCONNECTED, PAIRING, DISCOVERING, CONNECTING, CONNECTED, WAITING, RECOVERING, CANCELLING, FAILED }
     private enum Kind { PAIR, CONNECT, RECOVER, PROBE, USB_ENABLE, OFFLINE, OFFLINE_FPS_PREP, HEALTH, DISCONNECT, DROP }
@@ -97,7 +98,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB5.2.3a — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB5.2.4 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -124,6 +125,7 @@ public final class ProbeActivity extends Activity {
         extendedFpsProbe = button(layout, "Start live telemetry (10 minutes)");
         offlineProbe = button(layout, "Test offline telemetry (90 seconds)");
         offlineFpsProbe = button(layout, "Test offline FPS (90 seconds)");
+        extendedOfflineProbe = button(layout, "Test offline FPS (10 minutes)");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -151,8 +153,9 @@ public final class ProbeActivity extends Activity {
         });
         probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
         helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", () -> testHelper(false)));
-        offlineProbe.setOnClickListener(v -> requestOfflineProbe(false));
-        offlineFpsProbe.setOnClickListener(v -> requestOfflineProbe(true));
+        offlineProbe.setOnClickListener(v -> requestOfflineProbe(false, 90000L));
+        offlineFpsProbe.setOnClickListener(v -> requestOfflineProbe(true, 90000L));
+        extendedOfflineProbe.setOnClickListener(v -> requestOfflineProbe(true, 600000L));
         fpsProbe.setOnClickListener(v -> startFpsTest(false, 180000));
         liveFpsProbe.setOnClickListener(v -> startFpsTest(true, 180000));
         extendedFpsProbe.setOnClickListener(v -> startFpsTest(true, 600000));
@@ -193,7 +196,7 @@ public final class ProbeActivity extends Activity {
         catch (RuntimeException unavailable) { return -1; }
     }
 
-    private void requestOfflineProbe(boolean fps) {
+    private void requestOfflineProbe(boolean fps, long durationMs) {
         if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED
                 || usbConsentDialog != null) return;
         if (fps && !Settings.canDrawOverlays(this)) {
@@ -209,6 +212,7 @@ public final class ProbeActivity extends Activity {
             return;
         }
         offlineFpsRequested = fps;
+        offlineDurationMs = durationMs;
         if (usbDebuggingEnabled() == 1) {
             append("USB debugging is already enabled. No setting change needed.");
             startOfflineProbe();
@@ -535,6 +539,7 @@ public final class ProbeActivity extends Activity {
         helperProbe.setEnabled(idle && phase == Phase.CONNECTED);
         offlineProbe.setEnabled(idle && phase == Phase.CONNECTED);
         offlineFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
+        extendedOfflineProbe.setEnabled(idle && phase == Phase.CONNECTED);
         fpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         liveFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         extendedFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
@@ -665,7 +670,7 @@ public final class ProbeActivity extends Activity {
         if (kind == Kind.OFFLINE_FPS_PREP) {
             if (failure == null && foreground) {
                 append(result);
-                startFpsTest(true, 90000, true);
+                startFpsTest(true, offlineDurationMs, true);
                 if (fpsSession == null) setPhase(Phase.DISCONNECTED);
             } else {
                 append("Offline FPS startup cancelled or failed; Auto connect to retry.");
@@ -776,7 +781,7 @@ public final class ProbeActivity extends Activity {
         liveDurationMs = durationMs;
         ui.removeCallbacks(reconcileTask);
         refreshButtons();
-        append(offline ? "Starting 90-second offline Binder FPS test..." : live ? "Starting " + durationMs / 60000 + "-minute live telemetry test..." : "Starting service-owned FPS test...");
+        append(offline ? "Starting " + durationMs / 1000 + "-second offline Binder FPS test..." : live ? "Starting " + durationMs / 60000 + "-minute live telemetry test..." : "Starting service-owned FPS test...");
         android.os.ResultReceiver receiver = new android.os.ResultReceiver(ui) {
             private boolean recovered;
             @Override protected void onReceiveResult(int resultCode, Bundle data) {

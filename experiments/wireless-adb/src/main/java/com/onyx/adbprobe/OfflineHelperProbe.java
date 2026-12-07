@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.2.3a: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.2.4: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -22,12 +22,14 @@ final class OfflineHelperProbe {
 
     static String run(Context context, Shell shell, Runnable disconnect,
                       BooleanSupplier cancelled, Consumer<String> report) throws Exception {
-        return run(context, shell, disconnect, cancelled, report, null);
+        return run(context, shell, disconnect, cancelled, report, null, 90000L);
     }
 
     static String run(Context context, Shell shell, Runnable disconnect,
                       BooleanSupplier cancelled, Consumer<String> report,
-                      Consumer<String> display) throws Exception {
+                      Consumer<String> display, long durationMs) throws Exception {
+        if (durationMs != 90000L && (display == null || durationMs != 600000L))
+            throw new IOException("Unsupported diagnostic duration");
         String authority = display == null ? OfflineBinderProvider.AUTHORITY : OfflineBinderProvider.FPS_AUTHORITY;
         String apk = context.getApplicationInfo().sourceDir;
         if (!apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
@@ -57,7 +59,7 @@ final class OfflineHelperProbe {
                     + "log -t OnyxWadbOffline 'Bootstrap shell reached launch'; "
                     + "CLASSPATH='" + apk + ":" + onyxApk + "' nohup setsid /system/bin/app_process /system/bin"
                     + " --nice-name=onyx_wadb_offline_probe com.onyx.adbprobe.OfflineHelperMain "
-                    + endpoint + " " + uid + " " + pid + " " + authority
+                    + endpoint + " " + uid + " " + pid + " " + authority + " " + durationMs
                     + " </dev/null >\"$f\" 2>&1 & child=$!; "
                     + "echo LAUNCH_REQUESTED; sleep 4; "
                     + "if kill -0 \"$child\" 2>/dev/null; then echo STARTER_PID_ALIVE; "
@@ -92,11 +94,16 @@ final class OfflineHelperProbe {
                         emit(report, "ADB transport closed deliberately. Turn off Wi-Fi and switch to a rendering game now.");
                         display.accept("WADB Binder · Turn off Wi-Fi & open game");
                         WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
+                        android.os.PowerManager power = context.getSystemService(android.os.PowerManager.class);
                         TaskEvents events = new TaskEvents(helperPid);
                         registerEvents(helper, events);
                         try (OfflineRequestLane requests = new OfflineRequestLane("OfflineClient")) {
                         return PersistentHelperProbe.testLiveFps(new PersistentHelperProbe.LiveChannel() {
                             private int listenerStatus = -1;
+                            @Override public boolean interactive() { return power == null || power.isInteractive(); }
+                            @Override public String diagnostics() throws Exception {
+                                return requests.call("identity/heap", 2500, () -> ping(helper, helperPid));
+                            }
                             private long retryAt;
                             @Override public long taskEvents() { return events.count(); }
                             @Override public void awaitTick(long delay, long seen) throws InterruptedException {
@@ -144,7 +151,7 @@ final class OfflineHelperProbe {
                                 if (command.startsWith("M\t")) return requests.call("metrics", 2500, () -> metrics(helper, command));
                                 throw new IOException("Unsupported offline request");
                             }
-                        }, report, display, 90000, telemetry, () -> {
+                        }, report, display, durationMs, telemetry, () -> {
                             try {
                                 return wifi != null && !wifi.isWifiEnabled()
                                         && Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1) == 0;
@@ -214,11 +221,11 @@ final class OfflineHelperProbe {
         } finally { OfflineBinderProvider.end(pending); }
     }
 
-    private static void ping(IBinder helper, int pid) throws Exception {
-        request(helper, OfflineHelperMain.PING, pid);
+    private static String ping(IBinder helper, int pid) throws Exception {
+        return request(helper, OfflineHelperMain.PING, pid);
     }
 
-    private static void request(IBinder helper, int code, int pid) throws Exception {
+    private static String request(IBinder helper, int code, int pid) throws Exception {
         Parcel data = Parcel.obtain(), reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(OfflineHelperMain.DESCRIPTOR);
@@ -229,7 +236,14 @@ final class OfflineHelperProbe {
                         || reply.readInt() != pid) throw new IOException("Helper identity mismatch");
                 String cpu = reply.readString();
                 if (cpu == null || !cpu.startsWith("cpu ")) throw new IOException("Invalid CPU reply");
+                long used = reply.readLong(), committed = reply.readLong();
+                if (used < 0 || committed < used) throw new IOException("Invalid helper heap reply");
+                Runtime app = Runtime.getRuntime();
+                return "helperPid=" + pid + "; helperJavaHeapKiB=" + used / 1024 + "/" + committed / 1024
+                        + "; clientJavaHeapKiB=" + (app.totalMemory() - app.freeMemory()) / 1024
+                        + "/" + app.totalMemory() / 1024;
             }
+            return "";
         } finally { reply.recycle(); data.recycle(); }
     }
 
