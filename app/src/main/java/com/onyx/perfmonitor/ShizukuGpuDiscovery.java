@@ -11,6 +11,8 @@ import java.util.concurrent.TimeUnit;
  * no queued scans, no cross-owner results. Only the sampler consumes replies. */
 final class ShizukuGpuDiscovery {
     static final long RETRY_MS = 15_000;
+    private int attempts;
+    private long retryDelay = RETRY_MS;
     private static final Executor LANE = new ThreadPoolExecutor(0, 1, 30,
             TimeUnit.SECONDS, new SynchronousQueue<>(), task -> {
                 Thread thread = new Thread(task, "OnyxShizukuGpuDiscovery");
@@ -42,6 +44,8 @@ final class ShizukuGpuDiscovery {
         ticket = null;
         completed = null;
         lastAttempt = -1;
+        attempts = 0;
+        retryDelay = RETRY_MS;
         service = screen = null;
         owner = profile = bits = 0;
     }
@@ -52,14 +56,28 @@ final class ShizukuGpuDiscovery {
         return result;
     }
 
+    synchronized void noteProgress() {
+        attempts = 0;
+        retryDelay = RETRY_MS;
+    }
+
+    synchronized void retrySoon() {
+        noteProgress();
+        lastAttempt = -1;
+    }
+
     synchronized boolean start(long now, Callable<String> work) {
         if (ticket != null || completed != null || service == null || bits == 0
-                || (lastAttempt >= 0 && now >= lastAttempt && now - lastAttempt < RETRY_MS))
+                || (lastAttempt >= 0 && now >= lastAttempt && now - lastAttempt < retryDelay))
             return false;
         final Object request = new Object();
         ticket = request;
         long previousAttempt = lastAttempt;
+        int previousAttempts = attempts;
+        long previousDelay = retryDelay;
         lastAttempt = now;
+        retryDelay = GpuPathRecovery.retryDelay(attempts);
+        attempts = Math.min(3, attempts + 1);
         try {
             executor.execute(() -> {
                 String result = null;
@@ -79,6 +97,8 @@ final class ShizukuGpuDiscovery {
         } catch (RejectedExecutionException busy) {
             ticket = null;
             lastAttempt = previousAttempt;
+            attempts = previousAttempts;
+            retryDelay = previousDelay;
             return false;
         }
     }

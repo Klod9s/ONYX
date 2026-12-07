@@ -39,6 +39,22 @@ public class ShizukuGpuDiscoveryTest {
         assertNull(discovery.take());
     }
 
+    @Test public void repeatedDiscoveryBacksOffAndProgressResetsDelay() {
+        ShizukuGpuDiscovery discovery = new ShizukuGpuDiscovery(Runnable::run);
+        discovery.scope(this, this, 1, 1, 1);
+        assertTrue(discovery.start(0, () -> null));
+        assertFalse(discovery.start(14999, () -> null));
+        assertTrue(discovery.start(15000, () -> null));
+        assertFalse(discovery.start(44999, () -> null));
+        assertTrue(discovery.start(45000, () -> "paths"));
+        assertEquals("paths", discovery.take());
+        discovery.noteProgress();
+        assertFalse(discovery.start(59999, () -> null));
+        assertTrue(discovery.start(60000, () -> null));
+        discovery.retrySoon();
+        assertTrue(discovery.start(60001, () -> null));
+    }
+
     @Test public void busyLaneDoesNotQueueOrConsumeRetryBudget() {
         ArrayDeque<Runnable> queue = new ArrayDeque<>();
         boolean[] busy = {true};

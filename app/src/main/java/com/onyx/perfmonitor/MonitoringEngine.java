@@ -29,7 +29,8 @@ final class MonitoringEngine {
     private volatile IOnyxUserService shizukuService;
     // Lazily instantiated only when the user opts into the Android 11+ test mode.
     private volatile WirelessAdbBackend wadb;
-    private int wadbFreqCandidate, wadbLoadCandidate;
+    private final GpuPathRecovery gpuFreqRecovery = new GpuPathRecovery();
+    private final GpuPathRecovery gpuLoadRecovery = new GpuPathRecovery();
     private long wadbForegroundLogAt = -1;
     private int wadbForegroundFlags = -1;
     private Object wadbForegroundToken;
@@ -42,12 +43,17 @@ final class MonitoringEngine {
     private static final String[] WADB_FREQ_PATHS = {
             "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq", "/sys/class/kgsl/kgsl-3d0/gpuclk",
             "/sys/class/kgsl/kgsl-3d0/clock_mhz", "/sys/kernel/gpu/gpu_clock",
-            "/sys/class/misc/mali0/device/clock"
+            GpuFrequency.MALI, GpuFrequency.XCLIPSE, StockSensorExtras.MTK_FREQ,
+            GpuFrequency.MTK_STATUS, GpuFrequency.MTK_THERMAL, GpuFrequency.MTK_LEGACY,
+            GpuFrequency.GED_PROC, GpuFrequency.GED_PROC_ALT, GpuFrequency.POWERVR,
+            GpuFrequency.TEGRA, GpuFrequency.OMAP
     };
     private static final String[] WADB_LOAD_PATHS = {
             "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "/sys/class/kgsl/kgsl-3d0/gpubusy",
             "/sys/kernel/gpu/gpu_busy", "/sys/kernel/ged/hal/gpu_utilization",
-            "/sys/class/misc/mali0/device/utilisation"
+            "/sys/class/misc/mali0/device/utilisation", "/sys/class/misc/mali0/device/utilization",
+            "/sys/class/misc/mali0/device/devfreq/load",
+            "/sys/devices/platform/17000000.sgpu/devfreq/17000000.sgpu/load"
     };
     private final FpsDetector fpsDetector = new FpsDetector();
     private volatile boolean frameCaptureRequested;
@@ -264,7 +270,8 @@ final class MonitoringEngine {
             cachedGpuLoadPath = "";
             cachedMaliPath = "";
             maliSearchCompleted = false;
-            wadbFreqCandidate = wadbLoadCandidate = 0;
+            gpuFreqRecovery.reset();
+            gpuLoadRecovery.reset();
             lastCoolingReading = null;
             lastCoolingReadMs = 0;
             if (wasInitialized) {
@@ -912,11 +919,12 @@ final class MonitoringEngine {
         lastWadbSampleToken = wadbSampleToken;
         if (!mode.equals(lastSamplingMode) || wadbChanged) {
             shizukuGpuDiscovery.reset();
+            gpuFreqRecovery.reset();
+            gpuLoadRecovery.reset();
             batteryCurrent.resetSysfsUnits();
             if ("WADB".equals(mode) || "WADB".equals(lastSamplingMode)) {
                 cachedGpuFreqPath = cachedGpuLoadPath = cachedMaliPath = "";
                 maliSearchCompleted = false;
-                wadbFreqCandidate = wadbLoadCandidate = 0;
                 lastGpuScanMs = 0;
                 cpuTempFilter.reset();
                 gpuTempFilter.reset();
@@ -2206,6 +2214,8 @@ final class MonitoringEngine {
             HardwarePathProfile profile = profileFor("WADB");
             MetricMask readMask = sysfsReadMask(mask);
             boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
+            final String oldFreq = cachedGpuFreqPath, oldLoad = cachedGpuLoadPath;
+            final long now = android.os.SystemClock.elapsedRealtime();
             String raw;
             if (profile != null) {
                 String spec = specFor(profile, readMask);
@@ -2213,20 +2223,22 @@ final class MonitoringEngine {
                         : backend.read(token, channel -> channel.profiledMetrics(spec));
             } else {
                 // Probe only a bounded known candidate per sample, then cache a valid path.
-                String freq = cachedGpuFreqPath, load = cachedGpuLoadPath;
-                if (mask.needsGpuFrequency() && freq.isEmpty() && wadbFreqCandidate < WADB_FREQ_PATHS.length)
-                    freq = WADB_FREQ_PATHS[wadbFreqCandidate++];
-                if (mask.needsGpuUsage() && load.isEmpty() && wadbLoadCandidate < WADB_LOAD_PATHS.length)
-                    load = WADB_LOAD_PATHS[wadbLoadCandidate++];
-                final String freqPath = freq, loadPath = load;
+                final String freqPath = gpuFreqRecovery.candidate(now, readMask.needsGpuFrequency(),
+                        oldFreq, WADB_FREQ_PATHS);
+                final String loadPath = gpuLoadRecovery.candidate(now, readMask.needsGpuUsage(),
+                        oldLoad, WADB_LOAD_PATHS);
                 raw = readMask.needsSysfsMetrics()
                         ? backend.read(token, channel -> channel.metrics(freqPath, loadPath, readMask.bits))
                         : emptyProfiledReply();
             }
             if (raw != null && raw.contains("__END__")) {
                 applySysfsMetrics(raw, sample, coolingSkipped);
-                if (sample.gpuFreqMHz < 0) cachedGpuFreqPath = "";
-                if (sample.gpuLoadPercent < 0) cachedGpuLoadPath = "";
+                if (profile == null) {
+                    cachedGpuFreqPath = gpuFreqRecovery.afterRead(readMask.needsGpuFrequency(),
+                            oldFreq, cachedGpuFreqPath, sample.gpuFreqMHz > 0);
+                    cachedGpuLoadPath = gpuLoadRecovery.afterRead(readMask.needsGpuUsage(),
+                            oldLoad, cachedGpuLoadPath, sample.gpuLoadPercent >= 0);
+                }
             }
             if (needsApp(recording)) refreshWadbForeground(1000, -1);
             if (backend.readyToken() != token) {
@@ -2405,6 +2417,7 @@ final class MonitoringEngine {
                 MetricMask readMask = sysfsReadMask(mask);
                 boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
                 String shizukuSpec = profile != null ? specFor(profile, readMask) : null;
+                String oldFreq = cachedGpuFreqPath, oldLoad = cachedGpuLoadPath;
                 String freqOutput;
                 if (profile != null) {
                     shizukuGpuDiscovery.reset();
@@ -2426,8 +2439,12 @@ final class MonitoringEngine {
                         shizukuGpuDiscovery.scope(service, screen, owner, profileGeneration, gpuBits);
                         String discovered = shizukuGpuDiscovery.take();
                         if (screenSampling.accepts(screen) && OverlayMetricsStore.isCurrentGeneration(owner)
-                                && service == shizukuService && hardwareProfiles.generation() == profileGeneration)
+                                && service == shizukuService && hardwareProfiles.generation() == profileGeneration) {
                             applyShizukuGpuDiscovery(discovered, readMask);
+                            if ((!cachedGpuFreqPath.isEmpty() && oldFreq.isEmpty())
+                                    || (!cachedGpuLoadPath.isEmpty() && oldLoad.isEmpty()))
+                                shizukuGpuDiscovery.noteProgress();
+                        }
                         int missingBits = (cachedGpuFreqPath.isEmpty() ? MetricMask.GPU_FREQUENCY : 0)
                                 | (cachedGpuLoadPath.isEmpty() ? MetricMask.GPU_USAGE : 0);
                         final int searchBits = gpuBits & missingBits;
@@ -2448,6 +2465,8 @@ final class MonitoringEngine {
                             });
                         }
                     }
+                    oldFreq = cachedGpuFreqPath;
+                    oldLoad = cachedGpuLoadPath;
                     freqOutput = !readMask.needsSysfsMetrics()
                             ? emptyProfiledReply()
                             : service.readMetrics(
@@ -2458,6 +2477,17 @@ final class MonitoringEngine {
 
                 if (freqOutput != null) {
                     applySysfsMetrics(freqOutput, sample, coolingSkipped);
+                    if (profile == null && freqOutput.contains("__END__")) {
+                        cachedGpuFreqPath = gpuFreqRecovery.afterRead(readMask.needsGpuFrequency(),
+                                oldFreq, cachedGpuFreqPath, sample.gpuFreqMHz > 0);
+                        cachedGpuLoadPath = gpuLoadRecovery.afterRead(readMask.needsGpuUsage(),
+                                oldLoad, cachedGpuLoadPath, sample.gpuLoadPercent >= 0);
+                        if ((!oldFreq.isEmpty() && cachedGpuFreqPath.isEmpty())
+                                || (!oldLoad.isEmpty() && cachedGpuLoadPath.isEmpty())) {
+                            if (owner != 0) shizukuGpuDiscovery.retrySoon();
+                            else lastGpuScanMs = 0;
+                        }
+                    }
                 }
             } catch (android.os.RemoteException dead) {
                 clearShizukuServiceIfCurrent(service);

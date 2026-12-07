@@ -156,10 +156,10 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         return request("WD\t" + path, null);
     }
 
-    private static boolean validPath(String path) {
+    static boolean validPath(String path) {
         return path != null && (path.isEmpty() ||
-                (path.length() <= 256 && path.startsWith("/sys/") &&
-                path.matches("[A-Za-z0-9_./,-]+") && !path.contains("/../")));
+                (path.length() <= 256 && (path.startsWith("/sys/") || GpuFrequency.allowedProc(path)) &&
+                path.matches("[A-Za-z0-9_./,-]+") && !path.contains("..")));
     }
 
     String foregroundFallback() throws Exception { return request("F", null); }
