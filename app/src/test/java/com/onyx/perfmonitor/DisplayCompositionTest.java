@@ -43,4 +43,27 @@ public class DisplayCompositionTest {
     @Test public void missingCompositionFailsClosed() {
         assertEquals("", DisplayComposition.select("LayerStack=20\nLayer [3] foo\n", 20));
     }
+
+    @Test public void samsungDexCompositionHeaderKeepsDisplayScope() {
+        String dump = "Composition list (top to bottom)\nLayerStack=6\n"
+                + "  Layer [3423] VRI-com.tj.skyrim/com.tj.skyrim.SkyrimActivity$_23849#3423\n"
+                + "    visible reason= buffer=102430675042315 frame=7\n"
+                + "    outputFilter{layerstack:6, toInternalDisplay:false, skipScreenshot:false}\n"
+                + "  Layer [3427] 2b8260 SurfaceView[com.tj.skyrim/com.tj.skyrim.SkyrimActivity]@0(BLAST)#3427\n"
+                + "    visible reason= buffer=102430675042317 frame=139 contentDirty\n"
+                + "    outputFilter{layerstack:6, toInternalDisplay:false, skipScreenshot:false}\n"
+                + "  Layer [3428] Background for SurfaceView[com.tj.skyrim/.SkyrimActivity]#3428\n"
+                + "    visible reason= color{< 0, 0, 0, 1 >}\n"
+                + "LayerStack=0\n"
+                + "  Layer [4] SurfaceView[com.tj.skyrim/.SkyrimActivity](BLAST)#4\n"
+                + "    visible reason= buffer=4 frame=400\nInput list\n";
+        String scoped = DisplayComposition.selectOrError(dump, 6);
+        assertFalse(DisplayComposition.failed(scoped));
+        assertTrue(DisplayComposition.layers(scoped).contains("(BLAST)#3427"));
+        assertFalse(scoped.contains("#3428"));
+        assertFalse(scoped.contains("#4\n"));
+        assertEquals(139, SfCounterReading.parse(scoped, "com.tj.skyrim").frames);
+        assertEquals(400, SfCounterReading.parse(DisplayComposition.select(dump, 0), "com.tj.skyrim").frames);
+        assertTrue(DisplayComposition.failed(DisplayComposition.selectOrError(dump, 8)));
+    }
 }
