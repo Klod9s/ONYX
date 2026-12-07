@@ -23,7 +23,7 @@ public final class OfflineBinderProvider extends ContentProvider {
 
     static final class Pending {
         final String nonce;
-        final long expires = SystemClock.elapsedRealtime() + 15000;
+        final long expires = SystemClock.elapsedRealtime() + 25000;
         final CountDownLatch ready = new CountDownLatch(1);
         final IBinder owner = new Binder();
         IBinder helper;
@@ -49,6 +49,7 @@ public final class OfflineBinderProvider extends ContentProvider {
 
     @Override public Bundle call(String method, String arg, Bundle extras) {
         int uid = Binder.getCallingUid(), pid = Binder.getCallingPid();
+        Log.i(TAG, "Provider call received uid=" + uid + " pid=" + pid);
         if (uid != 2000 || pid <= 0 || !METHOD.equals(method))
             throw new SecurityException("Shell probe delivery only");
         synchronized (OfflineBinderProvider.class) {
@@ -68,7 +69,7 @@ public final class OfflineBinderProvider extends ContentProvider {
         }
     }
 
-    @Override public boolean onCreate() { return true; }
+    @Override public boolean onCreate() { Log.i(TAG, "Probe provider created"); return true; }
     @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { throw new UnsupportedOperationException(); }
     @Override public String getType(Uri u) { return null; }
     @Override public Uri insert(Uri u, ContentValues v) { throw new UnsupportedOperationException(); }

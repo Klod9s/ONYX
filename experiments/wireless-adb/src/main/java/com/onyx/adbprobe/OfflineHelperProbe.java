@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.1.1: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.1.2: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -28,18 +28,32 @@ final class OfflineHelperProbe {
         String endpoint = "onyx_offline_" + UUID.randomUUID().toString().replace("-", "");
         int uid = Process.myUid(), pid = Process.myPid();
         OfflineBinderProvider.Pending pending = OfflineBinderProvider.begin(endpoint);
+        emit(report, "Probe startup requested app pid=" + pid + " uid=" + uid);
         try {
-            // Launch in a separate session, with all standard streams detached.
-            // No file writes, remote socket, root access, or general shell endpoint.
+            // Keep the bootstrap shell alive briefly, and capture early runtime errors.
+            // The temporary file is shell-private, randomly named, and removed by the trap.
+            // Only a bounded preview is returned; the launch nonce is never reported.
             String cmd = "if command -v nohup >/dev/null && command -v setsid >/dev/null; then "
+                    + "umask 077; f=$(mktemp /data/local/tmp/onyx_wadb_probe.XXXXXXXX); "
+                    + "if [ -n \"$f\" ] && [ -f \"$f\" ]; then "
+                    + "trap 'rm -f \"$f\"' EXIT; "
+                    + "log -t OnyxWadbOffline 'Bootstrap shell reached launch'; "
                     + "CLASSPATH='" + apk + "' nohup setsid /system/bin/app_process /system/bin"
                     + " --nice-name=onyx_wadb_offline_probe com.onyx.adbprobe.OfflineHelperMain "
                     + endpoint + " " + uid + " " + pid
-                    + " </dev/null >/dev/null 2>&1 & echo LAUNCH_REQUESTED; "
+                    + " </dev/null >\"$f\" 2>&1 & child=$!; "
+                    + "echo LAUNCH_REQUESTED; sleep 4; "
+                    + "if kill -0 \"$child\" 2>/dev/null; then echo STARTER_PID_ALIVE; "
+                    + "else echo STARTER_PID_EXITED; fi; "
+                    + "if [ -s \"$f\" ]; then echo RUNTIME_OUTPUT; head -c 2048 \"$f\"; echo; fi; "
+                    + "rm -f \"$f\"; else echo TEMPFILE_UNAVAILABLE; fi; "
                     + "else echo DETACH_UNAVAILABLE; fi";
             String launch = shell.run(cmd);
-            if (!launch.contains("LAUNCH_REQUESTED")) throw new IOException("Detach tools unavailable");
+            emit(report, "Bootstrap result: " + launch.replace(endpoint, "[redacted]"));
+            if (!launch.contains("LAUNCH_REQUESTED")) throw new IOException("Bootstrap launch unavailable");
+            emit(report, "Waiting for Binder delivery");
             pending.await(cancelled);
+            emit(report, "Binder delivery received");
             IBinder helper = pending.helper;
             int helperPid = pending.helperPid;
             OfflineBinderProvider.end(pending);
