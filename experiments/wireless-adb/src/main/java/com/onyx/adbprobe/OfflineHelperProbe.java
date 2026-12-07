@@ -257,7 +257,11 @@ final class OfflineHelperProbe {
         @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                 throws android.os.RemoteException {
             if (code != OfflineHelperMain.TASK_SIGNAL) return super.onTransact(code, data, reply, flags);
-            if (android.os.Binder.getCallingUid() != 2000 || android.os.Binder.getCallingPid() != helperPid)
+            // One-way Binder calls can report PID 0. The callback capability
+            // is handed only to the authenticated helper; check UID and any
+            // available PID rather than rejecting valid asynchronous delivery.
+            int callerPid = android.os.Binder.getCallingPid();
+            if (android.os.Binder.getCallingUid() != 2000 || (callerPid != 0 && callerPid != helperPid))
                 return false;
             data.enforceInterface(OfflineHelperMain.TASK_DESCRIPTOR);
             long sent = data.readLong();
