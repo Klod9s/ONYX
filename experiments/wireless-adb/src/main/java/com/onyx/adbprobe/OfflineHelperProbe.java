@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.2.3: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.2.3a: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -94,6 +94,7 @@ final class OfflineHelperProbe {
                         WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
                         TaskEvents events = new TaskEvents(helperPid);
                         registerEvents(helper, events);
+                        try (OfflineRequestLane requests = new OfflineRequestLane("OfflineClient")) {
                         return PersistentHelperProbe.testLiveFps(new PersistentHelperProbe.LiveChannel() {
                             private int listenerStatus = -1;
                             private long retryAt;
@@ -127,19 +128,20 @@ final class OfflineHelperProbe {
                             }
                             @Override public String verifyForeground() throws Exception {
                                 check(cancelled);
-                                return eventRead(true);
+                                return requests.call("foreground fresh", 3000, () -> eventRead(true));
                             }
                             @Override public void checkCancelled() throws InterruptedException { check(cancelled); }
                             @Override public String heavy(String command) throws Exception {
                                 check(cancelled);
                                 if (!"S".equals(command)) throw new IOException("Unsupported FPS command");
-                                return fpsQuery(helper, OfflineHelperMain.LAYERS, null);
+                                return requests.call("layer list", 2500, () -> fpsQuery(helper, OfflineHelperMain.LAYERS, null));
                             }
                             @Override public String request(String command) throws Exception {
                                 check(cancelled);
-                                if ("T".equals(command)) return eventRead(false);
-                                if (command.startsWith("L\t")) return fpsQuery(helper, OfflineHelperMain.LATENCY, command.substring(2));
-                                if (command.startsWith("M\t")) return metrics(helper, command);
+                                if ("T".equals(command)) return requests.call("foreground cached", 3000, () -> eventRead(false));
+                                if (command.startsWith("L\t")) return requests.call("latency " + command.substring(2), 2500,
+                                        () -> fpsQuery(helper, OfflineHelperMain.LATENCY, command.substring(2)));
+                                if (command.startsWith("M\t")) return requests.call("metrics", 2500, () -> metrics(helper, command));
                                 throw new IOException("Unsupported offline request");
                             }
                         }, report, display, 90000, telemetry, () -> {
@@ -148,6 +150,7 @@ final class OfflineHelperProbe {
                                         && Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1) == 0;
                             } catch (RuntimeException unavailable) { return false; }
                         });
+                        }
                     }
                     emit(report, "ADB transport closed deliberately. TURN OFF WIFI NOW. Stay on the probe; test runs for 90 seconds.");
                     long start = SystemClock.elapsedRealtime();
@@ -199,8 +202,14 @@ final class OfflineHelperProbe {
                             + "\n" + (offlineAdvanced >= 2 ? "OFFLINE TELEMETRY PASS"
                                     : "INCONCLUSIVE: insufficient fresh offline telemetry.");
             } finally {
-                try { request(helper, OfflineHelperMain.STOP, helperPid); }
-                catch (Exception ignored) { /* hard helper deadline remains */ }
+                try (OfflineRequestLane cleanup = new OfflineRequestLane("OfflineCleanup")) {
+                    cleanup.call("STOP", 1000, () -> {
+                        request(helper, OfflineHelperMain.STOP, helperPid);
+                        return null;
+                    });
+                } catch (Exception failure) {
+                    Log.w(TAG, "STOP not confirmed; hard helper deadline remains: " + failure.getMessage());
+                }
             }
         } finally { OfflineBinderProvider.end(pending); }
     }

@@ -351,8 +351,10 @@ final class PersistentHelperProbe {
                     nextDiscovery = now;
                     latest = "-- FPS";
                     report.accept("Live target: " + (pkg.isEmpty() ? "(no eligible app)" : pkg));
+                    if (offlineState != null) display.accept("WADB Binder · -- FPS" + metrics);
                     String cached = cache.get(pkg);
                     if (cached != null) {
+                        if (offlineState != null) report.accept("Validating cached layer: " + cached);
                         java.util.TreeSet<Long> rows = timestamps(channel.request("L\t" + cached));
                         // Only reuse a recent presentation ring, not a stale window ID.
                         long age = rows.isEmpty() ? Long.MAX_VALUE : System.nanoTime() - rows.last();
@@ -370,6 +372,7 @@ final class PersistentHelperProbe {
             if (!pkg.isEmpty() && now >= nextDiscovery && (layer == null || layerRank(layer) < 2)) {
                 nextDiscovery = now + 1500;
                 discoveries++;
+                if (offlineState != null && layer == null) report.accept("Discovering layers for " + pkg);
                 String list = channel.heavy("S");
                 if (!list.startsWith(ERROR_PREFIX)) {
                     String chosen = null;
@@ -378,6 +381,7 @@ final class PersistentHelperProbe {
                     for (String candidate : candidates(list, pkg)) {
                         if (++tried > 8) break;
                         channel.checkCancelled();
+                        if (offlineState != null && layer == null) android.util.Log.d("OnyxWadbOffline", "Testing candidate " + candidate);
                         java.util.TreeSet<Long> rows = timestamps(channel.request("L\t" + candidate));
                         if (rows.isEmpty()) continue;
                         long stamp = rows.last();

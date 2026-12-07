@@ -60,6 +60,8 @@ public final class OfflineHelperMain {
             final Method metrics = readerType.getMethod("readMetrics", String.class, String.class,
                     String.class, boolean.class, int.class);
             final Object readerLock = new Object();
+            final OfflineRequestLane layerLane = new OfflineRequestLane("OfflineSFList");
+            final OfflineRequestLane latencyLane = new OfflineRequestLane("OfflineSFLatency");
             final Method foreground = readerType.getMethod("getForegroundPackageStructured");
             final Method latency = readerType.getMethod("getSurfaceFlingerLatencyDirect", String.class);
             Class<?> dumpType = Class.forName("com.onyx.perfmonitor.SurfaceFlingerBinderDump");
@@ -164,9 +166,20 @@ public final class OfflineHelperMain {
                             throw new SecurityException("Invalid FPS request");
                         try {
                             String raw;
-                            synchronized (readerLock) {
-                                raw = (String) (code == FOREGROUND ? foreground.invoke(reader)
-                                        : code == LAYERS ? layers.invoke(dump) : latency.invoke(reader, layer));
+                            if (code == FOREGROUND) {
+                                synchronized (readerLock) { raw = (String) foreground.invoke(reader); }
+                            } else {
+                                // Separate SF workers: an OEM dumpAsync can block before
+                                // its existing pipe-read deadline is reached.
+                                OfflineRequestLane lane = code == LAYERS ? layerLane : latencyLane;
+                                String operation = code == LAYERS ? "list" : "latency " + layer;
+                                try {
+                                    raw = lane.call(operation, 1000, () -> (String)
+                                            (code == LAYERS ? layers.invoke(dump) : latency.invoke(reader, layer)));
+                                } catch (IOException unavailable) {
+                                    Log.w(TAG, unavailable.getMessage());
+                                    raw = "__ONYX_BINDER_ERROR__:" + unavailable.getMessage();
+                                }
                             }
                             if (raw == null || raw.length() > 100 * 1024)
                                 throw new IOException("FPS reply missing or oversized");
@@ -225,6 +238,9 @@ public final class OfflineHelperMain {
             owner.linkToDeath(stop::countDown, 0);
             Log.i(TAG, "Binder attached pid=" + Process.myPid() + " owner=" + ownerPid);
             stop.await(115, TimeUnit.SECONDS);
+            eventClient.set(null);
+            layerLane.close();
+            latencyLane.close();
             // Allow the STOP transaction to return before process exit.
             SystemClock.sleep(100);
             result = 0;
