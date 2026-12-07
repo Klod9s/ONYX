@@ -39,7 +39,7 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe;
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
@@ -69,7 +69,7 @@ public final class ProbeActivity extends Activity {
     private volatile Operation operation;
 
     private enum Phase { DISCONNECTED, PAIRING, DISCOVERING, CONNECTING, CONNECTED, WAITING, RECOVERING, CANCELLING, FAILED }
-    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, HEALTH, DISCONNECT, DROP }
+    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, OFFLINE, HEALTH, DISCONNECT, DROP }
 
     private static final class Operation {
         final Kind kind;
@@ -94,7 +94,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB3.4.3 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB5.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -119,6 +119,7 @@ public final class ProbeActivity extends Activity {
         fpsProbe = button(layout, "Test FPS helper with overlay (switch to game in 5 sec)");
         liveFpsProbe = button(layout, "Start live telemetry (3 minutes)");
         extendedFpsProbe = button(layout, "Start live telemetry (10 minutes)");
+        offlineProbe = button(layout, "Test offline helper (90 seconds)");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -146,6 +147,16 @@ public final class ProbeActivity extends Activity {
         });
         probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
         helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", () -> testHelper(false)));
+        offlineProbe.setOnClickListener(v -> {
+            stopRecovery();
+            run(Kind.OFFLINE, "Offline helper test", () -> {
+                if (manager == null || !manager.isConnected()) throw new IOException("Connect first.");
+                try {
+                    return OfflineHelperProbe.run(this, this::shell, this::resetConnection,
+                            this::cancelled, this::report);
+                } finally { resetConnection(); }
+            });
+        });
         fpsProbe.setOnClickListener(v -> startFpsTest(false, 180000));
         liveFpsProbe.setOnClickListener(v -> startFpsTest(true, 180000));
         extendedFpsProbe.setOnClickListener(v -> startFpsTest(true, 600000));
@@ -435,6 +446,7 @@ public final class ProbeActivity extends Activity {
         autoConnect.setEnabled(idle);
         probe.setEnabled(idle && phase == Phase.CONNECTED);
         helperProbe.setEnabled(idle && phase == Phase.CONNECTED);
+        offlineProbe.setEnabled(idle && phase == Phase.CONNECTED);
         fpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         liveFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         extendedFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
@@ -575,7 +587,8 @@ public final class ProbeActivity extends Activity {
             }
         } else {
             String detail = kind == Kind.PAIR ? failure.getClass().getSimpleName() : describeFailure(failure);
-            append("FAILED (" + detail + "). Check Wireless debugging and authorization."
+            append("FAILED (" + detail + "). " + (kind == Kind.OFFLINE
+                    ? "Check OnyxWadbOffline logs." : "Check Wireless debugging and authorization.")
                     + "\nElapsed: " + elapsed + " ms");
             if (kind == Kind.CONNECT || kind == Kind.PAIR || kind == Kind.DISCONNECT) stopRecovery();
             if (desiredConnection && wirelessEnabled() == 0) setPhase(Phase.WAITING);
