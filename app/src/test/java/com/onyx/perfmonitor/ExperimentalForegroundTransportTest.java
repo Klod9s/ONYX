@@ -23,6 +23,44 @@ public class ExperimentalForegroundTransportTest {
         assertEquals("", ForegroundDumpParser.parse("mCurrentFocus=Window{3 u0 com.example.two/.Other}", false));
     }
 
+    @Test public void obsoleteDirectQueryDoesNotStartFallbackOrCooldown() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
+        assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
+        for (int i = 0; i < 4; i++) {
+            try {
+                t.read(true, this, 100 + i, () -> { throw new ExperimentalForegroundTransport.Obsolete(); },
+                        () -> { throw new AssertionError("obsolete fallback"); });
+                fail("expected obsolete request");
+            } catch (ExperimentalForegroundTransport.Obsolete expected) { }
+        }
+        assertEquals(A, t.read(true, this, 200, () -> A,
+                () -> { throw new AssertionError("proof poisoned"); }));
+    }
+
+    @Test public void obsoleteNestedWindowAuditDoesNotBecomeStructuredMismatch() {
+        ExperimentalForegroundTransport structured = new ExperimentalForegroundTransport(s -> {});
+        ExperimentalForegroundTransport window = new ExperimentalForegroundTransport(s -> {});
+        try {
+            structured.read(true, this, 1000, () -> A,
+                    () -> window.read(true, this, 1000, () -> A,
+                            () -> { throw new ExperimentalForegroundTransport.Obsolete(); }));
+            fail("expected obsolete request");
+        } catch (ExperimentalForegroundTransport.Obsolete expected) { }
+        assertEquals(B, structured.read(true, this, 1001, () -> B,
+                () -> window.read(true, this, 1001, () -> B, () -> B)));
+        assertEquals(B, structured.readEager(true, this, 1002, () -> B));
+    }
+
+    @Test public void obsoleteEagerQueryDoesNotRevokeProof() {
+        ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
+        assertEquals(A, t.read(true, this, 1, () -> A, () -> A));
+        try {
+            t.readEager(true, this, 2, () -> { throw new ExperimentalForegroundTransport.Obsolete(); });
+            fail("expected obsolete request");
+        } catch (ExperimentalForegroundTransport.Obsolete expected) { }
+        assertEquals(B, t.readEager(true, this, 3, () -> B));
+    }
+
     @Test public void disabledUsesLegacyOnly() {
         ExperimentalForegroundTransport t = new ExperimentalForegroundTransport(s -> {});
         assertEquals(A, t.read(false, this, 0, () -> { throw new AssertionError(); }, () -> A));

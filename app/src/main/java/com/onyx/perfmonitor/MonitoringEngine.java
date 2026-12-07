@@ -2005,6 +2005,19 @@ final class MonitoringEngine {
                     || (eager && !eagerCurrent("WADB", epoch, eventOwner))) return true;
             long now = android.os.SystemClock.elapsedRealtime();
             WirelessAdbForegroundPolicy policy = wadbForegroundPolicy(owner);
+            final long lookupEpoch = eagerModeGeneration;
+            // Safe to evaluate on the serial transport lane: no engine monitor
+            // or foreground lock acquisition. Never cancel a running wire reply.
+            final java.util.function.BooleanSupplier current = () ->
+                    backend.readyToken() == token && screenSampling.accepts(screen)
+                    && "WADB".equals(lastSamplingMode) && owner == eagerOwnerGeneration
+                    && lookupEpoch == eagerModeGeneration
+                    && scope == OverlayMetricsStore.displayScope()
+                    && (owner == 0 || OverlayMetricsStore.isCurrentGeneration(owner))
+                    && (generation < 0 || isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration))
+                    && policy.flags() == wadbForegroundPolicy(owner).flags()
+                    && (!eager || eagerCurrent("WADB", epoch, eventOwner));
+            if (!current.getAsBoolean()) return true;
             boolean changedPolicy = wadbForegroundToken != token || wadbForegroundFlags != policy.flags();
             // A missed event or a stale resumed task must not trap an overlay
             // in an auto-hidden profile, even with its FPS worker parked.
@@ -2020,7 +2033,8 @@ final class MonitoringEngine {
                     return true;
             }
             if (changedPolicy) {
-                backend.read(token, channel -> { channel.configureForeground(policy.events); return ""; });
+                readWadbForegroundCurrent(backend, token, current,
+                        channel -> { channel.configureForeground(policy.events); return ""; });
                 wadbForegroundToken = token;
                 wadbForegroundFlags = policy.flags();
                 wadbStructuredForeground.invalidate();
@@ -2043,6 +2057,7 @@ final class MonitoringEngine {
             final ExperimentalForegroundTransport.HandoffProof windowProof = sharedProof == null
                     ? null : new ExperimentalForegroundTransport.HandoffProof() {
                 @Override public boolean reuse(String candidate, long checkedAt) {
+                    if (!current.getAsBoolean()) throw new ExperimentalForegroundTransport.Obsolete();
                     if (!handoffEligible || !ForegroundLookupPolicy.realApp(candidate)
                             || !candidate.equals(freshTask[0])
                             || backend.readyToken() != token
@@ -2055,32 +2070,35 @@ final class MonitoringEngine {
                     return reused;
                 }
                 @Override public void verified(String candidate, long checkedAt) {
-                    if (policy.flags() == wadbForegroundPolicy(owner).flags()
-                            && screenSampling.accepts(screen)) sharedProof.verified(candidate, checkedAt);
+                    if (!current.getAsBoolean()) throw new ExperimentalForegroundTransport.Obsolete();
+                    sharedProof.verified(candidate, checkedAt);
                 }
-                @Override public void invalidate() { sharedProof.invalidate(); }
+                @Override public void invalidate() {
+                    if (!current.getAsBoolean()) throw new ExperimentalForegroundTransport.Obsolete();
+                    sharedProof.invalidate();
+                }
             };
             ExperimentalForegroundTransport.Read legacy = () -> {
                 source[0] = "legacy";
                 return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/dumpsys",
-                        () -> backend.read(token, WirelessAdbHelperChannel::foregroundLegacy)));
+                        () -> readWadbForegroundCurrent(backend, token, current, WirelessAdbHelperChannel::foregroundLegacy)));
             };
             ExperimentalForegroundTransport.Read direct = () -> {
                 source[0] = "direct-window";
                 return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/binder-dump",
-                        () -> backend.read(token, WirelessAdbHelperChannel::foregroundFallback)));
+                        () -> readWadbForegroundCurrent(backend, token, current, WirelessAdbHelperChannel::foregroundFallback)));
             };
             ExperimentalForegroundTransport.Read structured = () -> {
                 source[0] = eager ? "eager-event" : "structured";
                 String result = WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/structured-roundtrip",
-                        () -> backend.read(token, c -> c.foreground(policy, changedPolicy || eager))));
+                        () -> readWadbForegroundCurrent(backend, token, current, c -> c.foreground(policy, changedPolicy || eager))));
                 if (changedPolicy && !eager) freshTask[0] = result;
                 return result;
             };
             ExperimentalForegroundTransport.Read fresh = () -> {
                 source[0] = eager ? "eager-event-fresh" : "structured-fresh";
                 String result = WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/forced-task-roundtrip",
-                        () -> backend.read(token, c -> c.foreground(policy, true))));
+                        () -> readWadbForegroundCurrent(backend, token, current, c -> c.foreground(policy, true))));
                 if (!eager) freshTask[0] = result;
                 return result;
             };
@@ -2107,6 +2125,7 @@ final class MonitoringEngine {
                         () -> wadbDirectForeground.read(policy.direct, token, now, direct, direct, legacy,
                                 windowProof));
             }
+            if (!current.getAsBoolean()) throw new ExperimentalForegroundTransport.Obsolete();
             if (timingEnabled && (wadbForegroundLogAt < 0 || now - wadbForegroundLogAt >= 3000
                     || (ForegroundLookupPolicy.realApp(pkg) && !pkg.equals(cachedForegroundPackage)))) {
                 wadbForegroundLogAt = now;
@@ -2117,13 +2136,7 @@ final class MonitoringEngine {
             if (!ForegroundLookupPolicy.realApp(pkg)) return true;
             boolean changed;
             synchronized (this) {
-                if (backend.readyToken() != token || !screenSampling.accepts(screen)
-                        || !"WADB".equals(lastSamplingMode) || owner != eagerOwnerGeneration
-                        || scope != OverlayMetricsStore.displayScope()
-                        || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))
-                        || policy.flags() != wadbForegroundPolicy(owner).flags()
-                        || (eager && !eagerCurrent("WADB", epoch, eventOwner))
-                        || (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration))) return true;
+                if (!current.getAsBoolean()) return true;
                 changed = !pkg.equals(cachedForegroundPackage);
                 cachedForegroundPackage = pkg;
                 lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
@@ -2134,11 +2147,30 @@ final class MonitoringEngine {
                 OverlayMetricsStore.publishDisplayForeground(owner, scope, pkg);
                 if (changed) updateFpsDemandForForeground("WADB", owner);
             }
+        } catch (ExperimentalForegroundTransport.Obsolete obsolete) {
+            if (timingEnabled) android.util.Log.d("OnyxWadbFps", "foreground obsolete request skipped");
         } catch (Exception ignored) {
             if (ignored instanceof InterruptedException) Thread.currentThread().interrupt();
             else if (timingEnabled) android.util.Log.d("OnyxWadbFps", "foreground failure=" + ignored.getClass().getSimpleName());
         } finally { foregroundLookupLock.unlock(); }
         return true;
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private String readWadbForegroundCurrent(WirelessAdbBackend backend, Object token,
+            java.util.function.BooleanSupplier current, WirelessAdbBackend.Read<String> request)
+            throws Exception {
+        try {
+            return backend.read(token, current, request);
+        } catch (InterruptedException interrupted) {
+            throw interrupted;
+        } catch (Exception failure) {
+            // Cancellation is outside the protocol request. Genuine wire
+            // failures still retire the physical connection in the backend.
+            if (failure instanceof ObsoleteFpsProbeException || !current.getAsBoolean())
+                throw new ExperimentalForegroundTransport.Obsolete();
+            throw failure;
+        }
     }
 
     @androidx.annotation.RequiresApi(30)

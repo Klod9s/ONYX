@@ -15,6 +15,9 @@ final class ExperimentalForegroundTransport {
     private static final long BUSY_RETRY_MS = 500;
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
     interface Read { String get() throws Exception; }
+    // Unwind nested foreground gates without recording a mismatch, forcing
+    // a fallback, or interrupting the sampling worker.
+    static final class Obsolete extends RuntimeException { }
     // WADB window-focus only. A reuse is not a new independent verification.
     interface HandoffProof {
         boolean reuse(String candidate, long now);
@@ -215,6 +218,8 @@ final class ExperimentalForegroundTransport {
         try {
             String out = read.get();
             return out == null ? "" : out.trim();
+        } catch (Obsolete obsolete) {
+            throw obsolete;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "";
