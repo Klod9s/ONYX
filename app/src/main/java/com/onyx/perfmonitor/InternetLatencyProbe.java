@@ -24,6 +24,7 @@ final class InternetLatencyProbe implements AutoCloseable {
     private long generation;
     private boolean active, closed;
     private final RouteState route = new RouteState();
+    private int loggedRoute = -1;
     private final ReadingState state = new ReadingState();
     private volatile String value = "-- ms";
 
@@ -77,7 +78,7 @@ final class InternetLatencyProbe implements AutoCloseable {
         if (closed || enabled == active) return;
         active = enabled;
         long epoch = ++generation;
-        state.reset(); route.reset();
+        state.reset(); route.reset(); loggedRoute = -1;
         value = "-- ms";
         if (!enabled) {
             if (pending != null) pending.cancel(true);
@@ -115,6 +116,14 @@ final class InternetLatencyProbe implements AutoCloseable {
             if (!current(epoch)) return;
             route.accept(ms);
             value = state.accept(ms);
+            int routeId = method * 2 + target;
+            if (ms >= 0 && loggedRoute != routeId) {
+                loggedRoute = routeId;
+                String label = method == RouteState.DIRECT ? "direct ICMP"
+                        : method == RouteState.SHELL ? "system ICMP" : "TCP";
+                android.util.Log.i("OnyxInternetLatency", "Working route: " + label
+                        + " to " + (target == 0 ? "1.1.1.1" : "8.8.8.8"));
+            }
             if (method != route.method() || target != route.target())
                 android.util.Log.d("OnyxInternetLatency", "Probe route " + method + "/" + target
                         + " -> " + route.method() + "/" + route.target()
