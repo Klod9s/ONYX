@@ -11,7 +11,9 @@ import rikka.shizuku.Shizuku;
 final class ShizukuController {
     private static final int REQUEST_CODE = 1001;
     static final int USER_SERVICE_VERSION = 20;
-    private static final String USER_SERVICE_TAG = "onyx-monitor-v19";
+    // Keep the service identity in sync with its wire protocol so upgrades
+    // cannot accidentally bind an older cached privileged process.
+    private static final String USER_SERVICE_TAG = "onyx-monitor-v" + USER_SERVICE_VERSION;
     private static final IBinder CLIENT_TOKEN = new android.os.Binder();
 
     static IOnyxUserService registerClient(IBinder binder) {
