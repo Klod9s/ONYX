@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.1.3: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.2.1: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -25,6 +25,16 @@ final class OfflineHelperProbe {
         String apk = context.getApplicationInfo().sourceDir;
         if (!apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
             throw new IOException("Unsupported installed probe APK path");
+        String onyxApk = null;
+        for (String line : shell.run("pm path com.onyx.perfmonitor").split("\\r?\\n")) {
+            if (line.startsWith("package:") && line.endsWith("/base.apk")) {
+                onyxApk = line.substring("package:".length()).trim();
+                break;
+            }
+        }
+        if (onyxApk == null || !onyxApk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
+            throw new IOException("Install the current production ONYX APK first");
+        emit(report, "Using installed ONYX hardware reader");
         String endpoint = "onyx_offline_" + UUID.randomUUID().toString().replace("-", "");
         int uid = Process.myUid(), pid = Process.myPid();
         OfflineBinderProvider.Pending pending = OfflineBinderProvider.begin(endpoint);
@@ -38,7 +48,7 @@ final class OfflineHelperProbe {
                     + "if [ -n \"$f\" ] && [ -f \"$f\" ]; then "
                     + "trap 'rm -f \"$f\"' EXIT; "
                     + "log -t OnyxWadbOffline 'Bootstrap shell reached launch'; "
-                    + "CLASSPATH='" + apk + "' nohup setsid /system/bin/app_process /system/bin"
+                    + "CLASSPATH='" + apk + ":" + onyxApk + "' nohup setsid /system/bin/app_process /system/bin"
                     + " --nice-name=onyx_wadb_offline_probe com.onyx.adbprobe.OfflineHelperMain "
                     + endpoint + " " + uid + " " + pid
                     + " </dev/null >\"$f\" 2>&1 & child=$!; "
@@ -60,15 +70,37 @@ final class OfflineHelperProbe {
             try {
                     ping(helper, helperPid);
                     emit(report, "Baseline PASS: shell UID 2000, helper PID " + helperPid);
+                    LiveTelemetry telemetry = new LiveTelemetry(context.getApplicationContext());
+                    for (int i = 0; i < telemetry.gpuProbeCount() && telemetry.needsGpuDiscovery(); i++) {
+                        check(cancelled);
+                        String raw = metrics(helper, telemetry.gpuProbeCommand(i));
+                        emit(report, telemetry.acceptGpuProbe(raw));
+                    }
+                    emit(report, telemetry.gpuSources());
+                    String first = metrics(helper, telemetry.command());
+                    String previousCpu = cpuRow(first);
+                    emit(report, "Telemetry baseline PASS:" + telemetry.read(first));
                     disconnect.run();
                     emit(report, "ADB transport closed deliberately. TURN OFF WIFI NOW. Stay on the probe; test runs for 90 seconds.");
                     long start = SystemClock.elapsedRealtime();
-                    int passed = 0, offline = 0;
+                    int passed = 0, offline = 0, advanced = 0, offlineAdvanced = 0;
+                    long totalMetricsMs = 0, maxMetricsMs = 0;
                     WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
                     while (SystemClock.elapsedRealtime() - start < 90000) {
                         check(cancelled);
                         long t = SystemClock.elapsedRealtime();
                         ping(helper, helperPid);
+                        long pingMs = SystemClock.elapsedRealtime() - t;
+                        long metricStart = SystemClock.elapsedRealtime();
+                        String raw = metrics(helper, telemetry.command());
+                        long metricMs = SystemClock.elapsedRealtime() - metricStart;
+                        totalMetricsMs += metricMs;
+                        maxMetricsMs = Math.max(maxMetricsMs, metricMs);
+                        String currentCpu = cpuRow(raw);
+                        boolean fresh = !currentCpu.equals(previousCpu);
+                        previousCpu = currentCpu;
+                        if (fresh) advanced++;
+                        String values = telemetry.read(raw);
                         int debugging;
                         try { debugging = Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1); }
                         catch (RuntimeException unavailable) { debugging = -1; }
@@ -79,16 +111,25 @@ final class OfflineHelperProbe {
                         try { if (wifi != null) wifiState = wifi.isWifiEnabled() ? "on" : "off"; }
                         catch (RuntimeException unavailable) { /* report unknown */ }
                         passed++;
-                        if ("off".equals(wifiState) && debugging == 0) offline++;
+                        if ("off".equals(wifiState) && debugging == 0) {
+                            offline++;
+                            if (fresh) offlineAdvanced++;
+                        }
                         emit(report, "PING " + passed + " OK pid=" + helperPid
                                 + " wifi=" + wifiState + " adb_wifi_enabled=" + debugging + " adb_enabled=" + usb
                                 + " elapsed=" + (t - start) / 1000 + "s"
-                                + " reply=" + (SystemClock.elapsedRealtime() - t) + "ms");
+                                + " ping=" + pingMs + "ms metrics=" + metricMs + "ms cpuAdvanced=" + fresh);
+                        if (passed == 1 || passed % 5 == 0) emit(report, values);
                         Thread.sleep(2000);
                     }
                     return "Detached helper test finished. " + passed + " valid replies; "
                             + offline + " with Wi-Fi and Wireless debugging both off. "
-                            + (offline > 0 ? "OFFLINE SURVIVAL PASS" : "INCONCLUSIVE: no verified offline interval.");
+                            + "\nTelemetry samples: " + passed + "; advancing CPU counters: " + advanced
+                            + "; offline advancing samples: " + offlineAdvanced
+                            + "\nMetrics mean: " + (passed == 0 ? 0 : totalMetricsMs / (double) passed)
+                            + " ms; max: " + maxMetricsMs + " ms"
+                            + "\n" + (offlineAdvanced >= 2 ? "OFFLINE TELEMETRY PASS"
+                                    : "INCONCLUSIVE: insufficient fresh offline telemetry.");
             } finally {
                 try { request(helper, OfflineHelperMain.STOP, helperPid); }
                 catch (Exception ignored) { /* hard helper deadline remains */ }
@@ -113,6 +154,35 @@ final class OfflineHelperProbe {
                 if (cpu == null || !cpu.startsWith("cpu ")) throw new IOException("Invalid CPU reply");
             }
         } finally { reply.recycle(); data.recycle(); }
+    }
+
+    private static String metrics(IBinder helper, String command) throws Exception {
+        String[] parts = command.split("\\t", -1);
+        if (parts.length != 6 || !"M".equals(parts[0]) || !parts[3].isEmpty()
+                || !"0".equals(parts[4]) || !LiveTelemetry.validProbePaths(parts[1], parts[2]))
+            throw new IOException("Invalid local telemetry command");
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(OfflineHelperMain.DESCRIPTOR);
+            data.writeString(parts[1]);
+            data.writeString(parts[2]);
+            data.writeInt(Integer.parseInt(parts[5]));
+            if (!helper.transact(OfflineHelperMain.METRICS, data, reply, 0))
+                throw new IOException("Metrics transaction rejected");
+            reply.readException();
+            String raw = reply.readString();
+            if (raw == null || raw.length() > 100 * 1024
+                    || !raw.contains("__PROC_STAT__") || !raw.contains("__CPU_FREQ__")
+                    || !raw.contains("__END__")) throw new IOException("Invalid telemetry reply");
+            return raw;
+        } finally { reply.recycle(); data.recycle(); }
+    }
+
+    private static String cpuRow(String raw) throws IOException {
+        for (String line : raw.split("\\r?\\n")) {
+            if (line.matches("cpu\\s+[0-9]+(?:\\s+[0-9]+)+\\s*")) return line;
+        }
+        throw new IOException("Missing aggregate CPU counters");
     }
 
     private static void check(BooleanSupplier cancelled) throws InterruptedException {

@@ -11,7 +11,7 @@ import java.util.Locale;
 final class LiveTelemetry {
     // Existing M mask: battery level/current/voltage, CPU load/temp/freq,
     // GPU load/temp/freq, dedicated SoC temp. No cooling or frame capture.
-    private static final int MASK = (1<<2)|(1<<3)|(1<<4)|(1<<8)|(1<<9)
+    static final int MASK = (1<<2)|(1<<3)|(1<<4)|(1<<8)|(1<<9)
             |(1<<10)|(1<<11)|(1<<12)|(1<<13)|(1<<17);
     private final Context context;
     private long previousTotal = -1, previousIdle = -1;
@@ -34,6 +34,11 @@ final class LiveTelemetry {
             "/sys/kernel/ged/hal/gpu_utilization",
             "/sys/class/misc/mali0/device/utilisation"
     };
+    static boolean validProbePaths(String freq, String load) {
+        return freq != null && load != null
+                && (freq.isEmpty() || java.util.Arrays.asList(FREQ).contains(freq))
+                && (load.isEmpty() || java.util.Arrays.asList(LOAD).contains(load));
+    }
     boolean needsGpuDiscovery() { return freqPath.isEmpty() || loadPath.isEmpty(); }
     int gpuProbeCount() { return Math.max(FREQ.length, LOAD.length); }
     String gpuProbeCommand(int index) {

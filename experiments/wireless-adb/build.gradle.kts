@@ -8,8 +8,8 @@ android {
         applicationId = "com.onyx.adbprobe"
         minSdk = 30
         targetSdk = 37
-        versionCode = 22
-        versionName = "WADB5.1.3"
+        versionCode = 23
+        versionName = "WADB5.2.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

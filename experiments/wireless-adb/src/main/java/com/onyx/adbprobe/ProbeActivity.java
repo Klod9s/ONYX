@@ -96,7 +96,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB5.1.3 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB5.2.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -121,7 +121,7 @@ public final class ProbeActivity extends Activity {
         fpsProbe = button(layout, "Test FPS helper with overlay (switch to game in 5 sec)");
         liveFpsProbe = button(layout, "Start live telemetry (3 minutes)");
         extendedFpsProbe = button(layout, "Start live telemetry (10 minutes)");
-        offlineProbe = button(layout, "Test offline Binder helper (90 seconds)");
+        offlineProbe = button(layout, "Test offline telemetry (90 seconds)");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -237,7 +237,7 @@ public final class ProbeActivity extends Activity {
 
     private void openUsbSettings() {
         if (destroyed) return;
-        append("Enable USB debugging manually, keep Wireless debugging enabled, then return and tap Test offline Binder helper again. Auto connect if needed.");
+        append("Enable USB debugging manually, keep Wireless debugging enabled, then return and tap Test offline telemetry again. Auto connect if needed.");
         try { startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)); }
         catch (RuntimeException unavailable) { append("Open Developer options manually."); }
     }
@@ -642,7 +642,7 @@ public final class ProbeActivity extends Activity {
                 append(result + "\nUSB debugging will remain enabled until you disable it.");
                 setPhase(Phase.CONNECTED);
                 if (foreground) startOfflineProbe();
-                else append("Return to the probe and tap Test offline Binder helper.");
+                else append("Return to the probe and tap Test offline telemetry.");
             } else {
                 append("USB debugging activation could not be verified: " + describeFailure(failure)
                         + "\nCheck the actual setting in Developer options. No automatic retry.");

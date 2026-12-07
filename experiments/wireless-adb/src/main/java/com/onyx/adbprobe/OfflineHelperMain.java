@@ -22,6 +22,7 @@ public final class OfflineHelperMain {
     static final int MAGIC = 0x4f4e5935;
     static final int PING = IBinder.FIRST_CALL_TRANSACTION;
     static final int STOP = PING + 1;
+    static final int METRICS = PING + 2;
 
     public static void main(String[] args) {
         Log.i(TAG, "Helper main entered pid=" + Process.myPid() + " uid=" + Process.myUid());
@@ -41,15 +42,47 @@ public final class OfflineHelperMain {
             int ownerUid = Integer.parseInt(args[1]);
             int ownerPid = Integer.parseInt(args[2]);
             if (ownerUid < 10000 || ownerPid <= 0) throw new IOException("Invalid owner");
+            stage = "telemetry reader initialization";
+            // Load the installed ONYX implementation from the second classpath APK.
+            // No production source changes and no separate privileged subprocess.
+            Class<?> readerType = Class.forName("com.onyx.perfmonitor.ShizukuShellService");
+            java.lang.reflect.Constructor<?> ctor = readerType.getDeclaredConstructor(boolean.class);
+            ctor.setAccessible(true);
+            final Object reader = ctor.newInstance(false);
+            final Method metrics = readerType.getMethod("readMetrics", String.class, String.class,
+                    String.class, boolean.class, int.class);
+            final Object readerLock = new Object();
+            Log.i(TAG, "Existing ONYX telemetry reader ready");
             Log.i(TAG, "Creating helper Binder");
             CountDownLatch stop = new CountDownLatch(1);
             Binder helper = new Binder() {
                 @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                         throws RemoteException {
-                    if (code != PING && code != STOP) return super.onTransact(code, data, reply, flags);
+                    if (code != PING && code != STOP && code != METRICS) return super.onTransact(code, data, reply, flags);
                     if (Binder.getCallingUid() != ownerUid || Binder.getCallingPid() != ownerPid)
                         throw new SecurityException("Owner mismatch");
                     data.enforceInterface(DESCRIPTOR);
+                    if (code == METRICS) {
+                        String freq = data.readString(), load = data.readString();
+                        int bits = data.readInt();
+                        if (!LiveTelemetry.validProbePaths(freq, load) || bits < 0
+                                || (bits & ~LiveTelemetry.MASK) != 0 || data.dataAvail() != 0)
+                            throw new SecurityException("Invalid diagnostic metrics request");
+                        try {
+                            String raw;
+                            synchronized (readerLock) {
+                                raw = (String) metrics.invoke(reader, freq, load, "", false, bits);
+                            }
+                            if (raw == null || raw.length() > 100 * 1024)
+                                throw new IOException("Metrics reply missing or oversized");
+                            reply.writeNoException();
+                            reply.writeString(raw);
+                        } catch (Exception e) {
+                            Log.w(TAG, "Metrics invocation failed", e);
+                            throw new IllegalStateException("Metrics read failed", e);
+                        }
+                        return true;
+                    }
                     if (code == STOP) {
                         reply.writeNoException();
                         stop.countDown();
