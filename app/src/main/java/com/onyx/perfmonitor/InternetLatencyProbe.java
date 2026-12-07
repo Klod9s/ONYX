@@ -1,21 +1,52 @@
 package com.onyx.perfmonitor;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/** Overlay-only TCP handshake latency. No DNS, HTTP request or privileged access. */
+/** Overlay-only Internet latency; ICMP first, TCP fallback, no privileged access. */
 final class InternetLatencyProbe implements AutoCloseable {
-    private static final int TIMEOUT_MS = 1500, INTERVAL_MS = 2000;
+    private static final int TIMEOUT_MS = 2000, INTERVAL_MS = 2000;
+    private static final byte[] PRIMARY = {1, 1, 1, 1}, SECONDARY = {8, 8, 8, 8};
+    private static final Pattern PING_TIME = Pattern.compile("\\btime[=<]([0-9]+(?:\\.[0-9]+)?)\\s*ms");
     private ScheduledThreadPoolExecutor worker;
     private ScheduledFuture<?> pending;
     private Socket socket;
+    private Process ping;
     private long generation;
     private boolean active, closed;
+    private int primaryFailures;
+    private final ReadingState state = new ReadingState();
     private volatile String value = "-- ms";
+
+    /** Pure policy: no fabricated zero and at most two stale probe results. */
+    static final class ReadingState {
+        private long last = -1;
+        private int failures;
+        String accept(long ms) {
+            if (ms >= 0) { last = Math.max(1, ms); failures = 0; return last + " ms"; }
+            failures = Math.min(3, failures + 1);
+            return last >= 0 && failures < 3 ? "~" + last + " ms" : "-- ms";
+        }
+        void reset() { last = -1; failures = 0; }
+    }
+
+    static long parsePing(String output) {
+        Matcher m = PING_TIME.matcher(output == null ? "" : output);
+        if (!m.find()) return -1;
+        try {
+            double ms = Double.parseDouble(m.group(1));
+            return Double.isFinite(ms) && ms >= 0 ? Math.max(1, Math.round(ms)) : -1;
+        } catch (NumberFormatException ignored) { return -1; }
+    }
 
     String value() { return value; }
 
@@ -23,11 +54,13 @@ final class InternetLatencyProbe implements AutoCloseable {
         if (closed || enabled == active) return;
         active = enabled;
         long epoch = ++generation;
+        state.reset(); primaryFailures = 0;
         value = "-- ms";
         if (!enabled) {
             if (pending != null) pending.cancel(true);
             pending = null;
-            closeSocket();
+            if (socket != null) { close(socket); socket = null; }
+            if (ping != null) { ping.destroyForcibly(); ping = null; }
             if (worker != null) { worker.shutdownNow(); worker = null; }
             return;
         }
@@ -40,35 +73,85 @@ final class InternetLatencyProbe implements AutoCloseable {
         pending = worker.scheduleWithFixedDelay(() -> probe(epoch), 0, INTERVAL_MS, TimeUnit.MILLISECONDS);
     }
 
+    private synchronized boolean current(long epoch) {
+        return active && generation == epoch && !Thread.currentThread().isInterrupted();
+    }
+
     private void probe(long epoch) {
+        if (!current(epoch)) return;
+        long ms = measure(PRIMARY, epoch);
+        boolean secondary;
+        synchronized (this) {
+            if (!current(epoch)) return;
+            primaryFailures = ms >= 0 ? 0 : Math.min(2, primaryFailures + 1);
+            secondary = primaryFailures >= 2;
+        }
+        if (secondary) ms = measure(SECONDARY, epoch);
+        synchronized (this) {
+            if (current(epoch)) value = state.accept(ms);
+        }
+    }
+
+    private long measure(byte[] address, long epoch) {
+        long ms = icmp(address, epoch);
+        return ms >= 0 || !current(epoch) ? ms : tcp(address, epoch);
+    }
+
+    private long icmp(byte[] address, long epoch) {
+        Process process = null;
+        try {
+            synchronized (this) {
+                if (!current(epoch)) return -1;
+                process = new ProcessBuilder("/system/bin/ping", "-n", "-c", "1", "-W", "2",
+                        InetAddress.getByAddress(address).getHostAddress())
+                        .redirectErrorStream(true).start();
+                ping = process;
+            }
+            // A single reply has bounded output. Deadline also covers unsupported ping variants.
+            if (!process.waitFor(TIMEOUT_MS + 250L, TimeUnit.MILLISECONDS)) return -1;
+            if (process.exitValue() != 0) return -1;
+            try (InputStream in = process.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream(512);
+                byte[] buffer = new byte[512];
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    if (out.size() + n > 4096) return -1;
+                    out.write(buffer, 0, n);
+                }
+                return parsePing(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return -1;
+        } catch (Exception ignored) {
+            return -1;
+        } finally {
+            if (process != null) process.destroyForcibly();
+            synchronized (this) { if (ping == process) ping = null; }
+        }
+    }
+
+    private long tcp(byte[] address, long epoch) {
         Socket connection = new Socket();
         synchronized (this) {
-            if (!active || epoch != generation) { close(connection); return; }
+            if (!current(epoch)) { close(connection); return -1; }
             socket = connection;
         }
-        String result = "-- ms";
         try {
-            InetSocketAddress target = new InetSocketAddress(InetAddress.getByAddress(new byte[]{1, 1, 1, 1}), 443);
+            InetSocketAddress target = new InetSocketAddress(InetAddress.getByAddress(address), 443);
             long start = System.nanoTime();
             connection.connect(target, TIMEOUT_MS);
-            result = Math.max(1, Math.round((System.nanoTime() - start) / 1_000_000.0)) + " ms";
+            return Math.max(1, Math.round((System.nanoTime() - start) / 1_000_000.0));
         } catch (Exception ignored) {
-            // Offline, blocked or timed out is unavailable, not a fabricated ping.
+            return -1;
         } finally {
             close(connection);
-            synchronized (this) {
-                if (socket == connection) socket = null;
-                if (active && epoch == generation) value = result;
-            }
+            synchronized (this) { if (socket == connection) socket = null; }
         }
     }
 
     private static void close(Socket socket) {
         try { socket.close(); } catch (Exception ignored) {}
-    }
-
-    private void closeSocket() {
-        if (socket != null) { close(socket); socket = null; }
     }
 
     @Override public synchronized void close() {

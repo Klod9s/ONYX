@@ -65,6 +65,7 @@ final class CustomOverlayEditor {
     private android.graphics.Typeface previewFont = android.graphics.Typeface.DEFAULT;
     private int selected;
     private final boolean[] syncElements = new boolean[CustomOverlayLayout.COUNT];
+    private Runnable cancelScreenSelection;
     private Button syncSelection, solidResize;
     private CustomOverlayLayout.GroupScale groupScale;
     private boolean resizeSolid;
@@ -133,7 +134,10 @@ final class CustomOverlayEditor {
         dialog.setCancelable(false);
         dialog.setOnKeyListener((d, key, event) -> {
             if (key != android.view.KeyEvent.KEYCODE_BACK) return false;
-            if (event.getAction() == android.view.KeyEvent.ACTION_UP) requestClose(dialog);
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                if (cancelScreenSelection != null) cancelScreenSelection.run();
+                else requestClose(dialog);
+            }
             return true;
         });
         LinearLayout heading = column();
@@ -1291,7 +1295,7 @@ final class CustomOverlayEditor {
                 "Processor clock speed", "Graphics clock speed"};
         if (id == CustomOverlayLayout.NETWORK_LATENCY)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
-                    "Internet TCP latency to Cloudflare (1.1.1.1:443), not game server ping", "24 ms",
+                    "Internet ICMP/TCP latency (Cloudflare, Google fallback); ~ means stale, not game ping", "24 ms",
                     R.drawable.ic_builder_clock, blue, false);
         if (id == -6 || CustomOverlayLayout.isCoreMetric(id))
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
@@ -1499,12 +1503,32 @@ final class CustomOverlayEditor {
     }
 
     private void chooseSyncElements() {
-        java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
         boolean[] pending = new boolean[CustomOverlayLayout.COUNT];
+        for (int i = 0; i < pending.length; i++)
+            pending[i] = draft.elements[i].enabled && (syncElements[i] || i == selected);
+        chooseSyncElements(pending);
+    }
+
+    private void applySyncSelection(boolean[] pending) {
+        java.util.Arrays.fill(syncElements, false);
+        int count = 0, first = -1;
+        for (int id = 0; id < pending.length; id++) if (draft.groupMember(pending, id)) {
+            syncElements[id] = true;
+            count++;
+            if (first < 0) first = id;
+        }
+        if (count > 0 && !syncElements[selected]) selected = first;
+        if (count <= 1) java.util.Arrays.fill(syncElements, false);
+        groupScale = null;
+        history.end();
+        syncControls();
+    }
+
+    private void chooseSyncElements(boolean[] pending) {
+        java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
         for (int i = 0; i < draft.elements.length; i++) {
             if (!draft.elements[i].enabled || (i == CustomOverlayLayout.BACKGROUND && draft.backgroundFollowsFrame())) continue;
             ids.add(i);
-            pending[i] = syncElements[i] || i == selected;
         }
         if (ids.isEmpty()) return;
         LinearLayout popupBody = column();
@@ -1517,6 +1541,9 @@ final class CustomOverlayEditor {
         Button all = subtleAction("Select all");
         heading.addView(all, new LinearLayout.LayoutParams(-2, dp(32)));
         add(popupBody, heading);
+        Button fromScreen = subtleAction("Select from screen  ›");
+        fromScreen.setTextColor(activity.getAppAccentColor());
+        add(popupBody, fromScreen);
 
         // Anchor below the fixed preview, not the scrolling selection button.
         // Limit the list to the actual available space so the canvas stays visible.
@@ -1596,22 +1623,92 @@ final class CustomOverlayEditor {
         popup.setInputMethodMode(android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED);
         popup.setOnDismissListener(() -> preview.setSyncPreview(null));
         cancel.setOnClickListener(v -> popup.dismiss());
-        apply.setOnClickListener(v -> {
-            java.util.Arrays.fill(syncElements, false);
-            int count = 0, first = -1;
-            for (int id : ids) if (pending[id]) {
-                syncElements[id] = true;
-                count++;
-                if (first < 0) first = id;
-            }
-            if (count > 1 && !syncElements[selected]) selected = first;
-            if (count <= 1) java.util.Arrays.fill(syncElements, false);
-            groupScale = null;
-            history.end();
+        fromScreen.setOnClickListener(v -> {
             popup.dismiss();
-            syncControls();
+            selectSyncFromScreen(pending, ids);
+        });
+        apply.setOnClickListener(v -> {
+            popup.dismiss();
+            applySyncSelection(pending);
         });
         popup.showAsDropDown(preview, (preview.getWidth() - width) / 2, yOffset, Gravity.LEFT);
+        refresh.run();
+    }
+
+    private void selectSyncFromScreen(boolean[] pending, java.util.List<Integer> ids) {
+        if (!(preview.getParent() instanceof LinearLayout) || cancelScreenSelection != null) return;
+        LinearLayout shell = (LinearLayout) preview.getParent();
+        int index = shell.indexOfChild(preview);
+        View tools = shell.getChildAt(index + 1);
+        // Hide editing actions during selection, retaining zoom/fit/pan only.
+        java.util.ArrayList<View> hidden = new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> visibility = new java.util.ArrayList<>();
+        for (int i = 0; i < shell.getChildCount(); i++) {
+            View child = shell.getChildAt(i);
+            if (child == preview || child == tools) continue;
+            hidden.add(child); visibility.add(child.getVisibility());
+            child.setVisibility(View.GONE);
+        }
+        for (View child : new View[]{undoButton, redoButton}) {
+            hidden.add(child); visibility.add(child.getVisibility()); child.setVisibility(View.INVISIBLE);
+        }
+        boolean previousPan = panMode;
+        panMode = false;
+        preview.setPanMode(false);
+        refreshTools();
+
+        LinearLayout panel = column();
+        panel.setPadding(dp(12), dp(12), dp(12), dp(12));
+        panel.setBackground(surface(activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d,
+                activity.isMaterialUi() ? 0 : 0xff465464, 20));
+        TextView countText = activity.text("", 16, true, Color.WHITE);
+        add(panel, countText);
+        add(panel, text("Tap elements to select or deselect. Use zoom and Pan to reach small elements. Turn Pan off to select.", 12, MUTED));
+        Button all = subtleAction("Select all"), list = subtleAction("Select from list");
+        LinearLayout actions = row();
+        weighted(actions, all); weighted(actions, list);
+        add(panel, actions);
+        Button cancel = subtleAction("Cancel"), apply = action("Apply");
+        LinearLayout footer = row();
+        footer.addView(cancel, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        applyParams.setMarginStart(dp(8));
+        footer.addView(apply, applyParams);
+        add(panel, footer);
+        shell.addView(panel, new LinearLayout.LayoutParams(-1, -2));
+
+        Runnable refresh = () -> {
+            int count = 0;
+            for (int id : ids) if (pending[id]) count++;
+            countText.setText(count + " elements selected");
+            all.setText(count == ids.size() ? "Deselect all" : "Select all");
+            preview.setSyncPreview(pending);
+        };
+        Runnable finish = () -> {
+            preview.setSyncScreenSelection(null);
+            preview.setSyncPreview(null);
+            shell.removeView(panel);
+            for (int i = 0; i < hidden.size(); i++) hidden.get(i).setVisibility(visibility.get(i));
+            panMode = previousPan;
+            preview.setPanMode(previousPan);
+            cancelScreenSelection = null;
+            refreshTools();
+        };
+        cancelScreenSelection = finish;
+        cancel.setOnClickListener(v -> finish.run());
+        list.setOnClickListener(v -> { finish.run(); chooseSyncElements(pending); });
+        apply.setOnClickListener(v -> { finish.run(); applySyncSelection(pending); });
+        all.setOnClickListener(v -> {
+            boolean allSelected = true;
+            for (int id : ids) allSelected &= pending[id];
+            for (int id : ids) pending[id] = !allSelected;
+            refresh.run();
+        });
+        preview.setSyncScreenSelection(id -> {
+            if (!ids.contains(id)) return;
+            pending[id] = !pending[id];
+            refresh.run();
+        });
         refresh.run();
     }
 

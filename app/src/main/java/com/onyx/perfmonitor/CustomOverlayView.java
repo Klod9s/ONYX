@@ -88,6 +88,9 @@ final class CustomOverlayView extends View {
     private boolean moveFrame, draggingFrame, resizeSolid;
     private final android.graphics.RectF solidRect = new android.graphics.RectF();
     private boolean[] syncElements, syncPreview;
+    private java.util.function.IntConsumer syncScreenSelection;
+    private int syncTap = -1;
+    private float syncDownX, syncDownY;
     private float editorCenterX = Float.NaN, editorCenterY = Float.NaN;
     private int[] groupStartX, groupStartY;
     private int frameStartLeft, frameStartTop, frameStartWidth, frameStartHeight, frameStartScale;
@@ -471,6 +474,27 @@ final class CustomOverlayView extends View {
 
     /** Temporary selection while the non-dimming editor popup is open. */
     void setSyncPreview(boolean[] members) { syncPreview = members; invalidate(); }
+
+    void setSyncScreenSelection(java.util.function.IntConsumer selection) {
+        syncScreenSelection = selection;
+        syncTap = -1;
+        invalidate();
+    }
+
+    private int syncHit(float x, float y) {
+        // Match visible drawing order, with the frame/background behind metrics.
+        for (int order = layout.elements.length - 1; order >= 0; order--) {
+            int id = order == 0 ? CustomOverlayLayout.GRAPH
+                    : order <= CustomOverlayLayout.GRAPH ? order - 1 : order;
+            if (id != CustomOverlayLayout.BACKGROUND && id != CustomOverlayLayout.CUSTOM_FRAME
+                    && contains(layout.elements[id], x, y)) return id;
+        }
+        if (contains(layout.elements[CustomOverlayLayout.CUSTOM_FRAME], x, y))
+            return CustomOverlayLayout.CUSTOM_FRAME;
+        if (!layout.backgroundFollowsFrame() && contains(layout.elements[CustomOverlayLayout.BACKGROUND], x, y))
+            return CustomOverlayLayout.BACKGROUND;
+        return -1;
+    }
 
     void setResizeSolid(boolean enabled) {
         if (resizeSolid == enabled) return;
@@ -1197,6 +1221,8 @@ final class CustomOverlayView extends View {
     /** Only called on permanently dismissed preview views, never on live detach. */
     void releasePreviewResources() {
         listener = null;
+        syncScreenSelection = null;
+        syncPreview = null;
         layout = null;
         backgroundBitmap = frameBitmap = statusBitmap = chargingBitmap = null;
         fittedMaskSource = null;
@@ -1289,6 +1315,37 @@ final class CustomOverlayView extends View {
                 case MotionEvent.ACTION_CANCEL:
                 case MotionEvent.ACTION_POINTER_DOWN:
                     panning = false;
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                    return true;
+                default: return true;
+            }
+        }
+        // While selecting from the screen, tap only: never enter drag/erase/resize.
+        // The explicit Pan tool above remains usable for reaching offscreen elements.
+        if (syncScreenSelection != null) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    syncTap = syncHit(x, y);
+                    syncDownX = event.getX(); syncDownY = event.getY();
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                    if (Math.abs(event.getX() - syncDownX) > slop || Math.abs(event.getY() - syncDownY) > slop)
+                        syncTap = -1;
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    int hit = syncTap;
+                    syncTap = -1;
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                    if (hit >= 0 && hit == syncHit(x, y)) {
+                        syncScreenSelection.accept(hit);
+                        performClick();
+                    }
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    syncTap = -1;
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                     return true;
                 default: return true;
