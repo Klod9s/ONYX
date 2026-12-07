@@ -268,6 +268,10 @@ final class PersistentHelperProbe {
         void checkCancelled() throws InterruptedException;
         String request(String command) throws Exception;
         String heavy(String command) throws Exception;
+        default long taskEvents() { return 0; }
+        default boolean listenerActive() { return false; }
+        default void awaitTick(long delay, long seen) throws InterruptedException { if (delay > 0) Thread.sleep(delay); }
+        default String verifyForeground() throws Exception { return request("T"); }
     }
 
     private static String testLiveFps(Channel channel, Consumer<String> report,
@@ -302,14 +306,15 @@ final class PersistentHelperProbe {
         java.util.LinkedHashMap<String,String> cache = new java.util.LinkedHashMap<>(16, .75f, true);
         LiveFpsWindow window = new LiveFpsWindow();
         boolean offline = false;
-        int offlineWindows = 0, offlineMetrics = 0;
+        int offlineWindows = 0, offlineMetrics = 0, offlineTransitions = 0;
+        long seenEvents = channel.taskEvents(), offlineEvents = 0, eventRefreshes = 0;
         display.accept("WADB · -- FPS");
         report.accept("Live FPS + telemetry test started: " + durationMs / 1000
                 + " seconds; FPS 250 ms, foreground 500 ms, metrics 1000 ms.");
         while (SystemClock.elapsedRealtime() < deadline) {
             channel.checkCancelled();
             long now = SystemClock.elapsedRealtime();
-            if (now < next) Thread.sleep(next - now);
+            if (now < next) channel.awaitTick(next - now, seenEvents);
             now = SystemClock.elapsedRealtime();
             if (now >= deadline) break;
             maxGap = Math.max(maxGap, now - previous);
@@ -324,14 +329,23 @@ final class PersistentHelperProbe {
                     report.accept("Verified offline state=" + offline + "; frame history reset");
                 }
             }
-            if (now >= nextFg) {
+            long eventCount = channel.taskEvents();
+            boolean signalled = eventCount != seenEvents;
+            if (signalled) {
+                if (offline) offlineEvents += eventCount - seenEvents;
+                seenEvents = eventCount;
+                eventRefreshes++;
+            }
+            if (now >= nextFg || signalled) {
                 nextFg = now + 500;
                 polls++;
-                String current = channel.request("T");
+                String current = signalled || !channel.listenerActive()
+                        ? channel.verifyForeground() : channel.request("T");
                 if (!validTarget(current)) current = "";
                 if (!current.equals(pkg)) {
                     pkg = current;
                     switches++;
+                    if (offline) offlineTransitions++;
                     layer = null;
                     window.reset();
                     nextDiscovery = now;
@@ -342,7 +356,7 @@ final class PersistentHelperProbe {
                         java.util.TreeSet<Long> rows = timestamps(channel.request("L\t" + cached));
                         // Only reuse a recent presentation ring, not a stale window ID.
                         long age = rows.isEmpty() ? Long.MAX_VALUE : System.nanoTime() - rows.last();
-                        if (age >= 0 && age <= 500000000L && pkg.equals(channel.request("T"))) {
+                        if (age >= 0 && age <= 500000000L && pkg.equals(channel.verifyForeground())) {
                             polls++;
                             layer = cached;
                             cacheHits++;
@@ -380,7 +394,7 @@ final class PersistentHelperProbe {
                     }
                     if (chosen != null) {
                         polls++;
-                        if (!pkg.equals(channel.request("T"))) {
+                        if (!pkg.equals(channel.verifyForeground())) {
                             pkg = "";
                             layer = null;
                             window.reset();
@@ -413,7 +427,7 @@ final class PersistentHelperProbe {
                 if (result.fps >= 0) {
                     polls++;
                     nextFg = received + 500;
-                    if (pkg.equals(channel.request("T"))) {
+                    if (pkg.equals(channel.verifyForeground())) {
                         latest = offlineState == null ? String.format(Locale.US, "%.1f FPS", result.fps)
                                 : String.format(Locale.US, "%.1f FPS · %.2f ms", result.fps, result.intervalMs);
                         if (offline && result.intervalMs > 0) offlineWindows++;
@@ -456,6 +470,9 @@ final class PersistentHelperProbe {
                         + (pkg.isEmpty() ? "(none)" : pkg) + "; " + latest + "; latency replies="
                         + valid + "/" + reads + "; metrics replies=" + metricValid + "/" + metricReads
                         + (offlineState == null ? "" : "; offline=" + offline + "; offline FPS windows=" + offlineWindows + "; offline metrics=" + offlineMetrics)
+                        + (offlineState == null ? "" : "; task signals=" + seenEvents
+                                + "; offline signals=" + offlineEvents + "; event refreshes=" + eventRefreshes
+                                + "; offline transitions=" + offlineTransitions + "; listener=" + channel.listenerActive())
                         + "; max loop gap=" + maxGap + " ms; " + metrics.replace('\n', ' '));
                 nextReport = now + 10000;
             }
@@ -476,7 +493,14 @@ final class PersistentHelperProbe {
                 + (offlineState == null ? "" : "\nVerified offline FPS/frametime windows: " + offlineWindows
                         + "; offline metrics: " + offlineMetrics + "\n"
                         + (offlineWindows >= 5 && offlineMetrics > 0 ? "OFFLINE FPS / FRAMETIME PASS"
-                                : "INCONCLUSIVE: insufficient offline presentation data"));
+                                : "INCONCLUSIVE: insufficient offline presentation data")
+                        + "\nTask signals: " + seenEvents + "; offline signals: " + offlineEvents
+                        + "; event-triggered refreshes: " + eventRefreshes
+                        + "; offline target transitions: " + offlineTransitions
+                        + "; listener active at end: " + channel.listenerActive()
+                        + "\n" + (offlineEvents >= 2 && offlineTransitions >= 2
+                                ? "OFFLINE TASK EVENTS PASS"
+                                : "INCONCLUSIVE: insufficient offline task events/transitions"));
     }
 
     private static java.util.TreeSet<Long> timestamps(String raw) {

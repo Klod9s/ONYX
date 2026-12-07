@@ -24,6 +24,9 @@ public final class OfflineHelperMain {
     static final int STOP = PING + 1;
     static final int METRICS = PING + 2;
     static final int FOREGROUND = PING + 3, LAYERS = PING + 4, LATENCY = PING + 5;
+    static final int EVENT_START = PING + 6, EVENT_FG = PING + 7;
+    static final int TASK_SIGNAL = IBinder.FIRST_CALL_TRANSACTION;
+    static final String TASK_DESCRIPTOR = DESCRIPTOR + ".TaskSignal";
 
     public static void main(String[] args) {
         Log.i(TAG, "Helper main entered pid=" + Process.myPid() + " uid=" + Process.myUid());
@@ -65,16 +68,90 @@ public final class OfflineHelperMain {
             final Object dump = dumpCtor.newInstance();
             final Method layers = dumpType.getDeclaredMethod("layers");
             layers.setAccessible(true);
+            final java.util.concurrent.atomic.AtomicReference<IBinder> eventClient =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            final Class<?> callbackType = Class.forName("com.onyx.perfmonitor.IOnyxTaskChangeCallback");
+            final Method eventForeground = readerType.getDeclaredMethod("getWadbForegroundPackage",
+                    callbackType, boolean.class, boolean.class);
+            eventForeground.setAccessible(true);
+            final Method listenerActive = readerType.getDeclaredMethod("wadbListenerActive");
+            listenerActive.setAccessible(true);
+            final Binder localToken = new Binder();
+            // Production WADB uses a process-local callback, not a remote AIDL stub.
+            final Object eventCallback = java.lang.reflect.Proxy.newProxyInstance(
+                    callbackType.getClassLoader(), new Class<?>[]{callbackType}, (proxy, method, values) -> {
+                        switch (method.getName()) {
+                            case "asBinder": return localToken;
+                            case "hashCode": return System.identityHashCode(proxy);
+                            case "equals": return proxy == values[0];
+                            case "toString": return "OfflineTaskCallback";
+                            case "onTaskChanged":
+                                IBinder target = eventClient.get();
+                                if (target != null) {
+                                    Parcel signal = Parcel.obtain();
+                                    try {
+                                        signal.writeInterfaceToken(TASK_DESCRIPTOR);
+                                        signal.writeLong(SystemClock.elapsedRealtime());
+                                        target.transact(TASK_SIGNAL, signal, null, IBinder.FLAG_ONEWAY);
+                                    } catch (RemoteException | RuntimeException failure) {
+                                        Log.w(TAG, "Task signal delivery failed", failure);
+                                    } finally { signal.recycle(); }
+                                }
+                                return null;
+                            default: throw new UnsupportedOperationException(method.getName());
+                        }
+                    });
             Log.i(TAG, "Existing ONYX telemetry reader ready");
             Log.i(TAG, "Creating helper Binder");
             CountDownLatch stop = new CountDownLatch(1);
             Binder helper = new Binder() {
                 @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                         throws RemoteException {
-                    if (code != PING && code != STOP && code != METRICS && code != FOREGROUND && code != LAYERS && code != LATENCY) return super.onTransact(code, data, reply, flags);
+                    if (code != PING && code != STOP && code != METRICS && code != FOREGROUND && code != LAYERS && code != LATENCY && code != EVENT_START && code != EVENT_FG) return super.onTransact(code, data, reply, flags);
                     if (Binder.getCallingUid() != ownerUid || Binder.getCallingPid() != ownerPid)
                         throw new SecurityException("Owner mismatch");
                     data.enforceInterface(DESCRIPTOR);
+                    if (code == EVENT_START || code == EVENT_FG) {
+                        if (!OfflineBinderProvider.FPS_AUTHORITY.equals(authority))
+                            throw new SecurityException("Event probe not requested");
+                        if (code == EVENT_START) {
+                            IBinder target = data.readStrongBinder();
+                            if (target == null || data.dataAvail() != 0
+                                    || !eventClient.compareAndSet(null, target))
+                                throw new SecurityException("Invalid or duplicate event client");
+                            reply.writeNoException();
+                            return true;
+                        }
+                        int fresh = data.readInt();
+                        if ((fresh != 0 && fresh != 1) || data.dataAvail() != 0 || eventClient.get() == null)
+                            throw new SecurityException("Invalid foreground event request");
+                        try {
+                            String pkg;
+                            boolean active;
+                            synchronized (readerLock) {
+                                pkg = (String) eventForeground.invoke(reader, eventCallback, true, fresh == 1);
+                                active = (Boolean) listenerActive.invoke(reader);
+                                if (!active || pkg == null || pkg.isEmpty() || pkg.startsWith("__ONYX_BINDER_ERROR__:")) {
+                                    // Preserve the production listener when possible; a forced
+                                    // event read is the normal verification path.
+                                    if (active && fresh == 0)
+                                        pkg = (String) eventForeground.invoke(reader, eventCallback, true, true);
+                                    if (pkg == null || pkg.isEmpty() || pkg.startsWith("__ONYX_BINDER_ERROR__:")) {
+                                        pkg = (String) foreground.invoke(reader);
+                                        active = false;
+                                    }
+                                }
+                            }
+                            if (pkg == null || pkg.length() > 4096) throw new IOException("Invalid foreground reply");
+                            reply.writeNoException();
+                            reply.writeInt(active ? 1 : 0);
+                            reply.writeString(pkg);
+                        } catch (Exception e) {
+                            Log.w(TAG, "Event foreground invocation failed", e);
+                            throw new IllegalStateException("Event foreground read failed", e);
+                        }
+                        return true;
+                    }
                     if (code == FOREGROUND || code == LAYERS || code == LATENCY) {
                         if (!OfflineBinderProvider.FPS_AUTHORITY.equals(authority))
                             throw new SecurityException("FPS probe not requested");

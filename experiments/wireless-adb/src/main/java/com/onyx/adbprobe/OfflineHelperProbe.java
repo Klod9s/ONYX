@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.2.2: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.2.3: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -92,7 +92,43 @@ final class OfflineHelperProbe {
                         emit(report, "ADB transport closed deliberately. Turn off Wi-Fi and switch to a rendering game now.");
                         display.accept("WADB Binder · Turn off Wi-Fi & open game");
                         WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
+                        TaskEvents events = new TaskEvents(helperPid);
+                        registerEvents(helper, events);
                         return PersistentHelperProbe.testLiveFps(new PersistentHelperProbe.LiveChannel() {
+                            private int listenerStatus = -1;
+                            private long retryAt;
+                            @Override public long taskEvents() { return events.count(); }
+                            @Override public void awaitTick(long delay, long seen) throws InterruptedException {
+                                events.await(delay, seen);
+                            }
+                            @Override public boolean listenerActive() { return listenerStatus == 1; }
+                            private String eventRead(boolean fresh) throws Exception {
+                                long now = SystemClock.elapsedRealtime();
+                                if (listenerStatus == 0 && now < retryAt)
+                                    return fpsQuery(helper, OfflineHelperMain.FOREGROUND, null);
+                                Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+                                try {
+                                    data.writeInterfaceToken(OfflineHelperMain.DESCRIPTOR);
+                                    data.writeInt(fresh ? 1 : 0);
+                                    if (!helper.transact(OfflineHelperMain.EVENT_FG, data, reply, 0))
+                                        throw new IOException("Foreground event request rejected");
+                                    reply.readException();
+                                    int active = reply.readInt();
+                                    String pkg = reply.readString();
+                                    if ((active != 0 && active != 1) || pkg == null || pkg.length() > 4096)
+                                        throw new IOException("Invalid event reply");
+                                    if (active != listenerStatus)
+                                        emit(report, "Offline TaskStackListener active=" + (active == 1)
+                                                + (active == 0 ? "; using structured polling" : ""));
+                                    listenerStatus = active;
+                                    if (active == 0) retryAt = now + 30000;
+                                    return pkg;
+                                } finally { reply.recycle(); data.recycle(); }
+                            }
+                            @Override public String verifyForeground() throws Exception {
+                                check(cancelled);
+                                return eventRead(true);
+                            }
                             @Override public void checkCancelled() throws InterruptedException { check(cancelled); }
                             @Override public String heavy(String command) throws Exception {
                                 check(cancelled);
@@ -101,7 +137,7 @@ final class OfflineHelperProbe {
                             }
                             @Override public String request(String command) throws Exception {
                                 check(cancelled);
-                                if ("T".equals(command)) return fpsQuery(helper, OfflineHelperMain.FOREGROUND, null);
+                                if ("T".equals(command)) return eventRead(false);
                                 if (command.startsWith("L\t")) return fpsQuery(helper, OfflineHelperMain.LATENCY, command.substring(2));
                                 if (command.startsWith("M\t")) return metrics(helper, command);
                                 throw new IOException("Unsupported offline request");
@@ -207,6 +243,40 @@ final class OfflineHelperProbe {
                     || !raw.contains("__PROC_STAT__") || !raw.contains("__CPU_FREQ__")
                     || !raw.contains("__END__")) throw new IOException("Invalid telemetry reply");
             return raw;
+        } finally { reply.recycle(); data.recycle(); }
+    }
+
+    private static final class TaskEvents extends android.os.Binder {
+        private final int helperPid;
+        private long count;
+        TaskEvents(int helperPid) { this.helperPid = helperPid; }
+        synchronized long count() { return count; }
+        synchronized void await(long delay, long seen) throws InterruptedException {
+            if (delay > 0 && count == seen) wait(delay);
+        }
+        @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                throws android.os.RemoteException {
+            if (code != OfflineHelperMain.TASK_SIGNAL) return super.onTransact(code, data, reply, flags);
+            if (android.os.Binder.getCallingUid() != 2000 || android.os.Binder.getCallingPid() != helperPid)
+                return false;
+            data.enforceInterface(OfflineHelperMain.TASK_DESCRIPTOR);
+            long sent = data.readLong();
+            if (data.dataAvail() != 0) return false;
+            synchronized (this) { count++; notifyAll(); }
+            Log.i(TAG, "Offline task notification received; Binder delivery="
+                    + (SystemClock.elapsedRealtime() - sent) + "ms");
+            return true;
+        }
+    }
+
+    private static void registerEvents(IBinder helper, TaskEvents events) throws Exception {
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(OfflineHelperMain.DESCRIPTOR);
+            data.writeStrongBinder(events);
+            if (!helper.transact(OfflineHelperMain.EVENT_START, data, reply, 0))
+                throw new IOException("Task event registration rejected");
+            reply.readException();
         } finally { reply.recycle(); data.recycle(); }
     }
 
