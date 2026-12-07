@@ -11,6 +11,7 @@ import java.lang.reflect.Field;
 import java.util.function.IntConsumer;
 
 /** Shell-side, event-driven observation; no timer, no process restart request. */
+@androidx.annotation.RequiresApi(30)
 final class WadbProcessObserver {
     static final String PACKAGE = "com.onyx.perfmonitor";
     private static final String DESCRIPTOR = "android.app.IProcessObserver";

@@ -10,12 +10,13 @@ import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-/** One bounded local Binder lane. The session is never transferred to another process. */
+/** One bounded local Binder lane, scoped to this app process. */
+@androidx.annotation.RequiresApi(30)
 final class WadbOfflineClient implements AutoCloseable {
     private static WadbOfflineClient unconfirmed;
     final int pid;
     private final android.content.Context context;
-    private WadbOfflineTicket ticket;
+    private volatile WadbOfflineTicket ticket;
     private long ticks;
     private boolean attached;
     private final IBinder remote, owner;
@@ -39,6 +40,8 @@ final class WadbOfflineClient implements AutoCloseable {
             return true;
         }
     };
+
+    static synchronized boolean shutdownUnconfirmed() { return unconfirmed != null && unconfirmed.alive(); }
 
     static synchronized void checkPrevious() throws IOException {
         if (unconfirmed != null && unconfirmed.alive())

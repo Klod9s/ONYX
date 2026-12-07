@@ -55,6 +55,7 @@ public class WadbOfflineProvider extends ContentProvider {
         if (uid != 2000 || pid <= 0 || (!METHOD.equals(method) && !REATTACH.equals(method)))
             throw new SecurityException("Shell helper delivery only");
         if (REATTACH.equals(method)) {
+            if (android.os.Build.VERSION.SDK_INT < 30) throw new SecurityException("Unsupported platform");
             android.content.Context context = getContext().getApplicationContext();
             WadbOfflineTicket ticket = WadbOfflineTicket.load(context);
             if (ticket == null || ticket.pid != pid || !WadbOfflineTicket.matches(ticket.secret, arg)

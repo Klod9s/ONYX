@@ -14,7 +14,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Detached shell-only, owner-bound production telemetry service. No arbitrary shell API. */
+/** Detached shell-only telemetry with an authenticated, replaceable app owner. No arbitrary shell API. */
+@androidx.annotation.RequiresApi(30)
 public final class WadbOfflineMain {
     static final String TAG = "OnyxWadb";
     static final String DESCRIPTOR = "com.onyx.perfmonitor.WadbOffline";
@@ -102,6 +103,7 @@ public final class WadbOfflineMain {
                                         if (ownerPid.get() == 0 && activeReads.get() == 0
                                                 && capability.get() != null && attempt % 4 == 0) {
                                             try {
+                                                if (!WadbProcessObserver.validInstall(uid, apk)) { stop.countDown(); return; }
                                                 deliver(WadbOfflineProvider.AUTHORITY, capability.get(), uid / 100000, endpoint.get(), true);
                                             } catch (Exception unavailable) { /* bounded foreground retry */ }
                                         }

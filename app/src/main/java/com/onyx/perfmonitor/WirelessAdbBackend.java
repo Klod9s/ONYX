@@ -540,7 +540,7 @@ final class WirelessAdbBackend {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, false).commit();
         disableLive();
         IO.execute(() -> {
-            boolean confirmed = WadbOfflineTicket.load(app) == null;
+            boolean confirmed = WadbOfflineTicket.load(app) == null && !WadbOfflineClient.shutdownUnconfirmed();
             synchronized (LOCK) { confirmed = confirmed && session == null; }
             final boolean result = confirmed;
             new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> completed.accept(result));
