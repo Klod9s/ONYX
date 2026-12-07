@@ -70,7 +70,10 @@ final class MonitorPageBuilder {
                 shizukuButton.setTextColor(Color.WHITE);
         
                 shizukuButton.setBackground(activity.flatBg(14));
-                shizukuButton.setOnClickListener(v -> activity.startShizukuService());
+                shizukuButton.setOnClickListener(v -> {
+                    if (activity.wirelessAdbAccessSelected()) activity.showWirelessAdbSetup();
+                    else activity.startShizukuService();
+                });
         
         // SESSION CONTROLS
                 activity.startButton = new Button(activity);
@@ -103,7 +106,7 @@ final class MonitorPageBuilder {
                 activity.compactButton(activity.overlayButton);
                 if (material) {
                     styleMaterialAction(activity.startButton, true);
-                    styleMaterialAction(shizukuButton, false);
+                    if (android.os.Build.VERSION.SDK_INT < 30) styleMaterialAction(shizukuButton, false);
                     styleMaterialAction(activity.overlayButton, false);
                 }
         
@@ -120,33 +123,19 @@ final class MonitorPageBuilder {
                 LinearLayout.LayoutParams leftParams =
                         new LinearLayout.LayoutParams(0, activity.dp(material ? 52 : 48), 1f);
                 leftParams.rightMargin = activity.dp(4);
-                buttonRow.addView(shizukuButton, leftParams);
-        
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    buttonRow.addView(buildAccessSplit(shizukuButton, material), leftParams);
+                } else {
+                    buttonRow.addView(shizukuButton, leftParams);
+                }
+
                 LinearLayout.LayoutParams rightParams =
                         new LinearLayout.LayoutParams(0, activity.dp(material ? 52 : 48), 1f);
                 rightParams.leftMargin = activity.dp(4);
                 buttonRow.addView(activity.overlayButton, rightParams);
-        
-                activity.add(page, buttonRow, 0, android.os.Build.VERSION.SDK_INT >= 30 ? 8 : 18);
-                if (android.os.Build.VERSION.SDK_INT >= 30) {
-                    Button wadb = new Button(activity);
-                    wadb.setText("WIRELESS ADB (EXPERIMENTAL)");
-                    wadb.setAllCaps(false);
-                    wadb.setTextSize(12);
-                    wadb.setTextColor(Color.WHITE);
-                    wadb.setBackground(activity.flatBg(14));
-                    wadb.setStateListAnimator(null);
-                    wadb.setElevation(0f);
-                    activity.compactButton(wadb);
-                    if (material) styleMaterialAction(wadb, false);
-                    wadb.setOnClickListener(v -> activity.showWirelessAdbSetup());
-                    LinearLayout.LayoutParams wadbParams = new LinearLayout.LayoutParams(-1,
-                            activity.dp(material ? 52 : 48));
-                    wadbParams.bottomMargin = activity.dp(18);
-                    page.addView(wadb, wadbParams);
-                }
-        
-        
+
+                activity.add(page, buttonRow, 0, 18);
+
                 // OVERLAY SETTINGS (this card is shown in the Settings tab)
                 LinearLayout overlaySettings = new LinearLayout(activity);
                 overlaySettings.setOrientation(LinearLayout.VERTICAL);
@@ -543,6 +532,105 @@ final class MonitorPageBuilder {
         lp.topMargin = activity.dp(top);
         lp.bottomMargin = activity.dp(bottom);
         parent.addView(line, lp);
+    }
+
+    /** Same footprint as the original connection button; the chevron is
+     * a separate, accessible target, not part of the connect action. */
+    private View buildAccessSplit(Button connect, boolean material) {
+        LinearLayout split = new LinearLayout(activity);
+        split.setOrientation(LinearLayout.HORIZONTAL);
+        split.setGravity(Gravity.CENTER_VERTICAL);
+        int radius = activity.dp(material ? 26 : 14);
+        Runnable refresh = () -> split.setBackground(material
+                ? AppUiStyle.monitorAction(activity.getAppAccentColor(), false, radius, activity.dp(1))
+                : activity.flatBg(14));
+        refresh.run();
+        if (material) {
+            split.setElevation(activity.dp(2));
+            activity.appAccentRefreshers.add(refresh);
+        }
+
+        connect.setBackgroundTintList(null);
+        connect.setBackground(splitRipple(radius, true));
+        connect.setElevation(0f);
+        connect.setMinWidth(0);
+        connect.setMinimumWidth(0);
+        connect.setSingleLine(false);
+        connect.setMaxLines(2);
+        connect.setPadding(activity.dp(5), 0, activity.dp(3), 0);
+        connect.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
+        if (material) connect.setTypeface(android.graphics.Typeface.create(
+                "sans-serif-medium", android.graphics.Typeface.NORMAL));
+        Runnable label = () -> connect.setText(activity.wirelessAdbAccessSelected()
+                ? "CONNECT WIRELESS ADB" : "CONNECT SHIZUKU");
+        label.run();
+        split.addView(connect, new LinearLayout.LayoutParams(0, -1, 1f));
+
+        View divider = new View(activity);
+        divider.setBackgroundColor(material ? 0x55ffffff : 0x443e5065);
+        split.addView(divider, new LinearLayout.LayoutParams(activity.dp(1), activity.dp(24)));
+
+        android.widget.ImageButton picker = new android.widget.ImageButton(activity);
+        picker.setContentDescription("Choose access method");
+        picker.setImageResource(R.drawable.ic_access_method_picker);
+        picker.setColorFilter(Color.WHITE);
+        picker.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        picker.setPadding(activity.dp(10), activity.dp(12), activity.dp(10), activity.dp(12));
+        picker.setBackgroundTintList(null);
+        picker.setBackground(splitRipple(radius, false));
+        picker.setStateListAnimator(null);
+        picker.setElevation(0f);
+        picker.setOnClickListener(v -> showAccessPicker(picker, label));
+        split.addView(picker, new LinearLayout.LayoutParams(activity.dp(44), -1));
+        return split;
+    }
+
+    private android.graphics.drawable.RippleDrawable splitRipple(int radius, boolean left) {
+        android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadii(left
+                ? new float[]{radius, radius, 0, 0, 0, 0, radius, radius}
+                : new float[]{0, 0, radius, radius, radius, radius, 0, 0});
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x28ffffff), null, mask);
+    }
+
+    private void showAccessPicker(View anchor, Runnable refreshLabel) {
+        LinearLayout menu = new LinearLayout(activity);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6));
+        boolean material = activity.isMaterialUi();
+        android.graphics.drawable.GradientDrawable bg = AppUiStyle.solid(
+                material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
+                activity.dp(material ? 20 : 12));
+        if (!material) bg.setStroke(activity.dp(1), Color.rgb(47, 59, 78));
+        menu.setBackground(bg);
+        android.widget.PopupWindow popup = new android.widget.PopupWindow(menu,
+                activity.dp(208), -2, true);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(activity.dp(8));
+        popup.setOutsideTouchable(true);
+        for (boolean wireless : new boolean[]{false, true}) {
+            boolean selected = activity.wirelessAdbAccessSelected() == wireless;
+            TextView row = activity.text((wireless ? "Wireless ADB" : "Shizuku")
+                    + (selected ? "  ✓" : ""), 14, selected,
+                    selected ? activity.getAppAccentColor() : Color.WHITE);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(activity.dp(12), 0, activity.dp(12), 0);
+            row.setMinHeight(activity.dp(48));
+            row.setFocusable(true);
+            row.setBackground(AppUiStyle.actionRipple(
+                    selected ? AppUiStyle.accentContainer(activity.getAppAccentColor())
+                            : Color.TRANSPARENT, activity.dp(12)));
+            row.setOnClickListener(v -> {
+                activity.selectAccessMethod(wireless);
+                refreshLabel.run();
+                popup.dismiss();
+            });
+            menu.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        popup.showAsDropDown(anchor, 0, 0, Gravity.END);
     }
 
     private void styleMaterialAction(Button button, boolean primary) {

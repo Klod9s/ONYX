@@ -12,13 +12,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.text.InputFilter;
-import android.text.InputType;
 import android.view.Gravity;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.RequiresApi;
@@ -30,14 +26,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 /**
- * Explicit setup and short helper verification only. No live monitoring mode is
- * selected here. One worker owns each ADB connection until its cleanup finishes.
+ * Notification pairing and automatic verification before enabling live access.
+ * One worker owns each setup connection until its cleanup finishes.
  */
 @RequiresApi(30)
 final class WirelessAdbSetupController {
     private static final String LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
-    private static final String PREFS = "wadb_setup";
-    private static final String PORT = "last_verified_port";
+    private static final String PREFS = WirelessAdbBackend.PREFS;
+    private static final String PORT = WirelessAdbBackend.PORT;
+    private static final String PAIRED = "notification_paired";
     private final MainActivity activity;
     private final Context context;
     private final SharedPreferences prefs;
@@ -47,7 +44,7 @@ final class WirelessAdbSetupController {
     private final ArrayList<Button> actions = new ArrayList<>();
     private AlertDialog dialog;
     private TextView status;
-    private EditText pairingPort, pairingCode, connectionPort;
+    private Button connect;
     private Button cancel;
     private AtomicBoolean operation;
     private String nonce;
@@ -72,59 +69,46 @@ final class WirelessAdbSetupController {
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(activity.dp(20), activity.dp(8), activity.dp(20), activity.dp(12));
-        ScrollView scroll = new ScrollView(activity);
-        scroll.addView(content);
-
-        label(content, "Pair once, then test the connection. Enable live monitoring only after a successful test. Live monitoring and recording are experimental and limited to single-display mode.", 13, false);
-        status = label(content, prefs.contains(PORT)
-                ? "Previously verified. Test again to check the current connection."
-                : "Not verified yet.", 13, true);
+        boolean enabled = prefs.getBoolean(WirelessAdbBackend.ENABLED, false);
+        boolean known = prefs.getBoolean(PAIRED, false) || prefs.contains(PORT);
+        label(content, enabled
+                ? "Wireless ADB is enabled. Keep Wireless debugging on. Disconnect to pair again."
+                : "Pair once using Android's six-digit code. ONYX will connect automatically. Keep Wireless debugging enabled.",
+                13, false);
+        status = label(content, enabled ? "Wireless ADB enabled"
+                : known ? "Ready to connect" : "Pair your device to get started", 13, true);
         status.setTextColor(activity.getAppAccentColor());
-        action(content, prefs.getBoolean(WirelessAdbBackend.ENABLED, false)
-                ? "Disable live Wireless ADB" : "Enable live Wireless ADB", () -> {
-            boolean enabled = prefs.getBoolean(WirelessAdbBackend.ENABLED, false);
-            if (!enabled && !prefs.contains(PORT)) {
-                message("Complete a successful connection test first.");
-                return;
-            }
-            if (!enabled && !ready()) return;
-            prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, !enabled).apply();
-            if (enabled) WirelessAdbBackend.disableLive();
-            activity.wakeSampler();
-            if (dialog != null) dialog.dismiss();
-            Toast.makeText(activity, enabled ? "Normal access mode restored"
-                    : "Live Wireless ADB enabled (experimental)", Toast.LENGTH_SHORT).show();
-        });
-        action(content, "Open developer options", this::openSettings);
-        action(content, "Pair using notification (recommended)", this::startNotificationPairing);
-        label(content, "Manual pairing (keep Android pairing dialog open, e.g. split screen)", 12, true);
-        pairingPort = field(content, "Pairing port", 5, false);
-        pairingCode = field(content, "Six-digit pairing code", 6, true);
-        action(content, "Pair manually", this::pairManually);
-        label(content, "Connection test", 13, true);
-        action(content, "Auto connect & test", () -> test(-1));
-        connectionPort = field(content, "Connection port (not pairing port)", 5, false);
-        action(content, "Test manual connection", () -> {
-            int port = port(connectionPort);
-            if (!WirelessAdbConnection.validPort(port)) message("Enter a valid connection port.");
-            else test(port);
-        });
+        if (enabled) {
+            action(content, "Disconnect", () -> {
+                prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, false).apply();
+                WirelessAdbBackend.disableLive();
+                activity.wakeSampler();
+                if (dialog != null) dialog.dismiss();
+                Toast.makeText(activity, "Wireless ADB disconnected", Toast.LENGTH_SHORT).show();
+            });
+        } else {
+            action(content, known ? "Pair again" : "Pair device", this::startNotificationPairing);
+            connect = action(content, "Connect", this::connectVerified);
+            connect.setVisibility(known ? android.view.View.VISIBLE : android.view.View.GONE);
+            action(content, "Open developer options", this::openSettings);
+        }
         cancel = action(content, "Cancel operation", this::cancel);
         actions.remove(cancel);
         dialog = activity.darkDialogBuilder().setTitle("Wireless ADB")
-                .setView(scroll).setNegativeButton("Close", null).create();
+                .setView(content).setNegativeButton("Close", null).create();
         dialog.setOnDismissListener(d -> {
             cancel();
             dialog = null;
             status = null;
-            pairingPort = null;
-            pairingCode = null;
-            connectionPort = null;
+            connect = null;
             cancel = null;
             actions.clear();
         });
         new DialogStyleManager(activity).show(dialog, false);
         refresh();
+        // Existing installs with a verified port can reconnect without pairing.
+        // On failure the same screen exposes a simple Pair again action.
+        if (!enabled && known) connectVerified();
     }
 
     private TextView label(LinearLayout content, String value, int size, boolean bold) {
@@ -132,22 +116,6 @@ final class WirelessAdbSetupController {
         text.setPadding(0, activity.dp(8), 0, activity.dp(8));
         content.addView(text, new LinearLayout.LayoutParams(-1, -2));
         return text;
-    }
-
-    private EditText field(LinearLayout content, String hint, int max, boolean secret) {
-        EditText edit = new EditText(activity);
-        edit.setSingleLine(true);
-        edit.setTextSize(14);
-        edit.setTextColor(Color.WHITE);
-        edit.setHintTextColor(0xff9da9b9);
-        edit.setHint(hint);
-        edit.setInputType(InputType.TYPE_CLASS_NUMBER |
-                (secret ? InputType.TYPE_NUMBER_VARIATION_PASSWORD : 0));
-        edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
-        edit.setSaveEnabled(false);
-        if (secret) edit.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
-        content.addView(edit, new LinearLayout.LayoutParams(-1, -2));
-        return edit;
     }
 
     private Button action(LinearLayout content, String title, Runnable click) {
@@ -170,15 +138,14 @@ final class WirelessAdbSetupController {
         return button;
     }
 
-    private static int port(EditText edit) {
-        try { return Integer.parseInt(edit.getText().toString().trim()); }
-        catch (NumberFormatException failure) { return -1; }
-    }
-
     private boolean ready() {
         if (destroyed || dialog == null || operation != null || nonce != null) return false;
         if (prefs.getBoolean(WirelessAdbBackend.ENABLED, false)) {
-            message("Disable live Wireless ADB before pairing or running a separate connection test.");
+            message("Disconnect Wireless ADB before pairing again.");
+            return false;
+        }
+        if (OverlayMetricsStore.displayScope().id >= 0) {
+            message("Wireless ADB currently supports the default display only.");
             return false;
         }
         if (Build.VERSION.SDK_INT >= 37 &&
@@ -205,7 +172,7 @@ final class WirelessAdbSetupController {
         }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || !manager.areNotificationsEnabled()) {
-            message("Enable notifications or use manual pairing.");
+            message("Enable ONYX notifications in Android settings to pair.");
             return;
         }
         nonce = UUID.randomUUID().toString();
@@ -236,8 +203,10 @@ final class WirelessAdbSetupController {
         run("Discovering local pairing port...", cancelled -> {
             int port = WirelessAdbDiscovery.findPairingPort(context, cancelled, ignored -> {});
             WirelessAdbConnection.pair(context, port, code, cancelled);
-            return "Paired. Return to ONYX and tap Auto connect & test.";
-        });
+            if (cancelled.getAsBoolean()) throw new InterruptedException();
+            prefs.edit().putBoolean(PAIRED, true).apply();
+            return verify(cancelled);
+        }, true);
     }
 
     private void endPairing(String message) {
@@ -251,49 +220,29 @@ final class WirelessAdbSetupController {
         refresh();
     }
 
-    private void pairManually() {
+    private void connectVerified() {
         if (!ready()) return;
-        int port = port(pairingPort);
-        String code = pairingCode.getText().toString().trim();
-        pairingCode.setText("");
-        if (!WirelessAdbConnection.validPort(port) || !WirelessAdbConnection.validCode(code)) {
-            message("Enter a valid pairing port and six-digit code.");
-            return;
-        }
-        run("Pairing...", cancelled -> {
-            WirelessAdbConnection.pair(context, port, code, cancelled);
-            return "Paired. Tap Auto connect & test.";
-        });
+        run("Connecting to Wireless ADB...", this::verify, true);
     }
 
-    private void test(int port) {
-        if (!ready()) return;
+    private String verify(BooleanSupplier cancelled) throws Exception {
         int last = prefs.getInt(PORT, -1);
-        run("Verifying local ADB and ONYX helper...", cancelled -> {
-            int verified;
-            boolean root;
-            String pkg;
-            try (WirelessAdbConnection connection = port > 0
-                    ? WirelessAdbConnection.connect(context, port, cancelled)
-                    : WirelessAdbConnection.discoverAndConnect(context, last, cancelled, ignored -> {});
-                 WirelessAdbHelperChannel helper = connection.openHelper(context, cancelled)) {
-                verified = connection.port();
-                root = connection.rootShell();
-                pkg = helper.foreground();
-                if (pkg == null || !pkg.matches("[A-Za-z0-9_.]{1,256}")) pkg = "(unavailable)";
-                if (cancelled.getAsBoolean()) throw new InterruptedException();
-            }
+        int verified;
+        try (WirelessAdbConnection connection = WirelessAdbConnection.discoverAndConnect(
+                     context, last, cancelled, ignored -> {}, new WirelessAdbDiscoveryBudget());
+             WirelessAdbHelperChannel helper = connection.openHelper(context, cancelled)) {
+            // openHelper performs the existing identity and PING verification.
+            verified = connection.port();
             if (cancelled.getAsBoolean()) throw new InterruptedException();
-            prefs.edit().putInt(PORT, verified).apply();
-            return "Connection test passed • " + (root ? "root UID 0" : "shell UID 2000")
-                    + "\nHelper PING: OK\nForeground: " + pkg + "\nPort: " + verified
-                    + "\nTest disconnected. Active monitoring mode is unchanged.";
-        });
+        }
+        if (cancelled.getAsBoolean()) throw new InterruptedException();
+        prefs.edit().putInt(PORT, verified).putBoolean(PAIRED, true).apply();
+        return "Wireless ADB verified.";
     }
 
     private interface Work { String perform(BooleanSupplier cancelled) throws Exception; }
 
-    private void run(String initial, Work work) {
+    private void run(String initial, Work work, boolean activateOnSuccess) {
         if (destroyed || dialog == null || operation != null || nonce != null) return;
         AtomicBoolean token = new AtomicBoolean();
         operation = token;
@@ -301,17 +250,28 @@ final class WirelessAdbSetupController {
         refresh();
         worker.execute(() -> {
             String result;
-            try { result = work.perform(token::get); }
-            catch (Exception | LinkageError failure) {
+            boolean success = false;
+            try {
+                result = work.perform(token::get);
+                success = true;
+            } catch (Exception | LinkageError failure) {
                 // Do not log exception messages or stack traces that might include pairing input.
-                result = "Operation failed (" + failure.getClass().getSimpleName()
-                        + "). Check Wireless debugging, pairing, permissions and the port.";
+                result = "Could not connect. Make sure Wireless debugging is on, then tap Connect or Pair again.";
             }
             String completed = result;
+            final boolean verified = success;
             ui.post(() -> {
                 if (operation != token) return;
                 operation = null;
                 if (destroyed) return;
+                if (!token.get() && verified && activateOnSuccess && dialog != null
+                        && activity.wirelessAdbAccessSelected() && OverlayMetricsStore.displayScope().id < 0) {
+                    prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, true).apply();
+                    activity.wakeSampler();
+                    dialog.dismiss();
+                    Toast.makeText(activity, "Wireless ADB enabled", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 message(token.get() ? "Cancelled. Pairing identity retained." : completed);
                 refresh();
             });
@@ -320,7 +280,6 @@ final class WirelessAdbSetupController {
 
     private void cancel() {
         endPairing("Pairing notification cancelled.");
-        if (pairingCode != null) pairingCode.setText("");
         if (operation != null) {
             operation.set(true);
             message("Cancelling; waiting for transport cleanup.");
@@ -335,8 +294,15 @@ final class WirelessAdbSetupController {
     private void refresh() {
         boolean idle = operation == null && nonce == null && !destroyed;
         for (Button button : actions) button.setEnabled(idle);
-        if (cancel != null) cancel.setEnabled(!destroyed && (nonce != null ||
-                (operation != null && !operation.get())));
+        if (connect != null) connect.setVisibility(
+                prefs.getBoolean(PAIRED, false) || prefs.contains(PORT)
+                        ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (cancel != null) {
+            cancel.setVisibility(operation != null || nonce != null
+                    ? android.view.View.VISIBLE : android.view.View.GONE);
+            cancel.setEnabled(!destroyed && (nonce != null ||
+                    (operation != null && !operation.get())));
+        }
     }
 
     void destroy() {

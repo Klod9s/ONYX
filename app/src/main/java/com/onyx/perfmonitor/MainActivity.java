@@ -138,6 +138,29 @@ public class MainActivity extends Activity {
     private final CardStyleManager cardStyleManager =
             new CardStyleManager(this);
     private WirelessAdbSetupController wirelessAdbSetup;
+
+    boolean wirelessAdbAccessSelected() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return false;
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(WirelessAdbBackend.PREFS, MODE_PRIVATE);
+        return prefs.getBoolean("access_picker_wadb",
+                prefs.getBoolean(WirelessAdbBackend.ENABLED, false));
+    }
+
+    void selectAccessMethod(boolean wireless) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(WirelessAdbBackend.PREFS, MODE_PRIVATE);
+        boolean disable = !wireless && WirelessAdbBackend.requested(this);
+        android.content.SharedPreferences.Editor editor =
+                prefs.edit().putBoolean("access_picker_wadb", wireless);
+        if (disable) editor.putBoolean(WirelessAdbBackend.ENABLED, false);
+        editor.apply();
+        if (disable) {
+            WirelessAdbBackend.disableLive();
+            wakeSampler();
+        }
+    }
     void showWirelessAdbSetup() {
         if (android.os.Build.VERSION.SDK_INT < 30) return;
         if (wirelessAdbSetup == null) wirelessAdbSetup = new WirelessAdbSetupController(this);
