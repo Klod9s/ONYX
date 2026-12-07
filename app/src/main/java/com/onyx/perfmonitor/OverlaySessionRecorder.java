@@ -29,7 +29,7 @@ final class OverlaySessionRecorder {
     private int previousBattery = -1;
     private int cachedStartBattery = -1;
     private int cachedEndBattery = -1;
-    private String cachedMode = "";
+    private final SessionAccessModes accessModes = new SessionAccessModes();
     private static final Object ROWS_FILE_LOCK = new Object();
     private static volatile boolean activeInProcess = false;
     private static volatile OverlaySessionRecorder activeRecorder;
@@ -86,7 +86,7 @@ final class OverlaySessionRecorder {
                         .putLong("start_elapsed_ms", SystemClock.elapsedRealtime())
                         .putInt("start_battery", -1)
                         .putInt("end_battery", -1)
-                        .putString("mode", "ANDROID")
+                        .remove("mode")
                         .putString("advanced_metadata", SessionMetadata.capture(context))
                         .putBoolean("recording", true)
                         .apply();
@@ -94,7 +94,7 @@ final class OverlaySessionRecorder {
                 previousBattery = -1;
                 cachedStartBattery = -1;
                 cachedEndBattery = -1;
-                cachedMode = "ANDROID";
+                accessModes.reset();
                 return true;
             } catch (Exception ignored) {
                 activeRecorder = null;
@@ -175,9 +175,7 @@ final class OverlaySessionRecorder {
         boolean batValid = sample.battery >= 0 && sample.battery <= 100;
         boolean updateStart = batEnabled && batValid && cachedStartBattery < 0;
         boolean updateEnd = batEnabled && batValid && sample.battery != cachedEndBattery;
-        boolean updateMode = mode != null && !mode.equals(cachedMode);
-
-        if (updateStart || updateEnd || updateMode) {
+        if (updateStart || updateEnd) {
             android.content.SharedPreferences.Editor editor = prefs.edit();
             if (updateStart) {
                 cachedStartBattery = sample.battery;
@@ -186,10 +184,6 @@ final class OverlaySessionRecorder {
             if (updateEnd) {
                 cachedEndBattery = sample.battery;
                 editor.putInt("end_battery", sample.battery);
-            }
-            if (updateMode) {
-                cachedMode = mode;
-                editor.putString("mode", mode);
             }
             editor.apply();
         }
@@ -200,6 +194,11 @@ final class OverlaySessionRecorder {
                 rowStream = new OutputStreamWriter(new FileOutputStream(rows, true), StandardCharsets.UTF_8);
             }
             SessionDataPreferences.copyForSession(sample, context, sessionSample);
+            // Production samples carry their acquisition mode. The caller's
+            // mode is only a compatibility fallback for an untagged sample.
+            if (SessionAccessModes.normalize(sessionSample.accessMode).isEmpty())
+                sessionSample.accessMode = SessionAccessModes.normalize(mode);
+            accessModes.observe(sessionSample, SessionDataPreferences.framePacingEnabled(context));
             appendRow(rowBuffer, sessionSample);
             rowChars = writeBufferedRow(rowStream, rowBuffer, rowChars);
             if (++unflushedRows >= 10) {
@@ -276,8 +275,9 @@ final class OverlaySessionRecorder {
         String meta = "SESSION INFO\nDevice,\"" +
                 device.replace("\"", "\"\"") + "\"\n" +
                 "Android," + Build.VERSION.RELEASE + "\n" +
-                "Mode," + prefs.getString("mode", "ANDROID") + "\n" +
+                "Mode," + accessModes.mode() + "\n" +
                 prefs.getString("advanced_metadata", "") +
+                accessModes.metadata() +
                 "Summary\n\"" + summary.replace("\"", "\"\"") +
                 "\"\n\nPERFORMANCE READINGS\n";
                 return finalizeRowsFile(rows, filesDir, baseName, meta);
@@ -444,6 +444,7 @@ final class OverlaySessionRecorder {
         SessionCsvFormatter.appendExtraCpuCells(row, s.cpu, s.cpuFreqMHz);
         SessionCsvFormatter.appendPowerValidity(row, s);
         SessionCsvFormatter.appendSocTemperature(row, s);
+        SessionCsvFormatter.appendAccessMode(row, s);
         row.append('\n');
     }
 

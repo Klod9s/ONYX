@@ -14,6 +14,7 @@ final class Sample {
 
     long timeMs;
     String app;
+    String accessMode = ""; // Actual backend for this accepted sample.
     // Runtime-only epoch; never serialized into sessions.
     OverlayMetricsStore.DisplayScope displayScope;
 

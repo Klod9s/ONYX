@@ -174,6 +174,8 @@ final class SamplingController {
 
                             Sample sessionSample = SessionDataPreferences.forSession(
                                     sample, activity);
+                            activity.sessionAccessModes.observe(sessionSample,
+                                    SessionDataPreferences.framePacingEnabled(activity));
                             activity.samples.add(sessionSample);
                             SessionCsvFormatter.appendSample(activity.csv, sessionSample);
                         }

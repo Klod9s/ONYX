@@ -70,7 +70,7 @@ public class SessionCsvRoundTripTest {
 
         String[] lines = csv.toString().split("\\n");
         assertEquals(2, lines.length);
-        assertEquals(42, lines[0].split(",", -1).length);
+        assertEquals(43, lines[0].split(",", -1).length);
         org.junit.Assert.assertTrue(lines[0].contains("Hitch Count (sampled window)"));
 
         File file = temporaryFolder.newFile("round_trip.csv");
@@ -128,7 +128,7 @@ public class SessionCsvRoundTripTest {
         String[] lines = csv.toString().split("\\n");
         String[] columns = lines[1].split(",", -1);
 
-        assertEquals(42, columns.length);
+        assertEquals(43, columns.length);
         assertEquals("", columns[35]);
         assertEquals("", columns[36]);
         assertEquals("", columns[38]);
@@ -161,7 +161,7 @@ public class SessionCsvRoundTripTest {
             writer.write("PERFORMANCE READINGS\n");
             for (String line : csv.toString().split("\\n")) {
                 String legacyLine = line;
-                for (int i = 0; i < 3; i++) legacyLine = legacyLine.substring(0, legacyLine.lastIndexOf(','));
+                for (int i = 0; i < 4; i++) legacyLine = legacyLine.substring(0, legacyLine.lastIndexOf(','));
                 writer.write(legacyLine + "\n");
             }
         }

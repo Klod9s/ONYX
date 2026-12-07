@@ -220,6 +220,7 @@ public class MainActivity extends Activity {
     final ArrayList<Sample> samples = new ArrayList<>();
 
     final StringBuilder csv = new StringBuilder();
+    final SessionAccessModes sessionAccessModes = new SessionAccessModes();
 
     boolean running = false;
     boolean overlaySessionUi = false;
@@ -1004,7 +1005,8 @@ public class MainActivity extends Activity {
 
     private String buildCsv(String result) {
         return SessionCsvFormatter.buildSessionCsv(
-                csv, result, cachedMonitoringMode, sessionMetadata);
+                csv, result, sessionAccessModes.mode(),
+                sessionMetadata + sessionAccessModes.metadata());
     }
 
     void render(Sample s) {

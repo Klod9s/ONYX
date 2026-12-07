@@ -100,6 +100,7 @@ final class SessionDataPreferences {
         if (source == s) throw new IllegalArgumentException("Distinct samples required");
         s.timeMs = source.timeMs;
         s.app = source.app;
+        s.accessMode = source.accessMode;
         s.charging = source.charging;
         s.thermalStatus = recordThermal
                 ? source.thermalStatus : ThermalStatusReader.UNAVAILABLE;

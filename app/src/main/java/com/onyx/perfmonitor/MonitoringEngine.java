@@ -1060,7 +1060,10 @@ final class MonitoringEngine {
             applyMask(sample, mask);
         }
 
-        if (sample != null) sample.displayScope = sampleScope;
+        if (sample != null) {
+            sample.displayScope = sampleScope;
+            if (sample.accessMode.isEmpty()) sample.accessMode = mode;
+        }
         boolean validScope = screenSampling.accepts(screen) && sampleScope == OverlayMetricsStore.displayScope();
         if (capabilityCheck != null && validScope && OverlayMetricsStore.isCurrentGeneration(ownerGeneration)
                 && capabilityCheck == DeviceCapabilityCheck.activeLive(android.os.SystemClock.elapsedRealtime())
@@ -2379,6 +2382,7 @@ final class MonitoringEngine {
             fpsDetector.reset();
             setFpsPackage("");
             latestFps = null;
+            sample.accessMode = "ANDROID";
             return sample;
         }
 
@@ -2456,6 +2460,7 @@ final class MonitoringEngine {
                 fpsDetector.reset();
                 setFpsPackage("");
                 latestFps = null;
+                sample.accessMode = "ANDROID";
                 return sample;
             } catch (Exception ignored) {
                 // Keep metrics unavailable if the command fails

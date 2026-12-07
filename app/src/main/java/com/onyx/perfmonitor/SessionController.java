@@ -64,6 +64,7 @@ final class SessionController {
                 activity.sessionId++;
                 activity.samples.clear();
                 activity.csv.setLength(0);
+                activity.sessionAccessModes.reset();
                 updateRecordingButton(false, true);
                 if (activity.summary != null) {
                     activity.summary.setText("Overlay recording ended.");
@@ -94,6 +95,7 @@ final class SessionController {
 
         activity.samples.clear();
         activity.csv.setLength(0);
+        activity.sessionAccessModes.reset();
 
         SessionCsvFormatter.appendHeader(activity.csv);
         activity.sessionMetadata = SessionMetadata.capture(activity);

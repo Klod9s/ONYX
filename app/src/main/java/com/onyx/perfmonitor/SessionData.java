@@ -27,12 +27,14 @@ public class SessionData {
     public String fileName = "";
     public String deviceName = "";      // empty = old session, device not recorded
     public String androidVersion = "";
-    public String mode = "";            // ROOT / SHIZUKU / ANDROID
+    public String mode = "";            // ROOT / SHIZUKU / WADB / ANDROID / MIXED / RECOVERED
     public boolean imported = false;
     public String originalName = "";    // original file name, for imported sessions
     public long fileModifiedMs = 0;
     public final java.util.Map<String, String> advancedMetadata = new java.util.LinkedHashMap<>();
     public final List<String> apps = new ArrayList<>();
+    /** Per-row acquisition mode; empty for sessions that did not record it. */
+    public final List<String> accessModes = new ArrayList<>();
     final List<Boolean> preciseTime = new ArrayList<>();
     final List<Boolean> sampleCaptureGap = new ArrayList<>();
 
@@ -221,6 +223,7 @@ public class SessionData {
             int timeMsColumn = -1;
             int powerValidColumn = -1;
             int socTempColumn = -1, socSourceColumn = -1;
+            int accessModeColumn = -1;
 
             List<String> rowColumns = new ArrayList<>(48);
             StringBuilder cellBuf = new StringBuilder(128);
@@ -268,6 +271,8 @@ public class SessionData {
                             socTempColumn = i;
                         } else if ("SoC Temperature Source".equalsIgnoreCase(name)) {
                             socSourceColumn = i;
+                        } else if ("Access Mode".equalsIgnoreCase(name)) {
+                            accessModeColumn = i;
                         } else if ("Time (ms)".equalsIgnoreCase(name)) {
                             timeMsColumn = i;
                         } else {
@@ -285,7 +290,7 @@ public class SessionData {
                 parseCsvLineInto(line, rowColumns, cellBuf);
                 data.addRow(rowColumns, hasSecondsPerPercentColumn,
                         frameRefreshPeriodColumn, frameCaptureGapsColumn, timeMsColumn, powerValidColumn,
-                        socTempColumn, socSourceColumn);
+                        socTempColumn, socSourceColumn, accessModeColumn);
             }
 
             return data;
@@ -301,7 +306,8 @@ public class SessionData {
 
     private void addRow(List<String> columns, boolean hasSecondsPerPercentColumn,
                         int frameRefreshPeriodColumn, int frameCaptureGapsColumn,
-                        int timeMsColumn, int powerValidColumn, int socTempColumn, int socSourceColumn) {
+                        int timeMsColumn, int powerValidColumn, int socTempColumn, int socSourceColumn,
+                        int accessModeColumn) {
         if (columns.size() < 8) return;
 
         // Files without the drain column are one shorter from that point on;
@@ -319,6 +325,8 @@ public class SessionData {
         if (timestamp < 0) timestamp = parseTime(columns.get(0));
         times.add(timestamp);
         apps.add(columns.get(1 + timeOffset));
+        accessModes.add(accessModeColumn >= 0 && accessModeColumn < columns.size()
+                ? SessionAccessModes.normalize(columns.get(accessModeColumn).trim()) : "");
         sampleCaptureGap.add(frameCaptureGapsColumn >= 0 && number(columns, frameCaptureGapsColumn) > 0);
 
         fps.add(number(columns, 2 + timeOffset));
