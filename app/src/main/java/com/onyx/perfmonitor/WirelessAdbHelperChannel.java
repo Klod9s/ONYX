@@ -14,6 +14,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private static final int MAX_REPLY = 600 * 1024;
     private static final long TIMEOUT_MS = WadbRequestPolicy.REPLY_MS;
     private final AdbStream stream;
+    private final WadbOfflineClient offline;
     private final java.net.Socket socket;
     private final BooleanSupplier cancelled;
     private final Thread owner = Thread.currentThread();
@@ -29,7 +30,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private int reportedEventStatus = -1;
 
     boolean notificationsReady() { return notificationsReady; }
-    private Runnable taskSignal;
+    private volatile Runnable taskSignal;
 
     void setTaskSignal(Runnable signal) {
         requireOwner();
@@ -47,6 +48,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     void drainTaskSignals() throws Exception {
         requireOwner();
         checkCancelled();
+        if (offline != null) return;
         int budget = 8192;
         while (budget > 0) {
             if (offset == length) {
@@ -75,6 +77,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         if (foregroundEvents && !events) {
             notificationsReady = false;
             if (eventAttempted) request("WFG\tOFF", null);
+            if (offline != null) offline.events(null);
             eventAttempted = false;
         }
         if (foregroundEvents != events) {
@@ -82,6 +85,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
             reportedEventStatus = -1;
         }
         foregroundEvents = events;
+
     }
 
     String foreground(WirelessAdbForegroundPolicy policy, boolean fresh) throws Exception {
@@ -91,6 +95,8 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         long now = SystemClock.elapsedRealtime();
         if (now < eventRetryAt) return request("T", null);
 
+        if (offline != null && !eventAttempted)
+            offline.events(() -> { Runnable signal = taskSignal; if (signal != null) signal.run(); });
         eventAttempted = true;
         String raw = request("WFG\t" + command, null);
         WirelessAdbForegroundPolicy.EventReply reply =
@@ -115,8 +121,30 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
 
     WirelessAdbHelperChannel(AdbStream stream, BooleanSupplier cancelled, java.net.Socket socket) {
         this.stream = stream;
+        this.offline = null;
         this.socket = socket;
         this.cancelled = cancelled;
+    }
+
+    WirelessAdbHelperChannel(WadbOfflineClient offline, BooleanSupplier cancelled) {
+        this.offline = offline;
+        this.stream = null;
+        this.socket = null;
+        this.cancelled = cancelled;
+    }
+    boolean offline() { return offline != null; }
+    int helperPid() { return offline == null ? -1 : offline.pid; }
+    void onDeath(Runnable callback) { if (offline != null) offline.onDeath(callback); }
+    void idle() throws Exception {
+        requireOwner();
+        if (offline != null && eventAttempted) {
+            offline.events(null);
+            eventAttempted = false;
+            notificationsReady = false;
+            foregroundEvents = false;
+            eventRetryAt = 0;
+            reportedEventStatus = -1;
+        }
     }
 
     String ping() throws Exception { return request("PING", null); }
@@ -187,6 +215,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
 
     private String heavy(String command) throws Exception {
         requireOwner();
+        if (offline != null) return request("H\t" + command, null);
         String id = Long.toString(++requestId);
         String encoded = request("H\t" + id + "\t" + command, RootFpsReplyCodec.PREFIX + id + "\t");
         String decoded = RootFpsReplyCodec.decode(encoded);
@@ -216,6 +245,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private String request(String command, String prefix) throws Exception {
         requireOwner();
         if (closed) throw new IOException("Wireless ADB helper closed");
+        if (offline != null) { checkCancelled(); return offline.read(command); }
         try (WadbIoDeadline guard = new WadbIoDeadline(socket, TIMEOUT_MS, null)) {
             checkCancelled();
             send(command);
@@ -276,6 +306,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private void closeStream(boolean graceful) {
         if (closed) return;
         closed = true;
+        if (offline != null) { offline.close(); return; }
         boolean interrupted = Thread.interrupted();
         try (WadbIoDeadline guard = new WadbIoDeadline(socket, 1000, null)) {
             try {

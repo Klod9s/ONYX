@@ -51,6 +51,7 @@ final class WirelessAdbSetupController {
     private String nonce;
     private long expires, pairingEpoch;
     private boolean destroyed, resetting;
+    private boolean usbApproval;
     private final Runnable expire = () -> endPairing("Pairing notification expired. Start again.");
 
     WirelessAdbSetupController(MainActivity activity) {
@@ -73,13 +74,15 @@ final class WirelessAdbSetupController {
         boolean enabled = prefs.getBoolean(WirelessAdbBackend.ENABLED, false);
         boolean known = prefs.getBoolean(PAIRED, false) || prefs.contains(PORT);
         label(content, enabled
-                ? "Wireless ADB is enabled. Keep Wireless debugging on. Disconnect to pair again."
-                : "Pair once using Android's six-digit code. ONYX will connect automatically. Keep Wireless debugging enabled.",
+                ? "Keep USB debugging enabled. Wi-Fi and Wireless debugging may be turned off after the offline helper is ready."
+                : "Pair once using Android's six-digit code. Wireless debugging is only needed to start the offline helper; USB debugging must remain enabled.",
                 13, false);
-        status = label(content, enabled ? "Wireless ADB enabled"
+        status = label(content, enabled ? WirelessAdbBackend.status(context)
                 : known ? "Ready to connect" : "Pair your device to get started", 13, true);
         status.setTextColor(activity.getAppAccentColor());
         if (enabled) {
+            action(content, "Refresh / reconnect", () -> { WirelessAdbBackend.warm(context); message(WirelessAdbBackend.status(context)); });
+            action(content, "Open developer options", this::openSettings);
             action(content, "Disconnect", () -> {
                 prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, false).apply();
                 WirelessAdbBackend.disableLive();
@@ -110,7 +113,7 @@ final class WirelessAdbSetupController {
         refresh();
         // Existing installs with a verified port can reconnect without pairing.
         // On failure the same screen exposes a simple Pair again action.
-        if (!enabled && known) connectVerified();
+        if (!enabled && known && WirelessAdbBackend.usbEnabled(context)) connectVerified();
     }
 
     private TextView label(LinearLayout content, String value, int size, boolean bold) {
@@ -165,6 +168,11 @@ final class WirelessAdbSetupController {
     }
 
     private void startNotificationPairing() {
+        if (!ready()) return;
+        withUsbConsent(this::beginNotificationPairing);
+    }
+
+    private void beginNotificationPairing() {
         if (!ready()) return;
         if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(
                 android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -280,20 +288,36 @@ final class WirelessAdbSetupController {
         }, false, true);
     }
 
+    private void withUsbConsent(Runnable approved) {
+        if (WirelessAdbBackend.usbEnabled(context)) { usbApproval = false; approved.run(); return; }
+        activity.showDarkDialog(activity.darkDialogBuilder()
+                .setTitle("Enable USB debugging for offline monitoring?")
+                .setMessage("ONYX needs USB debugging enabled to keep its shell helper alive after Wi-Fi is off. No cable is required. With your permission ONYX will enable USB debugging once using the authenticated connection. It remains enabled until you disable it. Only authorize computers you trust. ONYX will never automatically re-enable it.")
+                .setNegativeButton("Not now", null)
+                .setNeutralButton("Developer options", (d, w) -> openSettings())
+                .setPositiveButton("Enable", (d, w) -> { usbApproval = true; approved.run(); }), false);
+    }
+
     private void connectVerified() {
         if (!ready()) return;
-        run("Connecting to Wireless ADB...", this::verify, true);
+        withUsbConsent(() -> run("Connecting to Wireless ADB...", this::verify, true));
     }
 
     private String verify(BooleanSupplier cancelled) throws Exception {
         int last = prefs.getInt(PORT, -1);
         int verified;
+        boolean consent = usbApproval;
+        usbApproval = false;
         try (WirelessAdbConnection connection = WirelessAdbConnection.discoverAndConnect(
-                     context, last, cancelled, ignored -> {}, new WirelessAdbDiscoveryBudget());
-             WirelessAdbHelperChannel helper = connection.openHelper(context, cancelled)) {
-            // openHelper performs the existing identity and PING verification.
-            verified = connection.port();
-            if (cancelled.getAsBoolean()) throw new InterruptedException();
+                     context, last, cancelled, ignored -> {}, new WirelessAdbDiscoveryBudget())) {
+            if (!WirelessAdbBackend.usbEnabled(context)) {
+                if (!consent) throw new java.io.IOException("USB debugging not enabled");
+                connection.enableUsbDebugging(cancelled);
+            }
+            try (WirelessAdbHelperChannel helper = connection.openHelper(context, cancelled)) {
+                verified = connection.port();
+                if (cancelled.getAsBoolean()) throw new InterruptedException();
+            }
         }
         if (cancelled.getAsBoolean()) throw new InterruptedException();
         prefs.edit().putInt(PORT, verified).putBoolean(PAIRED, true).apply();
@@ -342,9 +366,10 @@ final class WirelessAdbSetupController {
                 if (!token.get() && verified && activateOnSuccess && dialog != null
                         && activity.wirelessAdbAccessSelected() && OverlayMetricsStore.displayScope().id < 0) {
                     prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, true).apply();
+                    WirelessAdbBackend.warm(context);
                     activity.wakeSampler();
                     dialog.dismiss();
-                    Toast.makeText(activity, "Wireless ADB enabled", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(activity, "Starting offline helper. Keep Wi-Fi on until WADB is ready.", Toast.LENGTH_LONG).show();
                     return;
                 }
                 message(token.get() ? "Cancelled. Pairing identity retained." : completed);

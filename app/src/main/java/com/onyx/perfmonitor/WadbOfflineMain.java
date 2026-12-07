@@ -1,0 +1,212 @@
+package com.onyx.perfmonitor;
+
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.Process;
+import android.os.RemoteException;
+import android.os.SystemClock;
+import android.util.Log;
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Detached shell-only, owner-bound production telemetry service. No arbitrary shell API. */
+public final class WadbOfflineMain {
+    static final String TAG = "OnyxWadb";
+    static final String DESCRIPTOR = "com.onyx.perfmonitor.WadbOffline";
+    static final String CALLBACK = DESCRIPTOR + ".Task";
+    static final int IDENTITY = IBinder.FIRST_CALL_TRANSACTION, RETAIN = IDENTITY + 1,
+            READ = IDENTITY + 2, EVENTS = IDENTITY + 3, STOP = IDENTITY + 4,
+            SIGNAL = IBinder.FIRST_CALL_TRANSACTION;
+    static final int MAX_CHARS = 400 * 1024;
+
+    public static void main(String[] args) {
+        int result = 1;
+        try {
+            if (Process.myUid() != 2000 || args == null || args.length != 3
+                    || !args[0].matches("onyx_offline_[a-f0-9]{32}"))
+                throw new SecurityException("Invalid shell launch");
+            final int uid = Integer.parseInt(args[1]), pid = Integer.parseInt(args[2]);
+            if (uid % 100000 < 10000 || pid <= 0) throw new SecurityException("Invalid owner");
+            CountDownLatch retained = new CountDownLatch(1), stop = new CountDownLatch(1);
+            Thread deadline = new Thread(() -> {
+                try { if (retained.await(120, TimeUnit.SECONDS)) return; }
+                catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                System.exit(1);
+            }, "OnyxWadbStartupDeadline");
+            deadline.setDaemon(true);
+            deadline.start();
+            ShizukuShellService reader = new ShizukuShellService(false);
+            SurfaceFlingerBinderDump heavy = new SurfaceFlingerBinderDump();
+            WadbLegacyQuery legacy = new WadbLegacyQuery();
+            AtomicReference<IBinder> events = new AtomicReference<>();
+            IOnyxTaskChangeCallback callback = new IOnyxTaskChangeCallback.Stub() {
+                @Override public void onTaskChanged() {
+                    IBinder target = events.get();
+                    if (target == null) return;
+                    Parcel data = Parcel.obtain();
+                    try {
+                        data.writeInterfaceToken(CALLBACK);
+                        target.transact(SIGNAL, data, null, IBinder.FLAG_ONEWAY);
+                    } catch (RemoteException | RuntimeException ignored) {
+                    } finally { data.recycle(); }
+                }
+            };
+            try (WadbOfflineLane commands = new WadbOfflineLane("OnyxWadbShellRead")) {
+                Binder helper = new Binder() {
+                    @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                            throws RemoteException {
+                        if (code < IDENTITY || code > STOP) return super.onTransact(code, data, reply, flags);
+                        if (Binder.getCallingUid() != uid || Binder.getCallingPid() != pid)
+                            throw new SecurityException("Owner mismatch");
+                        data.enforceInterface(DESCRIPTOR);
+                        if (code == IDENTITY) {
+                            if (data.dataAvail() != 0) throw new SecurityException("Invalid identity request");
+                            reply.writeNoException(); reply.writeInt(Process.myUid()); reply.writeInt(Process.myPid());
+                        } else if (code == RETAIN || code == STOP) {
+                            if (data.dataAvail() != 0) throw new SecurityException("Invalid lifecycle request");
+                            reply.writeNoException();
+                            if (code == RETAIN) retained.countDown();
+                            else stop.countDown();
+                        } else {
+                            if (retained.getCount() != 0 || stop.getCount() == 0)
+                                throw new SecurityException("Helper not active");
+                            if (code == EVENTS) {
+                                IBinder target = data.readStrongBinder();
+                                if (data.dataAvail() != 0) throw new SecurityException("Invalid callback");
+                                events.set(target);
+                                if (target == null) reader.releaseForegroundEvents(SystemClock.elapsedRealtime() + 1);
+                                reply.writeNoException();
+                            } else {
+                                String request = data.readString();
+                                if (data.dataAvail() != 0 || !valid(request))
+                                    throw new SecurityException("Unsupported read");
+                                try {
+                                    String value = commands.call("read", 4400, () -> dispatch(reader, heavy, legacy, callback, request));
+                                    if (value == null) value = "";
+                                    if (value.length() > MAX_CHARS)
+                                        value = ExperimentalLatencyTransport.ERROR_PREFIX + "reply too large";
+                                    reply.writeNoException();
+                                    reply.writeString(value);
+                                } catch (Exception failure) {
+                                    throw new IllegalStateException("Bounded helper read failed", failure);
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                };
+                IBinder owner = deliver(WadbOfflineProvider.AUTHORITY, args[0], uid / 100000, helper);
+                owner.linkToDeath(stop::countDown, 0);
+                Log.i(TAG, "Offline helper attached pid=" + Process.myPid() + " owner=" + pid);
+                stop.await();
+                events.set(null);
+                SystemClock.sleep(100);
+                result = 0;
+            }
+        } catch (Throwable failure) {
+            Log.w(TAG, "Offline helper exited: " + failure.getClass().getSimpleName());
+        } finally {
+            Log.i(TAG, "Offline helper stopped pid=" + Process.myPid());
+            System.exit(result);
+        }
+    }
+
+    static boolean valid(String request) {
+        if (request == null || request.length() > 400002 || request.indexOf('\n') >= 0
+                || request.indexOf('\r') >= 0 || request.indexOf('\0') >= 0) return false;
+        if (request.matches("PING|T|F|WF|WL|WTS|WFG\\t(OFF|W[EQVW])")) return true;
+        if (request.startsWith("H\t")) return RootFpsReplyCodec.validCommand(request.substring(2))
+                && !request.startsWith("H\tD\t");
+        if (request.startsWith("L\t") || request.startsWith("WT\t")) {
+            String layer = request.substring(request.indexOf('\t') + 1);
+            return !layer.startsWith("-") && WirelessAdbHelperChannel.validLayer(layer);
+        }
+        if (request.startsWith("WC\t")) return request.substring(3).matches("[A-Za-z0-9_.]{1,256}");
+        if (request.startsWith("P\t")) return request.substring(2).indexOf('\t') < 0;
+        if (request.startsWith("M\t")) {
+            String[] p = request.split("\t", -1);
+            if (p.length != 6 || !WirelessAdbHelperChannel.validPath(p[1])
+                    || !WirelessAdbHelperChannel.validPath(p[2]) || !p[3].isEmpty() || !"0".equals(p[4])) return false;
+            try { int bits = Integer.parseInt(p[5]); return bits >= 0 && (bits & ~MetricMask.ALL_BITS) == 0; }
+            catch (NumberFormatException invalid) { return false; }
+        }
+        return false;
+    }
+
+    private static String dispatch(ShizukuShellService reader, SurfaceFlingerBinderDump heavy,
+                                   WadbLegacyQuery legacy, IOnyxTaskChangeCallback callback, String request) throws Exception {
+        // Calls arrive on Binder threads; perform work as shell, never as caller.
+        if (request.startsWith("H\t")) {
+            String cmd = request.substring(2);
+            return cmd.equals("S") ? heavy.layers() : heavy.counter(cmd.substring(2));
+        }
+        if (request.startsWith("WFG\t")) {
+            String cmd = request.substring(4);
+            if (cmd.equals("OFF")) {
+                reader.releaseForegroundEvents(SystemClock.elapsedRealtime() + 1);
+                return WirelessAdbForegroundPolicy.eventReply(false, "OK");
+            }
+            String pkg = reader.getWadbForegroundPackage(callback,
+                    cmd.equals("WQ") || cmd.equals("WW"), cmd.equals("WV") || cmd.equals("WW"));
+            return WirelessAdbForegroundPolicy.eventReply(reader.wadbListenerActive(), pkg);
+        }
+        return WadbLegacyQuery.handles(request)
+                ? legacy.read(() -> RootMetricsHelper.handle(reader, request, callback))
+                : RootMetricsHelper.handle(reader, request, callback);
+    }
+
+    /** Framework provider acquisition; reflect only the platform interface in the shell process. */
+    private static IBinder deliver(String authority, String nonce, int user, IBinder helper) throws Exception {
+        Log.i(TAG, "Resolving ActivityManager");
+        Class<?> am = Class.forName("android.app.IActivityManager");
+        Object manager = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+        Log.i(TAG, "Acquiring provider user=" + user);
+        Object holder = am.getMethod("getContentProviderExternal", String.class, int.class,
+                IBinder.class, String.class).invoke(manager, authority, user, null, authority);
+        if (holder == null) throw new IOException("Provider holder missing");
+        Log.i(TAG, "Provider holder acquired");
+        try {
+            Object provider = holder.getClass().getField("provider").get(holder);
+            if (provider == null) throw new IOException("Provider missing");
+            Class<?> iface = Class.forName("android.content.IContentProvider");
+            Bundle extras = new Bundle();
+            extras.putBinder("helper", helper);
+            Bundle reply;
+            // Android 12+ attribution-based signature; Android 11 string-based signature.
+            Method modern = null;
+            Class<?> attribution = null;
+            try {
+                attribution = Class.forName("android.content.AttributionSource");
+                modern = iface.getMethod("call", attribution, String.class, String.class,
+                        String.class, Bundle.class);
+            } catch (ClassNotFoundException | NoSuchMethodException oldPlatform) { /* use Android 11 signature */ }
+            if (modern != null) {
+                Log.i(TAG, "Calling attribution-based provider API");
+                Class<?> builderClass = Class.forName("android.content.AttributionSource$Builder");
+                Object builder = builderClass.getConstructor(int.class).newInstance(Process.myUid());
+                builderClass.getMethod("setPackageName", String.class).invoke(builder, "com.android.shell");
+                Object source = builderClass.getMethod("build").invoke(builder);
+                reply = (Bundle) modern.invoke(provider, source, authority, WadbOfflineProvider.METHOD, nonce, extras);
+            } else {
+                Log.i(TAG, "Calling legacy provider API");
+                reply = (Bundle) iface.getMethod("call", String.class, String.class, String.class,
+                        String.class, String.class, Bundle.class).invoke(provider, "com.android.shell",
+                        null, authority, WadbOfflineProvider.METHOD, nonce, extras);
+            }
+            Log.i(TAG, "Provider call returned");
+            IBinder owner = reply == null ? null : reply.getBinder("owner");
+            if (owner == null) throw new IOException("Owner acknowledgement missing");
+            return owner;
+        } finally {
+            try {
+                am.getMethod("removeContentProviderExternal", String.class, IBinder.class)
+                        .invoke(manager, authority, null);
+            } catch (Exception e) { Log.w(TAG, "Provider release failed", e); }
+        }
+    }
+}
