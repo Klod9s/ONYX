@@ -213,6 +213,7 @@ final class MonitoringEngine {
     private long lastThermalReadMs = 0;
     private static final long THERMAL_CACHE_MS = 5000;
     private boolean maliSearchCompleted = false;
+    private final ShizukuGpuDiscovery shizukuGpuDiscovery = new ShizukuGpuDiscovery();
     private static final RootAccessProbeState rootAccess = new RootAccessProbeState();
     private static final java.util.concurrent.atomic.AtomicBoolean rootProbeInProgress =
             new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -288,7 +289,10 @@ final class MonitoringEngine {
     }
 
     synchronized void setShizukuService(IOnyxUserService service) {
-        if (shizukuService != service) releaseShizukuEvents(true);
+        if (shizukuService != service) {
+            releaseShizukuEvents(true);
+            shizukuGpuDiscovery.reset();
+        }
         this.shizukuService = service;
     }
 
@@ -381,6 +385,7 @@ final class MonitoringEngine {
 
     synchronized void setScreenSuspended(boolean suspended) {
         if (!screenSampling.update(suspended)) return;
+        shizukuGpuDiscovery.reset();
         ++eagerModeGeneration;
         eagerForeground.reset();
         eagerNeedsForeground = false;
@@ -605,6 +610,9 @@ final class MonitoringEngine {
                             latestFpsAtMs = 0;
                             if (timingEnabled && !probeDemand.needed)
                                 android.util.Log.d("OnyxFpsDemand", lastSamplingMode + " idle worker retired");
+                            else if (timingEnabled && "SHIZUKU".equals(lastSamplingMode))
+                                android.util.Log.d("OnyxFpsDemand", "SHIZUKU worker lease retired ageMs="
+                                        + (now - lease) + " owner=" + fpsDemandOwner);
                             return;
                         }
                         if (!probeDemand.needed) {
@@ -902,6 +910,7 @@ final class MonitoringEngine {
         boolean wadbChanged = lastWadbSampleToken != wadbSampleToken;
         lastWadbSampleToken = wadbSampleToken;
         if (!mode.equals(lastSamplingMode) || wadbChanged) {
+            shizukuGpuDiscovery.reset();
             batteryCurrent.resetSysfsUnits();
             if ("WADB".equals(mode) || "WADB".equals(lastSamplingMode)) {
                 cachedGpuFreqPath = cachedGpuLoadPath = cachedMaliPath = "";
@@ -1009,7 +1018,7 @@ final class MonitoringEngine {
                 if (sample == null) sample = readSample(recording);
             }
         } else if ("SHIZUKU".equals(mode)) {
-            sample = readShizukuSample(recording);
+            sample = readShizukuSample(recording, ownerGeneration, screen);
         } else if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
             sample = readWadbSample(recording);
         } else {
@@ -1614,6 +1623,7 @@ final class MonitoringEngine {
     }
 
     void stopOwnedSampling() {
+        shizukuGpuDiscovery.reset();
         releaseWirelessAdb();
         synchronized (this) {
             stopFpsLoop();
@@ -2333,7 +2343,31 @@ final class MonitoringEngine {
         };
     }
 
-    private Sample readShizukuSample(boolean recording) {
+    // Import only validated path hints, never readings from an old scan.
+    // The normal sample reads every value again from the current service.
+    private void applyShizukuGpuDiscovery(String reply, MetricMask mask) {
+        if (reply == null || !reply.contains("__END__")) return;
+        if (mask.needsGpuFrequency() && cachedGpuFreqPath.isEmpty()) {
+            String block = between(reply, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__").trim();
+            String[] parts = block.split("\\s+");
+            if (parts.length >= 2 && parseGpuFrequencyMHz(block, parts[1]) > 0)
+                cachedGpuFreqPath = validateSysfsPath(parts[1]);
+        }
+        if (mask.needsGpuUsage() && cachedGpuLoadPath.isEmpty()) {
+            String candidate = firstValidGpuLoadCandidate(
+                    between(reply, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__"));
+            if (!candidate.isEmpty()) {
+                String[] parts = candidate.split("\\s+");
+                cachedGpuLoadPath = validateSysfsPath(parts[parts.length - 1]);
+            }
+        }
+        if (cachedMaliPath.isEmpty())
+            cachedMaliPath = validateSysfsPath(
+                    between(reply, "__MALI_BLOCK__\n", "__END__").trim());
+    }
+
+    private Sample readShizukuSample(boolean recording, int owner,
+                                     ScreenSamplingState.Snapshot screen) {
         long tStart = android.os.SystemClock.elapsedRealtime();
         Sample sample = readAndroidSample(recording);
         if (sample == null) return null;
@@ -2364,18 +2398,46 @@ final class MonitoringEngine {
                 String shizukuSpec = profile != null ? specFor(profile, readMask) : null;
                 String freqOutput;
                 if (profile != null) {
+                    shizukuGpuDiscovery.reset();
                     freqOutput = ProfiledReadSpec.EMPTY.equals(shizukuSpec)
                             ? emptyProfiledReply()
                             : service.readMetricsProfiled(shizukuSpec);
                 } else {
-                    boolean missingRequestedGpu =
-                            (mask.needsGpuFrequency() && cachedGpuFreqPath.isEmpty())
-                                    || (mask.needsGpuUsage() && cachedGpuLoadPath.isEmpty());
-                    boolean discoverGpu = !maliSearchCompleted
-                            || (missingRequestedGpu
-                            && (lastGpuScanMs == 0 || now - lastGpuScanMs >= 15_000));
-                    if (discoverGpu && missingRequestedGpu) {
-                        lastGpuScanMs = now;
+                    final int gpuBits = readMask.bits & (MetricMask.GPU_FREQUENCY | MetricMask.GPU_USAGE);
+                    boolean discoverGpu = false;
+                    if (owner == 0) {
+                        // Explicit capability checks have no live sample lease.
+                        shizukuGpuDiscovery.reset();
+                        boolean missing = (mask.needsGpuFrequency() && cachedGpuFreqPath.isEmpty())
+                                || (mask.needsGpuUsage() && cachedGpuLoadPath.isEmpty());
+                        discoverGpu = gpuBits != 0 && (!maliSearchCompleted
+                                || (missing && (lastGpuScanMs == 0 || now - lastGpuScanMs >= 15_000)));
+                        if (discoverGpu && missing) lastGpuScanMs = now;
+                    } else {
+                        shizukuGpuDiscovery.scope(service, screen, owner, profileGeneration, gpuBits);
+                        String discovered = shizukuGpuDiscovery.take();
+                        if (screenSampling.accepts(screen) && OverlayMetricsStore.isCurrentGeneration(owner)
+                                && service == shizukuService && hardwareProfiles.generation() == profileGeneration)
+                            applyShizukuGpuDiscovery(discovered, readMask);
+                        int missingBits = (cachedGpuFreqPath.isEmpty() ? MetricMask.GPU_FREQUENCY : 0)
+                                | (cachedGpuLoadPath.isEmpty() ? MetricMask.GPU_USAGE : 0);
+                        final int searchBits = gpuBits & missingBits;
+                        if (searchBits != 0 && screenSampling.accepts(screen)
+                                && OverlayMetricsStore.isCurrentGeneration(owner)
+                                && service == shizukuService) {
+                            final String freq = cachedGpuFreqPath, load = cachedGpuLoadPath, mali = cachedMaliPath;
+                            final boolean diagnostic = timingEnabled;
+                            shizukuGpuDiscovery.start(now, () -> {
+                                long started = android.os.SystemClock.elapsedRealtime();
+                                try {
+                                    return service.readMetrics(freq, load, mali, true, searchBits);
+                                } finally {
+                                    if (diagnostic) android.util.Log.d("OnyxShizukuPerf",
+                                            "GPU discovery off sampler durationMs="
+                                            + (android.os.SystemClock.elapsedRealtime() - started));
+                                }
+                            });
+                        }
                     }
                     freqOutput = !readMask.needsSysfsMetrics()
                             ? emptyProfiledReply()
@@ -2399,6 +2461,8 @@ final class MonitoringEngine {
                 // Keep metrics unavailable if the command fails
             }
             long tMetrics = android.os.SystemClock.elapsedRealtime();
+            if (timingEnabled && tMetrics - tStart >= 1000)
+                android.util.Log.w("OnyxShizukuPerf", "slow live metrics durationMs=" + (tMetrics - tStart));
 
             // Foreground package: normally kept fresh by the FPS loop, so the
             // sampling thread does not pay a dumpsys round trip (~46 ms). Only

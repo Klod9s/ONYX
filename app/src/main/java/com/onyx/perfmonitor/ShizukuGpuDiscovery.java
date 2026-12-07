@@ -1,0 +1,85 @@
+package com.onyx.perfmonitor;
+
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+/** GPU path discovery is optional work, never a live sample. One global lane,
+ * no queued scans, no cross-owner results. Only the sampler consumes replies. */
+final class ShizukuGpuDiscovery {
+    static final long RETRY_MS = 15_000;
+    private static final Executor LANE = new ThreadPoolExecutor(0, 1, 30,
+            TimeUnit.SECONDS, new SynchronousQueue<>(), task -> {
+                Thread thread = new Thread(task, "OnyxShizukuGpuDiscovery");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private final Executor executor;
+    private Object service, screen, ticket;
+    private int owner, profile, bits;
+    private long lastAttempt = -1;
+    private String completed;
+
+    ShizukuGpuDiscovery() { this(LANE); }
+    ShizukuGpuDiscovery(Executor executor) { this.executor = executor; }
+
+    synchronized void scope(Object nextService, Object nextScreen, int nextOwner,
+                            int nextProfile, int nextBits) {
+        if (service == nextService && screen == nextScreen && owner == nextOwner
+                && profile == nextProfile && bits == nextBits) return;
+        reset();
+        service = nextService;
+        screen = nextScreen;
+        owner = nextOwner;
+        profile = nextProfile;
+        bits = nextBits;
+    }
+
+    synchronized void reset() {
+        ticket = null;
+        completed = null;
+        lastAttempt = -1;
+        service = screen = null;
+        owner = profile = bits = 0;
+    }
+
+    synchronized String take() {
+        String result = completed;
+        completed = null;
+        return result;
+    }
+
+    synchronized boolean start(long now, Callable<String> work) {
+        if (ticket != null || completed != null || service == null || bits == 0
+                || (lastAttempt >= 0 && now >= lastAttempt && now - lastAttempt < RETRY_MS))
+            return false;
+        final Object request = new Object();
+        ticket = request;
+        long previousAttempt = lastAttempt;
+        lastAttempt = now;
+        try {
+            executor.execute(() -> {
+                String result = null;
+                try { result = work.call(); }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+                catch (Exception | LinkageError ignored) { }
+                finally {
+                    synchronized (ShizukuGpuDiscovery.this) {
+                        if (ticket == request) {
+                            completed = result;
+                            ticket = null;
+                        }
+                    }
+                }
+            });
+            return true;
+        } catch (RejectedExecutionException busy) {
+            ticket = null;
+            lastAttempt = previousAttempt;
+            return false;
+        }
+    }
+}
