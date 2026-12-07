@@ -17,6 +17,8 @@ public final class OverlayMetricsStore {
     static final int RAM_GB_INDEX = 16;
     static final int CPU_TEMP_INDEX = 17, GPU_TEMP_INDEX = 18, CHARGING_STATUS_INDEX = 19;
     static final int SOC_TEMP_INDEX = 20;
+    static final int CORE_USAGE_INDEX = 21, CORE_FREQ_INDEX = CORE_USAGE_INDEX + CpuTopology.MAX_CORES;
+    private static final int CORE_COUNT = CpuTopology.MAX_CORES;
     private static volatile String[] latestSnapshot = emptySnapshot();
     static final class SampleSnapshot {
         final Sample sample;
@@ -74,9 +76,11 @@ public final class OverlayMetricsStore {
     private static volatile boolean appSamplingNeeded;
 
     private static final Object SNAPSHOT_LOCK = new Object();
-    private static final String[] lastPublished = new String[16];
+    private static final String[] lastPublished = new String[16 + 2 * CORE_COUNT];
     private static final RoundedMetricText[] metricText = new RoundedMetricText[12];
-    private static final String[] candidateValues = new String[16];
+    private static final String[] candidateValues = new String[16 + 2 * CORE_COUNT];
+    private static final String[] coreFreqText = new String[CORE_COUNT];
+    private static final long[] coreFreqRounded = new long[CORE_COUNT];
     private static final String[] batteryText = new String[101];
     private static long lastRoundedFps = Long.MIN_VALUE;
     private static String roundedFpsText;
@@ -106,7 +110,7 @@ public final class OverlayMetricsStore {
     }
 
     private static String[] emptySnapshot() {
-        return new String[]{
+        String[] base = new String[]{
                 "--",
                 "--°C",
                 "--.- ms",
@@ -125,6 +129,10 @@ public final class OverlayMetricsStore {
                 "-- W",
                 "-- GB", "--°C", "--°C", "--", "--°C"
         };
+        String[] result = Arrays.copyOf(base, CORE_FREQ_INDEX + CORE_COUNT);
+        Arrays.fill(result, CORE_USAGE_INDEX, CORE_FREQ_INDEX, "--%");
+        Arrays.fill(result, CORE_FREQ_INDEX, result.length, "-- MHz");
+        return result;
     }
 
     /** Returns a mutable copy of the latest published overlay values. */
@@ -387,6 +395,23 @@ public final class OverlayMetricsStore {
             values[14] = chargingText(batteryStatus);
             values[15] = Double.isFinite(socTemp) && socTemp > 0
                     ? metricText[11].get(socTemp, 1, socEstimated ? "°C~" : "°C") : "--°C";
+            // Reuse existing samples. Percentage strings are shared and frequency
+            // strings change only when the rounded MHz value changes.
+            for (int i = 0; i < CORE_COUNT; i++) {
+                double usage = cpu != null && i < cpu.length ? cpu[i] : -1;
+                double freq = cpuFreqMHz != null && i < cpuFreqMHz.length ? cpuFreqMHz[i] : -1;
+                values[16 + i] = Double.isFinite(usage) && usage >= 0 && usage <= 100
+                        ? batteryText[(int) Math.round(usage)] : "--%";
+                if (!Double.isFinite(freq) || freq <= 0) values[16 + CORE_COUNT + i] = "-- MHz";
+                else {
+                    long rounded = Math.round(freq);
+                    if (coreFreqText[i] == null || coreFreqRounded[i] != rounded) {
+                        coreFreqRounded[i] = rounded;
+                        coreFreqText[i] = rounded + " MHz";
+                    }
+                    values[16 + CORE_COUNT + i] = coreFreqText[i];
+                }
+            }
             if (Arrays.equals(values, lastPublished)
                     && thermalStatus == lastThermalStatus
                     && cpuCoolingState == lastCpuCoolingState
@@ -401,7 +426,7 @@ public final class OverlayMetricsStore {
             lastGpuCoolingState = gpuCoolingState;
             lastGpuCoolingMaxState = gpuCoolingMaxState;
 
-            latestSnapshot = new String[]{
+            String[] base = new String[]{
                     values[0],
                     values[1],
                     values[2],
@@ -420,6 +445,9 @@ public final class OverlayMetricsStore {
                     values[10],
                     values[11], values[12], values[13], values[14], values[15]
             };
+            String[] next = Arrays.copyOf(base, CORE_FREQ_INDEX + CORE_COUNT);
+            System.arraycopy(values, 16, next, CORE_USAGE_INDEX, 2 * CORE_COUNT);
+            latestSnapshot = next;
         }
     }
 }

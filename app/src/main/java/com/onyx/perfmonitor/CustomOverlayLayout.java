@@ -5,7 +5,9 @@ final class CustomOverlayLayout {
     static final int FIRST_STYLE = 2, SLOT_COUNT = 5;
     static final int FPS = 0, TEMP = 1, FRAME = 2, CPU = 3, GPU = 4, RAM = 5,
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
-            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, RECORDING_STATUS = 47, CPU_TEMP = 48, GPU_TEMP = 49, CHARGING_STATUS = 50, SOC_TEMP = 51, COUNT = 52;
+            THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, RECORDING_STATUS = 47, CPU_TEMP = 48, GPU_TEMP = 49, CHARGING_STATUS = 50, SOC_TEMP = 51, CORE_USAGE_START = 52,
+            CORE_FREQ_START = CORE_USAGE_START + CpuTopology.MAX_CORES,
+            COUNT = CORE_FREQ_START + CpuTopology.MAX_CORES;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -27,7 +29,13 @@ final class CustomOverlayLayout {
     static final String[] PREVIEW = {"120", "36.5°C", "8.3 ms", "34%", "78%", "62%",
             "2.40 GHz", "850 MHz"};
     static final int[] READING_INDEX = {0, 1, 2, 3, 4, 5, 12, 13};
+    static boolean isCoreUsage(int id) { return id >= CORE_USAGE_START && id < CORE_FREQ_START; }
+    static boolean isCoreFrequency(int id) { return id >= CORE_FREQ_START && id < COUNT; }
+    static boolean isCoreMetric(int id) { return isCoreUsage(id) || isCoreFrequency(id); }
+    static int coreIndex(int id) { return id - (isCoreUsage(id) ? CORE_USAGE_START : CORE_FREQ_START); }
     static int readingIndex(int id) {
+        if (isCoreMetric(id)) return (isCoreUsage(id) ? OverlayMetricsStore.CORE_USAGE_INDEX
+                : OverlayMetricsStore.CORE_FREQ_INDEX) + coreIndex(id);
         return id == BATTERY_LEVEL ? OverlayMetricsStore.BATTERY_LEVEL_INDEX
                 : id == POWER ? OverlayMetricsStore.POWER_INDEX
                 : id == CPU_TEMP ? OverlayMetricsStore.CPU_TEMP_INDEX
@@ -35,7 +43,7 @@ final class CustomOverlayLayout {
                 : id == SOC_TEMP ? OverlayMetricsStore.SOC_TEMP_INDEX
                 : id == CHARGING_STATUS ? OverlayMetricsStore.CHARGING_STATUS_INDEX : READING_INDEX[id];
     }
-    static String previewValue(int id) { return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
+    static String previewValue(int id) { if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
     static boolean isStatus(int id) { return id == RECORDING_STATUS || id == CHARGING_STATUS; }
     static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
             MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
@@ -292,6 +300,7 @@ final class CustomOverlayLayout {
         if (isDecoration(id)) {
             return e.decoration == DOT ? "Dot" : e.decoration == VERTICAL_LINE ? "Vertical line" : "Horizontal line";
         }
+        if (isCoreMetric(id)) return "Core " + coreIndex(id) + (isCoreUsage(id) ? " usage" : " frequency");
         if (!isLabel(id)) return NAMES[id];
         if (e.icon) return "Legacy icon · " + DEFAULT_LABELS[id - LABEL_START];
         return e.label.trim().isEmpty() ? NAMES[id] : "Label · " + e.label;
@@ -480,6 +489,60 @@ final class CustomOverlayLayout {
         constrain(graph);
     }
 
+    /** Add selected metrics as individual, aligned elements. Never relocate existing ones. */
+    int addCoreMetrics(boolean[] usage, boolean[] frequency) {
+        int n = CpuTopology.MAX_CORES, rows = 0;
+        boolean hasUsage = false, hasFrequency = false;
+        boolean[] u = new boolean[n], f = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            u[i] = i < usage.length && usage[i] && !elements[CORE_USAGE_START + i].enabled;
+            f[i] = i < frequency.length && frequency[i] && !elements[CORE_FREQ_START + i].enabled;
+            hasUsage |= u[i]; hasFrequency |= f[i];
+            if (u[i] || f[i]) rows++;
+        }
+        if (rows == 0) return -1;
+        int w = (hasUsage ? 64 : 0) + (hasFrequency ? 92 : 0), h = rows * 16;
+        // Find room for the entire batch in the editor workspace. Existing elements
+        // and imported frames remain untouched; the interaction area is independent.
+        int left = -1, top = -1;
+        for (int y = 0; y <= workspaceHeight() - h && top < 0; y += 2) {
+            for (int x = 0; x <= workspaceWidth() - w; x += 2) {
+                boolean free = true;
+                for (int j = 0; j < COUNT; j++) {
+                    Element e = elements[j];
+                    if (!e.enabled || j == BACKGROUND || j == CUSTOM_FRAME) continue;
+                    if (x < e.x + e.scaledWidth() && e.x < x + w
+                            && y < e.y + e.scaledHeight() && e.y < y + h) { free = false; break; }
+                }
+                if (free) { left = x; top = y; break; }
+            }
+        }
+        if (top < 0) return -1;
+        int first = -1, y = top;
+        for (int i = 0; i < n; i++) {
+            if (!u[i] && !f[i]) continue;
+            if (u[i]) {
+                int id = CORE_USAGE_START + i;
+                initCoreMetric(id, left, y, 64);
+                if (first < 0) first = id;
+            }
+            if (f[i]) {
+                int id = CORE_FREQ_START + i;
+                initCoreMetric(id, left + (hasUsage ? 64 : 0), y, 92);
+                if (first < 0) first = id;
+            }
+            y += 16;
+        }
+        return first;
+    }
+
+    private void initCoreMetric(int id, int x, int y, int width) {
+        Element e = elements[id] = new Element();
+        e.prefix = "C" + coreIndex(id) + " ";
+        place(id, x, y, width, 16, 11, true, false);
+        constrain(e);
+    }
+
     /** Enable one of the fixed element slots, preferring a vacant position. */
     void addElement(int id) {
         Element e = elements[id];
@@ -652,6 +715,10 @@ final class CustomOverlayLayout {
         if (elements[GPU_TEMP].enabled) bits |= MetricMask.GPU_TEMP;
         if (elements[SOC_TEMP].enabled) bits |= MetricMask.SOC_TEMP;
         if (elements[CHARGING_STATUS].enabled) bits |= MetricMask.BATTERY_LEVEL;
+        for (int i = 0; i < CpuTopology.MAX_CORES; i++) {
+            if (elements[CORE_USAGE_START + i].enabled) bits |= MetricMask.CPU_USAGE;
+            if (elements[CORE_FREQ_START + i].enabled) bits |= MetricMask.CPU_FREQUENCY;
+        }
         return bits;
     }
 

@@ -1102,12 +1102,15 @@ final class CustomOverlayEditor {
         java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         for (int i = 0; i < draft.elements.length; i++) {
-            if (adding && (CustomOverlayLayout.isImportedIcon(i) || CustomOverlayLayout.isLabel(i)
+            if (adding && (CustomOverlayLayout.isCoreMetric(i) || CustomOverlayLayout.isImportedIcon(i) || CustomOverlayLayout.isLabel(i)
                     || CustomOverlayLayout.isDecoration(i) || CustomOverlayLayout.isRedundantIcon(i)
                     || (i != CustomOverlayLayout.THERMAL_ICON && CustomOverlayLayout.isIcon(i) != iconsOnly)
                     || draft.elements[i].enabled)) continue;
             if (!adding && !draft.elements[i].enabled) continue;
             ids.add(i); names.add(draft.elementName(i));
+        }
+        if (adding && !iconsOnly) {
+            ids.add(-6); names.add("Per-core CPU metrics");
         }
         if (adding && !iconsOnly && draft.freeLabelSlot() >= 0) {
             ids.add(-2); names.add("Custom label");
@@ -1132,6 +1135,7 @@ final class CustomOverlayEditor {
                 choices, true, id -> {
                     history.end();
                     if (id == -1) { importImage(); return; }
+                    if (id == -6) { chooseCoreMetrics(); return; }
                     if (adding && id == CustomOverlayLayout.CUSTOM_FRAME) { importFrame(); return; }
                     showTab(true);
                     if (id <= -3) {
@@ -1166,6 +1170,99 @@ final class CustomOverlayEditor {
                 });
     }
 
+    private void chooseCoreMetrics() {
+        int count = CpuTopology.coreCount();
+        LinearLayout body = column();
+        body.setPadding(dp(16), dp(8), dp(16), dp(12));
+        LinearLayout header = row();
+        header.addView(text("Core", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(text("Usage", 12, Color.WHITE), new LinearLayout.LayoutParams(dp(86), -2));
+        header.addView(text("Frequency", 12, Color.WHITE), new LinearLayout.LayoutParams(dp(98), -2));
+        add(body, header);
+        LinearLayout all = row();
+        all.addView(text("Select all", 12, MUTED), new LinearLayout.LayoutParams(0, -2, 1f));
+        CheckBox allUsage = check("", false), allFreq = check("", false);
+        allUsage.setContentDescription("Select all CPU usage");
+        allFreq.setContentDescription("Select all CPU frequencies");
+        all.addView(allUsage, new LinearLayout.LayoutParams(dp(86), -2));
+        all.addView(allFreq, new LinearLayout.LayoutParams(dp(98), -2));
+        add(body, all);
+        CheckBox[] usage = new CheckBox[count], freq = new CheckBox[count];
+        for (int i = 0; i < count; i++) {
+            LinearLayout line = row();
+            line.addView(text("Core " + i, 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
+            usage[i] = check("", draft.elements[CustomOverlayLayout.CORE_USAGE_START + i].enabled);
+            freq[i] = check("", draft.elements[CustomOverlayLayout.CORE_FREQ_START + i].enabled);
+            usage[i].setEnabled(!usage[i].isChecked()); freq[i].setEnabled(!freq[i].isChecked());
+            usage[i].setContentDescription("Core " + i + " usage");
+            freq[i].setContentDescription("Core " + i + " frequency");
+            line.addView(usage[i], new LinearLayout.LayoutParams(dp(86), -2));
+            line.addView(freq[i], new LinearLayout.LayoutParams(dp(98), -2));
+            add(body, line);
+        }
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(body);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(activity)
+                .setTitle("Per-core CPU metrics").setView(scroll)
+                .setNegativeButton("Cancel", null).setPositiveButton("Add selected", null).create();
+        dialog.show();
+        Button apply = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+        apply.setTextColor(activity.getAppAccentColor());
+        dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setTextColor(activity.getAppAccentColor());
+        final boolean[] updatingAll = {false};
+        Runnable refresh = () -> {
+            int selectedCount = 0, availableUsage = 0, availableFreq = 0, checkedUsage = 0, checkedFreq = 0;
+            for (int i = 0; i < count; i++) {
+                if (usage[i].isEnabled()) { availableUsage++; if (usage[i].isChecked()) checkedUsage++; }
+                if (freq[i].isEnabled()) { availableFreq++; if (freq[i].isChecked()) checkedFreq++; }
+            }
+            selectedCount = checkedUsage + checkedFreq;
+            updatingAll[0] = true;
+            allUsage.setEnabled(availableUsage > 0); allFreq.setEnabled(availableFreq > 0);
+            allUsage.setChecked(availableUsage > 0 && checkedUsage == availableUsage);
+            allFreq.setChecked(availableFreq > 0 && checkedFreq == availableFreq);
+            updatingAll[0] = false;
+            apply.setEnabled(selectedCount > 0);
+            apply.setText("Add selected (" + selectedCount + ")");
+        };
+        for (int i = 0; i < count; i++) {
+            usage[i].setOnCheckedChangeListener((b, v) -> { if (!updatingAll[0]) refresh.run(); });
+            freq[i].setOnCheckedChangeListener((b, v) -> { if (!updatingAll[0]) refresh.run(); });
+        }
+        allUsage.setOnCheckedChangeListener((b, v) -> {
+            if (updatingAll[0]) return;
+            updatingAll[0] = true;
+            for (CheckBox box : usage) if (box.isEnabled()) box.setChecked(v);
+            updatingAll[0] = false; refresh.run();
+        });
+        allFreq.setOnCheckedChangeListener((b, v) -> {
+            if (updatingAll[0]) return;
+            updatingAll[0] = true;
+            for (CheckBox box : freq) if (box.isEnabled()) box.setChecked(v);
+            updatingAll[0] = false; refresh.run();
+        });
+        apply.setOnClickListener(v -> {
+            boolean[] u = new boolean[count], f = new boolean[count];
+            for (int i = 0; i < count; i++) {
+                u[i] = usage[i].isEnabled() && usage[i].isChecked();
+                f[i] = freq[i].isEnabled() && freq[i].isChecked();
+            }
+            history.end();
+            int first = draft.addCoreMetrics(u, f);
+            if (first < 0) {
+                Toast.makeText(activity, "Not enough free workspace for this batch. Move elements or select fewer cores.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            selected = first;
+            java.util.Arrays.fill(syncElements, false);
+            groupScale = null;
+            dialog.dismiss();
+            showTab(true);
+            syncControls();
+        });
+        refresh.run();
+    }
+
     private static int groupOrder(String group) {
         switch (group) {
             case "Metrics": return 0;
@@ -1187,6 +1284,10 @@ final class CustomOverlayEditor {
         String[] descriptions = {"Frames per second", "Battery temperature", "Time per frame",
                 "Processor utilization", "Graphics utilization", "Memory utilization",
                 "Processor clock speed", "Graphics clock speed"};
+        if (id == -6 || CustomOverlayLayout.isCoreMetric(id))
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
+                    id == -6 ? "Choose usage and frequency for each CPU core" : "Individual CPU core reading",
+                    id == -6 ? "" : CustomOverlayLayout.previewValue(id), R.drawable.ic_metric_cpu, green, false);
         if (id >= 0 && id < CustomOverlayLayout.GRAPH)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title, descriptions[id],
                     CustomOverlayLayout.PREVIEW[id], icons[id], colors[id], false);
@@ -1633,7 +1734,7 @@ final class CustomOverlayEditor {
     }
 
     private static boolean supportsPrefix(int id) {
-        return id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
+        return CustomOverlayLayout.isCoreMetric(id) || id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
                 || id == CustomOverlayLayout.RAM || id == CustomOverlayLayout.CPU_FREQ
                 || id == CustomOverlayLayout.GPU_FREQ || id == CustomOverlayLayout.POWER
                 || id == CustomOverlayLayout.CPU_TEMP || id == CustomOverlayLayout.GPU_TEMP || id == CustomOverlayLayout.SOC_TEMP;

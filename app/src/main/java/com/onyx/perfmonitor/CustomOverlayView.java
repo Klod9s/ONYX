@@ -677,6 +677,12 @@ final class CustomOverlayView extends View {
                     dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
                 }
             }
+            for (int id = CustomOverlayLayout.CORE_USAGE_START; id < CustomOverlayLayout.COUNT; id++) {
+                if (layout.elements[id].enabled) {
+                    int index = CustomOverlayLayout.readingIndex(id);
+                    dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
+                }
+            }
             int count = frames == null ? 0 : frames.size();
             dirty |= layout.elements[CustomOverlayLayout.GRAPH].enabled
                     && (graphChanged || historySize != count);
