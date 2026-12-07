@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.3.2: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.3.2a: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -210,12 +210,35 @@ final class OfflineHelperProbe {
         private long previousReads = -1, previousPings = -1, previousAge = -1, previousFps = -1;
         private final java.util.concurrent.atomic.AtomicBoolean monitoring = new java.util.concurrent.atomic.AtomicBoolean();
         private volatile boolean reusable = true;
+        private final java.util.concurrent.CountDownLatch death = new java.util.concurrent.CountDownLatch(1);
+        private final java.util.concurrent.atomic.AtomicBoolean dead = new java.util.concurrent.atomic.AtomicBoolean();
+        private volatile boolean stopping;
+        private volatile Runnable shutdownConfirmed;
         boolean canMonitor() { return alive() && reusable && !monitoring.get(); }
-        Session(IBinder helper, int pid, IBinder owner) {
+        Session(IBinder helper, int pid, IBinder owner) throws android.os.RemoteException {
             this.helper = helper; this.pid = pid; this.owner = owner;
+            try {
+                // isBinderAlive alone can remain stale until a transaction fails.
+                helper.linkToDeath(this::markDead, 0);
+            } catch (android.os.DeadObjectException alreadyDead) {
+                markDead();
+            } catch (android.os.RemoteException failure) {
+                lane.close();
+                throw failure;
+            }
         }
 
-        boolean alive() { return helper.isBinderAlive(); }
+        private void markDead() {
+            if (!dead.compareAndSet(false, true)) return;
+            death.countDown();
+            Log.i(TAG, "Helper Binder death observed pid=" + pid);
+            Runnable callback = shutdownConfirmed;
+            if (stopping && callback != null) callback.run();
+        }
+
+        void onShutdownConfirmed(Runnable callback) { shutdownConfirmed = callback; }
+
+        boolean alive() { return !dead.get() && helper.isBinderAlive(); }
 
         private long[] stats() throws Exception {
             Parcel data = Parcel.obtain(), reply = Parcel.obtain();
@@ -318,15 +341,27 @@ final class OfflineHelperProbe {
         }
 
         void stop() throws Exception {
+            stopping = true;
+            reusable = false;
             lane.close();
-            if (!alive()) return;
+            if (!alive()) {
+                markDead();
+                Log.i(TAG, "Helper already stopped pid=" + pid);
+                return;
+            }
             // Independent bounded STOP can release an idle helper even if a previous read failed.
             try (OfflineRequestLane cleanup = new OfflineRequestLane("OfflineCleanup")) {
                 cleanup.call("STOP", 1000, () -> request(helper, OfflineHelperMain.STOP, pid));
+                Log.i(TAG, "STOP acknowledged pid=" + pid + "; awaiting Binder death");
+            } catch (android.os.DeadObjectException alreadyDead) {
+                markDead();
+            } catch (Exception failure) {
+                if (alive()) throw failure;
+                markDead();
             }
-            long end = SystemClock.elapsedRealtime() + 2000;
-            while (alive() && SystemClock.elapsedRealtime() < end) Thread.sleep(50);
-            if (alive()) throw new IOException("STOP acknowledged but helper death not yet observed");
+            if (alive()) death.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            if (alive()) throw new IOException("Shutdown requested; waiting for Binder death notification");
+            markDead();
             Log.i(TAG, "Helper shutdown verified pid=" + pid);
         }
     }

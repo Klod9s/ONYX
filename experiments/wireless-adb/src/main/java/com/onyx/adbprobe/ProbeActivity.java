@@ -100,7 +100,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB5.3.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB5.3.2a — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -294,8 +294,15 @@ public final class ProbeActivity extends Activity {
             run(Kind.PERSISTENT_START, "Start persistent offline helper", () -> {
                 if (persistentHelper != null) throw new IOException("Stop existing helper first.");
                 try {
-                    persistentHelper = OfflineHelperProbe.startPersistent(this, this::shell,
+                    OfflineHelperProbe.Session session = OfflineHelperProbe.startPersistent(this, this::shell,
                             this::resetConnection, this::cancelled, this::report);
+                    persistentHelper = session;
+                    session.onShutdownConfirmed(() -> ui.post(() -> {
+                        if (destroyed || persistentHelper != session || session.alive()) return;
+                        persistentHelper = null;
+                        if (operation == null) append("Helper shutdown confirmed pid=" + session.pid);
+                        refreshButtons();
+                    }));
                     return "Ready. Turn Wi-Fi off, then use Read persistent telemetry. Stop when finished.";
                 } finally { resetConnection(); }
             });
