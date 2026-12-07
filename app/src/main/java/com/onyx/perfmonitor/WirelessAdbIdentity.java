@@ -61,6 +61,12 @@ final class WirelessAdbIdentity {
 
     /** Caller holds the exclusive identity-reset lease. No automatic rotation. */
     static synchronized void reset(Context context) throws Exception {
+        // libadb-android 3.1.1 caches the first client identity in a static
+        // SSLContext (upstream issue #32). Reset only under the exclusive
+        // identity lease, before deleting credentials, so no connection can
+        // observe a partially rotated identity. Fail closed if the pinned
+        // library's cache layout changes.
+        clearLibraryTlsContext();
         File base = new File(context.getNoBackupFilesDir(), "wadb-identity-v1.bin");
         AtomicFile file = new AtomicFile(base);
         file.delete();
@@ -71,6 +77,22 @@ final class WirelessAdbIdentity {
         store.load(null);
         if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS);
         if (store.containsAlias(ALIAS)) throw new IOException("Cannot remove old identity key");
+    }
+
+    private static void clearLibraryTlsContext() throws IOException {
+        try {
+            Class<?> ssl = Class.forName("io.github.muntashirakon.adb.SslUtils");
+            java.lang.reflect.Field cache = ssl.getDeclaredField("sslContext");
+            if (cache.getType() != javax.net.ssl.SSLContext.class
+                    || !java.lang.reflect.Modifier.isStatic(cache.getModifiers()))
+                throw new IOException("Unexpected libadb TLS cache layout");
+            cache.setAccessible(true);
+            cache.set(null, null);
+            if (cache.get(null) != null) throw new IOException("TLS cache not cleared");
+            android.util.Log.i("OnyxWadbPair", "Library TLS identity cache cleared");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            throw new IOException("Cannot clear libadb TLS identity cache", failure);
+        }
     }
 
     private static WirelessAdbIdentity load(Context context, boolean allowCreate) throws Exception {
