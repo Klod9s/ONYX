@@ -12,6 +12,7 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 
 [![Shizuku](https://img.shields.io/badge/Shizuku-Supported-475569?style=flat-square)](https://shizuku.rikka.app/)
 ![ROOT](https://img.shields.io/badge/ROOT-Supported-475569?style=flat-square)
+![WADB](https://img.shields.io/badge/Wireless%20ADB-Android%2011%2B-475569?style=flat-square)
 [![Downloads](https://img.shields.io/github/downloads/Klod9s/ONYX/total?style=flat-square&label=Downloads)](https://github.com/Klod9s/ONYX/releases)
 
 **No ads · No paywalls · No user tracking**
@@ -29,7 +30,8 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 | | Capability | What you can do |
 | :--: | :-- | :-- |
 | ⚡ | **Live telemetry** | Track FPS, frametime, CPU/GPU utilization and clocks, CPU/GPU/SoC temperatures, RAM and battery power. |
-| 🎨 | **Custom overlays** | Design your own layout with images, custom frames, fonts, icons, graphs and synchronized element transforms. |
+| 🔌 | **Three access methods** | ROOT, Shizuku or built-in Wireless ADB (Android 11+, phone display). |
+| 🎨 | **Custom overlays** | Design your own layout with per-core CPU metrics, internet latency, images, frames, fonts, icons and synchronized element transforms. |
 | ✨ | **Two app styles** | Choose the original ONYX interface or the Material 3-inspired design, with custom accents and optional animations. |
 | 🖥️ | **Multi-display (Beta)** | Choose a phone or external display, migrate the overlay live and monitor the foreground app on the selected display. |
 | 🎮 | **Per-app profiles** | Automatically switch styles, visibility, interaction modes, lock state and screen position. |
@@ -197,12 +199,13 @@ Go beyond preset FPS counters. Create up to five custom layouts and choose exact
 | Element & canvas controls | Image & appearance tools |
 | :-- | :-- |
 | FPS, frametime graph, power and hardware metrics | Solid, transparent or image backgrounds |
+| Individual CPU core usage, frequency and labels | Optional internet latency element |
 | Custom labels, separators, icons and fonts | Importable frames and borders |
 | Independent interaction area | Automatic background fitting to frame silhouettes |
 | Adjustable recording and idle indicators | Non-destructive shape eraser and polygonal lasso |
 | Grid guides, 5 dp snapping, up to 400% zoom | Precision magnifier, image resizing and hue adjustment |
 | Drag, resize, duplicate, undo and redo | Independent colors, opacity and text styles |
-| Select elements to move or scale together | Reuse element colors for a consistent palette |
+| Select elements from a list or directly on the preview | Reuse element colors for a consistent palette |
 
 **Create → Customize → Save → Share**
 
@@ -219,14 +222,14 @@ ONYX can attach its floating performance overlay to a secondary display, includi
 - Live overlay migration, display-aware density and geometry, and independent external display positions.
 - Display-scoped foreground app and FPS detection, including per-app profiles and auto-hide.
 - Session recording can continue through display transitions; disconnection triggers fallback to the phone display.
-- Available with ROOT or Shizuku.
+- Live external-display monitoring is available with ROOT or Shizuku. Wireless ADB currently supports live monitoring on the default phone display only.
 
 Open **Settings → Floating Overlay → Overlay display** to choose a target display.
 
 > [!IMPORTANT]
 > Multi-display support is **Beta**. Internal regression testing passed with ROOT and Shizuku on the development device; actual Samsung DeX hardware compatibility is still being validated. Wired and wireless DeX behavior may vary by device and Android/One UI version.
 >
-> If you encounter problems, [open an issue](https://github.com/Klod9s/ONYX/issues) with your device model, Android/One UI version, access method, wired/wireless connection type and steps to reproduce.
+> If FPS is unavailable or incorrect, use **Settings → Advanced → Diagnostics → FPS Diagnostics** to generate a display-specific report while the affected game is focused. Review the report before attaching it to a [GitHub issue](https://github.com/Klod9s/ONYX/issues), together with your device model, Android/One UI version, access method and wired/wireless DeX setup.
 
 ## Performance by design
 
@@ -247,7 +250,7 @@ ONYX is designed to minimize the cost of measuring performance, including when c
 | Requirement | Details |
 | :-- | :-- |
 | Android | Android 8.0 (API 26) or newer; Android 14+ recommended |
-| Privileged access | Shizuku **or** ROOT |
+| Privileged access | Shizuku, ROOT, or Wireless ADB (Android 11+) |
 | Floating overlay | Display-over-other-apps permission |
 | Notifications | Recommended for lock/unlock and recording controls |
 
@@ -263,6 +266,20 @@ ONYX is designed to minimize the cost of measuring performance, including when c
 
 > [!TIP]
 > If some metrics are missing on Android 16 with Shizuku 13.6.0, try Shizuku 13.5.4, restart its service and reconnect ONYX. On devices with aggressive background management, unrestricted battery usage may improve monitoring reliability.
+
+### Wireless ADB (no root or Shizuku required)
+
+Use ONYX's built-in Wireless ADB access on Android 11 or newer.
+
+1. Enable Developer options and turn on **Wireless debugging** in Android settings while connected to Wi-Fi.
+2. On ONYX's Monitor tab, use the access-method dropdown to select **Wireless ADB**, then tap **Connect WADB**.
+3. Choose **Pair device** and allow ONYX notifications if prompted.
+4. In Android's Wireless debugging settings, choose **Pair device with pairing code**. Keep that screen open and enter the six-digit code in ONYX's pairing notification.
+5. ONYX discovers the local pairing endpoint and verifies the connection. Keep Wireless debugging enabled while monitoring. Use **Connect** to reconnect with existing pairing credentials, or **Pair again** if needed.
+
+Wireless ADB uses Android's local encrypted ADB connection, with its own persistent helper and hardware discovery. Pairing credentials are stored locally; use **Reset pairing** after disconnecting to remove ONYX's saved identity and connection information. Grant local-network access if Android requests it. If discovery fails, check Wi-Fi and Wireless debugging, then retry pairing.
+
+> Wireless ADB is optional and currently limited to live monitoring on the default phone display. Use ROOT or Shizuku for live external-display monitoring. Available metrics depend on the device and shell permissions.
 
 ### Choose how your overlay interacts
 
@@ -295,7 +312,7 @@ Expand a section for detailed features, setup and measurement methodology.
 
 ### Live performance monitoring
 - **FPS monitoring** with multiple detection methods and fallbacks, including SurfaceFlinger BLAST frame latency, SurfaceFlinger layer latency, SurfaceFlinger frame counters, and TimeStats.
-- **Foreground-app detection** with ROOT and Shizuku, including direct Binder lookup, structured foreground queries and event-driven refresh where supported.
+- **Foreground-app detection** with ROOT, Shizuku and Wireless ADB, including direct Binder lookup, structured foreground queries and event-driven refresh where supported.
 - Direct Binder FPS transports use verification and compatibility fallbacks to reduce repeated command execution.
 - **Frame pacing** based on individual frame presentation timestamps when available, including frametime, frame-time variation, and hitch detection.
 - **CPU telemetry** with per-core utilization and frequency for up to 10 CPU cores, plus CPU temperature when exposed by the device.
@@ -324,7 +341,7 @@ Expand a section for detailed features, setup and measurement methodology.
 - **Auto-hide:** hide the overlay on selected apps and avoid collecting metrics needed only by the hidden overlay. Active session recording continues according to its collection settings while the screen is on.
 - **Full opacity mode:** use the whole overlay as the touch area at full window opacity. Touch-through locking and independent interaction areas are unavailable in this mode; the saved lock preference is retained for use when leaving this mode. Each app profile can inherit the global setting or select its own interaction mode.
 
-Per-app profiles and auto-hide require ROOT or Shizuku for foreground-app detection.
+Per-app profiles and auto-hide require a supported privileged access method for foreground-app detection. Wireless ADB supports these features on the default phone display.
 
 
 
@@ -361,6 +378,8 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 - Create, name, edit, duplicate, and delete up to **five custom layouts**. Only created layouts appear in the style selector.
 - Browse layouts in a visual preview gallery.
 - Independently place and proportionally scale FPS, battery level and temperature, frame time, frame-time graph, CPU/GPU usage and frequency, RAM usage, and battery power (W).
+- Add individual CPU core utilization and frequency readings for up to 10 supported cores using the combined core picker. Select usage and frequency independently, or select an entire column. Newly added paired readings share a core label, and each label and reading can be moved, styled or scaled independently.
+- Add an optional **Internet latency** element showing public-server round-trip latency, not the active game server ping. Direct ICMP is preferred on Android 10+, with system ICMP and TCP compatibility fallbacks.
 - Add custom text labels, editable metric prefixes, built-in icons, imported icons, and an automatic thermal-status icon.
 - Find elements and icons through searchable, categorized Add Element, Add Icon, and Select Element dialogs with illustrated rows, descriptions, and example readings, including a line-graph preview for frame time.
 - Add decorative dots and horizontal or vertical separator lines, with adjustable line length and thickness.
@@ -373,7 +392,7 @@ Design a floating overlay from scratch or duplicate Classic, Strip, or a saved c
 - Adjust hue for background images, frames and recording/idle icons without modifying the source images.
 - Erase background regions non-destructively using square, circle, diamond or polygonal lasso cutouts. Use the optional precision magnifier, undo changes, or restore erased areas.
 - Add a recording status indicator with separate idle and recording icons, optional colorization and a hide-when-idle option. Toggle the default outline and recording status border separately.
-- Adjust canvas dimensions, drag elements, use directional nudges, and enable grid guides or 5 dp snapping. Select **Sync move / scale** to move or proportionally scale a group of elements together, including their relative spacing.
+- Adjust canvas dimensions, drag elements, use directional nudges, and enable grid guides or 5 dp snapping. Select **Sync move / scale** to move or proportionally scale a group of elements together, including their relative spacing. Use the list or **Select from screen** to tap elements directly in the preview. Zoom and Pan remain available, and switching selection modes preserves the pending selection.
 - Zoom the preview up to **400%**, pan around the canvas, or reset the preview to fit without changing the actual overlay size.
 - Undo and redo up to 50 editing steps, including element changes, canvas resizing, and image crop adjustments.
 - Save layouts with independent appearance settings and use them in global or per-app overlay profiles.
@@ -383,7 +402,7 @@ Open **Settings → Floating Overlay → Open Overlay Builder** to create or edi
 
 
 ### Custom overlay fonts
-- Choose from built-in Default (Sans serif), Serif, Monospace, and Condensed fonts, with live typeface previews in the font selector.
+- Choose from built-in Default (Sans serif), Serif, Monospace, and Condensed fonts, with live typeface previews in the font selector. Explicit system font files are preferred where available to improve compatibility with ROMs that map font aliases to the same default face.
 - Import custom **TTF or OTF** fonts from local files into a persistent font library.
 - Reuse imported fonts in global settings and individual per-app profiles without importing the same file again.
 - Manage and delete unused imported fonts; fonts referenced by active settings or saved profiles are protected from deletion.
@@ -493,7 +512,7 @@ Open **Settings → Backup & Restore** and choose **Export Backup** or **Import 
 
 ### Hardware Path Scan
 - Discover and validate hardware sensor paths exposed by your device.
-- Create separate hardware profiles for ROOT and Shizuku.
+- Create separate hardware profiles for ROOT, Shizuku and Wireless ADB.
 - Prune unsupported or unusable sensor paths to reduce unnecessary polling and CPU overhead.
 - View scan results and supported metrics; unavailable metric options are disabled according to the active profile.
 - Run, cancel, or reset the scan from **Settings → Advanced → Hardware Path Scan**.
@@ -510,9 +529,17 @@ The scan is optional. ONYX can use its existing hardware discovery methods witho
 - View the report in a terminal-style panel, copy it to the clipboard, or save it as a **TXT file**.
 - Cancel the scan and retain a partial report when available.
 
-Open **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Report**. If a metric is missing or looks incorrect, generate a report (preferably while the relevant hardware is active), review it, and attach it to a GitHub issue. ROOT and Shizuku may expose different paths. Discovery is bounded and does not exhaust every possible kernel interface; an absent reading does not necessarily mean the hardware cannot expose it. Diagnostics do not modify hardware profiles or automatically upload reports.
+Open **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Report**. If a metric is missing or looks incorrect, generate a report (preferably while the relevant hardware is active), review it, and attach it to a GitHub issue. ROOT, Shizuku and Wireless ADB may expose different paths. Discovery is bounded and does not exhaust every possible kernel interface; an absent reading does not necessarily mean the hardware cannot expose it. Diagnostics do not modify hardware profiles or automatically upload reports.
 
 
+
+### Display & FPS Diagnostics
+
+- Open **Settings → Advanced → Diagnostics** for display and FPS diagnostic reports.
+- FPS Diagnostics supports ROOT, Shizuku and Wireless ADB, including isolated diagnostic probes for an external display even when live WADB monitoring is limited to the phone.
+- Choose the affected display, start the five-second countdown and return to the game. Keep it focused during capture.
+- Inspect foreground/layer discovery, SurfaceFlinger latency and counter sources, and available TimeStats information without changing monitoring settings.
+- Return to ONYX and select **View Latest FPS Report** to review, copy or save the report. Reports are generated on demand, not uploaded automatically.
 
 ### Customization and data controls
 - Choose the original **ONYX** or **Material 3** app UI style in Appearance settings. Settings are organized into grouped panels with compact switches, color selectors and consolidated monitoring compatibility information. Reopen the app after finishing any active recording if prompted to apply the style. This does not change the selected floating overlay or sampling configuration.
@@ -527,16 +554,21 @@ Open **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Re
 <details>
 <summary><b>🔒 Privacy & efficient sampling</b></summary>
 
-### Update checks and privacy
+### Network access and privacy
 
 The optional update checker uses Android's Internet permission to retrieve public release metadata from the ONYX GitHub repository over HTTPS. It does not transmit monitoring data, installed version information, or account credentials, and does not download APKs automatically. Disable automatic checks in the About tab for manual-only operation. There is no background update service or scheduled polling. Diagnostic reports, backup archives, and exported layouts are created locally and shared only when you choose to share them.
+
+The optional Internet latency overlay element sends ICMP echo requests or opens TCP connections to public endpoints (Cloudflare `1.1.1.1` or Google `8.8.8.8`, TCP port 443). TCP probes do not send application payloads. The destination can observe normal network metadata such as the public source IP address. Probing runs only while the enabled element is part of a visible overlay with the screen on; it does not run for unrelated layouts or record latency in session CSVs. A successful route is reused until repeated failures; `~` marks a retained stale reading and `-- ms` means unavailable. Measurements are not game-server ping.
+
+Wireless ADB connects to the device's local debugging service using locally stored pairing credentials. It does not require an ONYX account or remote monitoring server.
 
 
 
 ### Efficient sampling
 - Collect only the metrics required by active monitoring and recording settings.
 - Coordinate dashboard and overlay sampling to avoid competing sampling loops.
-- Reuse persistent ROOT and Shizuku helpers, with improved reconnection and process lifetime handling.
+- Reuse persistent ROOT, Shizuku and Wireless ADB helpers, with bounded reconnection and process lifetime handling.
+- Use direct ICMP datagram sockets when supported to avoid launching a subprocess for every latency sample. Keep probes off the telemetry and UI threads, remember the working method and endpoint, and stop probing when not needed.
 - Prefer verified direct Binder transports over repeated shell commands where supported; retain fallback paths for compatibility.
 - Coalesce task changes and use event-driven foreground refresh on supported Android versions (Android 12+).
 - Suspend sampling when the display is off, refresh baselines on wake and avoid full frame-pacing calculations when the overlay only needs average frametime.
