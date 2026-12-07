@@ -15,7 +15,12 @@ import java.util.function.IntConsumer;
 final class WadbProcessObserver {
     static final String PACKAGE = "com.onyx.perfmonitor";
     private static final String DESCRIPTOR = "android.app.IProcessObserver";
+    // This hidden transaction is resolved only inside the UID-2000 app_process helper.
+    // Hidden API availability is not guaranteed: registration failure is handled by
+    // WadbOfflineMain's owner-bound fallback. Do not suppress this lint check globally.
+    @android.annotation.SuppressLint("SoonBlockedPrivateApi")
     static Object register(int uid, IntConsumer foreground) throws Exception {
+        if (android.os.Process.myUid() != 2000) throw new SecurityException("Shell observer required");
         Class<?> iface = Class.forName(DESCRIPTOR);
         Class<?> stub = Class.forName(DESCRIPTOR + "$Stub");
         Field field = stub.getDeclaredField("TRANSACTION_onForegroundActivitiesChanged");
