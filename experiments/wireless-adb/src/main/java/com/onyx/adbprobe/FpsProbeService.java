@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /** Separate process owns the ADB transport, helper, test and foreground notification. */
-public final class FpsProbeService extends Service {
+public class FpsProbeService extends Service {
     static final String SESSION = "fps_session";
     static final String PORT = "fps_port";
     static final String RECEIVER = "fps_receiver";
@@ -40,7 +40,7 @@ public final class FpsProbeService extends Service {
     static final String LIVE = "fps_live";
     static final String OFFLINE = "fps_offline";
     static final String DURATION = "fps_duration";
-    private static final String ACTION_CANCEL = "com.onyx.adbprobe.CANCEL_FPS_TEST";
+    static final String ACTION_CANCEL = "com.onyx.adbprobe.CANCEL_FPS_TEST";
     private static final String ACTION_HIDE = "com.onyx.adbprobe.HIDE_FPS_TEST";
     private static final String ACTION_SHOW = "com.onyx.adbprobe.SHOW_FPS_TEST";
     static final int DONE = 1;
@@ -63,6 +63,7 @@ public final class FpsProbeService extends Service {
     private boolean overlayReady;
     private final HiddenProbeStats hiddenStats = new HiddenProbeStats();
     private boolean live, offline;
+    private OfflineHelperProbe.Session retainedSession;
     private volatile boolean offlineSampling;
     private long durationMs = 180000;
     private volatile boolean transportInvalidated;
@@ -100,8 +101,12 @@ public final class FpsProbeService extends Service {
                 return START_NOT_STICKY;
             if (ACTION_CANCEL.equals(action)) {
                 cancelled = true;
-                finish("FPS test cancelled from notification.");
-                stopSelf();
+                if (retainedSession != null && worker != null) {
+                    Log.i(TAG, "Retained monitoring stop requested; waiting for worker cleanup");
+                } else {
+                    finish("FPS test cancelled from notification.");
+                    stopSelf();
+                }
             } else if (live && worker != null && (!offline || offlineSampling)) {
                 if (ACTION_HIDE.equals(action)) hideOverlay();
                 else showOverlay();
@@ -111,7 +116,8 @@ public final class FpsProbeService extends Service {
         if (worker != null || startingTest) return START_NOT_STICKY;
         String session = intent == null ? null : intent.getStringExtra(SESSION);
         int port = intent == null ? -1 : intent.getIntExtra(PORT, -1);
-        if (session == null || port <= 0 || port > 65535) {
+        boolean retained = this instanceof RetainedFpsProbeService;
+        if (session == null || (!retained && (port <= 0 || port > 65535))) {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
@@ -119,10 +125,16 @@ public final class FpsProbeService extends Service {
                 ? intent.getParcelableExtra(RECEIVER, ResultReceiver.class)
                 : intent.getParcelableExtra(RECEIVER);
         sessionId = session;
+        if (retained) retainedSession = RetainedFpsProbeService.take(session);
         started = SystemClock.elapsedRealtime();
         live = intent.getBooleanExtra(LIVE, false);
         offline = intent.getBooleanExtra(OFFLINE, false);
         durationMs = intent.getLongExtra(DURATION, 180000) == 600000 ? 600000 : offline ? 90000 : 180000;
+        if (retained && retainedSession == null) {
+            finish("No retained helper handoff; start again explicitly.");
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         try {
             NotificationManager manager = getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel(CHANNEL,
@@ -154,7 +166,7 @@ public final class FpsProbeService extends Service {
     }
 
     private PendingIntent actionIntent(String action, int requestCode) {
-        Intent intent = new Intent(this, FpsProbeService.class).setAction(action)
+        Intent intent = new Intent(this, getClass()).setAction(action)
                 .setData(android.net.Uri.parse("onyx-wadb://fps/" + sessionId + "/" + requestCode))
                 .putExtra(SESSION, sessionId);
         return PendingIntent.getService(this, requestCode, intent,
@@ -173,13 +185,13 @@ public final class FpsProbeService extends Service {
                 .setContentText(hidden ? "Overlay hidden. Sampling requested in background."
                         : "Visible FPS test overlay active during test.")
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true);
-        if (live && (!offline || offlineSampling)) {
+        if (live && retainedSession == null && (!offline || offlineSampling)) {
             builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_view,
                     hidden ? "Show overlay" : "Hide overlay",
                     actionIntent(hidden ? ACTION_SHOW : ACTION_HIDE, hidden ? ID + 3 : ID + 2)).build());
         }
         builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
-                "Stop test", actionIntent(ACTION_CANCEL, ID + 1)).build());
+                retainedSession != null ? "Stop monitoring" : "Stop test", actionIntent(ACTION_CANCEL, ID + 1)).build());
         return builder.build();
     }
 
@@ -549,6 +561,23 @@ public final class FpsProbeService extends Service {
     }
 
     private void executeOffline(int port) {
+        if (retainedSession != null) {
+            String result;
+            try {
+                result = retainedSession.monitor(this, this::isCancelled, this::report,
+                        this::onLiveDisplay, durationMs);
+            } catch (Exception failure) {
+                result = "Retained monitoring FAILED: " + ProbeActivity.describeFailure(failure);
+            }
+            final String output = result;
+            main.post(() -> {
+                removeTestOverlay();
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+                finish(output);
+            });
+            return;
+        }
         Connection connection = null;
         String result;
         java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();

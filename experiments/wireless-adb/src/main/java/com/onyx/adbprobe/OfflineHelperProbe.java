@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.3.1: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.3.2: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -51,11 +51,73 @@ final class OfflineHelperProbe {
                     if (display != null) {
                         emit(report, "ADB transport closed deliberately. Turn off Wi-Fi and switch to a rendering game now.");
                         display.accept("WADB Binder · Turn off Wi-Fi & open game");
+                        try (OfflineRequestLane requests = new OfflineRequestLane("OfflineClient", true)) {
+                            return live(context, helper, helperPid, telemetry, requests, cancelled, report, display, durationMs);
+                        }
+                    }
+                    emit(report, "ADB transport closed deliberately. TURN OFF WIFI NOW. Stay on the probe; test runs for 90 seconds.");
+                    long start = SystemClock.elapsedRealtime();
+                    int passed = 0, offline = 0, advanced = 0, offlineAdvanced = 0;
+                    long totalMetricsMs = 0, maxMetricsMs = 0;
+                    WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
+                    while (SystemClock.elapsedRealtime() - start < 90000) {
+                        check(cancelled);
+                        long t = SystemClock.elapsedRealtime();
+                        ping(helper, helperPid);
+                        long pingMs = SystemClock.elapsedRealtime() - t;
+                        long metricStart = SystemClock.elapsedRealtime();
+                        String raw = metrics(helper, telemetry.command());
+                        long metricMs = SystemClock.elapsedRealtime() - metricStart;
+                        totalMetricsMs += metricMs;
+                        maxMetricsMs = Math.max(maxMetricsMs, metricMs);
+                        String currentCpu = cpuRow(raw);
+                        boolean fresh = !currentCpu.equals(previousCpu);
+                        previousCpu = currentCpu;
+                        if (fresh) advanced++;
+                        String values = telemetry.read(raw);
+                        int debugging;
+                        try { debugging = Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1); }
+                        catch (RuntimeException unavailable) { debugging = -1; }
+                        int usb;
+                        try { usb = Settings.Global.getInt(context.getContentResolver(), Settings.Global.ADB_ENABLED, -1); }
+                        catch (RuntimeException unavailable) { usb = -1; }
+                        String wifiState = "unknown";
+                        try { if (wifi != null) wifiState = wifi.isWifiEnabled() ? "on" : "off"; }
+                        catch (RuntimeException unavailable) { /* report unknown */ }
+                        passed++;
+                        if ("off".equals(wifiState) && debugging == 0) {
+                            offline++;
+                            if (fresh) offlineAdvanced++;
+                        }
+                        emit(report, "PING " + passed + " OK pid=" + helperPid
+                                + " wifi=" + wifiState + " adb_wifi_enabled=" + debugging + " adb_enabled=" + usb
+                                + " elapsed=" + (t - start) / 1000 + "s"
+                                + " ping=" + pingMs + "ms metrics=" + metricMs + "ms cpuAdvanced=" + fresh);
+                        if (passed == 1 || passed % 5 == 0) emit(report, values);
+                        Thread.sleep(2000);
+                    }
+                    return "Detached helper test finished. " + passed + " valid replies; "
+                            + offline + " with Wi-Fi and Wireless debugging both off. "
+                            + "\nTelemetry samples: " + passed + "; advancing CPU counters: " + advanced
+                            + "; offline advancing samples: " + offlineAdvanced
+                            + "\nMetrics mean: " + (passed == 0 ? 0 : totalMetricsMs / (double) passed)
+                            + " ms; max: " + maxMetricsMs + " ms"
+                            + "\n" + (offlineAdvanced >= 2 ? "OFFLINE TELEMETRY PASS"
+                                    : "INCONCLUSIVE: insufficient fresh offline telemetry.");
+            } finally {
+                try { session.stop(); }
+                catch (Exception failure) { Log.w(TAG, "STOP not confirmed; hard helper deadline remains", failure); }
+            }
+    }
+
+    private static String live(Context context, IBinder helper, int helperPid,
+                               LiveTelemetry telemetry, OfflineRequestLane requests,
+                               BooleanSupplier cancelled, Consumer<String> report,
+                               Consumer<String> display, long durationMs) throws Exception {
                         WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
                         android.os.PowerManager power = context.getSystemService(android.os.PowerManager.class);
                         TaskEvents events = new TaskEvents(helperPid);
-                        registerEvents(helper, events);
-                        try (OfflineRequestLane requests = new OfflineRequestLane("OfflineClient", true)) {
+                        requests.call("event start", 2500, () -> { registerEvents(helper, events); return null; });
                         return PersistentHelperProbe.testLiveFps(new PersistentHelperProbe.LiveChannel() {
                             private int listenerStatus = -1;
                             @Override public boolean interactive() { return power == null || power.isInteractive(); }
@@ -115,61 +177,6 @@ final class OfflineHelperProbe {
                                         && Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1) == 0;
                             } catch (RuntimeException unavailable) { return false; }
                         });
-                        }
-                    }
-                    emit(report, "ADB transport closed deliberately. TURN OFF WIFI NOW. Stay on the probe; test runs for 90 seconds.");
-                    long start = SystemClock.elapsedRealtime();
-                    int passed = 0, offline = 0, advanced = 0, offlineAdvanced = 0;
-                    long totalMetricsMs = 0, maxMetricsMs = 0;
-                    WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
-                    while (SystemClock.elapsedRealtime() - start < 90000) {
-                        check(cancelled);
-                        long t = SystemClock.elapsedRealtime();
-                        ping(helper, helperPid);
-                        long pingMs = SystemClock.elapsedRealtime() - t;
-                        long metricStart = SystemClock.elapsedRealtime();
-                        String raw = metrics(helper, telemetry.command());
-                        long metricMs = SystemClock.elapsedRealtime() - metricStart;
-                        totalMetricsMs += metricMs;
-                        maxMetricsMs = Math.max(maxMetricsMs, metricMs);
-                        String currentCpu = cpuRow(raw);
-                        boolean fresh = !currentCpu.equals(previousCpu);
-                        previousCpu = currentCpu;
-                        if (fresh) advanced++;
-                        String values = telemetry.read(raw);
-                        int debugging;
-                        try { debugging = Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1); }
-                        catch (RuntimeException unavailable) { debugging = -1; }
-                        int usb;
-                        try { usb = Settings.Global.getInt(context.getContentResolver(), Settings.Global.ADB_ENABLED, -1); }
-                        catch (RuntimeException unavailable) { usb = -1; }
-                        String wifiState = "unknown";
-                        try { if (wifi != null) wifiState = wifi.isWifiEnabled() ? "on" : "off"; }
-                        catch (RuntimeException unavailable) { /* report unknown */ }
-                        passed++;
-                        if ("off".equals(wifiState) && debugging == 0) {
-                            offline++;
-                            if (fresh) offlineAdvanced++;
-                        }
-                        emit(report, "PING " + passed + " OK pid=" + helperPid
-                                + " wifi=" + wifiState + " adb_wifi_enabled=" + debugging + " adb_enabled=" + usb
-                                + " elapsed=" + (t - start) / 1000 + "s"
-                                + " ping=" + pingMs + "ms metrics=" + metricMs + "ms cpuAdvanced=" + fresh);
-                        if (passed == 1 || passed % 5 == 0) emit(report, values);
-                        Thread.sleep(2000);
-                    }
-                    return "Detached helper test finished. " + passed + " valid replies; "
-                            + offline + " with Wi-Fi and Wireless debugging both off. "
-                            + "\nTelemetry samples: " + passed + "; advancing CPU counters: " + advanced
-                            + "; offline advancing samples: " + offlineAdvanced
-                            + "\nMetrics mean: " + (passed == 0 ? 0 : totalMetricsMs / (double) passed)
-                            + " ms; max: " + maxMetricsMs + " ms"
-                            + "\n" + (offlineAdvanced >= 2 ? "OFFLINE TELEMETRY PASS"
-                                    : "INCONCLUSIVE: insufficient fresh offline telemetry.");
-            } finally {
-                try { session.stop(); }
-                catch (Exception failure) { Log.w(TAG, "STOP not confirmed; hard helper deadline remains", failure); }
-            }
     }
 
     static Session startPersistent(Context context, Shell shell, Runnable disconnect,
@@ -198,9 +205,12 @@ final class OfflineHelperProbe {
         final int pid;
         // Hold the owner token until explicit cleanup or process death.
         final IBinder owner;
-        final OfflineRequestLane lane = new OfflineRequestLane("PersistentOfflineClient");
+        final OfflineRequestLane lane = new OfflineRequestLane("PersistentOfflineClient", true);
         private LiveTelemetry telemetry;
-        private long previousReads = -1, previousPings = -1, previousAge = -1;
+        private long previousReads = -1, previousPings = -1, previousAge = -1, previousFps = -1;
+        private final java.util.concurrent.atomic.AtomicBoolean monitoring = new java.util.concurrent.atomic.AtomicBoolean();
+        private volatile boolean reusable = true;
+        boolean canMonitor() { return alive() && reusable && !monitoring.get(); }
         Session(IBinder helper, int pid, IBinder owner) {
             this.helper = helper; this.pid = pid; this.owner = owner;
         }
@@ -215,19 +225,22 @@ final class OfflineHelperProbe {
                     throw new IOException("Idle statistics rejected");
                 reply.readException();
                 if (reply.readInt() != pid) throw new IOException("Helper identity mismatch");
-                return new long[] {reply.readLong(), reply.readLong(), reply.readLong()};
+                return new long[] {reply.readLong(), reply.readLong(), reply.readLong(), reply.readLong(), reply.readInt()};
             } finally { reply.recycle(); data.recycle(); }
         }
 
         String read(Context context, Consumer<String> report) throws Exception {
-            if (!alive()) throw new IOException("Helper is no longer alive");
+            if (!canMonitor()) throw new IOException("Helper unavailable, busy or needs explicit stop");
             if (Settings.Global.getInt(context.getContentResolver(), Settings.Global.ADB_ENABLED, -1) != 1)
                 throw new IOException("USB debugging disabled or unavailable; stop helper and restart explicitly");
             long[] before = lane.call("idle stats", 2500, this::stats);
             String idle = previousReads < 0 ? "Initial reading" :
                     "Idle interval=" + (before[0] - previousAge) + "ms; extra metrics reads="
                             + (before[1] - previousReads) + "; extra pings=" + (before[2] - previousPings)
-                            + ((before[1] == previousReads && before[2] == previousPings) ? "; IDLE QUIESCENCE PASS" : "; unexpected requests");
+                            + "; extra FPS/foreground reads=" + (before[3] - previousFps)
+                            + "; callback attached=" + (before[4] != 0)
+                            + ((before[1] == previousReads && before[2] == previousPings
+                                    && before[3] == previousFps && before[4] == 0) ? "; IDLE QUIESCENCE PASS" : "; unexpected requests");
             if (telemetry == null) {
                 telemetry = new LiveTelemetry(context.getApplicationContext());
                 for (int i = 0; i < telemetry.gpuProbeCount() && telemetry.needsGpuDiscovery(); i++) {
@@ -246,7 +259,7 @@ final class OfflineHelperProbe {
             String readings = telemetry.read(second);
             String identity = lane.call("PING", 2500, () -> ping(helper, pid));
             long[] after = lane.call("idle stats", 2500, this::stats);
-            previousAge = after[0]; previousReads = after[1]; previousPings = after[2];
+            checkpoint(after);
             WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
             boolean offline = wifi != null && !wifi.isWifiEnabled()
                     && Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1) == 0;
@@ -255,6 +268,53 @@ final class OfflineHelperProbe {
                     + "\n" + (offline ? "PERSISTENT OFFLINE READ PASS" : "Read PASS (not fully offline)");
             emit(report, summary);
             return summary;
+        }
+
+        private void checkpoint(long[] after) {
+            previousAge = after[0]; previousReads = after[1]; previousPings = after[2]; previousFps = after[3];
+        }
+
+        String monitor(Context context, BooleanSupplier cancelled, Consumer<String> report,
+                       Consumer<String> display, long durationMs) throws Exception {
+            if (!alive() || !reusable || !monitoring.compareAndSet(false, true))
+                throw new IOException("Retained helper unavailable or busy");
+            String result;
+            boolean attempted = false;
+            try {
+                if (Settings.Global.getInt(context.getContentResolver(), Settings.Global.ADB_ENABLED, -1) != 1)
+                    throw new IOException("USB debugging must remain enabled");
+                check(cancelled);
+                long[] before = lane.call("monitor idle stats", 2500, this::stats);
+                emit(report, "Monitoring start pid=" + pid + "; idle ms=" + (before[0] - previousAge)
+                        + "; idle metrics delta=" + (before[1] - previousReads)
+                        + "; idle ping delta=" + (before[2] - previousPings)
+                        + "; idle FPS delta=" + (before[3] - previousFps)
+                        + "; callback attached=" + (before[4] != 0));
+                emit(report, lane.call("verify retained identity", 2500, () -> ping(helper, pid)));
+                telemetry.resetCpuBaseline();
+                attempted = true;
+                result = live(context, helper, pid, telemetry, lane, cancelled, report, display, durationMs);
+            } catch (InterruptedException stopped) {
+                if (!cancelled.getAsBoolean()) throw stopped;
+                result = "Monitoring stopped by request.";
+            } finally {
+                Thread.interrupted();
+                try {
+                    if (attempted)
+                        lane.call("event stop", 3000, () -> request(helper, OfflineHelperMain.EVENT_STOP, pid));
+                    long[] after = lane.call("monitor idle checkpoint", 2500, this::stats);
+                    if (after[4] != 0) throw new IOException("Callback still attached");
+                    checkpoint(after);
+                    emit(report, "Monitoring stopped; helper retained pid=" + pid
+                            + "; total metrics=" + after[1] + "; pings=" + after[2]
+                            + "; FPS/foreground requests=" + after[3] + "; callback attached=false");
+                } catch (Exception failure) {
+                    reusable = false;
+                    emit(report, "Monitoring cleanup unconfirmed; explicit helper stop required: " + failure.getMessage());
+                    throw failure;
+                } finally { monitoring.set(false); }
+            }
+            return result + "\nRETAINED HELPER MONITOR STOP PASS; pid=" + pid;
         }
 
         void stop() throws Exception {

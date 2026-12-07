@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <application android:label="ONYX Wireless ADB Probe"
         android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+        <service android:name=".RetainedFpsProbeService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-initiated game FPS monitoring compatibility test using retained local Binder helper" />
+        </service>
         <service android:name=".FpsProbeService" android:process=":fpsprobe" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-initiated game FPS monitoring compatibility test using authenticated local Wireless ADB" />

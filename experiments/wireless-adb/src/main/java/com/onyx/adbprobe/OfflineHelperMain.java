@@ -25,7 +25,7 @@ public final class OfflineHelperMain {
     static final int METRICS = PING + 2;
     static final int FOREGROUND = PING + 3, LAYERS = PING + 4, LATENCY = PING + 5;
     static final int EVENT_START = PING + 6, EVENT_FG = PING + 7;
-    static final int RETAIN = PING + 8, IDLE_STATS = PING + 9;
+    static final int RETAIN = PING + 8, IDLE_STATS = PING + 9, EVENT_STOP = PING + 10;
     static final int TASK_SIGNAL = IBinder.FIRST_CALL_TRANSACTION;
     static final String TASK_DESCRIPTOR = DESCRIPTOR + ".TaskSignal";
 
@@ -97,6 +97,7 @@ public final class OfflineHelperMain {
             eventForeground.setAccessible(true);
             final Method listenerActive = readerType.getDeclaredMethod("wadbListenerActive");
             listenerActive.setAccessible(true);
+            final Method releaseEvents = readerType.getMethod("releaseForegroundEvents", long.class);
             final Binder localToken = new Binder();
             // Production WADB uses a process-local callback, not a remote AIDL stub.
             final Object eventCallback = java.lang.reflect.Proxy.newProxyInstance(
@@ -127,11 +128,12 @@ public final class OfflineHelperMain {
             CountDownLatch stop = new CountDownLatch(1);
             final java.util.concurrent.atomic.AtomicLong reads = new java.util.concurrent.atomic.AtomicLong();
             final java.util.concurrent.atomic.AtomicLong pings = new java.util.concurrent.atomic.AtomicLong();
+            final java.util.concurrent.atomic.AtomicLong fpsReads = new java.util.concurrent.atomic.AtomicLong();
             final long born = SystemClock.elapsedRealtime();
             Binder helper = new Binder() {
                 @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                         throws RemoteException {
-                    if (code != PING && code != STOP && code != METRICS && code != FOREGROUND && code != LAYERS && code != LATENCY && code != EVENT_START && code != EVENT_FG && code != RETAIN && code != IDLE_STATS) return super.onTransact(code, data, reply, flags);
+                    if (code != PING && code != STOP && code != METRICS && code != FOREGROUND && code != LAYERS && code != LATENCY && code != EVENT_START && code != EVENT_FG && code != RETAIN && code != IDLE_STATS && code != EVENT_STOP) return super.onTransact(code, data, reply, flags);
                     if (Binder.getCallingUid() != ownerUid || Binder.getCallingPid() != ownerPid)
                         throw new SecurityException("Owner mismatch");
                     data.enforceInterface(DESCRIPTOR);
@@ -148,11 +150,25 @@ public final class OfflineHelperMain {
                             reply.writeLong(SystemClock.elapsedRealtime() - born);
                             reply.writeLong(reads.get());
                             reply.writeLong(pings.get());
+                            reply.writeLong(fpsReads.get());
+                            reply.writeInt(eventClient.get() == null ? 0 : 1);
                         }
                         return true;
                     }
+                    if (code == EVENT_STOP) {
+                        if (!persistent || data.dataAvail() != 0)
+                            throw new SecurityException("Invalid monitoring stop");
+                        synchronized (readerLock) {
+                            eventClient.set(null);
+                            try { releaseEvents.invoke(reader, SystemClock.elapsedRealtime() + 1L); }
+                            catch (Exception e) { throw new IllegalStateException("Listener release failed", e); }
+                        }
+                        Log.i(TAG, "Persistent monitoring detached pid=" + Process.myPid());
+                        reply.writeNoException();
+                        return true;
+                    }
                     if (code == EVENT_START || code == EVENT_FG) {
-                        if (!OfflineBinderProvider.FPS_AUTHORITY.equals(authority))
+                        if (!OfflineBinderProvider.FPS_AUTHORITY.equals(authority) && (!persistent || retained.getCount() != 0))
                             throw new SecurityException("Event probe not requested");
                         if (code == EVENT_START) {
                             IBinder target = data.readStrongBinder();
@@ -165,6 +181,7 @@ public final class OfflineHelperMain {
                         int fresh = data.readInt();
                         if ((fresh != 0 && fresh != 1) || data.dataAvail() != 0 || eventClient.get() == null)
                             throw new SecurityException("Invalid foreground event request");
+                        fpsReads.incrementAndGet();
                         try {
                             String pkg;
                             boolean active;
@@ -193,7 +210,7 @@ public final class OfflineHelperMain {
                         return true;
                     }
                     if (code == FOREGROUND || code == LAYERS || code == LATENCY) {
-                        if (!OfflineBinderProvider.FPS_AUTHORITY.equals(authority))
+                        if (!OfflineBinderProvider.FPS_AUTHORITY.equals(authority) && (!persistent || eventClient.get() == null))
                             throw new SecurityException("FPS probe not requested");
                         String layer = code == LATENCY ? data.readString() : null;
                         if (data.dataAvail() != 0 || (code == LATENCY &&
@@ -202,6 +219,7 @@ public final class OfflineHelperMain {
                                 || layer.indexOf('\r') >= 0 || layer.indexOf('\t') >= 0
                                 || layer.indexOf('\0') >= 0)))
                             throw new SecurityException("Invalid FPS request");
+                        fpsReads.incrementAndGet();
                         try {
                             String raw;
                             if (code == FOREGROUND) {

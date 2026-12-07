@@ -40,12 +40,13 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe, offlineFpsProbe, extendedOfflineProbe, persistentStart, persistentRead, persistentStop;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe, offlineFpsProbe, extendedOfflineProbe, persistentStart, persistentRead, persistentStop, persistentMonitor;
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
     private String fpsSession;
     private long liveDurationMs;
+    private boolean retainedFpsRun;
     private final Runnable fpsDeadline = () -> {
         if (fpsSession != null) {
             stopFpsService();
@@ -99,7 +100,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB5.3.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB5.3.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -129,6 +130,7 @@ public final class ProbeActivity extends Activity {
         extendedOfflineProbe = button(layout, "Test offline FPS (10 minutes)");
         persistentStart = button(layout, "Start persistent offline helper");
         persistentRead = button(layout, "Read persistent telemetry");
+        persistentMonitor = button(layout, "Start retained FPS monitoring (up to 10 minutes)");
         persistentStop = button(layout, "Stop persistent offline helper");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
@@ -167,6 +169,7 @@ public final class ProbeActivity extends Activity {
             try { session.read(this, this::report); return "Read complete. No sampling scheduled."; }
             finally { if (!session.alive()) { persistentHelper = null; session.lane.close(); } }
         }));
+        persistentMonitor.setOnClickListener(v -> startFpsTest(true, 600000L, true, true));
         persistentStop.setOnClickListener(v -> run(Kind.PERSISTENT_STOP, "Stop retained helper", () -> {
             stopPersistent();
             return "Persistent helper stopped. USB debugging setting unchanged.";
@@ -184,6 +187,12 @@ public final class ProbeActivity extends Activity {
         cancel.setOnClickListener(v -> {
             if (pairingSession != null) endPairingSession("Notification pairing cancelled.");
             else if (fpsSession != null) {
+                if (retainedFpsRun) {
+                    startService(new Intent(this, RetainedFpsProbeService.class)
+                            .setAction(FpsProbeService.ACTION_CANCEL).putExtra(FpsProbeService.SESSION, fpsSession));
+                    append("Stop requested; waiting for monitoring cleanup.");
+                    return;
+                }
                 stopFpsService();
                 if (!desiredConnection) setPhase(Phase.DISCONNECTED);
                 append("FPS service cancellation requested.");
@@ -560,7 +569,8 @@ public final class ProbeActivity extends Activity {
         boolean retained = persistentHelper != null;
         boolean idle = free && !retained;
         persistentStart.setEnabled(idle && phase == Phase.CONNECTED);
-        persistentRead.setEnabled(free && retained);
+        persistentRead.setEnabled(free && retained && persistentHelper.canMonitor());
+        persistentMonitor.setEnabled(free && retained && persistentHelper.canMonitor());
         persistentStop.setEnabled(free && retained);
         pair.setEnabled(idle);
         notificationPair.setEnabled(idle);
@@ -790,8 +800,13 @@ public final class ProbeActivity extends Activity {
     }
 
     private void startFpsTest(boolean live, long durationMs, boolean offline) {
+        startFpsTest(live, durationMs, offline, false);
+    }
+
+    private void startFpsTest(boolean live, long durationMs, boolean offline, boolean retained) {
         if (destroyed || operation != null || pairingSession != null || fpsSession != null
-                || !foreground || phase != Phase.CONNECTED) return;
+                || !foreground || (retained ? persistentHelper == null || !persistentHelper.canMonitor()
+                        : phase != Phase.CONNECTED)) return;
         if (!Settings.canDrawOverlays(this)) {
             append("WADB3.4.3 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
             try {
@@ -809,12 +824,13 @@ public final class ProbeActivity extends Activity {
             return;
         }
         int port = getPreferences(MODE_PRIVATE).getInt("last_port", -1);
-        if (port <= 0 || port > 65535) {
+        if (!retained && (port <= 0 || port > 65535)) {
             append("No verified connection port. Auto connect first.");
             return;
         }
         String session = java.util.UUID.randomUUID().toString();
         fpsSession = session;
+        retainedFpsRun = retained;
         liveDurationMs = durationMs;
         ui.removeCallbacks(reconcileTask);
         refreshButtons();
@@ -841,6 +857,7 @@ public final class ProbeActivity extends Activity {
                 append(message);
                 if (resultCode == FpsProbeService.DONE) {
                     fpsSession = null;
+                    retainedFpsRun = false;
                     ui.removeCallbacks(fpsDeadline);
                     if (offline) setPhase(Phase.DISCONNECTED);
                     else if (recovered) {
@@ -853,7 +870,8 @@ public final class ProbeActivity extends Activity {
             }
         };
         try {
-            startForegroundService(new Intent(this, FpsProbeService.class)
+            if (retained) RetainedFpsProbeService.offer(session, persistentHelper);
+            startForegroundService(new Intent(this, retained ? RetainedFpsProbeService.class : FpsProbeService.class)
                     .putExtra(FpsProbeService.SESSION, session)
                     .putExtra(FpsProbeService.PORT, port)
                     .putExtra(FpsProbeService.LIVE, live)
@@ -871,9 +889,12 @@ public final class ProbeActivity extends Activity {
 
     private void stopFpsService() {
         if (fpsSession == null) return;
+        String session = fpsSession;
         fpsSession = null;
         ui.removeCallbacks(fpsDeadline);
-        stopService(new Intent(this, FpsProbeService.class));
+        RetainedFpsProbeService.clear(session);
+        stopService(new Intent(this, retainedFpsRun ? RetainedFpsProbeService.class : FpsProbeService.class));
+        retainedFpsRun = false;
     }
 
     private String testHelper(boolean fps) throws Exception {
