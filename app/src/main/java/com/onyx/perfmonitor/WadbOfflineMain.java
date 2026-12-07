@@ -20,7 +20,7 @@ public final class WadbOfflineMain {
     static final String DESCRIPTOR = "com.onyx.perfmonitor.WadbOffline";
     static final String CALLBACK = DESCRIPTOR + ".Task";
     static final int IDENTITY = IBinder.FIRST_CALL_TRANSACTION, RETAIN = IDENTITY + 1,
-            READ = IDENTITY + 2, EVENTS = IDENTITY + 3, STOP = IDENTITY + 4, SCAN = IDENTITY + 5,
+            READ = IDENTITY + 2, EVENTS = IDENTITY + 3, STOP = IDENTITY + 4, SCAN = IDENTITY + 5, ATTACH = IDENTITY + 6,
             SIGNAL = IBinder.FIRST_CALL_TRANSACTION;
     static final int MAX_CHARS = 400 * 1024;
 
@@ -44,6 +44,56 @@ public final class WadbOfflineMain {
             SurfaceFlingerBinderDump heavy = new SurfaceFlingerBinderDump();
             WadbLegacyQuery legacy = new WadbLegacyQuery();
             AtomicReference<IBinder> events = new AtomicReference<>();
+            final String apk = System.getenv("CLASSPATH");
+            final Object ownerLock = new Object();
+            final java.util.concurrent.atomic.AtomicInteger ownerPid = new java.util.concurrent.atomic.AtomicInteger(pid);
+            final AtomicReference<IBinder> ownerToken = new AtomicReference<>();
+            final AtomicReference<String> capability = new AtomicReference<>();
+            final java.util.concurrent.atomic.AtomicInteger activeReads = new java.util.concurrent.atomic.AtomicInteger();
+            final AtomicReference<IBinder> endpoint = new AtomicReference<>();
+            final java.util.concurrent.atomic.AtomicBoolean deliveryBusy = new java.util.concurrent.atomic.AtomicBoolean();
+            final java.util.concurrent.ExecutorService delivery = new java.util.concurrent.ThreadPoolExecutor(
+                    0, 1, 15, TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(),
+                    r -> { Thread t = new Thread(r, "OnyxWadbReattach"); t.setDaemon(true); return t; });
+            final java.util.function.Consumer<IBinder> ownerDied = token -> {
+                synchronized (ownerLock) {
+                    if (ownerToken.get() != token) return;
+                    ownerToken.set(null);
+                    ownerPid.set(0);
+                    events.set(null);
+                    reader.releaseForegroundEvents(SystemClock.elapsedRealtime() + 1);
+                    if (capability.get() == null || retained.getCount() != 0) stop.countDown();
+                    else Log.i(TAG, "Owner died; offline helper idle pid=" + Process.myPid());
+                }
+                if (!WadbProcessObserver.validInstall(uid, apk)) stop.countDown();
+            };
+            Object observer = null;
+            try {
+                if (WadbProcessObserver.validInstall(uid, apk)) {
+                    observer = WadbProcessObserver.register(uid, foregroundPid -> {
+                        if (capability.get() == null || stop.getCount() == 0 || ownerPid.get() != 0
+                                || !deliveryBusy.compareAndSet(false, true)) return;
+                        try {
+                            delivery.execute(() -> {
+                                try {
+                                    if (!WadbProcessObserver.validInstall(uid, apk)) { stop.countDown(); return; }
+                                    if (!usbEnabled()) { stop.countDown(); return; }
+                                    // This callback follows a real foreground activity, not an attempt to restart ONYX.
+                                    for (int attempt = 0; attempt < 3 && ownerPid.get() == 0 && stop.getCount() != 0; attempt++) {
+                                        try {
+                                            deliver(WadbOfflineProvider.AUTHORITY, capability.get(), uid / 100000, endpoint.get(), true);
+                                            break;
+                                        } catch (Exception unavailable) { SystemClock.sleep(200); }
+                                    }
+                                } finally { deliveryBusy.set(false); }
+                            });
+                        } catch (java.util.concurrent.RejectedExecutionException busy) { deliveryBusy.set(false); }
+                    });
+                }
+            } catch (Exception | LinkageError unavailable) {
+                Log.w(TAG, "Reattach observer unavailable; owner-bound fallback");
+            }
+            final Object registeredObserver = observer;
             IOnyxTaskChangeCallback callback = new IOnyxTaskChangeCallback.Stub() {
                 @Override public void onTaskChanged() {
                     IBinder target = events.get();
@@ -61,26 +111,60 @@ public final class WadbOfflineMain {
                 Binder helper = new Binder() {
                     @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                             throws RemoteException {
-                        if (code < IDENTITY || code > SCAN) return super.onTransact(code, data, reply, flags);
-                        if (Binder.getCallingUid() != uid || Binder.getCallingPid() != pid)
-                            throw new SecurityException("Owner mismatch");
+                        if (code < IDENTITY || code > ATTACH) return super.onTransact(code, data, reply, flags);
+                        final int caller = Binder.getCallingPid();
+                        if (Binder.getCallingUid() != uid || caller <= 0)
+                            throw new SecurityException("Owner UID mismatch");
                         data.enforceInterface(DESCRIPTOR);
+                        if (code == ATTACH) {
+                            String secret = data.readString();
+                            IBinder token = data.readStrongBinder();
+                            synchronized (ownerLock) {
+                                if (data.dataAvail() != 0 || token == null || stop.getCount() == 0
+                                        || retained.getCount() != 0 || ownerPid.get() != 0 || activeReads.get() != 0
+                                        || !WadbOfflineTicket.matches(capability.get(), secret)
+                                        || !WadbProcessObserver.validInstall(uid, apk))
+                                    throw new SecurityException("Reattach rejected");
+                                token.linkToDeath(() -> ownerDied.accept(token), 0);
+                                ownerToken.set(token);
+                                ownerPid.set(caller);
+                                if (!token.isBinderAlive()) { ownerDied.accept(token); throw new SecurityException("Owner died"); }
+                            }
+                            reply.writeNoException();
+                            Log.i(TAG, "Offline helper reattached pid=" + Process.myPid() + " owner=" + caller);
+                            return true;
+                        }
+                        if (caller != ownerPid.get() || stop.getCount() == 0)
+                            throw new SecurityException("Owner PID mismatch");
                         if (code == IDENTITY) {
                             if (data.dataAvail() != 0) throw new SecurityException("Invalid identity request");
                             reply.writeNoException(); reply.writeInt(Process.myUid()); reply.writeInt(Process.myPid());
-                        } else if (code == RETAIN || code == STOP) {
-                            if (data.dataAvail() != 0) throw new SecurityException("Invalid lifecycle request");
-                            reply.writeNoException();
-                            if (code == RETAIN) retained.countDown();
-                            else stop.countDown();
+                            reply.writeLong(HelperProcessIdentity.readStartTime(Process.myPid()));
+                        } else if (code == RETAIN) {
+                            String secret = data.readString();
+                            if (data.dataAvail() != 0 || secret == null || !secret.matches("[0-9a-f]{64}"))
+                                throw new SecurityException("Invalid retain capability");
+                            synchronized (ownerLock) {
+                                if (ownerPid.get() != caller || ownerToken.get() == null || retained.getCount() == 0)
+                                    throw new SecurityException("Invalid retain owner");
+                                if (registeredObserver != null) capability.set(secret);
+                                retained.countDown();
+                            }
+                            reply.writeNoException(); reply.writeInt(registeredObserver != null ? 1 : 0);
+                        } else if (code == STOP) {
+                            if (data.dataAvail() != 0) throw new SecurityException("Invalid stop request");
+                            capability.set(null); stop.countDown(); reply.writeNoException();
                         } else {
                             if (retained.getCount() != 0 || stop.getCount() == 0)
                                 throw new SecurityException("Helper not active");
                             if (code == EVENTS) {
                                 IBinder target = data.readStrongBinder();
                                 if (data.dataAvail() != 0) throw new SecurityException("Invalid callback");
-                                events.set(target);
-                                if (target == null) reader.releaseForegroundEvents(SystemClock.elapsedRealtime() + 1);
+                                synchronized (ownerLock) {
+                                    if (ownerPid.get() != caller) throw new SecurityException("Owner retired");
+                                    events.set(target);
+                                    if (target == null) reader.releaseForegroundEvents(SystemClock.elapsedRealtime() + 1);
+                                }
                                 reply.writeNoException();
                             } else {
                                 String request = data.readString();
@@ -88,9 +172,21 @@ public final class WadbOfflineMain {
                                 if (data.dataAvail() != 0 || !(scan ? validScan(request) : valid(request)))
                                     throw new SecurityException("Unsupported read");
                                 try {
-                                    String value = scan
-                                            ? scans.call("scan", 10000, () -> scan(reader, request))
-                                            : commands.call("read", 4400, () -> dispatch(reader, heavy, legacy, callback, request));
+                                    java.util.concurrent.Callable<String> work = () -> {
+                                        synchronized (ownerLock) {
+                                            if (ownerPid.get() != caller || stop.getCount() == 0)
+                                                throw new SecurityException("Retired owner");
+                                            activeReads.incrementAndGet();
+                                        }
+                                        try { return scan ? scan(reader, request) : dispatch(reader, heavy, legacy, callback, request); }
+                                        finally {
+                                            synchronized (ownerLock) {
+                                                activeReads.decrementAndGet();
+                                                if (ownerPid.get() == 0) reader.releaseForegroundEvents(SystemClock.elapsedRealtime() + 1);
+                                            }
+                                        }
+                                    };
+                                    String value = scan ? scans.call("scan", 10000, work) : commands.call("read", 4400, work);
                                     if (value == null) value = "";
                                     if (value.length() > MAX_CHARS)
                                         value = ExperimentalLatencyTransport.ERROR_PREFIX + "reply too large";
@@ -104,10 +200,27 @@ public final class WadbOfflineMain {
                         return true;
                     }
                 };
-                IBinder owner = deliver(WadbOfflineProvider.AUTHORITY, args[0], uid / 100000, helper);
-                owner.linkToDeath(stop::countDown, 0);
+                endpoint.set(helper);
+                IBinder owner = deliver(WadbOfflineProvider.AUTHORITY, args[0], uid / 100000, helper, false);
+                synchronized (ownerLock) {
+                    owner.linkToDeath(() -> ownerDied.accept(owner), 0);
+                    ownerToken.set(owner);
+                    if (!owner.isBinderAlive()) ownerDied.accept(owner);
+                }
+                // An update/uninstall invalidates the launch APK even without an app process.
+                android.os.FileObserver apkObserver = new android.os.FileObserver(
+                        new java.io.File(apk).getParent(), android.os.FileObserver.DELETE
+                        | android.os.FileObserver.MOVED_FROM | android.os.FileObserver.DELETE_SELF
+                        | android.os.FileObserver.MOVE_SELF) {
+                    @Override public void onEvent(int event, String path) {
+                        if (path == null || "base.apk".equals(path)) stop.countDown();
+                    }
+                };
+                apkObserver.startWatching();
                 Log.i(TAG, "Offline helper attached pid=" + Process.myPid() + " owner=" + pid);
                 stop.await();
+                apkObserver.stopWatching();
+                delivery.shutdownNow();
                 events.set(null);
                 SystemClock.sleep(100);
                 result = 0;
@@ -180,8 +293,12 @@ public final class WadbOfflineMain {
                 : RootMetricsHelper.handle(reader, request, callback);
     }
 
+    private static boolean usbEnabled() {
+        return "1".equals(ShizukuShellService.run(new String[]{"settings", "get", "global", "adb_enabled"}, 2, 64).trim());
+    }
+
     /** Framework provider acquisition; reflect only the platform interface in the shell process. */
-    private static IBinder deliver(String authority, String nonce, int user, IBinder helper) throws Exception {
+    private static IBinder deliver(String authority, String nonce, int user, IBinder helper, boolean reattach) throws Exception {
         Log.i(TAG, "Resolving ActivityManager");
         Class<?> am = Class.forName("android.app.IActivityManager");
         Object manager = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
@@ -211,12 +328,12 @@ public final class WadbOfflineMain {
                 Object builder = builderClass.getConstructor(int.class).newInstance(Process.myUid());
                 builderClass.getMethod("setPackageName", String.class).invoke(builder, "com.android.shell");
                 Object source = builderClass.getMethod("build").invoke(builder);
-                reply = (Bundle) modern.invoke(provider, source, authority, WadbOfflineProvider.METHOD, nonce, extras);
+                reply = (Bundle) modern.invoke(provider, source, authority, reattach ? WadbOfflineProvider.REATTACH : WadbOfflineProvider.METHOD, nonce, extras);
             } else {
                 Log.i(TAG, "Calling legacy provider API");
                 reply = (Bundle) iface.getMethod("call", String.class, String.class, String.class,
                         String.class, String.class, Bundle.class).invoke(provider, "com.android.shell",
-                        null, authority, WadbOfflineProvider.METHOD, nonce, extras);
+                        null, authority, reattach ? WadbOfflineProvider.REATTACH : WadbOfflineProvider.METHOD, nonce, extras);
             }
             Log.i(TAG, "Provider call returned");
             IBinder owner = reply == null ? null : reply.getBinder("owner");

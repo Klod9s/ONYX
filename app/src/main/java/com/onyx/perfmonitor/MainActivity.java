@@ -831,6 +831,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (android.os.Build.VERSION.SDK_INT >= 30 && WirelessAdbBackend.requested(this))
+            WirelessAdbBackend.warm(this);
         refreshOverlayLockBox();
 
         isAppForeground = true;

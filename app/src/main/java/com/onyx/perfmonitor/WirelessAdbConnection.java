@@ -275,6 +275,15 @@ final class WirelessAdbConnection implements AutoCloseable {
         if (closed || helperOpened || rootShell) throw new IOException("Detached helper requires shell ADB");
         check(cancelled);
         WadbOfflineClient.checkPrevious();
+        WadbOfflineTicket previous = WadbOfflineTicket.load(context);
+        if (previous != null) {
+            String stat = shell(manager, "if kill -0 " + previous.pid + " 2>/dev/null; then cat /proc/"
+                    + previous.pid + "/stat 2>/dev/null || echo UNKNOWN; else echo GONE; fi", cancelled);
+            long ticks = HelperProcessIdentity.parseStartTime(stat, previous.pid);
+            if (!"GONE".equals(stat) && (ticks < 0 || ticks == previous.ticks))
+                throw new IOException("Previous offline helper still alive; waiting for reattachment");
+            WadbOfflineTicket.clear(context, previous);
+        }
         String apk = context.getApplicationInfo().sourceDir;
         if (apk == null || !apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
             throw new IOException("Unsupported installed ONYX APK path");
@@ -297,7 +306,7 @@ final class WirelessAdbConnection implements AutoCloseable {
             String result = shell(manager, cmd, cancelled);
             if (!result.contains("LAUNCH_REQUESTED")) throw new IOException("Offline bootstrap unavailable");
             pending.await(cancelled);
-            client = new WadbOfflineClient(pending);
+            client = new WadbOfflineClient(context, pending);
             check(cancelled);
             helperOpened = true;
             close(); // release TLS transport and identity lease before retaining

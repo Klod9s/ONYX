@@ -18,11 +18,13 @@ import java.util.function.BooleanSupplier;
 public class WadbOfflineProvider extends ContentProvider {
     static final String AUTHORITY = "com.onyx.perfmonitor.wadb";
     static final String METHOD = "attachHelper";
+    static final String REATTACH = "reattachHelper";
     static final String TAG = "OnyxWadb";
     private static Pending pending;
 
     static final class Pending {
         final String nonce;
+        WadbOfflineTicket ticket;
         final long expires = SystemClock.elapsedRealtime() + 25000;
         final CountDownLatch ready = new CountDownLatch(1);
         final IBinder owner = new Binder();
@@ -50,8 +52,23 @@ public class WadbOfflineProvider extends ContentProvider {
     @Override public Bundle call(String method, String arg, Bundle extras) {
         int uid = Binder.getCallingUid(), pid = Binder.getCallingPid();
         Log.i(TAG, "Provider call received uid=" + uid + " pid=" + pid);
-        if (uid != 2000 || pid <= 0 || !METHOD.equals(method))
-            throw new SecurityException("Shell probe delivery only");
+        if (uid != 2000 || pid <= 0 || (!METHOD.equals(method) && !REATTACH.equals(method)))
+            throw new SecurityException("Shell helper delivery only");
+        if (REATTACH.equals(method)) {
+            android.content.Context context = getContext().getApplicationContext();
+            WadbOfflineTicket ticket = WadbOfflineTicket.load(context);
+            if (ticket == null || ticket.pid != pid || !WadbOfflineTicket.matches(ticket.secret, arg)
+                    || extras == null || extras.getBinder("helper") == null)
+                throw new SecurityException("No matching retained helper");
+            Pending offer = new Pending("");
+            offer.ticket = ticket;
+            offer.helper = extras.getBinder("helper");
+            offer.helperPid = pid;
+            WirelessAdbBackend.offerRecovered(context, offer);
+            Bundle ack = new Bundle();
+            ack.putBinder("owner", offer.owner);
+            return ack;
+        }
         synchronized (WadbOfflineProvider.class) {
             Pending p = pending;
             if (p == null || p.helper != null || SystemClock.elapsedRealtime() >= p.expires

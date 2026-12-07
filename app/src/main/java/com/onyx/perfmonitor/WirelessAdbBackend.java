@@ -125,10 +125,52 @@ final class WirelessAdbBackend {
             if (session != null && session.ready && session.channel != null)
                 return "Offline helper ready · PID " + session.channel.helperPid();
             if (session != null) return "Starting offline helper… keep Wi-Fi on";
+            if (WadbOfflineTicket.load(context) != null && usbEnabled(context))
+                return "Waiting for retained helper · reopen ONYX or reconnect with Wireless debugging";
             return usbEnabled(context) ? "Helper unavailable · enable Wireless debugging and reconnect"
                     : "USB debugging disabled · enable it explicitly to reconnect";
         }
     }
+    /** Accept only the provider's authenticated offer. No app restart or network needed. */
+    static void offerRecovered(Context context, WadbOfflineProvider.Pending offer) {
+        IO.execute(() -> {
+            final Session next;
+            synchronized (LOCK) {
+                if (session != null && session.ready) return;
+                if (session != null) {
+                    // Bootstrap may have been queued just before the offer. Let its
+                    // normal failure/cleanup finish before taking the retained helper.
+                    if (!session.cancelled.get()) {
+                        IO.schedule(() -> offerRecovered(context, offer), 250, TimeUnit.MILLISECONDS);
+                        return;
+                    }
+                }
+                next = new Session(context);
+                session = next;
+                observeUsbLocked(context);
+            }
+            try {
+                WadbOfflineClient client = new WadbOfflineClient(context, offer);
+                next.channel = new WirelessAdbHelperChannel(client, next::stopped);
+                next.channel.onDeath(() -> fail(next, new android.os.DeadObjectException()));
+                next.channel.setTaskSignal(() -> dispatchTask(next));
+                synchronized (LOCK) {
+                    if (session != next || next.stopped() || !usbEnabled(context)) {
+                        retireLocked(next, "retained helper no longer requested");
+                        return;
+                    }
+                    next.ready = true;
+                    next.readySince = SystemClock.elapsedRealtime();
+                    RECOVERY.reset();
+                    android.util.Log.i("OnyxWadb", "Retained helper ready without ADB pid=" + next.channel.helperPid());
+                    idleLocked(next);
+                }
+            } catch (Exception | LinkageError failure) {
+                fail(next, failure);
+            }
+        });
+    }
+
     static void warm(Context context) {
         Context app = context.getApplicationContext();
         synchronized (LOCK) {

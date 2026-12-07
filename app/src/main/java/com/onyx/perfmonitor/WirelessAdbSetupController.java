@@ -74,7 +74,7 @@ final class WirelessAdbSetupController {
         boolean enabled = prefs.getBoolean(WirelessAdbBackend.ENABLED, false);
         boolean known = prefs.getBoolean(PAIRED, false) || prefs.contains(PORT);
         label(content, enabled
-                ? "Keep USB debugging enabled. Wi-Fi and Wireless debugging may be turned off after the offline helper is ready."
+                ? "Keep USB debugging enabled. The helper can stay idle when ONYX closes; use Stop helper to terminate it. Wi-Fi and Wireless debugging can be off once ready."
                 : "Pair once using Android's six-digit code. Wireless debugging is only needed to start the offline helper; USB debugging must remain enabled.",
                 13, false);
         status = label(content, enabled ? WirelessAdbBackend.status(context)
@@ -83,12 +83,12 @@ final class WirelessAdbSetupController {
         if (enabled) {
             action(content, "Refresh / reconnect", () -> { WirelessAdbBackend.warm(context); message(WirelessAdbBackend.status(context)); });
             action(content, "Open developer options", this::openSettings);
-            action(content, "Disconnect", () -> {
-                prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, false).apply();
+            action(content, "Stop helper", () -> {
+                prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, false).commit();
                 WirelessAdbBackend.disableLive();
                 activity.wakeSampler();
                 if (dialog != null) dialog.dismiss();
-                Toast.makeText(activity, "Wireless ADB disconnected", Toast.LENGTH_SHORT).show();
+                Toast.makeText(activity, "Helper stop requested. Pairing retained.", Toast.LENGTH_SHORT).show();
             });
         } else {
             action(content, known ? "Pair again" : "Pair device", this::startNotificationPairing);
@@ -111,9 +111,7 @@ final class WirelessAdbSetupController {
         });
         new DialogStyleManager(activity).show(dialog, false);
         refresh();
-        // Existing installs with a verified port can reconnect without pairing.
-        // On failure the same screen exposes a simple Pair again action.
-        if (!enabled && known && WirelessAdbBackend.usbEnabled(context)) connectVerified();
+        // Stop helper must remain stopped until the user explicitly taps Connect.
     }
 
     private TextView label(LinearLayout content, String value, int size, boolean bold) {

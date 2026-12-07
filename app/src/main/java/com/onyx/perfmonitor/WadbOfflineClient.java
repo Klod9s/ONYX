@@ -14,6 +14,10 @@ import java.util.concurrent.TimeUnit;
 final class WadbOfflineClient implements AutoCloseable {
     private static WadbOfflineClient unconfirmed;
     final int pid;
+    private final android.content.Context context;
+    private WadbOfflineTicket ticket;
+    private long ticks;
+    private boolean attached;
     private final IBinder remote, owner;
     private final WadbOfflineLane lane = new WadbOfflineLane("OnyxWadbBinder", true);
     private final WadbOfflineLane scans = new WadbOfflineLane("OnyxWadbScanBinder");
@@ -42,22 +46,35 @@ final class WadbOfflineClient implements AutoCloseable {
         unconfirmed = null;
     }
 
-    WadbOfflineClient(WadbOfflineProvider.Pending pending) throws Exception {
+    WadbOfflineClient(android.content.Context context, WadbOfflineProvider.Pending pending) throws Exception {
+        this.context = context.getApplicationContext();
+        this.ticket = pending.ticket;
         remote = pending.helper;
         owner = pending.owner;
         pid = pending.helperPid;
         try { remote.linkToDeath(this::markDead, 0); }
         catch (android.os.DeadObjectException failure) { markDead(); throw failure; }
         try {
+            if (ticket != null) {
+                // Owner must have died, and the helper validates the private capability.
+                lane.call("reattach", 2500, () -> transact(WadbOfflineMain.ATTACH, ticket.secret, owner, p -> null));
+            }
+            attached = true;
             lane.call("identity", 2500, () -> {
                 transact(WadbOfflineMain.IDENTITY, null, null, reply -> {
                     if (reply.readInt() != 2000 || reply.readInt() != pid)
                         throw new SecurityException("Offline helper identity mismatch");
+                    ticks = reply.readLong();
+                    if (ticks < 0 || (ticket != null && ticks != ticket.ticks))
+                        throw new SecurityException("Helper process start time mismatch");
                     return null;
                 });
                 return null;
             });
-        } catch (Exception failure) { close(); throw failure; }
+        } catch (Exception failure) {
+            if (attached) close(); else { lane.close(); scans.close(); }
+            throw failure;
+        }
     }
     boolean alive() { return dead.getCount() != 0 && remote.isBinderAlive(); }
     void onDeath(Runnable callback) {
@@ -71,6 +88,7 @@ final class WadbOfflineClient implements AutoCloseable {
     }
     private void markDead() {
         dead.countDown();
+        WadbOfflineTicket.clear(context, ticket);
         Log.i("OnyxWadb", "Offline helper Binder dead pid=" + pid);
         notifyDeath();
     }
@@ -80,7 +98,8 @@ final class WadbOfflineClient implements AutoCloseable {
         try {
             data.writeInterfaceToken(WadbOfflineMain.DESCRIPTOR);
             if (code == WadbOfflineMain.READ || code == WadbOfflineMain.SCAN) data.writeString(request);
-            if (code == WadbOfflineMain.EVENTS) data.writeStrongBinder(binder);
+            if (code == WadbOfflineMain.RETAIN || code == WadbOfflineMain.ATTACH) data.writeString(request);
+            if (code == WadbOfflineMain.EVENTS || code == WadbOfflineMain.ATTACH) data.writeStrongBinder(binder);
             if (!remote.transact(code, data, reply, 0)) throw new IOException("Offline request rejected");
             reply.readException();
             return decode.read(reply);
@@ -89,7 +108,14 @@ final class WadbOfflineClient implements AutoCloseable {
         } finally { reply.recycle(); data.recycle(); }
     }
     void retain() throws Exception {
-        lane.call("retain", 2500, () -> transact(WadbOfflineMain.RETAIN, null, null, p -> null));
+        ticket = WadbOfflineTicket.create(context, pid, ticks);
+        boolean persistent = lane.call("retain", 2500, () ->
+                transact(WadbOfflineMain.RETAIN, ticket.secret, null, p -> p.readInt() == 1));
+        if (!persistent) {
+            WadbOfflineTicket.clear(context, ticket);
+            ticket = null;
+            Log.w("OnyxWadb", "Helper retained only for current app process");
+        }
     }
     String read(String command) throws Exception {
         if (closed || !alive()) throw new IOException("Offline helper unavailable");
@@ -138,7 +164,10 @@ final class WadbOfflineClient implements AutoCloseable {
             if (alive()) {
                 synchronized (WadbOfflineClient.class) { unconfirmed = this; }
                 Log.w("OnyxWadb", "Offline helper death unconfirmed pid=" + pid);
-            } else Log.i("OnyxWadb", "Offline helper shutdown confirmed pid=" + pid);
+            } else {
+                WadbOfflineTicket.clear(context, ticket);
+                Log.i("OnyxWadb", "Offline helper shutdown confirmed pid=" + pid);
+            }
             if (interrupted) Thread.currentThread().interrupt();
         }
     }
