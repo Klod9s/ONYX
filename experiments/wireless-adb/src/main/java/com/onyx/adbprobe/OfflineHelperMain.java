@@ -23,6 +23,7 @@ public final class OfflineHelperMain {
     static final int PING = IBinder.FIRST_CALL_TRANSACTION;
     static final int STOP = PING + 1;
     static final int METRICS = PING + 2;
+    static final int FOREGROUND = PING + 3, LAYERS = PING + 4, LATENCY = PING + 5;
 
     public static void main(String[] args) {
         Log.i(TAG, "Helper main entered pid=" + Process.myPid() + " uid=" + Process.myUid());
@@ -36,9 +37,13 @@ public final class OfflineHelperMain {
         int result = 1;
         String stage = "validate";
         try {
-            if (Process.myUid() != 2000 || args.length != 3
+            if (Process.myUid() != 2000 || args.length != 4
                     || !args[0].matches("onyx_offline_[a-f0-9]{32}"))
                 throw new IOException("Expected shell UID and valid launch arguments");
+            String authority = args[3];
+            if (!OfflineBinderProvider.AUTHORITY.equals(authority)
+                    && !OfflineBinderProvider.FPS_AUTHORITY.equals(authority))
+                throw new IOException("Unexpected provider authority");
             int ownerUid = Integer.parseInt(args[1]);
             int ownerPid = Integer.parseInt(args[2]);
             if (ownerUid < 10000 || ownerPid <= 0) throw new IOException("Invalid owner");
@@ -52,16 +57,50 @@ public final class OfflineHelperMain {
             final Method metrics = readerType.getMethod("readMetrics", String.class, String.class,
                     String.class, boolean.class, int.class);
             final Object readerLock = new Object();
+            final Method foreground = readerType.getMethod("getForegroundPackageStructured");
+            final Method latency = readerType.getMethod("getSurfaceFlingerLatencyDirect", String.class);
+            Class<?> dumpType = Class.forName("com.onyx.perfmonitor.SurfaceFlingerBinderDump");
+            java.lang.reflect.Constructor<?> dumpCtor = dumpType.getDeclaredConstructor();
+            dumpCtor.setAccessible(true);
+            final Object dump = dumpCtor.newInstance();
+            final Method layers = dumpType.getDeclaredMethod("layers");
+            layers.setAccessible(true);
             Log.i(TAG, "Existing ONYX telemetry reader ready");
             Log.i(TAG, "Creating helper Binder");
             CountDownLatch stop = new CountDownLatch(1);
             Binder helper = new Binder() {
                 @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                         throws RemoteException {
-                    if (code != PING && code != STOP && code != METRICS) return super.onTransact(code, data, reply, flags);
+                    if (code != PING && code != STOP && code != METRICS && code != FOREGROUND && code != LAYERS && code != LATENCY) return super.onTransact(code, data, reply, flags);
                     if (Binder.getCallingUid() != ownerUid || Binder.getCallingPid() != ownerPid)
                         throw new SecurityException("Owner mismatch");
                     data.enforceInterface(DESCRIPTOR);
+                    if (code == FOREGROUND || code == LAYERS || code == LATENCY) {
+                        if (!OfflineBinderProvider.FPS_AUTHORITY.equals(authority))
+                            throw new SecurityException("FPS probe not requested");
+                        String layer = code == LATENCY ? data.readString() : null;
+                        if (data.dataAvail() != 0 || (code == LATENCY &&
+                                (layer == null || layer.isEmpty() || layer.length() > 512
+                                || layer.startsWith("-") || layer.indexOf('\n') >= 0
+                                || layer.indexOf('\r') >= 0 || layer.indexOf('\t') >= 0
+                                || layer.indexOf('\0') >= 0)))
+                            throw new SecurityException("Invalid FPS request");
+                        try {
+                            String raw;
+                            synchronized (readerLock) {
+                                raw = (String) (code == FOREGROUND ? foreground.invoke(reader)
+                                        : code == LAYERS ? layers.invoke(dump) : latency.invoke(reader, layer));
+                            }
+                            if (raw == null || raw.length() > 100 * 1024)
+                                throw new IOException("FPS reply missing or oversized");
+                            reply.writeNoException();
+                            reply.writeString(raw);
+                        } catch (Exception e) {
+                            Log.w(TAG, "FPS invocation failed", e);
+                            throw new IllegalStateException("FPS read failed", e);
+                        }
+                        return true;
+                    }
                     if (code == METRICS) {
                         String freq = data.readString(), load = data.readString();
                         int bits = data.readInt();
@@ -104,7 +143,7 @@ public final class OfflineHelperMain {
             };
             Log.i(TAG, "Helper Binder constructed");
             stage = "provider delivery";
-            IBinder owner = deliver(args[0], ownerUid / 100000, helper);
+            IBinder owner = deliver(authority, args[0], ownerUid / 100000, helper);
             stage = "owner death link";
             owner.linkToDeath(stop::countDown, 0);
             Log.i(TAG, "Binder attached pid=" + Process.myPid() + " owner=" + ownerPid);
@@ -124,8 +163,7 @@ public final class OfflineHelperMain {
     }
 
     /** Framework provider acquisition; reflect only the platform interface in the shell process. */
-    private static IBinder deliver(String nonce, int user, IBinder helper) throws Exception {
-        String authority = OfflineBinderProvider.AUTHORITY;
+    private static IBinder deliver(String authority, String nonce, int user, IBinder helper) throws Exception {
         Log.i(TAG, "Resolving ActivityManager");
         Class<?> am = Class.forName("android.app.IActivityManager");
         Object manager = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);

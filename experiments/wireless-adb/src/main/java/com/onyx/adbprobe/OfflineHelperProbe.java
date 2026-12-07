@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.2.1: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.2.2: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -22,6 +22,13 @@ final class OfflineHelperProbe {
 
     static String run(Context context, Shell shell, Runnable disconnect,
                       BooleanSupplier cancelled, Consumer<String> report) throws Exception {
+        return run(context, shell, disconnect, cancelled, report, null);
+    }
+
+    static String run(Context context, Shell shell, Runnable disconnect,
+                      BooleanSupplier cancelled, Consumer<String> report,
+                      Consumer<String> display) throws Exception {
+        String authority = display == null ? OfflineBinderProvider.AUTHORITY : OfflineBinderProvider.FPS_AUTHORITY;
         String apk = context.getApplicationInfo().sourceDir;
         if (!apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
             throw new IOException("Unsupported installed probe APK path");
@@ -50,7 +57,7 @@ final class OfflineHelperProbe {
                     + "log -t OnyxWadbOffline 'Bootstrap shell reached launch'; "
                     + "CLASSPATH='" + apk + ":" + onyxApk + "' nohup setsid /system/bin/app_process /system/bin"
                     + " --nice-name=onyx_wadb_offline_probe com.onyx.adbprobe.OfflineHelperMain "
-                    + endpoint + " " + uid + " " + pid
+                    + endpoint + " " + uid + " " + pid + " " + authority
                     + " </dev/null >\"$f\" 2>&1 & child=$!; "
                     + "echo LAUNCH_REQUESTED; sleep 4; "
                     + "if kill -0 \"$child\" 2>/dev/null; then echo STARTER_PID_ALIVE; "
@@ -81,6 +88,31 @@ final class OfflineHelperProbe {
                     String previousCpu = cpuRow(first);
                     emit(report, "Telemetry baseline PASS:" + telemetry.read(first));
                     disconnect.run();
+                    if (display != null) {
+                        emit(report, "ADB transport closed deliberately. Turn off Wi-Fi and switch to a rendering game now.");
+                        display.accept("WADB Binder · Turn off Wi-Fi & open game");
+                        WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
+                        return PersistentHelperProbe.testLiveFps(new PersistentHelperProbe.LiveChannel() {
+                            @Override public void checkCancelled() throws InterruptedException { check(cancelled); }
+                            @Override public String heavy(String command) throws Exception {
+                                check(cancelled);
+                                if (!"S".equals(command)) throw new IOException("Unsupported FPS command");
+                                return fpsQuery(helper, OfflineHelperMain.LAYERS, null);
+                            }
+                            @Override public String request(String command) throws Exception {
+                                check(cancelled);
+                                if ("T".equals(command)) return fpsQuery(helper, OfflineHelperMain.FOREGROUND, null);
+                                if (command.startsWith("L\t")) return fpsQuery(helper, OfflineHelperMain.LATENCY, command.substring(2));
+                                if (command.startsWith("M\t")) return metrics(helper, command);
+                                throw new IOException("Unsupported offline request");
+                            }
+                        }, report, display, 90000, telemetry, () -> {
+                            try {
+                                return wifi != null && !wifi.isWifiEnabled()
+                                        && Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1) == 0;
+                            } catch (RuntimeException unavailable) { return false; }
+                        });
+                    }
                     emit(report, "ADB transport closed deliberately. TURN OFF WIFI NOW. Stay on the probe; test runs for 90 seconds.");
                     long start = SystemClock.elapsedRealtime();
                     int passed = 0, offline = 0, advanced = 0, offlineAdvanced = 0;
@@ -174,6 +206,19 @@ final class OfflineHelperProbe {
             if (raw == null || raw.length() > 100 * 1024
                     || !raw.contains("__PROC_STAT__") || !raw.contains("__CPU_FREQ__")
                     || !raw.contains("__END__")) throw new IOException("Invalid telemetry reply");
+            return raw;
+        } finally { reply.recycle(); data.recycle(); }
+    }
+
+    private static String fpsQuery(IBinder helper, int code, String layer) throws Exception {
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(OfflineHelperMain.DESCRIPTOR);
+            if (code == OfflineHelperMain.LATENCY) data.writeString(layer);
+            if (!helper.transact(code, data, reply, 0)) throw new IOException("FPS transaction rejected");
+            reply.readException();
+            String raw = reply.readString();
+            if (raw == null || raw.length() > 100 * 1024) throw new IOException("Invalid FPS reply");
             return raw;
         } finally { reply.recycle(); data.recycle(); }
     }

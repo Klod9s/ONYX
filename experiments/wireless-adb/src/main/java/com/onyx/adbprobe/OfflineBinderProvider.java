@@ -15,8 +15,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 /** One-shot shell-only Binder delivery. Never returns a privileged Binder to a caller. */
-public final class OfflineBinderProvider extends ContentProvider {
+public class OfflineBinderProvider extends ContentProvider {
     static final String AUTHORITY = "com.onyx.adbprobe.offline";
+    static final String FPS_AUTHORITY = "com.onyx.adbprobe.offlinefps";
     static final String METHOD = "attachProbe";
     static final String TAG = "OnyxWadbOffline";
     private static Pending pending;

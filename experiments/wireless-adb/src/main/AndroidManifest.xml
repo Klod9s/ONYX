@@ -14,6 +14,10 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-initiated game FPS monitoring compatibility test using authenticated local Wireless ADB" />
         </service>
+        <provider android:name=".OfflineFpsBinderProvider"
+            android:authorities="com.onyx.adbprobe.offlinefps"
+            android:process=":fpsprobe" android:exported="true"
+            android:permission="android.permission.DUMP" android:grantUriPermissions="false" />
         <provider android:name=".OfflineBinderProvider"
             android:authorities="com.onyx.adbprobe.offline"
             android:exported="true" android:permission="android.permission.DUMP"

@@ -264,12 +264,24 @@ final class PersistentHelperProbe {
                 : name.contains("SurfaceView") ? 2 : name.contains("ChromeChildSurface") ? 1 : 0;
     }
 
+    interface LiveChannel {
+        void checkCancelled() throws InterruptedException;
+        String request(String command) throws Exception;
+        String heavy(String command) throws Exception;
+    }
+
     private static String testLiveFps(Channel channel, Consumer<String> report,
                                       Consumer<String> display, long durationMs,
                                       LiveTelemetry telemetry) throws Exception {
+        return testLiveFps(channel, report, display, durationMs, telemetry, null);
+    }
+
+    static String testLiveFps(LiveChannel channel, Consumer<String> report,
+                                      Consumer<String> display, long durationMs,
+                                      LiveTelemetry telemetry, BooleanSupplier offlineState) throws Exception {
         final long intervalMs = 250;
         final long deadline = SystemClock.elapsedRealtime() + durationMs;
-        if (telemetry != null) {
+        if (telemetry != null && offlineState == null) {
             display.accept("WADB · Checking GPU");
             for (int i = 0; i < telemetry.gpuProbeCount() && telemetry.needsGpuDiscovery(); i++) {
                 channel.checkCancelled();
@@ -289,6 +301,8 @@ final class PersistentHelperProbe {
         String pkg = "", layer = null, latest = "-- FPS", metrics = "";
         java.util.LinkedHashMap<String,String> cache = new java.util.LinkedHashMap<>(16, .75f, true);
         LiveFpsWindow window = new LiveFpsWindow();
+        boolean offline = false;
+        int offlineWindows = 0, offlineMetrics = 0;
         display.accept("WADB · -- FPS");
         report.accept("Live FPS + telemetry test started: " + durationMs / 1000
                 + " seconds; FPS 250 ms, foreground 500 ms, metrics 1000 ms.");
@@ -301,6 +315,15 @@ final class PersistentHelperProbe {
             maxGap = Math.max(maxGap, now - previous);
             previous = now;
             next = now + intervalMs;
+            if (offlineState != null) {
+                boolean currentOffline = offlineState.getAsBoolean();
+                if (currentOffline != offline) {
+                    offline = currentOffline;
+                    window.reset();
+                    latest = "-- FPS";
+                    report.accept("Verified offline state=" + offline + "; frame history reset");
+                }
+            }
             if (now >= nextFg) {
                 nextFg = now + 500;
                 polls++;
@@ -391,7 +414,9 @@ final class PersistentHelperProbe {
                     polls++;
                     nextFg = received + 500;
                     if (pkg.equals(channel.request("T"))) {
-                        latest = String.format(Locale.US, "%.1f FPS", result.fps);
+                        latest = offlineState == null ? String.format(Locale.US, "%.1f FPS", result.fps)
+                                : String.format(Locale.US, "%.1f FPS · %.2f ms", result.fps, result.intervalMs);
+                        if (offline && result.intervalMs > 0) offlineWindows++;
                         reports++;
                     } else {
                         pkg = "";
@@ -421,15 +446,16 @@ final class PersistentHelperProbe {
                 if (took > 100000000L)
                     report.accept("Slow metrics request: " + ms(took) + " ms");
                 boolean complete = raw.contains("__PROC_STAT__") && raw.contains("__END__");
-                if (complete) metricValid++;
+                if (complete) { metricValid++; if (offline) offlineMetrics++; }
                 metrics = telemetry.read(raw);
             }
-            display.accept("WADB · " + latest + metrics);
+            display.accept((offlineState == null ? "WADB · " : "WADB Binder · ") + latest + metrics);
             now = SystemClock.elapsedRealtime();
             if (now >= nextReport) {
                 report.accept("Live heartbeat: " + (now - start) + " ms; target="
                         + (pkg.isEmpty() ? "(none)" : pkg) + "; " + latest + "; latency replies="
                         + valid + "/" + reads + "; metrics replies=" + metricValid + "/" + metricReads
+                        + (offlineState == null ? "" : "; offline=" + offline + "; offline FPS windows=" + offlineWindows + "; offline metrics=" + offlineMetrics)
                         + "; max loop gap=" + maxGap + " ms; " + metrics.replace('\n', ' '));
                 nextReport = now + 10000;
             }
@@ -446,7 +472,11 @@ final class PersistentHelperProbe {
                 + "\nMetrics average/max: " + (metricReads == 0 ? "unavailable"
                         : ms(metricsSum / metricReads) + " / " + ms(metricsMax) + " ms")
                 + "\nLargest loop gap: " + maxGap + " ms"
-                + "\nLast reading: " + latest + metrics;
+                + "\nLast reading: " + latest + metrics
+                + (offlineState == null ? "" : "\nVerified offline FPS/frametime windows: " + offlineWindows
+                        + "; offline metrics: " + offlineMetrics + "\n"
+                        + (offlineWindows >= 5 && offlineMetrics > 0 ? "OFFLINE FPS / FRAMETIME PASS"
+                                : "INCONCLUSIVE: insufficient offline presentation data"));
     }
 
     private static java.util.TreeSet<Long> timestamps(String raw) {
@@ -481,7 +511,7 @@ final class PersistentHelperProbe {
                 + " ms, max " + ms(sorted[sorted.length - 1]) + " ms";
     }
 
-    private static final class Channel {
+    private static final class Channel implements LiveChannel {
         private final AdbStream stream;
         private final BooleanSupplier cancelled;
         private final byte[] buffer = new byte[4096];
@@ -494,7 +524,7 @@ final class PersistentHelperProbe {
             this.cancelled = cancelled;
         }
 
-        private void checkCancelled() throws InterruptedException {
+        @Override public void checkCancelled() throws InterruptedException {
             if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted())
                 throw new InterruptedException("Helper test cancelled");
         }
@@ -506,7 +536,7 @@ final class PersistentHelperProbe {
             stream.flush();
         }
 
-        String heavy(String command) throws Exception {
+        @Override public String heavy(String command) throws Exception {
             String id = Long.toString(++requestId);
             send("H\t" + id + "\t" + command);
             String encoded = readReply(command, FPS_PREFIX + id + "\t");
@@ -517,7 +547,7 @@ final class PersistentHelperProbe {
             return new String(decoded, StandardCharsets.UTF_8).trim();
         }
 
-        String request(String command) throws Exception {
+        @Override public String request(String command) throws Exception {
             send(command);
             return readReply(command, null);
         }

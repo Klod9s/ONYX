@@ -40,7 +40,7 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe, offlineFpsProbe;
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
@@ -69,9 +69,10 @@ public final class ProbeActivity extends Activity {
     private Phase phase = Phase.DISCONNECTED;
     private volatile Operation operation;
     private AlertDialog usbConsentDialog;
+    private boolean offlineFpsRequested;
 
     private enum Phase { DISCONNECTED, PAIRING, DISCOVERING, CONNECTING, CONNECTED, WAITING, RECOVERING, CANCELLING, FAILED }
-    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, USB_ENABLE, OFFLINE, HEALTH, DISCONNECT, DROP }
+    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, USB_ENABLE, OFFLINE, OFFLINE_FPS_PREP, HEALTH, DISCONNECT, DROP }
 
     private static final class Operation {
         final Kind kind;
@@ -96,7 +97,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB5.2.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB5.2.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -122,6 +123,7 @@ public final class ProbeActivity extends Activity {
         liveFpsProbe = button(layout, "Start live telemetry (3 minutes)");
         extendedFpsProbe = button(layout, "Start live telemetry (10 minutes)");
         offlineProbe = button(layout, "Test offline telemetry (90 seconds)");
+        offlineFpsProbe = button(layout, "Test offline FPS (90 seconds)");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -149,7 +151,8 @@ public final class ProbeActivity extends Activity {
         });
         probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
         helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", () -> testHelper(false)));
-        offlineProbe.setOnClickListener(v -> requestOfflineProbe());
+        offlineProbe.setOnClickListener(v -> requestOfflineProbe(false));
+        offlineFpsProbe.setOnClickListener(v -> requestOfflineProbe(true));
         fpsProbe.setOnClickListener(v -> startFpsTest(false, 180000));
         liveFpsProbe.setOnClickListener(v -> startFpsTest(true, 180000));
         extendedFpsProbe.setOnClickListener(v -> startFpsTest(true, 600000));
@@ -164,6 +167,7 @@ public final class ProbeActivity extends Activity {
             if (pairingSession != null) endPairingSession("Notification pairing cancelled.");
             else if (fpsSession != null) {
                 stopFpsService();
+                if (!desiredConnection) setPhase(Phase.DISCONNECTED);
                 append("FPS service cancellation requested.");
                 refreshButtons();
                 scheduleReconcile(0);
@@ -189,9 +193,22 @@ public final class ProbeActivity extends Activity {
         catch (RuntimeException unavailable) { return -1; }
     }
 
-    private void requestOfflineProbe() {
+    private void requestOfflineProbe(boolean fps) {
         if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED
                 || usbConsentDialog != null) return;
+        if (fps && !Settings.canDrawOverlays(this)) {
+            append("Allow display over other apps, then retry offline FPS.");
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + getPackageName()))); }
+            catch (RuntimeException unavailable) { append("Grant overlay permission manually."); }
+            return;
+        }
+        if (fps && Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 45);
+            return;
+        }
+        offlineFpsRequested = fps;
         if (usbDebuggingEnabled() == 1) {
             append("USB debugging is already enabled. No setting change needed.");
             startOfflineProbe();
@@ -245,6 +262,13 @@ public final class ProbeActivity extends Activity {
     private void startOfflineProbe() {
         if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED) return;
         stopRecovery();
+        if (offlineFpsRequested) {
+            run(Kind.OFFLINE_FPS_PREP, "Closing activity ADB connection", () -> {
+                resetConnection();
+                return "Activity transport closed.";
+            });
+            return;
+        }
         run(Kind.OFFLINE, "Offline helper test", () -> {
             if (manager == null || !manager.isConnected()) throw new IOException("Connect first.");
             try {
@@ -510,6 +534,7 @@ public final class ProbeActivity extends Activity {
         probe.setEnabled(idle && phase == Phase.CONNECTED);
         helperProbe.setEnabled(idle && phase == Phase.CONNECTED);
         offlineProbe.setEnabled(idle && phase == Phase.CONNECTED);
+        offlineFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         fpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         liveFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         extendedFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
@@ -637,6 +662,17 @@ public final class ProbeActivity extends Activity {
             });
             return;
         }
+        if (kind == Kind.OFFLINE_FPS_PREP) {
+            if (failure == null && foreground) {
+                append(result);
+                startFpsTest(true, 90000, true);
+                if (fpsSession == null) setPhase(Phase.DISCONNECTED);
+            } else {
+                append("Offline FPS startup cancelled or failed; Auto connect to retry.");
+                setPhase(Phase.DISCONNECTED);
+            }
+            return;
+        }
         if (kind == Kind.USB_ENABLE) {
             if (failure == null) {
                 append(result + "\nUSB debugging will remain enabled until you disable it.");
@@ -708,6 +744,10 @@ public final class ProbeActivity extends Activity {
     }
 
     private void startFpsTest(boolean live, long durationMs) {
+        startFpsTest(live, durationMs, false);
+    }
+
+    private void startFpsTest(boolean live, long durationMs, boolean offline) {
         if (destroyed || operation != null || pairingSession != null || fpsSession != null
                 || !foreground || phase != Phase.CONNECTED) return;
         if (!Settings.canDrawOverlays(this)) {
@@ -736,7 +776,7 @@ public final class ProbeActivity extends Activity {
         liveDurationMs = durationMs;
         ui.removeCallbacks(reconcileTask);
         refreshButtons();
-        append(live ? "Starting " + durationMs / 60000 + "-minute live telemetry test..." : "Starting service-owned FPS test...");
+        append(offline ? "Starting 90-second offline Binder FPS test..." : live ? "Starting " + durationMs / 60000 + "-minute live telemetry test..." : "Starting service-owned FPS test...");
         android.os.ResultReceiver receiver = new android.os.ResultReceiver(ui) {
             private boolean recovered;
             @Override protected void onReceiveResult(int resultCode, Bundle data) {
@@ -760,7 +800,8 @@ public final class ProbeActivity extends Activity {
                 if (resultCode == FpsProbeService.DONE) {
                     fpsSession = null;
                     ui.removeCallbacks(fpsDeadline);
-                    if (recovered) {
+                    if (offline) setPhase(Phase.DISCONNECTED);
+                    else if (recovered) {
                         recoveryRemaining = RECOVERY_LIMIT;
                         setPhase(Phase.FAILED);
                     }
@@ -774,6 +815,7 @@ public final class ProbeActivity extends Activity {
                     .putExtra(FpsProbeService.SESSION, session)
                     .putExtra(FpsProbeService.PORT, port)
                     .putExtra(FpsProbeService.LIVE, live)
+                    .putExtra(FpsProbeService.OFFLINE, offline)
                     .putExtra(FpsProbeService.DURATION, durationMs)
                     .putExtra(FpsProbeService.RECEIVER, receiver));
             ui.postDelayed(fpsDeadline, live ? liveDurationMs + 60000 : 90000);
