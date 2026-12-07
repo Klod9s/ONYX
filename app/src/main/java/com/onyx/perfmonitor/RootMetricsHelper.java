@@ -79,6 +79,9 @@ public final class RootMetricsHelper {
                         worker.setDaemon(true);
                         return worker;
                     });
+            // Only WADB legacy fallbacks use this lane; direct reads and Root's
+            // existing dispatchers retain their fast paths.
+            WadbLegacyQuery legacyQuery = new WadbLegacyQuery();
             String line;
             while ((line = in.readLine()) != null) {
                 if (line.equalsIgnoreCase("exit")) break;
@@ -156,7 +159,10 @@ public final class RootMetricsHelper {
                     }
                     continue;
                 }
-                String reply = handle(service, line, taskCallback);
+                final String request = line;
+                String reply = WadbLegacyQuery.handles(request)
+                        ? legacyQuery.read(() -> handle(service, request, taskCallback))
+                        : handle(service, request, taskCallback);
                 // Notification records are emitted only between complete replies.
                 synchronized (out) {
                     out.print(reply == null ? "" : reply);

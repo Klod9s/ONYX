@@ -12,7 +12,7 @@ import java.util.function.BooleanSupplier;
 @RequiresApi(30)
 final class WirelessAdbHelperChannel implements AutoCloseable {
     private static final int MAX_REPLY = 600 * 1024;
-    private static final long TIMEOUT_MS = 5000;
+    private static final long TIMEOUT_MS = WadbRequestPolicy.REPLY_MS;
     private final AdbStream stream;
     private final BooleanSupplier cancelled;
     private final Thread owner = Thread.currentThread();
@@ -121,7 +121,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     String foreground() throws Exception { return request("T", null); }
 
     String latency(String layer) throws Exception {
-        if (!validLayer(layer)) throw new IOException("Invalid SurfaceFlinger layer");
+        if (!validLayer(layer)) throw new WadbRequestPolicy.LocalRejection("Invalid SurfaceFlinger layer");
         return request("L\t" + layer, null);
     }
 
@@ -129,12 +129,12 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
 
     String counter(String pkg) throws Exception {
         if (pkg == null || !pkg.matches("[A-Za-z0-9_.]{1,256}"))
-            throw new IOException("Invalid counter package");
+            throw new WadbRequestPolicy.LocalRejection("Invalid counter package");
         return heavy("C\t" + pkg);
     }
 
     String metrics(String freq, String load, int bits) throws Exception {
-        if (!validPath(freq) || !validPath(load)) throw new IOException("Invalid metric path");
+        if (!validPath(freq) || !validPath(load)) throw new WadbRequestPolicy.LocalRejection("Invalid metric path");
         // Never run recursive GPU discovery on the shared telemetry stream.
         return request("M\t" + freq + "\t" + load + "\t\t0\t" + (bits & MetricMask.ALL_BITS), null);
     }
@@ -142,17 +142,17 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     String profiledMetrics(String spec) throws Exception {
         if (spec == null || spec.indexOf('\n') >= 0 || spec.indexOf('\r') >= 0
                 || spec.indexOf('\t') >= 0 || spec.length() > 400000)
-            throw new IOException("Invalid hardware profile");
+            throw new WadbRequestPolicy.LocalRejection("Invalid hardware profile");
         return request("P\t" + spec, null);
     }
 
     String probeRead(String path) throws Exception {
-        if (!ProbePaths.isSafe(path)) throw new IOException("Invalid scan path");
+        if (!ProbePaths.isSafe(path)) throw new WadbRequestPolicy.LocalRejection("Invalid scan path");
         return request("WR\t" + path, null);
     }
 
     String probeList(String path) throws Exception {
-        if (!ProbePaths.isSafe(path)) throw new IOException("Invalid scan directory");
+        if (!ProbePaths.isSafe(path)) throw new WadbRequestPolicy.LocalRejection("Invalid scan directory");
         return request("WD\t" + path, null);
     }
 
@@ -166,13 +166,13 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     String foregroundLegacy() throws Exception { return request("WF", null); }
     String legacyLayers() throws Exception { return request("WL", null); }
     String legacyLatency(String layer) throws Exception {
-        if (!validLayer(layer)) throw new IOException("Invalid SurfaceFlinger layer");
+        if (!validLayer(layer)) throw new WadbRequestPolicy.LocalRejection("Invalid SurfaceFlinger layer");
         return request("WT\t" + layer, null);
     }
     String timeStats() throws Exception { return request("WTS", null); }
     String legacyCounter(String pkg) throws Exception {
         if (pkg == null || !pkg.matches("[A-Za-z0-9_.]{1,256}"))
-            throw new IOException("Invalid counter package");
+            throw new WadbRequestPolicy.LocalRejection("Invalid counter package");
         return request("WC\t" + pkg, null);
     }
 

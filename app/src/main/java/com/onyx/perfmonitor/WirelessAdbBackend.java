@@ -7,6 +7,7 @@ import androidx.annotation.RequiresApi;
 import java.io.IOException;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Process-wide authenticated transport with separate sampling ownership.
@@ -283,23 +284,27 @@ final class WirelessAdbBackend {
                 throw new IOException("WADB sampling owner retired");
             transport = session;
         }
-        AtomicBoolean running = new AtomicBoolean();
+        AtomicLong startedAt = new AtomicLong(-1);
         Future<T> task = IO.submit(() -> {
             // Skip obsolete queued work before entering the protocol failure path.
             ObsoleteFpsProbeException.requireCurrent(current);
             synchronized (LOCK) {
                 if (!accepts(ticket)) throw new IOException("WADB queued owner retired");
-                running.set(true);
+                startedAt.set(SystemClock.elapsedRealtime());
             }
             T value;
             try {
                 value = read.get(transport.channel);
+            } catch (WadbRequestPolicy.LocalRejection invalid) {
+                // Rejected before writing anything. The authenticated stream is intact.
+                android.util.Log.d("OnyxWadb", "Local request rejected: " + invalid.getMessage());
+                throw invalid;
             } catch (Exception | LinkageError failure) {
-                // Only a failure inside an actual protocol request can poison the stream.
+                // Unknown outstanding response or genuine wire failure: retire the stream.
                 fail(transport, failure);
                 throw failure;
             } finally {
-                running.set(false);
+                startedAt.set(-1);
             }
             synchronized (LOCK) {
                 if (!accepts(ticket)) throw new IOException("WADB reply owner retired");
@@ -307,7 +312,7 @@ final class WirelessAdbBackend {
             return value;
         });
         try {
-            T value = task.get(6500, TimeUnit.MILLISECONDS);
+            T value = task.get(WadbRequestPolicy.CONSUMER_MS, TimeUnit.MILLISECONDS);
             ObsoleteFpsProbeException.requireCurrent(current);
             return value;
         }
@@ -318,17 +323,23 @@ final class WirelessAdbBackend {
         } catch (TimeoutException timeout) {
             task.cancel(false);
             synchronized (LOCK) {
-                if (running.get() && accepts(ticket)) {
+                long started = startedAt.get();
+                if (accepts(ticket) && WadbRequestPolicy.activeDeadlineExpired(
+                        started, SystemClock.elapsedRealtime())) {
                     scheduleRetryLocked(transport);
                     retireLocked(transport, "active request deadline");
                 } else {
-                    android.util.Log.d("OnyxWadb", "Dropped queued or retired request at deadline");
+                    // Queue delay is not wire time. Let any active reply drain
+                    // on IO; its own channel deadline still invalidates a broken stream.
+                    android.util.Log.d("OnyxWadb", "Consumer deadline: dropping queued request or draining active reply");
                 }
             }
             throw new IOException("WADB request deadline", timeout);
         } catch (ExecutionException failed) {
             if (failed.getCause() instanceof ObsoleteFpsProbeException)
                 throw (ObsoleteFpsProbeException) failed.getCause();
+            if (failed.getCause() instanceof WadbRequestPolicy.LocalRejection)
+                throw (WadbRequestPolicy.LocalRejection) failed.getCause();
             throw new IOException("WADB request failed", failed.getCause());
         }
     }

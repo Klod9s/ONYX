@@ -877,6 +877,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         Process process = null;
         java.util.concurrent.FutureTask<String> drain = null;
 
+        // A cancelled multi-command WADB fallback must not start another child.
+        if (Thread.currentThread().isInterrupted()) return "";
         try {
             process = new ProcessBuilder(command).redirectErrorStream(true).start();
             final Process activeProcess = process;
