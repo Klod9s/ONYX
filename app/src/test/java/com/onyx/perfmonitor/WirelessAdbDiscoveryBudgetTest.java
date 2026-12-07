@@ -4,6 +4,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class WirelessAdbDiscoveryBudgetTest {
+    @Test public void elapsedBudgetIsSharedAcrossSources() {
+        WirelessAdbDiscoveryBudget b = new WirelessAdbDiscoveryBudget();
+        b.start(100);
+        assertTrue(b.acquire(37000, 100));
+        assertEquals(1, b.remaining(15099));
+        assertFalse(b.acquire(37001, 15100));
+        assertEquals(0, b.remaining(16000));
+    }
+
     @Test public void duplicateAdvertisementsCannotFloodSamePort() {
         WirelessAdbDiscoveryBudget b = new WirelessAdbDiscoveryBudget();
         assertTrue(b.acquire(37000, 0));

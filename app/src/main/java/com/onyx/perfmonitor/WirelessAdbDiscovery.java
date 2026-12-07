@@ -121,7 +121,10 @@ final class WirelessAdbDiscovery {
         Map<String, Long> lastResolve = new HashMap<>();
         Map<Integer, Long> lastAttempt = new HashMap<>();
         int connectionFailures = 0;
-        long deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS;
+        long nowAtStart = SystemClock.elapsedRealtime();
+        if (budget != null) budget.start(nowAtStart);
+        long deadline = nowAtStart + (budget == null ? TIMEOUT_MS
+                : Math.min(TIMEOUT_MS, budget.remaining(nowAtStart)));
         long resolveInterval = budget == null ? 1500L : WirelessAdbDiscoveryBudget.RESOLVE_INTERVAL_MS;
         boolean requested = false;
         try {

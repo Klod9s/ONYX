@@ -73,6 +73,11 @@ final class WirelessAdbConnection implements AutoCloseable {
     }
 
     static WirelessAdbConnection connect(Context context, int port, BooleanSupplier cancelled) throws Exception {
+        return connect(context, port, cancelled, null);
+    }
+
+    private static WirelessAdbConnection connect(Context context, int port, BooleanSupplier cancelled,
+                                                  WirelessAdbDiscoveryBudget budget) throws Exception {
         requireSupported();
         if (!validPort(port)) throw new IOException("Invalid local connection port");
         check(cancelled);
@@ -82,11 +87,20 @@ final class WirelessAdbConnection implements AutoCloseable {
         try {
             manager = new Manager(context.getApplicationContext(), false);
             check(cancelled);
+            if (budget != null) {
+                long remaining = budget.remaining(SystemClock.elapsedRealtime());
+                if (remaining == 0) throw new IOException("Discovery budget exhausted");
+                manager.setTimeout(Math.min(10000L, remaining), TimeUnit.MILLISECONDS);
+            }
             if (!manager.connect(HOST, port)) throw new IOException("Wireless ADB connection rejected");
-            String identity = shell(manager, "id", cancelled);
+            BooleanSupplier withinBudget = () -> cancelled.getAsBoolean() ||
+                    (budget != null && budget.remaining(SystemClock.elapsedRealtime()) == 0);
+            String identity = shell(manager, "id", withinBudget);
             if (!identity.startsWith("uid=2000(shell)") && !identity.startsWith("uid=0(root)"))
                 throw new IOException("Unexpected ADB shell identity");
             check(cancelled);
+            if (budget != null && budget.remaining(SystemClock.elapsedRealtime()) == 0)
+                throw new IOException("Discovery budget exhausted");
             WirelessAdbConnection connection = new WirelessAdbConnection(manager, port, identity.startsWith("uid=0(root)"), lease);
             success = true;
             return connection;
@@ -115,12 +129,13 @@ final class WirelessAdbConnection implements AutoCloseable {
             WirelessAdbDiscoveryBudget budget) throws Exception {
         requireSupported();
         check(cancelled);
+        if (budget != null) budget.start(SystemClock.elapsedRealtime());
         int current = WirelessAdbDiscovery.readCurrentPort();
         int[] candidates = current == lastPort ? new int[]{current} : new int[]{current, lastPort};
         for (int candidate : candidates) {
             if (!validPort(candidate) || (budget != null
                     && !budget.acquire(candidate, SystemClock.elapsedRealtime()))) continue;
-            try { return connect(context, candidate, cancelled); }
+            try { return connect(context, candidate, cancelled, budget); }
             catch (InterruptedException interrupted) { throw interrupted; }
             catch (Exception failure) {
                 check(cancelled);
@@ -132,7 +147,7 @@ final class WirelessAdbConnection implements AutoCloseable {
             WirelessAdbDiscovery.findPort(context.getApplicationContext(), cancelled, log, port -> {
                 check(cancelled);
                 try {
-                    found[0] = connect(context, port, cancelled);
+                    found[0] = connect(context, port, cancelled, budget);
                     return true;
                 } catch (InterruptedException interrupted) { throw interrupted; }
                 catch (Exception failure) {

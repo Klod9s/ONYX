@@ -15,13 +15,21 @@ final class WirelessAdbDiscoveryBudget {
         long last;
     }
     private final Map<Integer, Attempt> ports = new HashMap<>();
+    static final long ROUND_MS = 15000;
+    private long startedAt = -1;
     private int total;
+
+    void start(long now) { if (startedAt < 0) startedAt = now; }
+    long remaining(long now) {
+        return startedAt < 0 ? ROUND_MS : Math.max(0, ROUND_MS - Math.max(0, now - startedAt));
+    }
 
     boolean exhausted() { return total >= MAX_ATTEMPTS; }
     int attempts() { return total; }
 
     boolean acquire(int port, long now) {
-        if (port <= 1024 || port > 65535 || exhausted()) return false;
+        start(now);
+        if (port <= 1024 || port > 65535 || exhausted() || remaining(now) == 0) return false;
         Attempt a = ports.get(port);
         if (a != null && (a.count >= MAX_PER_PORT
                 || now - a.last < PORT_RETRY_MS)) return false;
