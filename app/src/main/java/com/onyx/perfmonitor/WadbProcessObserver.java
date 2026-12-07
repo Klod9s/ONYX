@@ -49,6 +49,21 @@ final class WadbProcessObserver {
         Class.forName("android.app.IActivityManager").getMethod("registerProcessObserver", iface).invoke(am, observer);
         return observer;
     }
+    static Object observeUsb(Runnable changed) throws Exception {
+        // Framework's own ContentObserver transport handles the platform-specific wire format.
+        android.database.ContentObserver observer = new android.database.ContentObserver(null) {
+            @Override public void onChange(boolean selfChange) { changed.run(); }
+        };
+        Class<?> iface = Class.forName("android.database.IContentObserver");
+        Object transport = android.database.ContentObserver.class.getMethod("getContentObserver").invoke(observer);
+        Object service = android.content.ContentResolver.class.getMethod("getContentService").invoke(null);
+        Class.forName("android.content.IContentService").getMethod("registerContentObserver",
+                android.net.Uri.class, boolean.class, iface, int.class, int.class)
+                .invoke(service, android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ADB_ENABLED),
+                        false, transport, 0, android.os.Build.VERSION.SDK_INT);
+        return observer;
+    }
+
     static boolean validInstall(int uid, String apk) {
         try {
             Object pm = Class.forName("android.app.AppGlobals").getMethod("getPackageManager").invoke(null);

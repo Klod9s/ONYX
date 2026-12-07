@@ -171,10 +171,13 @@ final class WirelessAdbBackend {
         });
     }
 
-    static void warm(Context context) {
+    static void warm(Context context) { warm(context, false); }
+    static void retry(Context context) { warm(context, true); }
+    private static void warm(Context context, boolean explicitRetry) {
         Context app = context.getApplicationContext();
         synchronized (LOCK) {
             if (!selectedForDisplay(app) || !bootstrapAvailable(app) || session != null) return;
+            if (!explicitRetry && WadbOfflineTicket.load(app) != null) return;
             observeUsbLocked(app);
             Session next = new Session(app);
             session = next;
@@ -212,7 +215,8 @@ final class WirelessAdbBackend {
             if (owner == 0 && active != null && active.generation != 0
                     && validGeneration(active.generation)) return false;
             if (session == null) {
-                if (!bootstrapAvailable(context) || !RECOVERY.due(SystemClock.elapsedRealtime())) return false;
+                if (WadbOfflineTicket.load(context) != null || !bootstrapAvailable(context)
+                        || !RECOVERY.due(SystemClock.elapsedRealtime())) return false;
                 Session next = new Session(context);
                 session = next;
                 IO.execute(() -> connect(next));
@@ -529,6 +533,18 @@ final class WirelessAdbBackend {
             // Only the callback lease is released after the handoff grace.
             idleLocked(current);
         }
+    }
+
+    static void stopHelper(Context context, java.util.function.Consumer<Boolean> completed) {
+        Context app = context.getApplicationContext();
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, false).commit();
+        disableLive();
+        IO.execute(() -> {
+            boolean confirmed = WadbOfflineTicket.load(app) == null;
+            synchronized (LOCK) { confirmed = confirmed && session == null; }
+            final boolean result = confirmed;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> completed.accept(result));
+        });
     }
 
     static void disableLive() {

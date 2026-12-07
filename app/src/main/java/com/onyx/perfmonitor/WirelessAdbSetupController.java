@@ -77,20 +77,17 @@ final class WirelessAdbSetupController {
                 ? "Keep USB debugging enabled. The helper can stay idle when ONYX closes; use Stop helper to terminate it. Wi-Fi and Wireless debugging can be off once ready."
                 : "Pair once using Android's six-digit code. Wireless debugging is only needed to start the offline helper; USB debugging must remain enabled.",
                 13, false);
+        boolean pendingHelper = WadbOfflineTicket.load(context) != null;
         status = label(content, enabled ? WirelessAdbBackend.status(context)
+                : pendingHelper ? "Previous helper shutdown not confirmed"
                 : known ? "Ready to connect" : "Pair your device to get started", 13, true);
         status.setTextColor(activity.getAppAccentColor());
         if (enabled) {
-            action(content, "Refresh / reconnect", () -> { WirelessAdbBackend.warm(context); message(WirelessAdbBackend.status(context)); });
+            action(content, "Refresh / reconnect", () -> { WirelessAdbBackend.retry(context); message(WirelessAdbBackend.status(context)); });
             action(content, "Open developer options", this::openSettings);
-            action(content, "Stop helper", () -> {
-                prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, false).commit();
-                WirelessAdbBackend.disableLive();
-                activity.wakeSampler();
-                if (dialog != null) dialog.dismiss();
-                Toast.makeText(activity, "Helper stop requested. Pairing retained.", Toast.LENGTH_SHORT).show();
-            });
+            action(content, "Stop helper", this::stopHelper);
         } else {
+            if (pendingHelper) action(content, "Stop helper", this::stopHelper);
             action(content, known ? "Pair again" : "Pair device", this::startNotificationPairing);
             connect = action(content, "Connect", this::connectVerified);
             connect.setVisibility(known ? android.view.View.VISIBLE : android.view.View.GONE);
@@ -112,6 +109,17 @@ final class WirelessAdbSetupController {
         new DialogStyleManager(activity).show(dialog, false);
         refresh();
         // Stop helper must remain stopped until the user explicitly taps Connect.
+    }
+
+    private void stopHelper() {
+        WirelessAdbBackend.stopHelper(context, confirmed -> {
+            if (destroyed) return;
+            Toast.makeText(activity, confirmed ? "Offline helper stopped. Pairing retained."
+                    : "Stop requested; helper death not confirmed. Disable USB debugging to stop it if needed.",
+                    Toast.LENGTH_LONG).show();
+        });
+        activity.wakeSampler();
+        if (dialog != null) dialog.dismiss();
     }
 
     private TextView label(LinearLayout content, String value, int size, boolean bold) {
@@ -364,7 +372,7 @@ final class WirelessAdbSetupController {
                 if (!token.get() && verified && activateOnSuccess && dialog != null
                         && activity.wirelessAdbAccessSelected() && OverlayMetricsStore.displayScope().id < 0) {
                     prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, true).apply();
-                    WirelessAdbBackend.warm(context);
+                    WirelessAdbBackend.retry(context);
                     activity.wakeSampler();
                     dialog.dismiss();
                     Toast.makeText(activity, "Starting offline helper. Keep Wi-Fi on until WADB is ready.", Toast.LENGTH_LONG).show();

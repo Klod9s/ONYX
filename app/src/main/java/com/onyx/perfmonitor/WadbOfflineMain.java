@@ -52,6 +52,7 @@ public final class WadbOfflineMain {
             final java.util.concurrent.atomic.AtomicInteger activeReads = new java.util.concurrent.atomic.AtomicInteger();
             final AtomicReference<IBinder> endpoint = new AtomicReference<>();
             final java.util.concurrent.atomic.AtomicBoolean deliveryBusy = new java.util.concurrent.atomic.AtomicBoolean();
+            final java.util.concurrent.atomic.AtomicBoolean usbRevoked = new java.util.concurrent.atomic.AtomicBoolean();
             final java.util.concurrent.ExecutorService delivery = new java.util.concurrent.ThreadPoolExecutor(
                     0, 1, 15, TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<>(),
                     r -> { Thread t = new Thread(r, "OnyxWadbReattach"); t.setDaemon(true); return t; });
@@ -68,22 +69,43 @@ public final class WadbOfflineMain {
                 if (!WadbProcessObserver.validInstall(uid, apk)) stop.countDown();
             };
             Object observer = null;
+            Object usbObserver = null;
             try {
-                if (WadbProcessObserver.validInstall(uid, apk)) {
+                // Register before allowing independent lifetime. No polling and no setting writes.
+                usbObserver = WadbProcessObserver.observeUsb(() -> {
+                    if (!usbEnabled()) {
+                        usbRevoked.set(true);
+                        capability.set(null);
+                        stop.countDown();
+                        Log.i(TAG, "USB debugging revoked; shell helper stopping");
+                    }
+                });
+                if (usbEnabled() && WadbProcessObserver.validInstall(uid, apk)) {
                     observer = WadbProcessObserver.register(uid, foregroundPid -> {
-                        if (capability.get() == null || stop.getCount() == 0 || ownerPid.get() != 0
+                        if (capability.get() == null || stop.getCount() == 0
+                                || foregroundPid == ownerPid.get()
                                 || !deliveryBusy.compareAndSet(false, true)) return;
                         try {
                             delivery.execute(() -> {
                                 try {
+                                    long foregroundStart = HelperProcessIdentity.readStartTime(foregroundPid);
+                                    if (foregroundStart < 0) return;
                                     if (!WadbProcessObserver.validInstall(uid, apk)) { stop.countDown(); return; }
                                     if (!usbEnabled()) { stop.countDown(); return; }
-                                    // This callback follows a real foreground activity, not an attempt to restart ONYX.
-                                    for (int attempt = 0; attempt < 3 && ownerPid.get() == 0 && stop.getCount() != 0; attempt++) {
-                                        try {
-                                            deliver(WadbOfflineProvider.AUTHORITY, capability.get(), uid / 100000, endpoint.get(), true);
-                                            break;
-                                        } catch (Exception unavailable) { SystemClock.sleep(200); }
+                                    // Only follow a real, still-existing foreground process. Allow the
+                                    // previous owner's death and in-flight work to drain first.
+                                    for (int attempt = 0; attempt < 12 && stop.getCount() != 0; attempt++) {
+                                        if (!HelperProcessIdentity.matches(foregroundPid, foregroundStart)) return;
+                                        if (ownerPid.get() == foregroundPid) return;
+                                        IBinder old = ownerToken.get();
+                                        if (old != null && !old.isBinderAlive()) ownerDied.accept(old);
+                                        if (ownerPid.get() == 0 && activeReads.get() == 0
+                                                && capability.get() != null && attempt % 4 == 0) {
+                                            try {
+                                                deliver(WadbOfflineProvider.AUTHORITY, capability.get(), uid / 100000, endpoint.get(), true);
+                                            } catch (Exception unavailable) { /* bounded foreground retry */ }
+                                        }
+                                        SystemClock.sleep(250);
                                     }
                                 } finally { deliveryBusy.set(false); }
                             });
@@ -93,7 +115,7 @@ public final class WadbOfflineMain {
             } catch (Exception | LinkageError unavailable) {
                 Log.w(TAG, "Reattach observer unavailable; owner-bound fallback");
             }
-            final Object registeredObserver = observer;
+            final boolean persistentSupported = observer != null && usbObserver != null;
             IOnyxTaskChangeCallback callback = new IOnyxTaskChangeCallback.Stub() {
                 @Override public void onTaskChanged() {
                     IBinder target = events.get();
@@ -121,7 +143,7 @@ public final class WadbOfflineMain {
                             IBinder token = data.readStrongBinder();
                             synchronized (ownerLock) {
                                 if (data.dataAvail() != 0 || token == null || stop.getCount() == 0
-                                        || retained.getCount() != 0 || ownerPid.get() != 0 || activeReads.get() != 0
+                                        || usbRevoked.get() || retained.getCount() != 0 || ownerPid.get() != 0 || activeReads.get() != 0
                                         || !WadbOfflineTicket.matches(capability.get(), secret)
                                         || !WadbProcessObserver.validInstall(uid, apk))
                                     throw new SecurityException("Reattach rejected");
@@ -147,10 +169,10 @@ public final class WadbOfflineMain {
                             synchronized (ownerLock) {
                                 if (ownerPid.get() != caller || ownerToken.get() == null || retained.getCount() == 0)
                                     throw new SecurityException("Invalid retain owner");
-                                if (registeredObserver != null) capability.set(secret);
+                                if (persistentSupported && !usbRevoked.get()) capability.set(secret);
                                 retained.countDown();
                             }
-                            reply.writeNoException(); reply.writeInt(registeredObserver != null ? 1 : 0);
+                            reply.writeNoException(); reply.writeInt(capability.get() != null ? 1 : 0);
                         } else if (code == STOP) {
                             if (data.dataAvail() != 0) throw new SecurityException("Invalid stop request");
                             capability.set(null); stop.countDown(); reply.writeNoException();
