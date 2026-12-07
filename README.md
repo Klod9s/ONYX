@@ -265,7 +265,9 @@ ONYX is designed to minimize the cost of measuring performance, including when c
 | Open ONYX, tap **Connect Shizuku** and authorize access. | Grant root access when prompted by your root manager. |
 
 > [!TIP]
-> If some metrics are missing on Android 16 with Shizuku 13.6.0, try Shizuku 13.5.4, restart its service and reconnect ONYX. On devices with aggressive background management, unrestricted battery usage may improve monitoring reliability.
+> **MediaTek / Shizuku compatibility:** On affected MediaTek (MTK) devices running Android 16, Shizuku 13.6.0 may fail to expose certain hardware metrics. This is a Shizuku/device compatibility issue rather than an ONYX-specific monitoring issue. If affected, try Shizuku 13.5.4, restart the Shizuku service, and reconnect ONYX. Alternatively, try ONYX's built-in Wireless ADB access.
+>
+> On devices with aggressive background management, unrestricted battery usage may improve monitoring reliability.
 
 ### Wireless ADB (no root or Shizuku required)
 
