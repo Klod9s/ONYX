@@ -1295,7 +1295,7 @@ final class CustomOverlayEditor {
                 "Processor clock speed", "Graphics clock speed"};
         if (id == CustomOverlayLayout.NETWORK_LATENCY)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
-                    "Internet ICMP/TCP latency (Cloudflare, Google fallback); ~ means stale, not game ping", "24 ms",
+                    "Internet echo or TCP latency (Cloudflare/Google); ~ means stale, not game server ping", "24 ms",
                     R.drawable.ic_builder_clock, blue, false);
         if (id == -6 || CustomOverlayLayout.isCoreMetric(id))
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
@@ -1666,21 +1666,32 @@ final class CustomOverlayEditor {
         add(panel, text("Tap elements to select or deselect. Use zoom and Pan to reach small elements. Turn Pan off to select.", 12, MUTED));
         Button all = subtleAction("Select all"), list = subtleAction("Select from list");
         LinearLayout actions = row();
-        weighted(actions, all); weighted(actions, list);
-        add(panel, actions);
+        LinearLayout.LayoutParams allParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        allParams.setMarginEnd(dp(6));
+        actions.addView(all, allParams);
+        LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        listParams.setMarginStart(dp(6));
+        actions.addView(list, listParams);
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, -2);
+        actionsParams.topMargin = dp(12);
+        panel.addView(actions, actionsParams);
         Button cancel = subtleAction("Cancel"), apply = action("Apply");
         LinearLayout footer = row();
-        footer.addView(cancel, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        cancelParams.setMarginEnd(dp(6));
+        footer.addView(cancel, cancelParams);
         LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
-        applyParams.setMarginStart(dp(8));
+        applyParams.setMarginStart(dp(6));
         footer.addView(apply, applyParams);
-        add(panel, footer);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, -2);
+        footerParams.topMargin = dp(12);
+        panel.addView(footer, footerParams);
         shell.addView(panel, new LinearLayout.LayoutParams(-1, -2));
 
         Runnable refresh = () -> {
             int count = 0;
             for (int id : ids) if (pending[id]) count++;
-            countText.setText(count + " elements selected");
+            countText.setText(count + (count == 1 ? " element selected" : " elements selected"));
             all.setText(count == ids.size() ? "Deselect all" : "Select all");
             preview.setSyncPreview(pending);
         };

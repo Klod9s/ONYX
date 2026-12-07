@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Overlay-only Internet latency; ICMP first, TCP fallback, no privileged access. */
+/** Overlay-only Internet latency; direct ICMP, shell ICMP and TCP compatibility paths. */
 final class InternetLatencyProbe implements AutoCloseable {
     private static final int TIMEOUT_MS = 2000, INTERVAL_MS = 2000;
     private static final byte[] PRIMARY = {1, 1, 1, 1}, SECONDARY = {8, 8, 8, 8};
@@ -23,7 +23,7 @@ final class InternetLatencyProbe implements AutoCloseable {
     private Process ping;
     private long generation;
     private boolean active, closed;
-    private int primaryFailures;
+    private final RouteState route = new RouteState();
     private final ReadingState state = new ReadingState();
     private volatile String value = "-- ms";
 
@@ -37,6 +37,29 @@ final class InternetLatencyProbe implements AutoCloseable {
             return last >= 0 && failures < 3 ? "~" + last + " ms" : "-- ms";
         }
         void reset() { last = -1; failures = 0; }
+    }
+
+    /** One bounded network attempt per cycle; keep a working route until it
+     * fails twice. Skip unsupported direct sockets for this active session. */
+    static final class RouteState {
+        static final int DIRECT = 0, SHELL = 1, TCP = 2;
+        private int index, failures;
+        private boolean proven, noDirect;
+        int method() { return index / 2; }
+        int target() { return index % 2; }
+        void reset() { index = failures = 0; proven = noDirect = false; }
+        void accept(long ms) {
+            if (ms >= 0) { proven = true; failures = 0; return; }
+            if (ms == DirectIcmpProbe.UNSUPPORTED && method() == DIRECT) {
+                noDirect = true;
+                advance();
+            } else if (!proven || ++failures >= 2) advance();
+        }
+        private void advance() {
+            do { index = (index + 1) % 6; } while (noDirect && method() == DIRECT);
+            proven = false;
+            failures = 0;
+        }
     }
 
     static long parsePing(String output) {
@@ -54,7 +77,7 @@ final class InternetLatencyProbe implements AutoCloseable {
         if (closed || enabled == active) return;
         active = enabled;
         long epoch = ++generation;
-        state.reset(); primaryFailures = 0;
+        state.reset(); route.reset();
         value = "-- ms";
         if (!enabled) {
             if (pending != null) pending.cancel(true);
@@ -78,23 +101,25 @@ final class InternetLatencyProbe implements AutoCloseable {
     }
 
     private void probe(long epoch) {
-        if (!current(epoch)) return;
-        long ms = measure(PRIMARY, epoch);
-        boolean secondary;
+        int method, target;
         synchronized (this) {
             if (!current(epoch)) return;
-            primaryFailures = ms >= 0 ? 0 : Math.min(2, primaryFailures + 1);
-            secondary = primaryFailures >= 2;
+            method = route.method();
+            target = route.target();
         }
-        if (secondary) ms = measure(SECONDARY, epoch);
+        byte[] address = target == 0 ? PRIMARY : SECONDARY;
+        long ms = method == RouteState.DIRECT
+                ? DirectIcmpProbe.measure(address, TIMEOUT_MS, () -> current(epoch))
+                : method == RouteState.SHELL ? icmp(address, epoch) : tcp(address, epoch);
         synchronized (this) {
-            if (current(epoch)) value = state.accept(ms);
+            if (!current(epoch)) return;
+            route.accept(ms);
+            value = state.accept(ms);
+            if (method != route.method() || target != route.target())
+                android.util.Log.d("OnyxInternetLatency", "Probe route " + method + "/" + target
+                        + " -> " + route.method() + "/" + route.target()
+                        + (ms == DirectIcmpProbe.UNSUPPORTED ? " (direct ICMP unavailable)" : " (failed)"));
         }
-    }
-
-    private long measure(byte[] address, long epoch) {
-        long ms = icmp(address, epoch);
-        return ms >= 0 || !current(epoch) ? ms : tcp(address, epoch);
     }
 
     private long icmp(byte[] address, long epoch) {
@@ -102,7 +127,7 @@ final class InternetLatencyProbe implements AutoCloseable {
         try {
             synchronized (this) {
                 if (!current(epoch)) return -1;
-                process = new ProcessBuilder("/system/bin/ping", "-n", "-c", "1", "-W", "2",
+                process = new ProcessBuilder("/system/bin/ping", "-n", "-c", "1", "-w", "2",
                         InetAddress.getByAddress(address).getHostAddress())
                         .redirectErrorStream(true).start();
                 ping = process;
