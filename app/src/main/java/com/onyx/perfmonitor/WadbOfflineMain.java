@@ -67,24 +67,30 @@ public final class WadbOfflineMain {
                     if (capability.get() == null || retained.getCount() != 0) stop.countDown();
                     else Log.i(TAG, "Owner died; offline helper idle pid=" + Process.myPid());
                 }
+                // Never retain after explicit revocation. The detached watchdog
+                // also checks package identity and stopped state after owner death.
                 if (!WadbProcessObserver.validInstall(uid, apk)) stop.countDown();
             };
             Object observer = null;
             Object usbObserver = null;
-            String observerStage = "USB observer";
+            final Runnable revokeUsb = () -> {
+                usbRevoked.set(true);
+                capability.set(null);
+                stop.countDown();
+                Log.i(TAG, "USB debugging revoked or unavailable; shell helper stopping");
+            };
             try {
-                // Register before allowing independent lifetime. No polling and no setting writes.
                 usbObserver = WadbProcessObserver.observeUsb(() -> {
-                    if (!usbEnabled()) {
-                        usbRevoked.set(true);
-                        capability.set(null);
-                        stop.countDown();
-                        Log.i(TAG, "USB debugging revoked; shell helper stopping");
-                    }
+                    if (!usbEnabled()) revokeUsb.run();
                 });
-                observerStage = "USB state and package identity";
-                if (usbEnabled() && WadbProcessObserver.validInstall(uid, apk)) {
-                    observerStage = "foreground process observer";
+            } catch (Exception | LinkageError unavailable) {
+                Log.w(TAG, "USB observer unavailable: " + WadbProcessObserver.describe(unavailable)
+                        + "; using read-only revocation watchdog");
+            }
+            final boolean usbVerified = usbEnabled();
+            if (!usbVerified) Log.w(TAG, "USB debugging verification failed");
+            try {
+                if (usbVerified && WadbProcessObserver.validInstall(uid, apk)) {
                     observer = WadbProcessObserver.register(uid, foregroundPid -> {
                         if (capability.get() == null || stop.getCount() == 0
                                 || foregroundPid == ownerPid.get()
@@ -95,7 +101,7 @@ public final class WadbOfflineMain {
                                     long foregroundStart = HelperProcessIdentity.readStartTime(foregroundPid);
                                     if (foregroundStart < 0) return;
                                     if (!WadbProcessObserver.validInstall(uid, apk)) { stop.countDown(); return; }
-                                    if (!usbEnabled()) { stop.countDown(); return; }
+                                    if (!usbEnabled()) { revokeUsb.run(); return; }
                                     // Only follow a real, still-existing foreground process. Allow the
                                     // previous owner's death and in-flight work to drain first.
                                     for (int attempt = 0; attempt < 12 && stop.getCount() != 0; attempt++) {
@@ -107,6 +113,7 @@ public final class WadbOfflineMain {
                                                 && capability.get() != null && attempt % 4 == 0) {
                                             try {
                                                 if (!WadbProcessObserver.validInstall(uid, apk)) { stop.countDown(); return; }
+                                                if (!usbEnabled()) { revokeUsb.run(); return; }
                                                 deliver(WadbOfflineProvider.AUTHORITY, capability.get(), uid / 100000, endpoint.get(), true);
                                             } catch (Exception unavailable) {
                                                 Log.w(TAG, "Reattach delivery failed: " + unavailable.getClass().getSimpleName());
@@ -120,12 +127,44 @@ public final class WadbOfflineMain {
                     });
                 }
             } catch (Exception | LinkageError unavailable) {
-                Log.w(TAG, "Reattach observer unavailable at " + observerStage + ": "
+                Log.w(TAG, "Foreground process observer unavailable: "
                         + WadbProcessObserver.describe(unavailable) + "; owner-bound fallback");
             }
-            final boolean persistentSupported = observer != null && usbObserver != null;
+            final boolean persistentSupported = observer != null && usbVerified;
+            final boolean usbEventDriven = usbObserver != null;
             Log.i(TAG, "Independent lifetime supported=" + persistentSupported
-                    + " usbObserver=" + (usbObserver != null) + " processObserver=" + (observer != null));
+                    + " usbObserver=" + usbEventDriven + " processObserver=" + (observer != null)
+                    + " usbWatchdog=" + (persistentSupported && !usbEventDriven));
+            if (persistentSupported) {
+                // A denied observer never grants access: the already-authorized shell
+                // reads the real setting. Fail closed on 0 or an unavailable read.
+                // No wake lock, no telemetry, no reconnects, no setting writes.
+                Thread guard = new Thread(() -> {
+                    try {
+                        while (!stop.await(10, TimeUnit.SECONDS)) {
+                            boolean detached = ownerPid.get() == 0;
+                            if ((!usbEventDriven || detached) && !usbEnabled()) {
+                                revokeUsb.run();
+                                return;
+                            }
+                            if (detached && !WadbProcessObserver.validInstall(uid, apk)) {
+                                capability.set(null);
+                                Log.i(TAG, "Detached helper package no longer valid; stopping");
+                                stop.countDown();
+                                return;
+                            }
+                        }
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        stop.countDown();
+                    } catch (RuntimeException | LinkageError failure) {
+                        Log.w(TAG, "Revocation watchdog failed; stopping");
+                        stop.countDown();
+                    }
+                }, "OnyxWadbRevocation");
+                guard.setDaemon(true);
+                guard.start();
+            }
             IOnyxTaskChangeCallback callback = new IOnyxTaskChangeCallback.Stub() {
                 @Override public void onTaskChanged() {
                     IBinder target = events.get();

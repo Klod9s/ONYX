@@ -78,7 +78,8 @@ final class WadbProcessObserver {
 
     static String describe(Throwable failure) {
         Throwable cause = failure;
-        while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
+        while (cause instanceof java.lang.reflect.InvocationTargetException
+                && cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
         return cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage());
     }
 
