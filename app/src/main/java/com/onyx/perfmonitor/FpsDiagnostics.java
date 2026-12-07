@@ -81,16 +81,28 @@ public final class FpsDiagnostics {
             if (list == null) continue;
             for (String type : new String[]{"SurfaceView", "VRI-", "/"}) {
                 for (String raw : list.split("\n")) {
-                    String layer = raw.trim();
+                    String layer = candidateLayerName(raw);
                     if (!layer.contains(pkg) || !layer.contains(type)
                             || layer.contains("InputSink") || layer.contains("leash")
-                            || layer.contains("Bounds") || !SurfaceFlingerBinderDump.safeLayer(layer)) continue;
+                            || layer.contains("Bounds") || layer.startsWith("Background")
+                            || !SurfaceFlingerBinderDump.safeLayer(layer)) continue;
                     result.add(layer);
                     if (result.size() >= 3) return new ArrayList<>(result);
                 }
             }
         }
         return new ArrayList<>(result);
+    }
+
+    static String candidateLayerName(String raw) {
+        String layer = raw.trim();
+        if (layer.startsWith("RequestedLayerState{")) {
+            int start = "RequestedLayerState{".length();
+            int end = layer.indexOf(" parentId=", start);
+            if (end < 0) return "";
+            layer = layer.substring(start, end).trim();
+        }
+        return layer;
     }
 
     static String matchingLines(String raw, String pkg, int limit) {

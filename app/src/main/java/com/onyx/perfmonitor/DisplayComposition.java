@@ -5,6 +5,8 @@ import java.util.regex.Matcher;
 
 /** Only buffer-backed composition layers on the verified logical display's stack. */
 final class DisplayComposition {
+    private static final Pattern COMPOSITION_HEADER = Pattern.compile("Composition list(?:\\s*\\(top to bottom\\))?\\s*:?");
+
     private static final Pattern STACK = Pattern.compile("^LayerStack\\s*[:=]\\s*(\\d+)\\s*$");
     private static final Pattern LAYER = Pattern.compile("^Layer\\s*\\[\\d+\\]\\s+(.+)$");
     private static final Pattern FRAME = Pattern.compile("\\bframe\\s*=\\s*(\\d+)\\b");
@@ -53,7 +55,7 @@ final class DisplayComposition {
             if (first == last) continue;
             if (!composition) {
                 if (dump.startsWith("Composition list", first)
-                        && (last - first == 16 || last - first == 17 && dump.charAt(last - 1) == ':'))
+                        && COMPOSITION_HEADER.matcher(dump).region(first, last).matches())
                     composition = true;
                 continue;
             }

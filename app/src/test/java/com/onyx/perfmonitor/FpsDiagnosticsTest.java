@@ -23,4 +23,13 @@ public class FpsDiagnosticsTest {
     @Test public void noPackageDoesNotGuessGlobalLayer() {
         assertTrue(FpsDiagnostics.candidates("", "SurfaceView[com.game/.Main]#7", "").isEmpty());
     }
+
+    @Test public void requestedLayerStateIsUnwrappedBeforeLatencyQuery() {
+        String blast = "2b8260 SurfaceView[com.tj.skyrim/com.tj.skyrim.SkyrimActivity]@0(BLAST)#3427";
+        String global = "RequestedLayerState{" + blast + " parentId=3426}\n"
+                + "RequestedLayerState{Background for SurfaceView[com.tj.skyrim/.SkyrimActivity]#3428 parentId=3426}\n"
+                + "RequestedLayerState{VRI-com.tj.skyrim/.SkyrimActivity#3423 parentId=3268}";
+        assertEquals(Arrays.asList(blast, "VRI-com.tj.skyrim/.SkyrimActivity#3423"),
+                FpsDiagnostics.candidates(blast, global, "com.tj.skyrim"));
+    }
 }
