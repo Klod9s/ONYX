@@ -122,6 +122,7 @@ public class FpsDetectorTest {
         AtomicLong statsReads = new AtomicLong();
         AtomicLong counterReads = new AtomicLong();
         FpsDetector detector = detectorAt(clock);
+        detector.setLivePacingMode(0); // Optimization is FPS-only, not live pacing.
         FpsDetector.Shell shell = new FpsDetector.Shell() {
             @Override public boolean preferSharedLayerDiscovery() { return true; }
             @Override public boolean fastStartupRecovery() { return true; }
@@ -149,6 +150,7 @@ public class FpsDetectorTest {
         AtomicLong lists = new AtomicLong();
         AtomicLong statsReads = new AtomicLong();
         FpsDetector detector = detectorAt(clock);
+        detector.setLivePacingMode(0); // Optimization is FPS-only, not live pacing.
         FpsDetector.Shell shell = new FpsDetector.Shell() {
             @Override public boolean preferSharedLayerDiscovery() { return true; }
             @Override public boolean fastStartupRecovery() { return true; }
@@ -166,6 +168,39 @@ public class FpsDetectorTest {
         detector.detect(shell, "com.example.game");
         assertEquals(1, lists.get());
         assertEquals(1, statsReads.get());
+    }
+
+    @Test
+    public void wadbStartupTimeStatsOptimizationsStayDisabledDuringPacingOrCapture() {
+        for (int mode = 0; mode <= 2; mode++) {
+            AtomicLong clock = new AtomicLong(20_000_000_000L);
+            AtomicLong lists = new AtomicLong();
+            AtomicLong statsReads = new AtomicLong();
+            FpsDetector detector = detectorAt(clock);
+            detector.setLivePacingMode(mode);
+            // Mode zero exercises the recording guard; the others exercise
+            // the average-only and full live pacing guards independently.
+            if (mode == 0) detector.beginFrameCapture(clock.get());
+            FpsDetector.Shell shell = new FpsDetector.Shell() {
+                @Override public boolean preferSharedLayerDiscovery() { return true; }
+                @Override public boolean fastStartupRecovery() { return true; }
+                @Override public String surfaceFlingerLayers() {
+                    lists.incrementAndGet();
+                    return "SurfaceView com.example.game#1";
+                }
+                @Override public String surfaceFlingerLatency(String layer) { return ""; }
+                @Override public String surfaceFlingerDump() {
+                    return "SurfaceView com.example.game#1\nframe=100\n";
+                }
+                @Override public String surfaceFlingerTimeStatsDump() {
+                    statsReads.incrementAndGet();
+                    return "layerName = SurfaceView com.example.game#1\ntotalFrames = 100\n";
+                }
+            };
+            detector.detect(shell, "com.example.game");
+            assertEquals("TimeStats must not be deferred in mode " + mode, 1, statsReads.get());
+            assertEquals("TimeStats must read a fresh list in mode " + mode, 2, lists.get());
+        }
     }
 
     @Test
