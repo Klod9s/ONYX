@@ -31,6 +31,7 @@ import java.util.function.BooleanSupplier;
  */
 @RequiresApi(30)
 final class WirelessAdbSetupController {
+    private static final String TAG = "OnyxWadbPair";
     private static final String LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
     private static final String PREFS = WirelessAdbBackend.PREFS;
     private static final String PORT = WirelessAdbBackend.PORT;
@@ -195,7 +196,11 @@ final class WirelessAdbSetupController {
     }
 
     void receivePairingInput(String session, CharSequence input) {
-        if (destroyed || nonce == null || !nonce.equals(session) || operation != null) return;
+        if (destroyed || nonce == null || !nonce.equals(session) || operation != null) {
+            android.util.Log.w(TAG, "Ignoring stale or inactive pairing reply");
+            return;
+        }
+        android.util.Log.i(TAG, "Pairing reply received");
         if (!WadbIdentityGate.INSTANCE.current(pairingEpoch)) {
             endPairing("Pairing identity changed. Start again.");
             return;
@@ -211,8 +216,21 @@ final class WirelessAdbSetupController {
             return;
         }
         run("Discovering local pairing port...", cancelled -> {
-            int port = WirelessAdbDiscovery.findPairingPort(context, cancelled, ignored -> {});
-            WirelessAdbConnection.pair(context, port, code, cancelled);
+            WirelessAdbDiscovery.pairWithDiscovery(context, cancelled,
+                    line -> android.util.Log.d(TAG, line), port -> {
+                android.util.Log.i(TAG, "Trying local pairing port=" + port);
+                try {
+                    WirelessAdbConnection.pair(context, port, code, cancelled);
+                    android.util.Log.i(TAG, "Pairing handshake completed");
+                    return true;
+                } catch (InterruptedException interrupted) {
+                    throw interrupted;
+                } catch (Exception failure) {
+                    if (cancelled.getAsBoolean()) throw new InterruptedException();
+                    android.util.Log.w(TAG, "Pairing attempt failed: " + failure.getClass().getSimpleName());
+                    return false;
+                }
+            });
             if (cancelled.getAsBoolean()) throw new InterruptedException();
             prefs.edit().putBoolean(PAIRED, true).apply();
             return verify(cancelled);
@@ -257,6 +275,7 @@ final class WirelessAdbSetupController {
                     .remove(PORT).remove(PAIRED).commit())
                 throw new java.io.IOException("Cannot clear pairing preferences");
             WirelessAdbIdentity.reset(context);
+            android.util.Log.i(TAG, "Pairing identity reset completed");
             return "Pairing reset. Forget the old ONYX device in Android settings, then pair again.";
         }, false, true);
     }
@@ -306,6 +325,7 @@ final class WirelessAdbSetupController {
                 result = work.perform(token::get);
                 success = true;
             } catch (Exception | LinkageError failure) {
+                android.util.Log.w(TAG, "Setup operation ended: " + failure.getClass().getSimpleName());
                 // Do not log exception messages or stack traces that might include pairing input.
                 result = reset
                         ? "Could not fully reset pairing. Keep Wireless ADB disconnected and retry Reset pairing."
@@ -328,6 +348,8 @@ final class WirelessAdbSetupController {
                     return;
                 }
                 message(token.get() ? "Cancelled. Pairing identity retained." : completed);
+                if (!token.get() && !verified && !reset)
+                    Toast.makeText(context, "Wireless ADB setup did not complete. Return to ONYX and try again.", Toast.LENGTH_LONG).show();
                 refresh();
                 } finally {
                     lease.close();
