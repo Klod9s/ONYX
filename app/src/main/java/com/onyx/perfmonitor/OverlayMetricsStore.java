@@ -426,26 +426,14 @@ public final class OverlayMetricsStore {
             lastGpuCoolingState = gpuCoolingState;
             lastGpuCoolingMaxState = gpuCoolingMaxState;
 
-            String[] base = new String[]{
-                    values[0],
-                    values[1],
-                    values[2],
-                    values[3],
-                    values[4],
-                    values[5],
-                    String.valueOf(thermalStatus),
-                    String.valueOf(cpuCoolingState),
-                    String.valueOf(cpuCoolingMaxState),
-                    String.valueOf(gpuCoolingState),
-                    String.valueOf(gpuCoolingMaxState),
-                    values[6],
-                    values[7],
-                    values[8],
-                    values[9],
-                    values[10],
-                    values[11], values[12], values[13], values[14], values[15]
-            };
-            String[] next = Arrays.copyOf(base, CORE_FREQ_INDEX + CORE_COUNT);
+            String[] next = new String[CORE_FREQ_INDEX + CORE_COUNT];
+            System.arraycopy(values, 0, next, 0, 6);
+            next[6] = String.valueOf(thermalStatus);
+            next[7] = String.valueOf(cpuCoolingState);
+            next[8] = String.valueOf(cpuCoolingMaxState);
+            next[9] = String.valueOf(gpuCoolingState);
+            next[10] = String.valueOf(gpuCoolingMaxState);
+            System.arraycopy(values, 6, next, 11, 10);
             System.arraycopy(values, 16, next, CORE_USAGE_INDEX, 2 * CORE_COUNT);
             latestSnapshot = next;
         }

@@ -113,8 +113,33 @@ final class OverlayFonts {
             try { return Typeface.createFromFile(new File(new File(context.getFilesDir(), "overlay_fonts"), id)); }
             catch (RuntimeException ignored) { return Typeface.DEFAULT; }
         }
-        for (String builtin : IDS) if (builtin.equals(id)) return Typeface.create(id, Typeface.NORMAL);
+        // OEM/custom-ROM family aliases may all point at the customized
+        // default face. Prefer explicit, readable platform font files for the
+        // three distinct built-in styles; no font files are copied or modified.
+        String[] files = builtinFiles(id);
+        for (String name : files) {
+            File file = new File("/system/fonts", name);
+            if (!file.isFile() || !file.canRead()) continue;
+            try {
+                Typeface face = Typeface.createFromFile(file);
+                android.util.Log.i("OnyxOverlayFont", "Built-in " + id + " resolved via " + name);
+                return face;
+            } catch (RuntimeException ignored) { }
+        }
+        for (String builtin : IDS) if (builtin.equals(id)) {
+            Typeface face = Typeface.create(id, Typeface.NORMAL);
+            android.util.Log.i("OnyxOverlayFont", "Built-in " + id + " resolved via family alias; equals default="
+                    + Typeface.DEFAULT.equals(face));
+            return face;
+        }
         return Typeface.DEFAULT;
+    }
+
+    static String[] builtinFiles(String id) {
+        if ("serif".equals(id)) return new String[]{"NotoSerif-Regular.ttf", "NotoSerif.ttf"};
+        if ("monospace".equals(id)) return new String[]{"RobotoMono-Regular.ttf", "DroidSansMono.ttf", "NotoSansMono-Regular.ttf"};
+        if ("sans-serif-condensed".equals(id)) return new String[]{"RobotoCondensed-Regular.ttf", "RobotoCondensed.ttf"};
+        return new String[0];
     }
 
     static synchronized String importFont(Context context, Uri uri) throws IOException {

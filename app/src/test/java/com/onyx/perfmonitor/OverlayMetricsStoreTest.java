@@ -86,6 +86,25 @@ public class OverlayMetricsStoreTest {
         }
     }
 
+    @Test public void perCoreReadingsPreserveMissingValuesAndPublishIndependentChanges() {
+        OverlayMetricsStore store = new OverlayMetricsStore(null);
+        store.publish(60, "SF Counter", 35, 16.7, new double[]{0, 70, -1},
+                new double[]{1200, 2300, -1}, -1, -1, 50,
+                -1, -1, -1, -1, -1, 50, -2, 6.2);
+        String[] first = OverlayMetricsStore.renderSnapshot();
+        assertEquals("0%", first[OverlayMetricsStore.CORE_USAGE_INDEX]);
+        assertEquals("70%", first[OverlayMetricsStore.CORE_USAGE_INDEX + 1]);
+        assertEquals("--%", first[OverlayMetricsStore.CORE_USAGE_INDEX + 2]);
+        assertEquals("1200 MHz", first[OverlayMetricsStore.CORE_FREQ_INDEX]);
+        assertEquals("-- MHz", first[OverlayMetricsStore.CORE_FREQ_INDEX + 2]);
+        store.publish(60, "SF Counter", 35, 16.7, new double[]{70, 0, -1},
+                new double[]{2300, 1200, -1}, -1, -1, 50,
+                -1, -1, -1, -1, -1, 50, -2, 6.2);
+        assertEquals("70%", OverlayMetricsStore.renderSnapshot()[OverlayMetricsStore.CORE_USAGE_INDEX]);
+        assertEquals("2300 MHz", OverlayMetricsStore.renderSnapshot()[OverlayMetricsStore.CORE_FREQ_INDEX]);
+        assertEquals("0%", first[OverlayMetricsStore.CORE_USAGE_INDEX]);
+    }
+
     @Test public void ramGbSharesExistingSnapshotAndUpdatesIndependentlyOfPercent() {
         OverlayMetricsStore store = new OverlayMetricsStore(null);
         store.publish(60, "SF Counter", 35, 16.7, null, null, -1, -1, 50,
