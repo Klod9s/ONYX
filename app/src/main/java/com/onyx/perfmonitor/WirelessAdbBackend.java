@@ -52,6 +52,7 @@ final class WirelessAdbBackend {
         final Context context;
         final AtomicBoolean cancelled = new AtomicBoolean();
         final WadbFpsProofCache fpsProofs = new WadbFpsProofCache();
+        final WadbForegroundProofCache foregroundProofs = new WadbForegroundProofCache();
         boolean ready;
         long readySince = -1;
         WirelessAdbConnection connection;
@@ -175,6 +176,39 @@ final class WirelessAdbBackend {
                 synchronized (LOCK) {
                     WadbFpsProofCache cache = active();
                     if (cache != null) cache.clear();
+                }
+            }
+        };
+    }
+
+    ExperimentalForegroundTransport.HandoffProof foregroundProofs(Object token, int flags) {
+        if (!(token instanceof WirelessAdbOwnership.Ticket)) return null;
+        WirelessAdbOwnership.Ticket ticket = (WirelessAdbOwnership.Ticket) token;
+        synchronized (LOCK) {
+            if (ticket.client != this || !accepts(ticket)) return null;
+            session.foregroundProofs.configure(flags);
+        }
+        return new ExperimentalForegroundTransport.HandoffProof() {
+            private WadbForegroundProofCache active() {
+                return ticket.client == WirelessAdbBackend.this && accepts(ticket)
+                        ? session.foregroundProofs : null;
+            }
+            @Override public boolean reuse(String pkg, long now) {
+                synchronized (LOCK) {
+                    WadbForegroundProofCache cache = active();
+                    return cache != null && cache.reuse(ticket, flags, pkg, now);
+                }
+            }
+            @Override public void verified(String pkg, long now) {
+                synchronized (LOCK) {
+                    WadbForegroundProofCache cache = active();
+                    if (cache != null) cache.verified(ticket, flags, pkg, now);
+                }
+            }
+            @Override public void invalidate() {
+                synchronized (LOCK) {
+                    WadbForegroundProofCache cache = active();
+                    if (cache != null) cache.clear(flags);
                 }
             }
         };

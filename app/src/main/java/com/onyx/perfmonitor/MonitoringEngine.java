@@ -2031,6 +2031,35 @@ final class MonitoringEngine {
             }
             lastForegroundAttemptMs = now;
             final String[] source = {eager ? "eager-event" : "structured"};
+            final String[] freshTask = {""};
+            final ExperimentalForegroundTransport.HandoffProof sharedProof =
+                    eager ? null : backend.foregroundProofs(token, policy.flags());
+            // No proof shortcut for a hidden overlay, compatibility toggles,
+            // or ordinary steady-owner checks. A fresh task and fresh window
+            // must agree during a new owner setup.
+            final boolean handoffEligible = changedPolicy && policy.direct && policy.structured
+                    && !hiddenRecovery
+                    && !OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden;
+            final ExperimentalForegroundTransport.HandoffProof windowProof = sharedProof == null
+                    ? null : new ExperimentalForegroundTransport.HandoffProof() {
+                @Override public boolean reuse(String candidate, long checkedAt) {
+                    if (!handoffEligible || !ForegroundLookupPolicy.realApp(candidate)
+                            || !candidate.equals(freshTask[0])
+                            || backend.readyToken() != token
+                            || policy.flags() != wadbForegroundPolicy(owner).flags()
+                            || !screenSampling.accepts(screen)) return false;
+                    boolean reused = sharedProof.reuse(candidate, android.os.SystemClock.elapsedRealtime());
+                    if (reused && timingEnabled)
+                        android.util.Log.d("OnyxWadbFps", "foreground handoff proof reused owner=" + owner
+                                + " pkg=" + candidate);
+                    return reused;
+                }
+                @Override public void verified(String candidate, long checkedAt) {
+                    if (policy.flags() == wadbForegroundPolicy(owner).flags()
+                            && screenSampling.accepts(screen)) sharedProof.verified(candidate, checkedAt);
+                }
+                @Override public void invalidate() { sharedProof.invalidate(); }
+            };
             ExperimentalForegroundTransport.Read legacy = () -> {
                 source[0] = "legacy";
                 return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/dumpsys",
@@ -2043,16 +2072,21 @@ final class MonitoringEngine {
             };
             ExperimentalForegroundTransport.Read structured = () -> {
                 source[0] = eager ? "eager-event" : "structured";
-                return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/structured-roundtrip",
+                String result = WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/structured-roundtrip",
                         () -> backend.read(token, c -> c.foreground(policy, changedPolicy || eager))));
+                if (changedPolicy && !eager) freshTask[0] = result;
+                return result;
             };
             ExperimentalForegroundTransport.Read fresh = () -> {
                 source[0] = eager ? "eager-event-fresh" : "structured-fresh";
-                return WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/forced-task-roundtrip",
+                String result = WirelessAdbForegroundPolicy.candidate(timedRead("OnyxFgPerf", "WADB/forced-task-roundtrip",
                         () -> backend.read(token, c -> c.foreground(policy, true))));
+                if (!eager) freshTask[0] = result;
+                return result;
             };
             String pkg;
             if (hiddenRecovery) {
+                if (sharedProof != null) sharedProof.invalidate();
                 lastHiddenRecoveryMs = now;
                 pkg = policy.recoverHidden(direct, fresh, legacy);
                 if (timingEnabled) android.util.Log.d("OnyxOverlayVisibility",
@@ -2070,7 +2104,8 @@ final class MonitoringEngine {
                 // remains responsible for fallback and recovery.
             } else {
                 pkg = wadbStructuredForeground.read(policy.structured, token, now, structured, fresh,
-                        () -> wadbDirectForeground.read(policy.direct, token, now, direct, legacy));
+                        () -> wadbDirectForeground.read(policy.direct, token, now, direct, direct, legacy,
+                                windowProof));
             }
             if (timingEnabled && (wadbForegroundLogAt < 0 || now - wadbForegroundLogAt >= 3000
                     || (ForegroundLookupPolicy.realApp(pkg) && !pkg.equals(cachedForegroundPackage)))) {

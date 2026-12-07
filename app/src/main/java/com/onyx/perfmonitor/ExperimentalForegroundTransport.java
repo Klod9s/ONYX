@@ -15,6 +15,12 @@ final class ExperimentalForegroundTransport {
     private static final long BUSY_RETRY_MS = 500;
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
     interface Read { String get() throws Exception; }
+    // WADB window-focus only. A reuse is not a new independent verification.
+    interface HandoffProof {
+        boolean reuse(String candidate, long now);
+        void verified(String candidate, long now);
+        void invalidate();
+    }
 
     private final Consumer<String> log;
     private final long recheckMs;
@@ -65,7 +71,13 @@ final class ExperimentalForegroundTransport {
     }
 
     String read(boolean enabled, Object connection, long now, Read direct, Read fresh, Read legacy) {
+        return read(enabled, connection, now, direct, fresh, legacy, null);
+    }
+
+    String read(boolean enabled, Object connection, long now, Read direct, Read fresh, Read legacy,
+                HandoffProof handoff) {
         if (!enabled || connection == null) {
+            if (handoff != null) handoff.invalidate();
             reset(null);
             return legacyPackage(legacy);
         }
@@ -78,6 +90,10 @@ final class ExperimentalForegroundTransport {
         if (!forceNext && valid && candidate.equals(verified)
                 && now >= verifiedAt && now - verifiedAt < recheckMs) return candidate;
 
+        // Caller requires two fresh, agreeing sources and an exact recent
+        // audit from a different live owner. Do not seed local verification.
+        if (valid && handoff != null && handoff.reuse(candidate, now)) return candidate;
+
         String baseline = legacyPackage(legacy);
         if (Thread.currentThread().isInterrupted()) return "";
         if (valid && candidate.equals(baseline)) {
@@ -88,10 +104,12 @@ final class ExperimentalForegroundTransport {
             failures = 0;
             retryAt = 0;
             eventRetryAt = 0;
+            if (handoff != null) handoff.verified(candidate, now);
             if (first) log.accept("Verified " + transportName + " foreground lookup; using it");
             return baseline;
         }
 
+        if (handoff != null) handoff.invalidate();
         if (busy(candidate)) {
             // An outstanding query is still running. Do not count an
             // admission rejection toward a 30-second transport cooldown.
