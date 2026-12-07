@@ -22,6 +22,7 @@ final class CustomOverlayView extends View {
     private final Path graph = new Path();
     private final Path graphFill = new Path();
     private final GraphPathCache graphCache = new GraphPathCache(60);
+    private final float[] graphX = new float[60], graphY = new float[60];
     private float graphMinY;
     private final Paint graphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1147,29 +1148,18 @@ final class CustomOverlayView extends View {
         float range = e.graphRange;
         if (graphCache.changed(history, editor ? PREVIEW_GRAPH : null, n,
                 e.x, e.y, e.width, e.height, range)) {
-            float previousX = e.x;
-            float previousY = bottom - Math.min(range, Math.max(0f,
-                    editor ? PREVIEW_GRAPH[0] : history.get(0))) / range * e.height;
-            float minY = previousY;
-            graph.reset();
-            graph.moveTo(previousX, previousY);
-            for (int i = 1; i < n; i++) {
+            float minY = bottom;
+            for (int i = 0; i < n; i++) {
                 float ms = editor ? PREVIEW_GRAPH[i] : history.get(i);
-                float x = e.x + CustomOverlayGraphGeometry.graphX(i, e.width, capacity);
-                float y = bottom - Math.min(range, Math.max(0f, ms)) / range * e.height;
-                minY = Math.min(minY, y);
-                graph.quadTo(previousX, previousY, (previousX + x) / 2f, (previousY + y) / 2f);
-                previousX = x;
-                previousY = y;
+                graphX[i] = e.x + CustomOverlayGraphGeometry.graphX(i, e.width, capacity);
+                if (!GraphSegments.valid(ms)) {
+                    graphY[i] = Float.NaN;
+                    continue;
+                }
+                graphY[i] = bottom - Math.min(range, ms) / range * e.height;
+                minY = Math.min(minY, graphY[i]);
             }
-            graph.lineTo(previousX, previousY);
-            if (minY < bottom) {
-                graphFill.reset();
-                graphFill.addPath(graph);
-                graphFill.lineTo(previousX, bottom);
-                graphFill.lineTo(e.x, bottom);
-                graphFill.close();
-            }
+            GraphSegments.build(graph, graphFill, graphX, graphY, n, bottom, GraphSegments.QUADRATIC);
             graphMinY = minY;
         }
         float minY = graphMinY;

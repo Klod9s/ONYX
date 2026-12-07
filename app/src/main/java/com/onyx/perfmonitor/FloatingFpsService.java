@@ -1547,7 +1547,7 @@ public class FloatingFpsService extends Service {
         boolean graphChanged = false;
         if (addToGraph && layout.elements[CustomOverlayLayout.GRAPH].enabled) {
             float ms = parseReading(readings[2]);
-            // No synthetic zero/invalid frame times while waiting for a valid source.
+            // Missing readings occupy history slots without inventing frame times.
             graphChanged = OverlayRenderState.appendGraphPoint(
                     frameHistory, ms, CustomOverlayView.GRAPH_CAPACITY);
         }
@@ -2630,30 +2630,19 @@ public class FloatingFpsService extends Service {
 
                 for (int i = 0; i < n; i++) {
                     px[i] = (i / 59f) * width;
-                    float value = Math.min(frameHistory.get(i), maxFrameTime);
-                    py[i] = height - (value / maxFrameTime) * height;
+                    float value = frameHistory.get(i);
+                    if (!GraphSegments.valid(value)) {
+                        py[i] = Float.NaN;
+                        continue;
+                    }
+                    py[i] = height - (Math.min(value, maxFrameTime) / maxFrameTime) * height;
                     minY = Math.min(minY, py[i]);
                 }
-
-                // Smooth line (quadratic through midpoints)
-                linePath.reset();
-                linePath.moveTo(px[0], py[0]);
-                for (int i = 1; i < n; i++) {
-                    float midX = (px[i - 1] + px[i]) / 2f;
-                    float midY = (py[i - 1] + py[i]) / 2f;
-                    linePath.quadTo(px[i - 1], py[i - 1], midX, midY);
-                }
-                linePath.lineTo(px[n - 1], py[n - 1]);
-
-                // Filled area under the line
-                fillPath.reset();
-                fillPath.addPath(linePath);
-                fillPath.lineTo(px[n - 1], height);
-                fillPath.lineTo(px[0], height);
-                fillPath.close();
+                GraphSegments.build(linePath, fillPath, px, py, n, height, GraphSegments.QUADRATIC);
                 graphMinY = minY;
             }
             float minY = graphMinY;
+            if (minY >= height) return;
 
             float glowH = currentStyle == STYLE_STRIP
                     ? dpScaled(16)

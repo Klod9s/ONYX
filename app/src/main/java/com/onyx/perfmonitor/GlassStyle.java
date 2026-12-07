@@ -90,7 +90,6 @@ final class GlassStyle {
         private final float[] history = new float[MAX_POINTS];
         private final float[] px = new float[MAX_POINTS], py = new float[MAX_POINTS];
         private int count = 0;
-        private int misses = 0;
         private boolean animationsEnabled = true;
         private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -119,23 +118,15 @@ final class GlassStyle {
             animationsEnabled = enabled;
             if (!enabled) {
                 count = 0;
-                misses = 0;
             }
             invalidate();
         }
 
-        void noData() {
-            if (!animationsEnabled || count == 0) return;
-            if (++misses >= 3) {
-                count = 0;
-                invalidate();
-            }
-        }
+        void noData() { addFrameTime(GraphSegments.GAP); }
 
         void addFrameTime(float ms) {
             if (!animationsEnabled) return;
-            if (ms <= 0 || Float.isNaN(ms) || Float.isInfinite(ms)) return;
-            misses = 0;
+            ms = GraphSegments.normalize(ms);
             if (count < MAX_POINTS) {
                 history[count++] = ms;
             } else {
@@ -151,6 +142,7 @@ final class GlassStyle {
             if (!animationsEnabled || w <= 0 || h <= 0 || count == 0) return;
             float pad = 2f * getResources().getDisplayMetrics().density;
             if (count == 1) {
+                if (!GraphSegments.valid(history[0])) return;
                 int accent = AppColors.accent(getContext());
                 line.setColor(accent);
                 halo.setColor(Color.argb(45, Color.red(accent),
@@ -163,44 +155,37 @@ final class GlassStyle {
             }
 
             float lo = Float.MAX_VALUE, hi = 0f, sum = 0f;
+            int validCount = 0;
             for (int i = 0; i < count; i++) {
+                if (!GraphSegments.valid(history[i])) continue;
                 lo = Math.min(lo, history[i]);
                 hi = Math.max(hi, history[i]);
                 sum += history[i];
+                validCount++;
             }
+            if (validCount == 0) return;
             float minSpan = 4f;
             float span = Math.max(minSpan, hi - lo);
-            float mid = (hi - lo < minSpan) ? sum / count : (hi + lo) / 2f;
+            float mid = (hi - lo < minSpan) ? sum / validCount : (hi + lo) / 2f;
             float vLo = mid - span / 2f, vHi = mid + span / 2f;
 
             float step = (w - 2 * pad) / (MAX_POINTS - 1);
             float minY = h;
             for (int i = 0; i < count; i++) {
                 px[i] = (w - pad) - (count - 1 - i) * step;
+                if (!GraphSegments.valid(history[i])) {
+                    py[i] = Float.NaN;
+                    continue;
+                }
                 float t = (history[i] - vLo) / (vHi - vLo);
                 py[i] = pad + (h - 2 * pad) * (1f - Math.max(0f, Math.min(1f, t)));
                 minY = Math.min(minY, py[i]);
             }
-
-            linePath.rewind();
-            linePath.moveTo(px[0], py[0]);
-            for (int i = 1; i < count; i++) {
-                if (materialUi) {
-                    // Horizontal tangents keep the rounded curve within its
-                    // measured endpoints, without inventing peaks or troughs.
-                    float middle = (px[i - 1] + px[i]) / 2f;
-                    linePath.cubicTo(middle, py[i - 1], middle, py[i], px[i], py[i]);
-                } else {
-                    linePath.lineTo(px[i], py[i]);
-                }
-            }
+            GraphSegments.build(linePath, areaPath, px, py, count, h,
+                    materialUi ? GraphSegments.CUBIC : GraphSegments.STRAIGHT);
 
             int accent = AppColors.accent(getContext());
             int r = Color.red(accent), g = Color.green(accent), b = Color.blue(accent);
-            areaPath.set(linePath);
-            areaPath.lineTo(px[count - 1], h);
-            areaPath.lineTo(px[0], h);
-            areaPath.close();
             area.setShader(new LinearGradient(0, minY, 0, h,
                     Color.argb(materialUi ? 80 : 120, r, g, b), Color.argb(0, r, g, b), Shader.TileMode.CLAMP));
             canvas.drawPath(areaPath, area);

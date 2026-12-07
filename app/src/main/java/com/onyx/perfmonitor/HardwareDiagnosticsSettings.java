@@ -171,7 +171,7 @@ final class HardwareDiagnosticsSettings {
                 android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE,
                 android.os.BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER,
                 android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY};
-        String[] names = {"CURRENT_NOW (uA)", "CURRENT_AVERAGE (uA)", "CHARGE_COUNTER (uAh)", "CAPACITY (%)"};
+        String[] names = {"CURRENT_NOW (raw; nominal uA)", "CURRENT_AVERAGE (raw; nominal uA)", "CHARGE_COUNTER (uAh)", "CAPACITY (%)"};
         for (int i = 0; i < properties.length; i++) {
             out.append('\n').append(names[i]).append(": ");
             try {

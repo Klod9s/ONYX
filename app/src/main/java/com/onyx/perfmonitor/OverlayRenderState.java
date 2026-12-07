@@ -19,7 +19,8 @@ final class OverlayRenderState {
 
     /** A full constant history shifted by the same value is visually identical. */
     static boolean appendGraphPoint(List<Float> history, float value, int capacity) {
-        if (capacity <= 0 || !Float.isFinite(value) || value <= 0) return false;
+        if (capacity <= 0) return false;
+        value = GraphSegments.normalize(value);
         int size = history.size();
         if (size == capacity) {
             boolean same = true;

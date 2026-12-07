@@ -233,6 +233,14 @@ final class SettingsContentBuilder {
                         + "with the developer. This does not change the active hardware profile.", false);
         diagnosticCard.addView(new HardwareDiagnosticsSettings(activity).build());
 
+        LinearLayout batteryUnitsCard = appearance.panel();
+        addInfoSectionHeader(batteryUnitsCard, "BATTERY CURRENT UNITS",
+                "Automatic is recommended. If a device reports current in milliamps instead of microamps, "
+                        + "choose the correct unit for each source. This changes current and power, not voltage. "
+                        + "An out-of-range forced reading is unavailable; other sources may still be used.", false);
+        addBatteryUnitChoice(batteryUnitsCard, "BatteryManager", BatteryCurrent.API_UNIT);
+        addBatteryUnitChoice(batteryUnitsCard, "Sysfs", BatteryCurrent.SYSFS_UNIT);
+
         LinearLayout displayDiagnosticCard = appearance.panel();
         addInfoSectionHeader(displayDiagnosticCard, "DISPLAY DIAGNOSTICS",
                 "Inspect detected displays, overlay placement and recent attachment errors. "
@@ -508,8 +516,30 @@ final class SettingsContentBuilder {
 
         addGroup(content, "advanced", "ADVANCED", false,
                 () -> "Device check · Diagnostics · Background activity",
-                keepPanel(checkCard), keepPanel(pathCard), keepPanel(diagnosticCard),
+                keepPanel(checkCard), keepPanel(pathCard), keepPanel(batteryUnitsCard), keepPanel(diagnosticCard),
                 keepPanel(displayDiagnosticCard), keepPanel(compatibilityCard), keepPanel(backgroundCard));
+    }
+
+    private void addBatteryUnitChoice(LinearLayout panel, String label, String key) {
+        android.content.SharedPreferences prefs = BatteryCurrent.getPreferences(activity);
+        ActionButton choice = new ActionButton(activity, R.drawable.ic_metric_battery,
+                label + ": " + BatteryCurrent.unitLabel(BatteryCurrent.selectedUnit(prefs, key)));
+        activity.add(panel, choice, 0, 8);
+        final int[] values = {BatteryCurrent.AUTO, BatteryCurrent.UA, BatteryCurrent.MA};
+        final String[] labels = {"Automatic", "Microamps (µA)", "Milliamps (mA)"};
+        choice.setOnClickListener(v -> {
+            int value = BatteryCurrent.selectedUnit(prefs, key);
+            int selected = value == BatteryCurrent.UA ? 1 : value == BatteryCurrent.MA ? 2 : 0;
+            activity.showDarkDialog(activity.darkDialogBuilder()
+                    .setTitle(label + " current unit")
+                    .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                        prefs.edit().putInt(key, values[which]).apply();
+                        choice.setText(label + ": " + BatteryCurrent.unitLabel(values[which]));
+                        dialog.dismiss();
+                        activity.wakeSampler();
+                    })
+                    .setNegativeButton("Cancel", null), false);
+        });
     }
 
     private void addAnalysisVisibility(LinearLayout parent, String label, String key) {
@@ -555,6 +585,7 @@ final class SettingsContentBuilder {
             case "DATA COLLECTION": return R.drawable.ic_compare_stats;
             case "ANALYSIS DISPLAY": return R.drawable.ic_compare_charts;
             case "FPS & FRAME PACING": return R.drawable.ic_metric_fps;
+            case "BATTERY CURRENT UNITS":
             case "BATTERY & POWER": return R.drawable.ic_metric_battery;
             case "CPU": return R.drawable.ic_metric_cpu;
             case "GPU": return R.drawable.ic_metric_gpu;
