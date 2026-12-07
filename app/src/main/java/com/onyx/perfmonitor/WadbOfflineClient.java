@@ -16,10 +16,11 @@ final class WadbOfflineClient implements AutoCloseable {
     final int pid;
     private final IBinder remote, owner;
     private final WadbOfflineLane lane = new WadbOfflineLane("OnyxWadbBinder", true);
+    private final WadbOfflineLane scans = new WadbOfflineLane("OnyxWadbScanBinder");
     private final CountDownLatch dead = new CountDownLatch(1);
     private volatile Runnable deathCallback, taskCallback;
     private final java.util.concurrent.atomic.AtomicBoolean notified = new java.util.concurrent.atomic.AtomicBoolean();
-    private boolean closed;
+    private volatile boolean closed;
     private final Binder event = new Binder() {
         @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                 throws RemoteException {
@@ -78,7 +79,7 @@ final class WadbOfflineClient implements AutoCloseable {
         Parcel data = Parcel.obtain(), reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(WadbOfflineMain.DESCRIPTOR);
-            if (code == WadbOfflineMain.READ) data.writeString(request);
+            if (code == WadbOfflineMain.READ || code == WadbOfflineMain.SCAN) data.writeString(request);
             if (code == WadbOfflineMain.EVENTS) data.writeStrongBinder(binder);
             if (!remote.transact(code, data, reply, 0)) throw new IOException("Offline request rejected");
             reply.readException();
@@ -101,6 +102,17 @@ final class WadbOfflineClient implements AutoCloseable {
                     return text.trim();
                 }));
     }
+    String scan(String command) throws Exception {
+        if (closed || !alive()) throw new IOException("Offline helper unavailable");
+        if (!WadbOfflineMain.validScan(command)) throw new WadbRequestPolicy.LocalRejection("Invalid scan request");
+        return scans.call("scan", 11500, () ->
+                transact(WadbOfflineMain.SCAN, command, null, p -> {
+                    String text = p.readString();
+                    if (text == null || text.length() > WadbOfflineMain.MAX_CHARS)
+                        throw new IOException("Invalid scan reply");
+                    return text.trim();
+                }));
+    }
     void events(Runnable callback) throws Exception {
         taskCallback = callback;
         lane.call("events", 2500, () ->
@@ -111,6 +123,7 @@ final class WadbOfflineClient implements AutoCloseable {
         closed = true;
         taskCallback = null;
         lane.close();
+        scans.close();
         boolean interrupted = Thread.interrupted();
         try {
             if (alive()) {

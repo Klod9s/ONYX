@@ -134,6 +134,11 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     }
     boolean offline() { return offline != null; }
     int helperPid() { return offline == null ? -1 : offline.pid; }
+    boolean offlineAlive() { return offline != null && offline.alive(); }
+    String offlineScan(String command) throws Exception {
+        if (offline == null) throw new IOException("No offline scan channel");
+        return offline.scan(command);
+    }
     void onDeath(Runnable callback) { if (offline != null) offline.onDeath(callback); }
     void idle() throws Exception {
         requireOwner();

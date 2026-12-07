@@ -20,7 +20,7 @@ public final class WadbOfflineMain {
     static final String DESCRIPTOR = "com.onyx.perfmonitor.WadbOffline";
     static final String CALLBACK = DESCRIPTOR + ".Task";
     static final int IDENTITY = IBinder.FIRST_CALL_TRANSACTION, RETAIN = IDENTITY + 1,
-            READ = IDENTITY + 2, EVENTS = IDENTITY + 3, STOP = IDENTITY + 4,
+            READ = IDENTITY + 2, EVENTS = IDENTITY + 3, STOP = IDENTITY + 4, SCAN = IDENTITY + 5,
             SIGNAL = IBinder.FIRST_CALL_TRANSACTION;
     static final int MAX_CHARS = 400 * 1024;
 
@@ -56,11 +56,12 @@ public final class WadbOfflineMain {
                     } finally { data.recycle(); }
                 }
             };
-            try (WadbOfflineLane commands = new WadbOfflineLane("OnyxWadbShellRead")) {
+            try (WadbOfflineLane commands = new WadbOfflineLane("OnyxWadbShellRead");
+                 WadbOfflineLane scans = new WadbOfflineLane("OnyxWadbShellScan")) {
                 Binder helper = new Binder() {
                     @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                             throws RemoteException {
-                        if (code < IDENTITY || code > STOP) return super.onTransact(code, data, reply, flags);
+                        if (code < IDENTITY || code > SCAN) return super.onTransact(code, data, reply, flags);
                         if (Binder.getCallingUid() != uid || Binder.getCallingPid() != pid)
                             throw new SecurityException("Owner mismatch");
                         data.enforceInterface(DESCRIPTOR);
@@ -83,10 +84,13 @@ public final class WadbOfflineMain {
                                 reply.writeNoException();
                             } else {
                                 String request = data.readString();
-                                if (data.dataAvail() != 0 || !valid(request))
+                                boolean scan = code == SCAN;
+                                if (data.dataAvail() != 0 || !(scan ? validScan(request) : valid(request)))
                                     throw new SecurityException("Unsupported read");
                                 try {
-                                    String value = commands.call("read", 4400, () -> dispatch(reader, heavy, legacy, callback, request));
+                                    String value = scan
+                                            ? scans.call("scan", 10000, () -> scan(reader, request))
+                                            : commands.call("read", 4400, () -> dispatch(reader, heavy, legacy, callback, request));
                                     if (value == null) value = "";
                                     if (value.length() > MAX_CHARS)
                                         value = ExperimentalLatencyTransport.ERROR_PREFIX + "reply too large";
@@ -136,6 +140,22 @@ public final class WadbOfflineMain {
             catch (NumberFormatException invalid) { return false; }
         }
         return false;
+    }
+
+    static boolean validScan(String request) {
+        return "FIND".equals(request) || (request != null
+                && (request.startsWith("WR\t") || request.startsWith("WD\t"))
+                && ProbePaths.isSafe(request.substring(3)));
+    }
+
+    private static String scan(ShizukuShellService reader, String request) throws Exception {
+        if ("FIND".equals(request)) {
+            return ShizukuShellService.run(new String[]{"sh", "-c",
+                    "find /sys/devices -maxdepth 9 -type d \\( -name devfreq -o -name '*.mali' \\) 2>/dev/null; echo __FIND_RC$?"},
+                    8, 32768);
+        }
+        return request.startsWith("WR\t") ? reader.probeRead(request.substring(3), PathReader.MAX_BYTES)
+                : "OK:" + reader.probeList(request.substring(3));
     }
 
     private static String dispatch(ShizukuShellService reader, SurfaceFlingerBinderDump heavy,

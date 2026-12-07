@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - experimental/wadb-offline-helper
   pull_request:
     branches:
       - master

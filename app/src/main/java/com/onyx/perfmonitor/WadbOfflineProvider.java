@@ -17,7 +17,6 @@ import java.util.function.BooleanSupplier;
 /** One-shot shell-only Binder delivery. Never returns a privileged Binder to a caller. */
 public class WadbOfflineProvider extends ContentProvider {
     static final String AUTHORITY = "com.onyx.perfmonitor.wadb";
-    static final String FPS_AUTHORITY = "com.onyx.adbprobe.offlinefps";
     static final String METHOD = "attachHelper";
     static final String TAG = "OnyxWadb";
     private static Pending pending;

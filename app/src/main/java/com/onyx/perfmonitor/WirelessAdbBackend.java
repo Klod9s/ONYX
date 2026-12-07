@@ -101,6 +101,25 @@ final class WirelessAdbBackend {
             RECOVERY.reset();
         }
     }
+    static WirelessAdbHelperChannel scanChannel(Context context) {
+        synchronized (LOCK) {
+            return selectedForDisplay(context) && usbEnabled(context) && session != null
+                    && session.ready && session.channel != null && session.channel.offlineAlive()
+                    ? session.channel : null;
+        }
+    }
+    static String scanRead(Context context, WirelessAdbHelperChannel source, String request) throws Exception {
+        if (scanChannel(context) != source) throw new IOException("Offline scan helper retired");
+        String value = source.offlineScan(request);
+        if (scanChannel(context) != source) throw new IOException("Offline scan reply retired");
+        return value;
+    }
+    static String shortStatus(Context context) {
+        synchronized (LOCK) {
+            if (session != null) return session.ready ? "WADB · READY" : "WADB · CONNECTING";
+            return bootstrapAvailable(context) ? "WADB · RECONNECTING" : "WADB · RECONNECT";
+        }
+    }
     static String status(Context context) {
         synchronized (LOCK) {
             if (session != null && session.ready && session.channel != null)
@@ -197,6 +216,7 @@ final class WirelessAdbBackend {
                 android.util.Log.i("OnyxWadb", "Live transport ready owner="
                         + (owner == null ? "idle" : owner.generation)
                         + " offline Binder pid=" + next.channel.helperPid() + "; ADB transport closed");
+                if (owner == null) idleLocked(next);
             }
         } catch (Exception | LinkageError failure) {
             fail(next, failure);
@@ -303,7 +323,8 @@ final class WirelessAdbBackend {
     private static void dispatchTask(Session source) {
         Runnable callback;
         synchronized (LOCK) {
-            callback = session == source && accepts(taskOwner) ? taskCallback : null;
+            callback = session == source && accepts(taskOwner)
+                    && SystemClock.elapsedRealtime() - taskRenewedAt <= 3000 ? taskCallback : null;
         }
         if (callback != null) {
             try { callback.run(); } catch (RuntimeException ignored) { }

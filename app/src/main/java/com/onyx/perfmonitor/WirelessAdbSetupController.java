@@ -51,7 +51,7 @@ final class WirelessAdbSetupController {
     private String nonce;
     private long expires, pairingEpoch;
     private boolean destroyed, resetting;
-    private boolean usbApproval;
+    private volatile boolean usbApproval;
     private final Runnable expire = () -> endPairing("Pairing notification expired. Start again.");
 
     WirelessAdbSetupController(MainActivity activity) {
