@@ -17,6 +17,13 @@ public class PerCoreOverlayTest {
         CustomOverlayLayout.Element u2 = l.elements[CustomOverlayLayout.CORE_USAGE_START + 2];
         assertTrue(u0.enabled && f0.enabled && f1.enabled && u2.enabled);
         assertFalse(l.elements[CustomOverlayLayout.CORE_USAGE_START + 1].enabled);
+        CustomOverlayLayout.Element label0 = l.elements[CustomOverlayLayout.CORE_LABEL_START];
+        assertTrue(label0.enabled);
+        assertEquals("C0", label0.label);
+        assertEquals("", u0.prefix);
+        assertEquals("", f0.prefix);
+        assertEquals(label0.y, u0.y);
+        assertTrue(label0.x < u0.x && u0.x < f0.x);
         assertEquals(u0.y, f0.y);
         assertEquals(u0.y + 16, f1.y);
         assertEquals(u0.y + 32, u2.y);

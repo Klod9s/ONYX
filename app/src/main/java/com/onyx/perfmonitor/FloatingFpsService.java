@@ -174,6 +174,7 @@ public class FloatingFpsService extends Service {
             scheduleBackgroundTick(0);
         }
         if (!screenInteractive) {
+            internetLatency.setActive(false);
             handler.removeCallbacks(updater);
             handler.removeCallbacks(prefRefresh);
             prefRefreshPending = false;
@@ -451,6 +452,7 @@ public class FloatingFpsService extends Service {
     private void setAttached(boolean value) {
         boolean changed = (attached != value);
         attached = value;
+        if (!value) internetLatency.setActive(false);
         isOverlayAttached = value;
         if (!value && changed) DisplayDiagnostics.detached();
         if (changed) {
@@ -468,6 +470,7 @@ public class FloatingFpsService extends Service {
     private boolean recording = false;
     private final OverlayRenderState renderState = new OverlayRenderState();
     private final OverlayReadingCache readingCache = new OverlayReadingCache();
+    private final InternetLatencyProbe internetLatency = new InternetLatencyProbe();
     private final OverlayTextCache[] metricLabels = new OverlayTextCache[5];
     private String graphReadingText;
     private float graphReadingValue = -1f;
@@ -583,6 +586,7 @@ public class FloatingFpsService extends Service {
             addToGraph = false;
         }
         if (overlayRoot != null && effectiveOverlay.hidden) {
+            internetLatency.setActive(false);
             updateGraphEnabled(false, false);
             if (!profileWindowHidden || overlay.getVisibility() != View.INVISIBLE) {
                 if (setProfileWindowHidden(true)) {
@@ -597,6 +601,8 @@ public class FloatingFpsService extends Service {
             return;
         }
         CustomOverlayLayout custom = effectiveOverlay.customLayout();
+        internetLatency.setActive(attached && screenInteractive && !serviceDestroyed && !effectiveOverlay.hidden
+                && custom != null && custom.elements[CustomOverlayLayout.NETWORK_LATENCY].enabled);
         if (custom != null) {
             refreshCustomOverlay(custom, readings,
                     updateGraphEnabled(custom.elements[CustomOverlayLayout.GRAPH].enabled, addToGraph));
@@ -1552,6 +1558,7 @@ public class FloatingFpsService extends Service {
                     frameHistory, ms, CustomOverlayView.GRAPH_CAPACITY);
         }
         customOverlayView.setRamGb(effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false));
+        customOverlayView.setInternetLatency(internetLatency.value());
         customOverlayView.setReadings(readings, frameHistory, graphChanged);
         restoreOverlayVisibility();
     }
@@ -3200,6 +3207,7 @@ public class FloatingFpsService extends Service {
         recordingRequestGeneration++;
         completeRecordingStart(pendingRecordingStart);
         serviceDestroyed = true;
+        internetLatency.close();
         serviceAlive = false;
         OverlayMetricsStore.setDisplayScope(-1);
         if (overlayDisplayManager != null) {

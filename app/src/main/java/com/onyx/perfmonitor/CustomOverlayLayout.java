@@ -7,7 +7,8 @@ final class CustomOverlayLayout {
             CPU_FREQ = 6, GPU_FREQ = 7, GRAPH = 8, LABEL_START = 9, ICON_START = 17, IMPORT_START = 25, IMPORT_END = 30,
             THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, RECORDING_STATUS = 47, CPU_TEMP = 48, GPU_TEMP = 49, CHARGING_STATUS = 50, SOC_TEMP = 51, CORE_USAGE_START = 52,
             CORE_FREQ_START = CORE_USAGE_START + CpuTopology.MAX_CORES,
-            COUNT = CORE_FREQ_START + CpuTopology.MAX_CORES;
+            CORE_LABEL_START = CORE_FREQ_START + CpuTopology.MAX_CORES,
+            NETWORK_LATENCY = CORE_LABEL_START + CpuTopology.MAX_CORES, COUNT = NETWORK_LATENCY + 1;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -30,7 +31,9 @@ final class CustomOverlayLayout {
             "2.40 GHz", "850 MHz"};
     static final int[] READING_INDEX = {0, 1, 2, 3, 4, 5, 12, 13};
     static boolean isCoreUsage(int id) { return id >= CORE_USAGE_START && id < CORE_FREQ_START; }
-    static boolean isCoreFrequency(int id) { return id >= CORE_FREQ_START && id < COUNT; }
+    static boolean isCoreFrequency(int id) { return id >= CORE_FREQ_START && id < CORE_LABEL_START; }
+    static boolean isCoreLabel(int id) { return id >= CORE_LABEL_START && id < NETWORK_LATENCY; }
+    static boolean isTextLabel(int id) { return isLabel(id) || isCoreLabel(id); }
     static boolean isCoreMetric(int id) { return isCoreUsage(id) || isCoreFrequency(id); }
     static int coreIndex(int id) { return id - (isCoreUsage(id) ? CORE_USAGE_START : CORE_FREQ_START); }
     static int readingIndex(int id) {
@@ -43,7 +46,7 @@ final class CustomOverlayLayout {
                 : id == SOC_TEMP ? OverlayMetricsStore.SOC_TEMP_INDEX
                 : id == CHARGING_STATUS ? OverlayMetricsStore.CHARGING_STATUS_INDEX : READING_INDEX[id];
     }
-    static String previewValue(int id) { if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
+    static String previewValue(int id) { if (id == NETWORK_LATENCY) return "24 ms"; if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
     static boolean isStatus(int id) { return id == RECORDING_STATUS || id == CHARGING_STATUS; }
     static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
             MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
@@ -300,6 +303,8 @@ final class CustomOverlayLayout {
         if (isDecoration(id)) {
             return e.decoration == DOT ? "Dot" : e.decoration == VERTICAL_LINE ? "Vertical line" : "Horizontal line";
         }
+        if (id == NETWORK_LATENCY) return "Internet latency";
+        if (isCoreLabel(id)) return "Core " + (id - CORE_LABEL_START) + " label";
         if (isCoreMetric(id)) return "Core " + coreIndex(id) + (isCoreUsage(id) ? " usage" : " frequency");
         if (!isLabel(id)) return NAMES[id];
         if (e.icon) return "Legacy icon · " + DEFAULT_LABELS[id - LABEL_START];
@@ -501,7 +506,7 @@ final class CustomOverlayLayout {
             if (u[i] || f[i]) rows++;
         }
         if (rows == 0) return -1;
-        int w = (hasUsage ? 64 : 0) + (hasFrequency ? 92 : 0), h = rows * 16;
+        int w = 28 + (hasUsage ? 48 : 0) + (hasFrequency ? 76 : 0), h = rows * 16;
         // Find room for the entire batch in the editor workspace. Existing elements
         // and imported frames remain untouched; the interaction area is independent.
         int left = -1, top = -1;
@@ -521,14 +526,25 @@ final class CustomOverlayLayout {
         int first = -1, y = top;
         for (int i = 0; i < n; i++) {
             if (!u[i] && !f[i]) continue;
+            int labelId = CORE_LABEL_START + i;
+            // Labels are independent objects, and an existing label is never moved.
+            if (!elements[labelId].enabled) {
+                boolean hasExisting = elements[CORE_USAGE_START + i].enabled || elements[CORE_FREQ_START + i].enabled;
+                if (!hasExisting) {
+                    elements[labelId] = new Element();
+                    elements[labelId].label = "C" + i;
+                    place(labelId, left, y, 28, 16, 11, true, false);
+                    constrain(elements[labelId]);
+                }
+            }
             if (u[i]) {
                 int id = CORE_USAGE_START + i;
-                initCoreMetric(id, left, y, 64);
+                initCoreMetric(id, left + 28, y, 48);
                 if (first < 0) first = id;
             }
             if (f[i]) {
                 int id = CORE_FREQ_START + i;
-                initCoreMetric(id, left + (hasUsage ? 64 : 0), y, 92);
+                initCoreMetric(id, left + 28 + (hasUsage ? 48 : 0), y, 76);
                 if (first < 0) first = id;
             }
             y += 16;
@@ -538,7 +554,7 @@ final class CustomOverlayLayout {
 
     private void initCoreMetric(int id, int x, int y, int width) {
         Element e = elements[id] = new Element();
-        e.prefix = "C" + coreIndex(id) + " ";
+        e.prefix = "";
         place(id, x, y, width, 16, 11, true, false);
         constrain(e);
     }
@@ -583,6 +599,8 @@ final class CustomOverlayLayout {
             Element e = elements[i] = new Element();
             e.x = 0; e.y = 0;
             if (isLabel(i)) e.label = DEFAULT_LABELS[i - LABEL_START];
+            if (isCoreLabel(i)) e.label = "C" + (i - CORE_LABEL_START);
+            if (i == NETWORK_LATENCY) { e.width = 60; e.height = 16; e.prefix = ""; }
             if (isIcon(i)) { e.width = 12; e.height = 12; e.size = 12; }
             if (i == CUSTOM_FRAME) e.imageFit = IMAGE_FREE;
             if (i == RECORDING_STATUS) { e.width = e.height = 10; e.size = 10; }

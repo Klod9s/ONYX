@@ -617,7 +617,7 @@ final class CustomOverlayEditor {
         label.setHint("Custom label");
         add(textControls, label);
         watch(label, value -> {
-            if (!updating && CustomOverlayLayout.isLabel(selected)) {
+            if (!updating && CustomOverlayLayout.isTextLabel(selected)) {
                 current().label = CustomOverlayLayout.clean(value, 40);
                 updateLabelBounds();
                 elementPicker.setText(draft.elementName(selected));
@@ -1102,7 +1102,7 @@ final class CustomOverlayEditor {
         java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         for (int i = 0; i < draft.elements.length; i++) {
-            if (adding && (CustomOverlayLayout.isCoreMetric(i) || CustomOverlayLayout.isImportedIcon(i) || CustomOverlayLayout.isLabel(i)
+            if (adding && (CustomOverlayLayout.isCoreMetric(i) || CustomOverlayLayout.isCoreLabel(i) || CustomOverlayLayout.isImportedIcon(i) || CustomOverlayLayout.isLabel(i)
                     || CustomOverlayLayout.isDecoration(i) || CustomOverlayLayout.isRedundantIcon(i)
                     || (i != CustomOverlayLayout.THERMAL_ICON && CustomOverlayLayout.isIcon(i) != iconsOnly)
                     || draft.elements[i].enabled)) continue;
@@ -1173,12 +1173,17 @@ final class CustomOverlayEditor {
     private void chooseCoreMetrics() {
         int count = CpuTopology.coreCount();
         LinearLayout body = column();
-        body.setPadding(dp(16), dp(8), dp(16), dp(12));
+        body.setPadding(0, 0, 0, dp(4));
+        add(body, text("Choose usage and frequency independently. Each core gets one editable label.", 13, MUTED));
+        LinearLayout table = column();
+        table.setPadding(dp(12), dp(8), dp(12), dp(8));
+        table.setBackground(surface(activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff202a38, 0, 20));
+        add(body, table);
         LinearLayout header = row();
         header.addView(text("Core", 13, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1f));
         header.addView(text("Usage", 12, Color.WHITE), new LinearLayout.LayoutParams(dp(86), -2));
         header.addView(text("Frequency", 12, Color.WHITE), new LinearLayout.LayoutParams(dp(98), -2));
-        add(body, header);
+        add(table, header);
         LinearLayout all = row();
         all.addView(text("Select all", 12, MUTED), new LinearLayout.LayoutParams(0, -2, 1f));
         CheckBox allUsage = check("", false), allFreq = check("", false);
@@ -1186,7 +1191,7 @@ final class CustomOverlayEditor {
         allFreq.setContentDescription("Select all CPU frequencies");
         all.addView(allUsage, new LinearLayout.LayoutParams(dp(86), -2));
         all.addView(allFreq, new LinearLayout.LayoutParams(dp(98), -2));
-        add(body, all);
+        add(table, all);
         CheckBox[] usage = new CheckBox[count], freq = new CheckBox[count];
         for (int i = 0; i < count; i++) {
             LinearLayout line = row();
@@ -1198,17 +1203,16 @@ final class CustomOverlayEditor {
             freq[i].setContentDescription("Core " + i + " frequency");
             line.addView(usage[i], new LinearLayout.LayoutParams(dp(86), -2));
             line.addView(freq[i], new LinearLayout.LayoutParams(dp(98), -2));
-            add(body, line);
+            View divider = new View(activity);
+            divider.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
+            table.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+            line.setMinimumHeight(dp(44));
+            table.addView(line, new LinearLayout.LayoutParams(-1, -2));
         }
-        ScrollView scroll = new ScrollView(activity);
-        scroll.addView(body);
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(activity)
-                .setTitle("Per-core CPU metrics").setView(scroll)
-                .setNegativeButton("Cancel", null).setPositiveButton("Add selected", null).create();
-        dialog.show();
-        Button apply = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
-        apply.setTextColor(activity.getAppAccentColor());
-        dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setTextColor(activity.getAppAccentColor());
+        Button apply = action("Add selected");
+        apply.setPadding(dp(16), 0, dp(16), 0);
+        Runnable dismiss = BuilderDetailDialog.selection(activity, "Per-core CPU metrics",
+                body, apply, Math.min(680, 220 + count * 48));
         final boolean[] updatingAll = {false};
         Runnable refresh = () -> {
             int selectedCount = 0, availableUsage = 0, availableFreq = 0, checkedUsage = 0, checkedFreq = 0;
@@ -1223,6 +1227,7 @@ final class CustomOverlayEditor {
             allFreq.setChecked(availableFreq > 0 && checkedFreq == availableFreq);
             updatingAll[0] = false;
             apply.setEnabled(selectedCount > 0);
+            apply.setAlpha(selectedCount > 0 ? 1f : .45f);
             apply.setText("Add selected (" + selectedCount + ")");
         };
         for (int i = 0; i < count; i++) {
@@ -1256,7 +1261,7 @@ final class CustomOverlayEditor {
             selected = first;
             java.util.Arrays.fill(syncElements, false);
             groupScale = null;
-            dialog.dismiss();
+            dismiss.run();
             showTab(true);
             syncControls();
         });
@@ -1284,6 +1289,10 @@ final class CustomOverlayEditor {
         String[] descriptions = {"Frames per second", "Battery temperature", "Time per frame",
                 "Processor utilization", "Graphics utilization", "Memory utilization",
                 "Processor clock speed", "Graphics clock speed"};
+        if (id == CustomOverlayLayout.NETWORK_LATENCY)
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
+                    "Internet TCP latency to Cloudflare (1.1.1.1:443), not game server ping", "24 ms",
+                    R.drawable.ic_builder_clock, blue, false);
         if (id == -6 || CustomOverlayLayout.isCoreMetric(id))
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
                     id == -6 ? "Choose usage and frequency for each CPU core" : "Individual CPU core reading",
@@ -1324,7 +1333,7 @@ final class CustomOverlayEditor {
         if (id == CustomOverlayLayout.BACKGROUND)
             return new BuilderDetailDialog.Item(id, "Text & background", "System", title,
                     "Solid color or custom image", "", R.drawable.ic_builder_image, blue, false);
-        if (id == -2 || CustomOverlayLayout.isLabel(id))
+        if (id == -2 || CustomOverlayLayout.isTextLabel(id))
             return new BuilderDetailDialog.Item(id, "Text & background", "System", title,
                     "Editable text", "Aa", R.drawable.ic_builder_text, purple, false);
         if (id <= -3 || CustomOverlayLayout.isDecoration(id)) {
@@ -1709,7 +1718,7 @@ final class CustomOverlayEditor {
     }
 
     private void updateLabelBounds() {
-        if (!CustomOverlayLayout.isLabel(selected) || current().icon) return;
+        if (!CustomOverlayLayout.isTextLabel(selected) || current().icon) return;
         CustomOverlayLayout.Element item = current();
         int fontStyle = item.bold
                 ? (item.italic ? android.graphics.Typeface.BOLD_ITALIC : android.graphics.Typeface.BOLD)
@@ -1734,7 +1743,7 @@ final class CustomOverlayEditor {
     }
 
     private static boolean supportsPrefix(int id) {
-        return CustomOverlayLayout.isCoreMetric(id) || id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
+        return id == CustomOverlayLayout.NETWORK_LATENCY || CustomOverlayLayout.isCoreMetric(id) || id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
                 || id == CustomOverlayLayout.RAM || id == CustomOverlayLayout.CPU_FREQ
                 || id == CustomOverlayLayout.GPU_FREQ || id == CustomOverlayLayout.POWER
                 || id == CustomOverlayLayout.CPU_TEMP || id == CustomOverlayLayout.GPU_TEMP || id == CustomOverlayLayout.SOC_TEMP;
@@ -1859,7 +1868,7 @@ final class CustomOverlayEditor {
         boolean isLabel = CustomOverlayLayout.isLabel(selected);
         boolean isIcon = draft.usesIcon(selected);
         iconLabel.setVisibility(isLabel && e.icon ? View.VISIBLE : View.GONE);
-        label.setVisibility(isLabel && !isIcon ? View.VISIBLE : View.GONE);
+        label.setVisibility(CustomOverlayLayout.isTextLabel(selected) && !isIcon ? View.VISIBLE : View.GONE);
         font.setVisibility(isIcon ? View.GONE : View.VISIBLE);
         thermalNote.setVisibility(selected == CustomOverlayLayout.THERMAL_ICON ? View.VISIBLE : View.GONE);
         textControls.setVisibility(background || frame || status || selected == CustomOverlayLayout.GRAPH

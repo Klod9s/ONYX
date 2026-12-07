@@ -113,6 +113,13 @@ final class CustomOverlayView extends View {
     private CustomOverlayLayout.Bounds visualBounds;
     private int liveOutlineColor;
     private String[] readings;
+    private String internetLatency = "-- ms";
+
+    void setInternetLatency(String value) {
+        if (java.util.Objects.equals(internetLatency, value)) return;
+        internetLatency = value;
+        if (layout != null && layout.elements[CustomOverlayLayout.NETWORK_LATENCY].enabled) invalidate();
+    }
     private boolean ramGb;
 
     void setRamGb(boolean enabled) {
@@ -677,7 +684,7 @@ final class CustomOverlayView extends View {
                     dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
                 }
             }
-            for (int id = CustomOverlayLayout.CORE_USAGE_START; id < CustomOverlayLayout.COUNT; id++) {
+            for (int id = CustomOverlayLayout.CORE_USAGE_START; id < CustomOverlayLayout.CORE_LABEL_START; id++) {
                 if (layout.elements[id].enabled) {
                     int index = CustomOverlayLayout.readingIndex(id);
                     dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
@@ -865,7 +872,8 @@ final class CustomOverlayView extends View {
                     icon.draw(c);
                 }
             } else {
-                String value = CustomOverlayLayout.isLabel(i) ? e.label
+                String value = CustomOverlayLayout.isTextLabel(i) ? e.label
+                        : i == CustomOverlayLayout.NETWORK_LATENCY ? (editor ? "24 ms" : internetLatency)
                         : editor ? (i == CustomOverlayLayout.RAM && ramGb ? "6.2 GB" : CustomOverlayLayout.previewValue(i))
                         : readingAt(readings, displayReadingIndex(i));
                 if (value != null) {

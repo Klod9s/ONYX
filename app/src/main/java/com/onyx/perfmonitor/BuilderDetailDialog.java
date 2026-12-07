@@ -123,6 +123,17 @@ final class BuilderDetailDialog {
         ui.show(searchable ? 0 : Math.min(440, 145 + items.size() * 76));
     }
 
+    /** Reuse the same dialog chrome, scrolling and fixed footer for multi-select controls. */
+    static Runnable selection(MainActivity activity, String title, View content, View apply, int heightDp) {
+        BuilderDetailDialog ui = new BuilderDetailDialog(activity, title, false, false);
+        ui.body.addView(content, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, ui.dp(40));
+        p.setMarginStart(ui.dp(8));
+        ui.footer.addView(apply, p);
+        ui.show(heightDp);
+        return ui.dialog::dismiss;
+    }
+
     static void guide(MainActivity activity, List<Item> items) {
         guide(activity, "Metric Calculation Guide", items);
     }
