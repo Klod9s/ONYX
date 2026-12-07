@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.1.2: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.1.3: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -72,13 +72,16 @@ final class OfflineHelperProbe {
                         int debugging;
                         try { debugging = Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1); }
                         catch (RuntimeException unavailable) { debugging = -1; }
+                        int usb;
+                        try { usb = Settings.Global.getInt(context.getContentResolver(), Settings.Global.ADB_ENABLED, -1); }
+                        catch (RuntimeException unavailable) { usb = -1; }
                         String wifiState = "unknown";
                         try { if (wifi != null) wifiState = wifi.isWifiEnabled() ? "on" : "off"; }
                         catch (RuntimeException unavailable) { /* report unknown */ }
                         passed++;
                         if ("off".equals(wifiState) && debugging == 0) offline++;
                         emit(report, "PING " + passed + " OK pid=" + helperPid
-                                + " wifi=" + wifiState + " adb_wifi_enabled=" + debugging
+                                + " wifi=" + wifiState + " adb_wifi_enabled=" + debugging + " adb_enabled=" + usb
                                 + " elapsed=" + (t - start) / 1000 + "s"
                                 + " reply=" + (SystemClock.elapsedRealtime() - t) + "ms");
                         Thread.sleep(2000);

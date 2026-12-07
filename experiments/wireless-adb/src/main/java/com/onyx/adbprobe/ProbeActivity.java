@@ -1,6 +1,7 @@
 package com.onyx.adbprobe;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.Context;
@@ -67,9 +68,10 @@ public final class ProbeActivity extends Activity {
     private int previousWireless = -1;
     private Phase phase = Phase.DISCONNECTED;
     private volatile Operation operation;
+    private AlertDialog usbConsentDialog;
 
     private enum Phase { DISCONNECTED, PAIRING, DISCOVERING, CONNECTING, CONNECTED, WAITING, RECOVERING, CANCELLING, FAILED }
-    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, OFFLINE, HEALTH, DISCONNECT, DROP }
+    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, USB_ENABLE, OFFLINE, HEALTH, DISCONNECT, DROP }
 
     private static final class Operation {
         final Kind kind;
@@ -94,7 +96,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB5.1.2 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB5.1.3 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -147,16 +149,7 @@ public final class ProbeActivity extends Activity {
         });
         probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
         helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", () -> testHelper(false)));
-        offlineProbe.setOnClickListener(v -> {
-            stopRecovery();
-            run(Kind.OFFLINE, "Offline helper test", () -> {
-                if (manager == null || !manager.isConnected()) throw new IOException("Connect first.");
-                try {
-                    return OfflineHelperProbe.run(this, this::shell, this::resetConnection,
-                            this::cancelled, this::report);
-                } finally { resetConnection(); }
-            });
-        });
+        offlineProbe.setOnClickListener(v -> requestOfflineProbe());
         fpsProbe.setOnClickListener(v -> startFpsTest(false, 180000));
         liveFpsProbe.setOnClickListener(v -> startFpsTest(true, 180000));
         extendedFpsProbe.setOnClickListener(v -> startFpsTest(true, 600000));
@@ -189,6 +182,76 @@ public final class ProbeActivity extends Activity {
         } catch (RuntimeException unavailable) {
             wirelessObserver = null;
         }
+    }
+
+    private int usbDebuggingEnabled() {
+        try { return Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, -1); }
+        catch (RuntimeException unavailable) { return -1; }
+    }
+
+    private void requestOfflineProbe() {
+        if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED
+                || usbConsentDialog != null) return;
+        if (usbDebuggingEnabled() == 1) {
+            append("USB debugging is already enabled. No setting change needed.");
+            startOfflineProbe();
+            return;
+        }
+        ui.removeCallbacks(reconcileTask);
+        usbConsentDialog = new AlertDialog.Builder(this)
+                .setTitle("Enable offline monitoring?")
+                .setMessage("USB debugging must remain enabled for offline monitoring. No cable or computer is required.\n\n"
+                        + "With your permission, ONYX will attempt to enable the actual USB debugging setting in Developer options. "
+                        + "It will remain enabled after the test until you turn it off. USB debugging allows authorized computers to access ADB; only authorize computers you trust. "
+                        + "ONYX will not automatically turn it back on if you disable it.")
+                .setNegativeButton("Not now", (dialog, which) ->
+                        append("Offline test not started. USB debugging was not changed."))
+                .setNeutralButton("Developer options", (dialog, which) -> openUsbSettings())
+                .setPositiveButton("Enable", (dialog, which) -> enableUsbForOfflineProbe())
+                .create();
+        usbConsentDialog.setOnDismissListener(dialog -> {
+            usbConsentDialog = null;
+            if (!destroyed && operation == null) scheduleReconcile(0);
+        });
+        usbConsentDialog.show();
+    }
+
+    private void enableUsbForOfflineProbe() {
+        if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED) return;
+        run(Kind.USB_ENABLE, "User-approved USB debugging activation", () -> {
+            if (manager == null || !manager.isConnected()) throw new IOException("Connect first.");
+            checkCancelled();
+            String before = shell("settings get global adb_enabled").trim();
+            if (!"1".equals(before)) {
+                checkCancelled();
+                // Exactly one explicit, user-approved write; no automatic retry.
+                shell("settings put global adb_enabled 1");
+            }
+            checkCancelled();
+            String after = shell("settings get global adb_enabled").trim();
+            if (!"1".equals(after)) throw new IOException("Android did not confirm USB debugging enabled");
+            android.util.Log.i("OnyxWadbOffline", "USB debugging setting verified enabled; explicit consent");
+            return "USB debugging enabled and verified.";
+        });
+    }
+
+    private void openUsbSettings() {
+        if (destroyed) return;
+        append("Enable USB debugging manually, keep Wireless debugging enabled, then return and tap Test offline Binder helper again. Auto connect if needed.");
+        try { startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)); }
+        catch (RuntimeException unavailable) { append("Open Developer options manually."); }
+    }
+
+    private void startOfflineProbe() {
+        if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED) return;
+        stopRecovery();
+        run(Kind.OFFLINE, "Offline helper test", () -> {
+            if (manager == null || !manager.isConnected()) throw new IOException("Connect first.");
+            try {
+                return OfflineHelperProbe.run(this, this::shell, this::resetConnection,
+                        this::cancelled, this::report);
+            } finally { resetConnection(); }
+        });
     }
 
     private void startNotificationPairing() {
@@ -477,7 +540,8 @@ public final class ProbeActivity extends Activity {
     }
 
     private void reconcile() {
-        if (destroyed || !foreground || !desiredConnection || operation != null || fpsSession != null) return;
+        if (destroyed || !foreground || !desiredConnection || operation != null || fpsSession != null
+                || usbConsentDialog != null) return;
         observeWireless();
         if (previousWireless == 0) {
             if (phase == Phase.CONNECTED) {
@@ -571,6 +635,28 @@ public final class ProbeActivity extends Activity {
                 resetConnection();
                 return "Cancelled. Pairing identity retained.";
             });
+            return;
+        }
+        if (kind == Kind.USB_ENABLE) {
+            if (failure == null) {
+                append(result + "\nUSB debugging will remain enabled until you disable it.");
+                setPhase(Phase.CONNECTED);
+                if (foreground) startOfflineProbe();
+                else append("Return to the probe and tap Test offline Binder helper.");
+            } else {
+                append("USB debugging activation could not be verified: " + describeFailure(failure)
+                        + "\nCheck the actual setting in Developer options. No automatic retry.");
+                setPhase(Phase.CONNECTED);
+                if (foreground) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("Enable USB debugging manually")
+                            .setMessage("Android did not confirm the requested change. Open Developer options to check USB debugging, then return to the probe.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Open settings", (dialog, which) -> openUsbSettings())
+                            .show();
+                }
+                scheduleReconcile(0);
+            }
             return;
         }
         if (failure == null) {
@@ -778,6 +864,7 @@ public final class ProbeActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        if (usbConsentDialog != null) usbConsentDialog.dismiss();
         stopFpsService();
         endPairingSession(null);
         foreground = false;
