@@ -524,10 +524,10 @@ final class SettingsContentBuilder {
         allDiagnosticsHeader.setOrientation(LinearLayout.VERTICAL);
         activity.add(allDiagnosticsHeader, appearance.sectionHeading("Diagnostics", R.drawable.ic_diagnostic_report), 0, 0);
         addGroup(content, "advanced", "ADVANCED", false,
-                () -> "Background activity · Hardware · Diagnostics",
-                keepPanel(backgroundCard), keepPanel(batteryUnitsCard), keepPanel(pathCard),
-                keepPanel(diagnosticCard), keepPanel(compatibilityCard), allDiagnosticsHeader,
-                keepPanel(checkCard), keepPanel(displayDiagnosticCard), keepPanel(fpsDiagnosticCard));
+                () -> "Device check · Background activity · Hardware · Diagnostics",
+                keepPanel(checkCard), keepPanel(backgroundCard), keepPanel(batteryUnitsCard), keepPanel(pathCard),
+                keepPanel(compatibilityCard), keepPanel(diagnosticCard), allDiagnosticsHeader,
+                keepPanel(displayDiagnosticCard), keepPanel(fpsDiagnosticCard));
     }
 
     private void addBatteryUnitChoice(LinearLayout panel, String label, String key) {
