@@ -258,6 +258,70 @@ final class WirelessAdbConnection implements AutoCloseable {
         }
     }
 
+    /** Explicit consent is collected by setup; never called during recovery. */
+    void enableUsbDebugging(BooleanSupplier cancelled) throws Exception {
+        requireOwner();
+        check(cancelled);
+        if (!"1".equals(shell(manager, "settings get global adb_enabled", cancelled))) {
+            check(cancelled);
+            shell(manager, "settings put global adb_enabled 1", cancelled);
+        }
+        if (!"1".equals(shell(manager, "settings get global adb_enabled", cancelled)))
+            throw new IOException("USB debugging activation not verified");
+    }
+
+    WirelessAdbHelperChannel openOfflineHelper(Context context, BooleanSupplier cancelled) throws Exception {
+        requireOwner();
+        if (closed || helperOpened || rootShell) throw new IOException("Detached helper requires shell ADB");
+        check(cancelled);
+        WadbOfflineClient.checkPrevious();
+        WadbOfflineTicket previous = WadbOfflineTicket.load(context);
+        if (previous != null) {
+            String stat = shell(manager, "if kill -0 " + previous.pid + " 2>/dev/null; then cat /proc/"
+                    + previous.pid + "/stat 2>/dev/null || echo UNKNOWN; else echo GONE; fi", cancelled);
+            long ticks = HelperProcessIdentity.parseStartTime(stat, previous.pid);
+            if (!"GONE".equals(stat) && (ticks < 0 || ticks == previous.ticks))
+                throw new IOException("Previous offline helper still alive; waiting for reattachment");
+            WadbOfflineTicket.clear(context, previous);
+        }
+        String apk = context.getApplicationInfo().sourceDir;
+        if (apk == null || !apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
+            throw new IOException("Unsupported installed ONYX APK path");
+        if (!"1".equals(shell(manager, "settings get global adb_enabled", cancelled)))
+            throw new IOException("USB debugging must be enabled");
+        String nonce = "onyx_offline_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        WadbOfflineProvider.Pending pending = WadbOfflineProvider.begin(nonce);
+        WadbOfflineClient client = null;
+        boolean success = false;
+        try {
+            String cmd = "if command -v nohup >/dev/null && command -v setsid >/dev/null; then "
+                    + "umask 077; f=$(mktemp /data/local/tmp/onyx_wadb.XXXXXXXX); "
+                    + "if [ -n \"$f\" ] && [ -f \"$f\" ]; then trap 'rm -f \"$f\"' EXIT; "
+                    + "CLASSPATH='" + apk + "' nohup setsid /system/bin/app_process /system/bin"
+                    + " --nice-name=onyx_wadb_offline " + WadbOfflineMain.class.getName()
+                    + " " + nonce + " " + android.os.Process.myUid() + " " + android.os.Process.myPid()
+                    + " </dev/null >\"$f\" 2>&1 & child=$!; echo LAUNCH_REQUESTED; sleep 4; "
+                    + "if kill -0 \"$child\" 2>/dev/null; then echo STARTER_PID_ALIVE; fi; "
+                    + "rm -f \"$f\"; fi; fi";
+            String result = shell(manager, cmd, cancelled);
+            if (!result.contains("LAUNCH_REQUESTED")) throw new IOException("Offline bootstrap unavailable");
+            pending.await(cancelled);
+            client = new WadbOfflineClient(context, pending);
+            check(cancelled);
+            helperOpened = true;
+            close(); // release TLS transport and identity lease before retaining
+            check(cancelled);
+            client.retain();
+            WirelessAdbHelperChannel channel = new WirelessAdbHelperChannel(client, cancelled);
+            if (!"OK".equals(channel.ping())) throw new IOException("Offline helper PING failed");
+            success = true;
+            return channel;
+        } finally {
+            WadbOfflineProvider.end(pending);
+            if (!success && client != null) client.close();
+        }
+    }
+
     private void requireOwner() {
         if (Thread.currentThread() != owner)
             throw new IllegalStateException("Wireless ADB connection belongs to its worker");

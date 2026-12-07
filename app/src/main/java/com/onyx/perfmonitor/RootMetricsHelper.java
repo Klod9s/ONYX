@@ -253,7 +253,7 @@ public final class RootMetricsHelper {
         return "";
     }
 
-    private static String handle(ShizukuShellService service, String line,
+    static String handle(ShizukuShellService service, String line,
                                  IOnyxTaskChangeCallback taskCallback) {
         try {
             if (line.matches("D:[0-9]{1,10}:[FTEQVW]")) {

@@ -32,14 +32,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /** Separate process owns the ADB transport, helper, test and foreground notification. */
-public final class FpsProbeService extends Service {
+public class FpsProbeService extends Service {
     static final String SESSION = "fps_session";
     static final String PORT = "fps_port";
     static final String RECEIVER = "fps_receiver";
     static final String MESSAGE = "fps_message";
     static final String LIVE = "fps_live";
+    static final String OFFLINE = "fps_offline";
     static final String DURATION = "fps_duration";
-    private static final String ACTION_CANCEL = "com.onyx.adbprobe.CANCEL_FPS_TEST";
+    static final String ACTION_CANCEL = "com.onyx.adbprobe.CANCEL_FPS_TEST";
     private static final String ACTION_HIDE = "com.onyx.adbprobe.HIDE_FPS_TEST";
     private static final String ACTION_SHOW = "com.onyx.adbprobe.SHOW_FPS_TEST";
     static final int DONE = 1;
@@ -61,7 +62,9 @@ public final class FpsProbeService extends Service {
     private volatile boolean hidden;
     private boolean overlayReady;
     private final HiddenProbeStats hiddenStats = new HiddenProbeStats();
-    private boolean live;
+    private boolean live, offline;
+    private OfflineHelperProbe.Session retainedSession;
+    private volatile boolean offlineSampling;
     private long durationMs = 180000;
     private volatile boolean transportInvalidated;
     private android.database.ContentObserver wirelessObserver;
@@ -98,9 +101,13 @@ public final class FpsProbeService extends Service {
                 return START_NOT_STICKY;
             if (ACTION_CANCEL.equals(action)) {
                 cancelled = true;
-                finish("FPS test cancelled from notification.");
-                stopSelf();
-            } else if (live && worker != null) {
+                if (retainedSession != null && worker != null) {
+                    Log.i(TAG, "Retained monitoring stop requested; waiting for worker cleanup");
+                } else {
+                    finish("FPS test cancelled from notification.");
+                    stopSelf();
+                }
+            } else if (live && worker != null && (!offline || offlineSampling)) {
                 if (ACTION_HIDE.equals(action)) hideOverlay();
                 else showOverlay();
             }
@@ -109,7 +116,8 @@ public final class FpsProbeService extends Service {
         if (worker != null || startingTest) return START_NOT_STICKY;
         String session = intent == null ? null : intent.getStringExtra(SESSION);
         int port = intent == null ? -1 : intent.getIntExtra(PORT, -1);
-        if (session == null || port <= 0 || port > 65535) {
+        boolean retained = this instanceof RetainedFpsProbeService;
+        if (session == null || (!retained && (port <= 0 || port > 65535))) {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
@@ -117,9 +125,16 @@ public final class FpsProbeService extends Service {
                 ? intent.getParcelableExtra(RECEIVER, ResultReceiver.class)
                 : intent.getParcelableExtra(RECEIVER);
         sessionId = session;
+        if (retained) retainedSession = RetainedFpsProbeService.take(session);
         started = SystemClock.elapsedRealtime();
         live = intent.getBooleanExtra(LIVE, false);
-        durationMs = intent.getLongExtra(DURATION, 180000) == 600000 ? 600000 : 180000;
+        offline = intent.getBooleanExtra(OFFLINE, false);
+        durationMs = intent.getLongExtra(DURATION, 180000) == 600000 ? 600000 : offline ? 90000 : 180000;
+        if (retained && retainedSession == null) {
+            finish("No retained helper handoff; start again explicitly.");
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         try {
             NotificationManager manager = getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel(CHANNEL,
@@ -135,11 +150,12 @@ public final class FpsProbeService extends Service {
         }
         report("WADB3.4.3 foreground service active: "
                 + (Build.VERSION.SDK_INT >= 34 ? "specialUse" : "legacy")
-                + ", separate process PID " + android.os.Process.myPid());
+                + (retained ? ", retained owner process PID " : ", separate process PID ")
+                + android.os.Process.myPid());
         startingTest = true;
         if (live) {
             main.postDelayed(liveDeadline, durationMs + 30000);
-            watchWireless();
+            if (!offline) watchWireless();
         }
         try {
             attachTestOverlay(port, startId);
@@ -151,7 +167,7 @@ public final class FpsProbeService extends Service {
     }
 
     private PendingIntent actionIntent(String action, int requestCode) {
-        Intent intent = new Intent(this, FpsProbeService.class).setAction(action)
+        Intent intent = new Intent(this, getClass()).setAction(action)
                 .setData(android.net.Uri.parse("onyx-wadb://fps/" + sessionId + "/" + requestCode))
                 .putExtra(SESSION, sessionId);
         return PendingIntent.getService(this, requestCode, intent,
@@ -165,18 +181,18 @@ public final class FpsProbeService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                .setContentTitle(live ? "ONYX live telemetry test (" + durationMs / 60000 + " min)"
+                .setContentTitle(offline ? "ONYX offline Binder FPS test (" + durationMs / 1000 + "s)" : live ? "ONYX live telemetry test (" + durationMs / 60000 + " min)"
                         : "ONYX FPS test running")
                 .setContentText(hidden ? "Overlay hidden. Sampling requested in background."
                         : "Visible FPS test overlay active during test.")
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true);
-        if (live) {
+        if (live && retainedSession == null && (!offline || offlineSampling)) {
             builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_view,
                     hidden ? "Show overlay" : "Hide overlay",
                     actionIntent(hidden ? ACTION_SHOW : ACTION_HIDE, hidden ? ID + 3 : ID + 2)).build());
         }
         builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
-                "Stop test", actionIntent(ACTION_CANCEL, ID + 1)).build());
+                retainedSession != null ? "Stop monitoring" : "Stop test", actionIntent(ACTION_CANCEL, ID + 1)).build());
         return builder.build();
     }
 
@@ -202,7 +218,7 @@ public final class FpsProbeService extends Service {
             stopSelf();
             return;
         }
-        report("Overlay hidden: window removed; worker and ADB transport left running.");
+        report(offline ? "Overlay hidden: window removed; offline Binder worker retained." : "Overlay hidden: window removed; worker and ADB transport left running.");
         refreshNotice();
     }
 
@@ -470,6 +486,10 @@ public final class FpsProbeService extends Service {
     }
 
     private void execute(int port, int startId) {
+        if (offline) {
+            executeOffline(port);
+            return;
+        }
         Connection connection = null;
         String result;
         int recoveries = 0;
@@ -538,6 +558,50 @@ public final class FpsProbeService extends Service {
                 + "\nSession wall time: " + (SystemClock.elapsedRealtime() - sessionStart) + " ms"
                 + "\nSampling summary covers the final uninterrupted helper run." : ""));
         Log.i(TAG, "FPS worker exiting; transport cleanup attempted.");
+        stopSelf();
+    }
+
+    private void executeOffline(int port) {
+        if (retainedSession != null) {
+            String result;
+            try {
+                result = retainedSession.monitor(this, this::isCancelled, this::report,
+                        this::onLiveDisplay, durationMs);
+            } catch (Exception failure) {
+                result = !retainedSession.alive() ? "Retained monitoring stopped: helper lost. Enable debugging if needed and Auto connect using saved pairing."
+                        : retainedSession.revoked() ? "Retained monitoring stopped: USB debugging disabled."
+                        : "Retained monitoring FAILED: " + ProbeActivity.describeFailure(failure);
+            }
+            final String output = result;
+            main.post(() -> {
+                removeTestOverlay();
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+                finish(output);
+            });
+            return;
+        }
+        Connection connection = null;
+        String result;
+        java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
+        try {
+            connection = connectVerified(port);
+            final ProbeActivity.Manager manager = connection.manager;
+            result = OfflineHelperProbe.run(this, command -> shell(manager, command),
+                    () -> {
+                        if (closed.compareAndSet(false, true)) closeTransport(manager);
+                        offlineSampling = true;
+                        main.post(() -> { if (!cancelled && !completed.get()) refreshNotice(); });
+                    },
+                    this::isCancelled, this::report, this::onLiveDisplay, durationMs);
+        } catch (Exception failure) {
+            result = isCancelled() ? "Offline FPS test cancelled."
+                    : "Offline FPS test FAILED: " + ProbeActivity.describeFailure(failure);
+        } finally {
+            if (connection != null && closed.compareAndSet(false, true)) closeTransport(connection.manager);
+        }
+        if (hidden) result += "\n" + hiddenStats.end(SystemClock.elapsedRealtime());
+        finish(result);
         stopSelf();
     }
 

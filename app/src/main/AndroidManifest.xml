@@ -71,6 +71,10 @@
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
                 android:value="true" />
         </service>
+        <provider android:name=".WadbOfflineProvider"
+            android:authorities="${applicationId}.wadb"
+            android:exported="true" android:permission="android.permission.DUMP"
+            android:grantUriPermissions="false" />
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

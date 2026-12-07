@@ -31,6 +31,7 @@ final class WirelessAdbBackend {
     static { IO.setRemoveOnCancelPolicy(true); }
     private static final WirelessAdbOwnership OWNERS = new WirelessAdbOwnership();
     private static Session session;
+    private static android.database.ContentObserver usbObserver;
     private static ScheduledFuture<?> idleClose;
     private static ScheduledFuture<?> taskPump;
     private static WirelessAdbOwnership.Ticket taskOwner;
@@ -70,6 +71,130 @@ final class WirelessAdbBackend {
         }
     }
 
+    static boolean usbEnabled(Context context) {
+        try { return android.provider.Settings.Global.getInt(context.getContentResolver(),
+                android.provider.Settings.Global.ADB_ENABLED, 0) == 1; }
+        catch (RuntimeException unavailable) { return false; }
+    }
+    private static boolean bootstrapAvailable(Context context) {
+        try {
+            return usbEnabled(context) && android.provider.Settings.Global.getInt(
+                    context.getContentResolver(), "adb_wifi_enabled", 0) == 1;
+        } catch (RuntimeException unavailable) { return false; }
+    }
+    private static void observeUsbLocked(Context context) {
+        if (usbObserver != null) return;
+        usbObserver = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+            @Override public void onChange(boolean selfChange) {
+                if (!usbEnabled(context)) revokeUsb(context);
+            }
+        };
+        try { context.getContentResolver().registerContentObserver(
+                android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ADB_ENABLED),
+                false, usbObserver); }
+        catch (RuntimeException unavailable) { usbObserver = null; }
+    }
+    private static void revokeUsb(Context context) {
+        synchronized (LOCK) {
+            if (session != null) retireLocked(session, "USB debugging disabled");
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, false).apply();
+            RECOVERY.reset();
+        }
+    }
+    static WirelessAdbHelperChannel scanChannel(Context context) {
+        synchronized (LOCK) {
+            return selectedForDisplay(context) && usbEnabled(context) && session != null
+                    && session.ready && session.channel != null && session.channel.offlineAlive()
+                    ? session.channel : null;
+        }
+    }
+    static String scanRead(Context context, WirelessAdbHelperChannel source, String request) throws Exception {
+        if (scanChannel(context) != source) throw new IOException("Offline scan helper retired");
+        String value = source.offlineScan(request);
+        if (scanChannel(context) != source) throw new IOException("Offline scan reply retired");
+        return value;
+    }
+    static String shortStatus(Context context) {
+        synchronized (LOCK) {
+            if (session != null) return session.ready ? "WADB · READY" : "WADB · CONNECTING";
+            return bootstrapAvailable(context) ? "WADB · RECONNECTING" : "WADB · RECONNECT";
+        }
+    }
+    static String status(Context context) {
+        synchronized (LOCK) {
+            if (session != null && session.ready && session.channel != null)
+                return "Offline helper ready · PID " + session.channel.helperPid();
+            if (session != null) return "Starting offline helper… keep Wi-Fi on";
+            if (WadbOfflineTicket.load(context) != null && usbEnabled(context))
+                return "Waiting for retained helper · reopen ONYX or reconnect with Wireless debugging";
+            return usbEnabled(context) ? "Helper unavailable · enable Wireless debugging and reconnect"
+                    : "USB debugging disabled · enable it explicitly to reconnect";
+        }
+    }
+    /** Accept only the provider's authenticated offer. No app restart or network needed. */
+    static void offerRecovered(Context context, WadbOfflineProvider.Pending offer) {
+        IO.execute(() -> {
+            final Session next;
+            synchronized (LOCK) {
+                if (session != null && session.ready) return;
+                if (session != null) {
+                    // Bootstrap may have been queued just before the offer. Let its
+                    // normal failure/cleanup finish before taking the retained helper.
+                    if (!session.cancelled.get()) {
+                        IO.schedule(() -> offerRecovered(context, offer), 250, TimeUnit.MILLISECONDS);
+                        return;
+                    }
+                }
+                next = new Session(context);
+                session = next;
+                observeUsbLocked(context);
+            }
+            try {
+                WadbOfflineClient client = new WadbOfflineClient(context, offer);
+                next.channel = new WirelessAdbHelperChannel(client, next::stopped);
+                next.channel.onDeath(() -> fail(next, new android.os.DeadObjectException()));
+                next.channel.setTaskSignal(() -> dispatchTask(next));
+                synchronized (LOCK) {
+                    if (session != next || next.stopped() || !usbEnabled(context)) {
+                        retireLocked(next, "retained helper no longer requested");
+                        return;
+                    }
+                    next.ready = true;
+                    next.readySince = SystemClock.elapsedRealtime();
+                    RECOVERY.reset();
+                    android.util.Log.i("OnyxWadb", "Retained helper ready without ADB pid=" + next.channel.helperPid());
+                    idleLocked(next);
+                }
+            } catch (Exception | LinkageError failure) {
+                fail(next, failure);
+            }
+        });
+    }
+
+    static void warm(Context context) { warm(context, false); }
+    static void retry(Context context) { warm(context, true); }
+    private static void warm(Context context, boolean explicitRetry) {
+        Context app = context.getApplicationContext();
+        synchronized (LOCK) {
+            if (!selectedForDisplay(app) || !bootstrapAvailable(app) || session != null) return;
+            if (!explicitRetry && WadbOfflineTicket.load(app) != null) return;
+            observeUsbLocked(app);
+            Session next = new Session(app);
+            session = next;
+            IO.execute(() -> connect(next));
+        }
+    }
+    private static void idleLocked(Session current) {
+        cancelIdleLocked();
+        idleClose = IO.schedule(() -> {
+            synchronized (LOCK) {
+                if (session != current || OWNERS.current() != null) return;
+            }
+            try { if (current.channel != null) current.channel.idle(); }
+            catch (Exception | LinkageError failure) { fail(current, failure); }
+        }, IDLE_GRACE_MS, TimeUnit.MILLISECONDS);
+    }
+
     private static boolean validGeneration(int owner) {
         return owner == 0 || OverlayMetricsStore.isCurrentGeneration(owner);
     }
@@ -82,13 +207,16 @@ final class WirelessAdbBackend {
     boolean ensure(int owner) {
         synchronized (LOCK) {
             if (!validGeneration(owner) || !selectedForDisplay(context)) return false;
+            if (!usbEnabled(context)) { revokeUsb(context); return false; }
+            observeUsbLocked(context);
             if (session != null && session.stopped()) retireLocked(session, "selection changed");
             WirelessAdbOwnership.Ticket active = OWNERS.current();
             // A one-shot diagnostic (owner zero) must not steal a live sampling lease.
             if (owner == 0 && active != null && active.generation != 0
                     && validGeneration(active.generation)) return false;
             if (session == null) {
-                if (!RECOVERY.due(SystemClock.elapsedRealtime())) return false;
+                if (WadbOfflineTicket.load(context) != null || !bootstrapAvailable(context)
+                        || !RECOVERY.due(SystemClock.elapsedRealtime())) return false;
                 Session next = new Session(context);
                 session = next;
                 IO.execute(() -> connect(next));
@@ -102,7 +230,7 @@ final class WirelessAdbBackend {
                 idleClose = IO.schedule(() -> {
                     synchronized (LOCK) {
                         if (session == current && OWNERS.current() == ticket)
-                            retireLocked(current, "diagnostic idle");
+                            { OWNERS.clear(); clearTaskPumpLocked(); idleLocked(current); }
                     }
                 }, IDLE_GRACE_MS, TimeUnit.MILLISECONDS);
             }
@@ -119,18 +247,22 @@ final class WirelessAdbBackend {
             int port = next.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(PORT, -1);
             next.connection = WirelessAdbConnection.discoverAndConnect(next.context, port,
                     next::stopped, ignored -> {}, new WirelessAdbDiscoveryBudget());
-            next.channel = next.connection.openHelper(next.context, next::stopped);
+            int verifiedPort = next.connection.port();
+            next.channel = next.connection.openOfflineHelper(next.context, next::stopped);
+            next.connection = null; // bootstrap closed its TLS transport
+            next.channel.onDeath(() -> fail(next, new android.os.DeadObjectException()));
             next.channel.setTaskSignal(() -> dispatchTask(next));
             synchronized (LOCK) {
                 if (session != next || next.stopped()) throw new InterruptedException();
                 next.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                        .putInt(PORT, next.connection.port()).apply();
+                        .putInt(PORT, verifiedPort).apply();
                 next.ready = true;
                 next.readySince = SystemClock.elapsedRealtime();
                 WirelessAdbOwnership.Ticket owner = OWNERS.current();
                 android.util.Log.i("OnyxWadb", "Live transport ready owner="
                         + (owner == null ? "idle" : owner.generation)
-                        + " uid=" + (next.connection.rootShell() ? "root" : "shell"));
+                        + " offline Binder pid=" + next.channel.helperPid() + "; ADB transport closed");
+                if (owner == null) idleLocked(next);
             }
         } catch (Exception | LinkageError failure) {
             fail(next, failure);
@@ -228,7 +360,7 @@ final class WirelessAdbBackend {
             taskOwner = ticket;
             taskCallback = callback;
             taskRenewedAt = SystemClock.elapsedRealtime();
-            if (taskPump == null)
+            if (!session.channel.offline() && taskPump == null)
                 taskPump = IO.scheduleWithFixedDelay(WirelessAdbBackend::pumpTasks,
                         100, 100, TimeUnit.MILLISECONDS);
         }
@@ -237,7 +369,8 @@ final class WirelessAdbBackend {
     private static void dispatchTask(Session source) {
         Runnable callback;
         synchronized (LOCK) {
-            callback = session == source && accepts(taskOwner) ? taskCallback : null;
+            callback = session == source && accepts(taskOwner)
+                    && SystemClock.elapsedRealtime() - taskRenewedAt <= 3000 ? taskCallback : null;
         }
         if (callback != null) {
             try { callback.run(); } catch (RuntimeException ignored) { }
@@ -396,20 +529,22 @@ final class WirelessAdbBackend {
                 retireLocked(current, "selection changed");
                 return;
             }
-            if (screenIdle) {
-                retireLocked(current, "screen idle");
-                return;
-            }
-            // Keep the helper warm during a normal Activity/service handoff,
-            // but release it when sampling really stops.
-            cancelIdleLocked();
-            idleClose = IO.schedule(() -> {
-                synchronized (LOCK) {
-                    if (session == current && OWNERS.current() == null)
-                        retireLocked(current, "sampling idle");
-                }
-            }, IDLE_GRACE_MS, TimeUnit.MILLISECONDS);
+            // Preserve the detached helper during screen-off and ordinary idle.
+            // Only the callback lease is released after the handoff grace.
+            idleLocked(current);
         }
+    }
+
+    static void stopHelper(Context context, java.util.function.Consumer<Boolean> completed) {
+        Context app = context.getApplicationContext();
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, false).commit();
+        disableLive();
+        IO.execute(() -> {
+            boolean confirmed = WadbOfflineTicket.load(app) == null && !WadbOfflineClient.shutdownUnconfirmed();
+            synchronized (LOCK) { confirmed = confirmed && session == null; }
+            final boolean result = confirmed;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> completed.accept(result));
+        });
     }
 
     static void disableLive() {

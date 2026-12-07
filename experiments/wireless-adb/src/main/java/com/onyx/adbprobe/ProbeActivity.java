@@ -1,6 +1,7 @@
 package com.onyx.adbprobe;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.Context;
@@ -39,12 +40,13 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe, offlineFpsProbe, extendedOfflineProbe, persistentStart, persistentRead, persistentStop, persistentMonitor;
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
     private String fpsSession;
     private long liveDurationMs;
+    private boolean retainedFpsRun;
     private final Runnable fpsDeadline = () -> {
         if (fpsSession != null) {
             stopFpsService();
@@ -60,16 +62,20 @@ public final class ProbeActivity extends Activity {
     private static final int RECOVERY_LIMIT = 2;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable reconcileTask = this::reconcile;
-    private ContentObserver wirelessObserver;
+    private ContentObserver wirelessObserver, usbObserver;
     // UI-thread-owned lifecycle; only the worker touches Manager.
     private boolean foreground, desiredConnection;
     private int recoveryRemaining = RECOVERY_LIMIT;
     private int previousWireless = -1;
     private Phase phase = Phase.DISCONNECTED;
     private volatile Operation operation;
+    private AlertDialog usbConsentDialog;
+    private boolean offlineFpsRequested;
+    private long offlineDurationMs = 90000L;
+    private volatile OfflineHelperProbe.Session persistentHelper;
 
     private enum Phase { DISCONNECTED, PAIRING, DISCOVERING, CONNECTING, CONNECTED, WAITING, RECOVERING, CANCELLING, FAILED }
-    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, HEALTH, DISCONNECT, DROP }
+    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, USB_ENABLE, OFFLINE, OFFLINE_FPS_PREP, PERSISTENT_START, PERSISTENT_READ, PERSISTENT_STOP, HEALTH, DISCONNECT, DROP }
 
     private static final class Operation {
         final Kind kind;
@@ -94,7 +100,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB3.4.3 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB5.3.3 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -119,6 +125,13 @@ public final class ProbeActivity extends Activity {
         fpsProbe = button(layout, "Test FPS helper with overlay (switch to game in 5 sec)");
         liveFpsProbe = button(layout, "Start live telemetry (3 minutes)");
         extendedFpsProbe = button(layout, "Start live telemetry (10 minutes)");
+        offlineProbe = button(layout, "Test offline telemetry (90 seconds)");
+        offlineFpsProbe = button(layout, "Test offline FPS (90 seconds)");
+        extendedOfflineProbe = button(layout, "Test offline FPS (10 minutes)");
+        persistentStart = button(layout, "Start persistent offline helper");
+        persistentRead = button(layout, "Read persistent telemetry");
+        persistentMonitor = button(layout, "Start retained FPS monitoring (up to 10 minutes)");
+        persistentStop = button(layout, "Stop persistent offline helper");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -146,6 +159,21 @@ public final class ProbeActivity extends Activity {
         });
         probe.setOnClickListener(v -> run(Kind.PROBE, "Probe", this::probe));
         helperProbe.setOnClickListener(v -> run(Kind.PROBE, "Persistent helper test", () -> testHelper(false)));
+        offlineProbe.setOnClickListener(v -> requestOfflineProbe(false, 90000L));
+        offlineFpsProbe.setOnClickListener(v -> requestOfflineProbe(true, 90000L));
+        extendedOfflineProbe.setOnClickListener(v -> requestOfflineProbe(true, 600000L));
+        persistentStart.setOnClickListener(v -> requestOfflineProbe(false, 0L));
+        persistentRead.setOnClickListener(v -> run(Kind.PERSISTENT_READ, "Read retained Binder helper", () -> {
+            OfflineHelperProbe.Session session = persistentHelper;
+            if (session == null) throw new IOException("Start persistent helper first.");
+            try { session.read(this, this::report); return "Read complete. No sampling scheduled."; }
+            catch (Exception failure) { session.observeFailure(failure); throw failure; }
+        }));
+        persistentMonitor.setOnClickListener(v -> startFpsTest(true, 600000L, true, true));
+        persistentStop.setOnClickListener(v -> run(Kind.PERSISTENT_STOP, "Stop retained helper", () -> {
+            stopPersistent();
+            return "Persistent helper stopped. USB debugging setting unchanged.";
+        }));
         fpsProbe.setOnClickListener(v -> startFpsTest(false, 180000));
         liveFpsProbe.setOnClickListener(v -> startFpsTest(true, 180000));
         extendedFpsProbe.setOnClickListener(v -> startFpsTest(true, 600000));
@@ -159,7 +187,14 @@ public final class ProbeActivity extends Activity {
         cancel.setOnClickListener(v -> {
             if (pairingSession != null) endPairingSession("Notification pairing cancelled.");
             else if (fpsSession != null) {
+                if (retainedFpsRun) {
+                    startService(new Intent(this, RetainedFpsProbeService.class)
+                            .setAction(FpsProbeService.ACTION_CANCEL).putExtra(FpsProbeService.SESSION, fpsSession));
+                    append("Stop requested; waiting for monitoring cleanup.");
+                    return;
+                }
                 stopFpsService();
+                if (!desiredConnection) setPhase(Phase.DISCONNECTED);
                 append("FPS service cancellation requested.");
                 refreshButtons();
                 scheduleReconcile(0);
@@ -178,6 +213,157 @@ public final class ProbeActivity extends Activity {
         } catch (RuntimeException unavailable) {
             wirelessObserver = null;
         }
+        usbObserver = new ContentObserver(ui) {
+            @Override public void onChange(boolean selfChange) { reconcilePersistentHelper(); }
+        };
+        try {
+            getContentResolver().registerContentObserver(
+                    Settings.Global.getUriFor(Settings.Global.ADB_ENABLED), false, usbObserver);
+        } catch (RuntimeException unavailable) {
+            usbObserver = null;
+            append("USB debugging observer unavailable; check on resume and before use.");
+        }
+    }
+
+    private int usbDebuggingEnabled() {
+        try { return Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, -1); }
+        catch (RuntimeException unavailable) { return -1; }
+    }
+
+    private void requestOfflineProbe(boolean fps, long durationMs) {
+        if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED
+                || usbConsentDialog != null) return;
+        if (fps && !Settings.canDrawOverlays(this)) {
+            append("Allow display over other apps, then retry offline FPS.");
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + getPackageName()))); }
+            catch (RuntimeException unavailable) { append("Grant overlay permission manually."); }
+            return;
+        }
+        if (fps && Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 45);
+            return;
+        }
+        offlineFpsRequested = fps;
+        offlineDurationMs = durationMs;
+        if (usbDebuggingEnabled() == 1) {
+            append("USB debugging is already enabled. No setting change needed.");
+            startOfflineProbe();
+            return;
+        }
+        ui.removeCallbacks(reconcileTask);
+        usbConsentDialog = new AlertDialog.Builder(this)
+                .setTitle("Enable offline monitoring?")
+                .setMessage("USB debugging must remain enabled for offline monitoring. No cable or computer is required.\n\n"
+                        + "With your permission, ONYX will attempt to enable the actual USB debugging setting in Developer options. "
+                        + "It will remain enabled after the test until you turn it off. USB debugging allows authorized computers to access ADB; only authorize computers you trust. "
+                        + "ONYX will not automatically turn it back on if you disable it.")
+                .setNegativeButton("Not now", (dialog, which) ->
+                        append("Offline test not started. USB debugging was not changed."))
+                .setNeutralButton("Developer options", (dialog, which) -> openUsbSettings())
+                .setPositiveButton("Enable", (dialog, which) -> enableUsbForOfflineProbe())
+                .create();
+        usbConsentDialog.setOnDismissListener(dialog -> {
+            usbConsentDialog = null;
+            if (!destroyed && operation == null) scheduleReconcile(0);
+        });
+        usbConsentDialog.show();
+    }
+
+    private void enableUsbForOfflineProbe() {
+        if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED) return;
+        run(Kind.USB_ENABLE, "User-approved USB debugging activation", () -> {
+            if (manager == null || !manager.isConnected()) throw new IOException("Connect first.");
+            checkCancelled();
+            String before = shell("settings get global adb_enabled").trim();
+            if (!"1".equals(before)) {
+                checkCancelled();
+                // Exactly one explicit, user-approved write; no automatic retry.
+                shell("settings put global adb_enabled 1");
+            }
+            checkCancelled();
+            String after = shell("settings get global adb_enabled").trim();
+            if (!"1".equals(after)) throw new IOException("Android did not confirm USB debugging enabled");
+            android.util.Log.i("OnyxWadbOffline", "USB debugging setting verified enabled; explicit consent");
+            return "USB debugging enabled and verified.";
+        });
+    }
+
+    // No polling: invoked by the setting observer and normal lifecycle transitions.
+    private void reconcilePersistentHelper() {
+        if (destroyed) return;
+        OfflineHelperProbe.Session session = persistentHelper;
+        if (session == null) return;
+        if (!session.alive()) {
+            session.observeFailure(null);
+            return;
+        }
+        if (usbDebuggingEnabled() == 0) {
+            if (!session.revoked()) append("USB debugging disabled; stopping offline monitoring/helper. No automatic re-enable.");
+            session.revoke();
+            refreshButtons();
+        }
+        if (session.revoked() && operation == null && fpsSession == null && pairingSession == null
+                && session.claimRevocationCleanup()) {
+            run(Kind.PERSISTENT_STOP, "USB debugging disabled: release helper", () -> {
+                stopPersistent();
+                return "Revoked helper stopped. Enable debugging manually to start again.";
+            });
+        }
+    }
+
+    private void openUsbSettings() {
+        if (destroyed) return;
+        append("Enable USB debugging manually, keep Wireless debugging enabled, then return and tap Test offline telemetry again. Auto connect if needed.");
+        try { startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)); }
+        catch (RuntimeException unavailable) { append("Open Developer options manually."); }
+    }
+
+    private void startOfflineProbe() {
+        if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED) return;
+        stopRecovery();
+        if (offlineDurationMs == 0L) {
+            run(Kind.PERSISTENT_START, "Start persistent offline helper", () -> {
+                if (persistentHelper != null) throw new IOException("Stop existing helper first.");
+                try {
+                    OfflineHelperProbe.Session session = OfflineHelperProbe.startPersistent(this, this::shell,
+                            this::resetConnection, this::cancelled, this::report);
+                    persistentHelper = session;
+                    session.onDeath(() -> ui.post(() -> {
+                        if (destroyed || persistentHelper != session) return;
+                        persistentHelper = null;
+                        if (session.stopping()) {
+                            append("Helper shutdown confirmed pid=" + session.pid);
+                        } else {
+                            append("Persistent helper lost pid=" + session.pid
+                                    + "; " + (usbDebuggingEnabled() == 0 ? "USB debugging disabled. " : "")
+                                    + "Enable debugging if needed and Auto connect using saved pairing.");
+                            android.util.Log.i("OnyxWadbOffline", "Unexpected helper loss cleared pid=" + session.pid);
+                        }
+                        // If monitoring was active, its worker will stop via the death flag.
+                        // Keep the operation/session gate until its existing cleanup completes.
+                        setPhase(Phase.DISCONNECTED);
+                    }));
+                    return "Ready. Turn Wi-Fi off, then use Read persistent telemetry. Stop when finished.";
+                } finally { resetConnection(); }
+            });
+            return;
+        }
+        if (offlineFpsRequested) {
+            run(Kind.OFFLINE_FPS_PREP, "Closing activity ADB connection", () -> {
+                resetConnection();
+                return "Activity transport closed.";
+            });
+            return;
+        }
+        run(Kind.OFFLINE, "Offline helper test", () -> {
+            if (manager == null || !manager.isConnected()) throw new IOException("Connect first.");
+            try {
+                return OfflineHelperProbe.run(this, this::shell, this::resetConnection,
+                        this::cancelled, this::report);
+            } finally { resetConnection(); }
+        });
     }
 
     private void startNotificationPairing() {
@@ -428,13 +614,31 @@ public final class ProbeActivity extends Activity {
 
     private void refreshButtons() {
         Operation current = operation;
-        boolean idle = current == null && pairingSession == null && fpsSession == null;
+        boolean free = current == null && pairingSession == null && fpsSession == null;
+        OfflineHelperProbe.Session session = persistentHelper;
+        boolean retained = session != null;
+        boolean idle = free && !retained;
+        persistentStart.setEnabled(idle && phase == Phase.CONNECTED);
+        persistentRead.setEnabled(free && retained && session.canMonitor());
+        persistentMonitor.setEnabled(free && retained && session.canMonitor());
+        if (retained) {
+            String state = session.revoked() ? "USB debugging disabled"
+                    : session.stopping() ? "stopping"
+                    : !session.alive() ? "lost"
+                    : fpsSession != null ? "monitoring"
+                    : session.canMonitor() ? "ready (idle)" : "cleanup required";
+            connectionStatus.setText("Offline helper: " + state + " · PID " + session.pid);
+        }
+        persistentStop.setEnabled(free && retained);
         pair.setEnabled(idle);
         notificationPair.setEnabled(idle);
         connect.setEnabled(idle);
         autoConnect.setEnabled(idle);
         probe.setEnabled(idle && phase == Phase.CONNECTED);
         helperProbe.setEnabled(idle && phase == Phase.CONNECTED);
+        offlineProbe.setEnabled(idle && phase == Phase.CONNECTED);
+        offlineFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
+        extendedOfflineProbe.setEnabled(idle && phase == Phase.CONNECTED);
         fpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         liveFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
         extendedFpsProbe.setEnabled(idle && phase == Phase.CONNECTED);
@@ -465,7 +669,8 @@ public final class ProbeActivity extends Activity {
     }
 
     private void reconcile() {
-        if (destroyed || !foreground || !desiredConnection || operation != null || fpsSession != null) return;
+        if (destroyed || !foreground || !desiredConnection || operation != null || fpsSession != null
+                || usbConsentDialog != null) return;
         observeWireless();
         if (previousWireless == 0) {
             if (phase == Phase.CONNECTED) {
@@ -557,8 +762,48 @@ public final class ProbeActivity extends Activity {
             // Always close the transport before re-enabling the controls.
             run(Kind.DISCONNECT, "Cancel cleanup", () -> {
                 resetConnection();
+                if (kind == Kind.PERSISTENT_START) stopPersistent();
                 return "Cancelled. Pairing identity retained.";
             });
+            return;
+        }
+        if (kind == Kind.PERSISTENT_START || kind == Kind.PERSISTENT_READ || kind == Kind.PERSISTENT_STOP) {
+            append(failure == null ? result : "FAILED (" + describeFailure(failure) + ")");
+            setPhase(Phase.DISCONNECTED);
+            if (kind != Kind.PERSISTENT_STOP) reconcilePersistentHelper();
+            return;
+        }
+        if (kind == Kind.OFFLINE_FPS_PREP) {
+            if (failure == null && foreground) {
+                append(result);
+                startFpsTest(true, offlineDurationMs, true);
+                if (fpsSession == null) setPhase(Phase.DISCONNECTED);
+            } else {
+                append("Offline FPS startup cancelled or failed; Auto connect to retry.");
+                setPhase(Phase.DISCONNECTED);
+            }
+            return;
+        }
+        if (kind == Kind.USB_ENABLE) {
+            if (failure == null) {
+                append(result + "\nUSB debugging will remain enabled until you disable it.");
+                setPhase(Phase.CONNECTED);
+                if (foreground) startOfflineProbe();
+                else append("Return to the probe and tap Test offline telemetry.");
+            } else {
+                append("USB debugging activation could not be verified: " + describeFailure(failure)
+                        + "\nCheck the actual setting in Developer options. No automatic retry.");
+                setPhase(Phase.CONNECTED);
+                if (foreground) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("Enable USB debugging manually")
+                            .setMessage("Android did not confirm the requested change. Open Developer options to check USB debugging, then return to the probe.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Open settings", (dialog, which) -> openUsbSettings())
+                            .show();
+                }
+                scheduleReconcile(0);
+            }
             return;
         }
         if (failure == null) {
@@ -575,7 +820,8 @@ public final class ProbeActivity extends Activity {
             }
         } else {
             String detail = kind == Kind.PAIR ? failure.getClass().getSimpleName() : describeFailure(failure);
-            append("FAILED (" + detail + "). Check Wireless debugging and authorization."
+            append("FAILED (" + detail + "). " + (kind == Kind.OFFLINE
+                    ? "Check OnyxWadbOffline logs." : "Check Wireless debugging and authorization.")
                     + "\nElapsed: " + elapsed + " ms");
             if (kind == Kind.CONNECT || kind == Kind.PAIR || kind == Kind.DISCONNECT) stopRecovery();
             if (desiredConnection && wirelessEnabled() == 0) setPhase(Phase.WAITING);
@@ -594,6 +840,8 @@ public final class ProbeActivity extends Activity {
         super.onResume();
         foreground = true;
         observeWireless();
+        reconcilePersistentHelper();
+        refreshButtons();
         scheduleReconcile(0);
     }
 
@@ -609,8 +857,17 @@ public final class ProbeActivity extends Activity {
     }
 
     private void startFpsTest(boolean live, long durationMs) {
+        startFpsTest(live, durationMs, false);
+    }
+
+    private void startFpsTest(boolean live, long durationMs, boolean offline) {
+        startFpsTest(live, durationMs, offline, false);
+    }
+
+    private void startFpsTest(boolean live, long durationMs, boolean offline, boolean retained) {
         if (destroyed || operation != null || pairingSession != null || fpsSession != null
-                || !foreground || phase != Phase.CONNECTED) return;
+                || !foreground || (retained ? persistentHelper == null || !persistentHelper.canMonitor()
+                        : phase != Phase.CONNECTED)) return;
         if (!Settings.canDrawOverlays(this)) {
             append("WADB3.4.3 needs a visible test overlay. Allow display over other apps, return here and tap Test FPS helper again.");
             try {
@@ -628,16 +885,17 @@ public final class ProbeActivity extends Activity {
             return;
         }
         int port = getPreferences(MODE_PRIVATE).getInt("last_port", -1);
-        if (port <= 0 || port > 65535) {
+        if (!retained && (port <= 0 || port > 65535)) {
             append("No verified connection port. Auto connect first.");
             return;
         }
         String session = java.util.UUID.randomUUID().toString();
         fpsSession = session;
+        retainedFpsRun = retained;
         liveDurationMs = durationMs;
         ui.removeCallbacks(reconcileTask);
         refreshButtons();
-        append(live ? "Starting " + durationMs / 60000 + "-minute live telemetry test..." : "Starting service-owned FPS test...");
+        append(offline ? "Starting " + durationMs / 1000 + "-second offline Binder FPS test..." : live ? "Starting " + durationMs / 60000 + "-minute live telemetry test..." : "Starting service-owned FPS test...");
         android.os.ResultReceiver receiver = new android.os.ResultReceiver(ui) {
             private boolean recovered;
             @Override protected void onReceiveResult(int resultCode, Bundle data) {
@@ -660,21 +918,26 @@ public final class ProbeActivity extends Activity {
                 append(message);
                 if (resultCode == FpsProbeService.DONE) {
                     fpsSession = null;
+                    retainedFpsRun = false;
                     ui.removeCallbacks(fpsDeadline);
-                    if (recovered) {
+                    if (offline) setPhase(Phase.DISCONNECTED);
+                    else if (recovered) {
                         recoveryRemaining = RECOVERY_LIMIT;
                         setPhase(Phase.FAILED);
                     }
                     refreshButtons();
+                    if (retained) reconcilePersistentHelper();
                     scheduleReconcile(0);
                 }
             }
         };
         try {
-            startForegroundService(new Intent(this, FpsProbeService.class)
+            if (retained) RetainedFpsProbeService.offer(session, persistentHelper);
+            startForegroundService(new Intent(this, retained ? RetainedFpsProbeService.class : FpsProbeService.class)
                     .putExtra(FpsProbeService.SESSION, session)
                     .putExtra(FpsProbeService.PORT, port)
                     .putExtra(FpsProbeService.LIVE, live)
+                    .putExtra(FpsProbeService.OFFLINE, offline)
                     .putExtra(FpsProbeService.DURATION, durationMs)
                     .putExtra(FpsProbeService.RECEIVER, receiver));
             ui.postDelayed(fpsDeadline, live ? liveDurationMs + 60000 : 90000);
@@ -688,9 +951,12 @@ public final class ProbeActivity extends Activity {
 
     private void stopFpsService() {
         if (fpsSession == null) return;
+        String session = fpsSession;
         fpsSession = null;
         ui.removeCallbacks(fpsDeadline);
-        stopService(new Intent(this, FpsProbeService.class));
+        RetainedFpsProbeService.clear(session);
+        stopService(new Intent(this, retainedFpsRun ? RetainedFpsProbeService.class : FpsProbeService.class));
+        retainedFpsRun = false;
     }
 
     private String testHelper(boolean fps) throws Exception {
@@ -763,8 +1029,16 @@ public final class ProbeActivity extends Activity {
         }
     }
 
+    private void stopPersistent() throws Exception {
+        OfflineHelperProbe.Session session = persistentHelper;
+        if (session == null) return;
+        try { session.stop(); }
+        finally { if (!session.alive()) persistentHelper = null; }
+    }
+
     @Override protected void onDestroy() {
         destroyed = true;
+        if (usbConsentDialog != null) usbConsentDialog.dismiss();
         stopFpsService();
         endPairingSession(null);
         foreground = false;
@@ -773,10 +1047,17 @@ public final class ProbeActivity extends Activity {
             try { getContentResolver().unregisterContentObserver(wirelessObserver); }
             catch (RuntimeException ignored) {}
         }
+        if (usbObserver != null) {
+            try { getContentResolver().unregisterContentObserver(usbObserver); }
+            catch (RuntimeException ignored) {}
+            usbObserver = null;
+        }
         Operation current = operation;
         if (current != null) current.cancel();
         worker.execute(() -> {
             resetConnection();
+            try { stopPersistent(); }
+            catch (Exception failure) { android.util.Log.w("OnyxWadbOffline", "Activity cleanup failed", failure); }
         });
         worker.shutdown();
         super.onDestroy();

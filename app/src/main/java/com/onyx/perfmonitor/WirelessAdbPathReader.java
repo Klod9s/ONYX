@@ -26,6 +26,7 @@ final class WirelessAdbPathReader implements PathReader {
     // Only touched on io, including cleanup.
     private WirelessAdbConnection connection;
     private WirelessAdbHelperChannel channel;
+    private boolean borrowedOffline;
 
     WirelessAdbPathReader(Context context, BooleanSupplier cancelled) {
         this(context, cancelled, HardwareScanController.SCAN_TIMEOUT_MS);
@@ -47,6 +48,12 @@ final class WirelessAdbPathReader implements PathReader {
     private void connect() throws Exception {
         if (channel != null) return;
         if (stopped()) throw new InterruptedException();
+        WirelessAdbHelperChannel retained = WirelessAdbBackend.scanChannel(context);
+        if (retained != null) {
+            channel = retained;
+            borrowedOffline = true;
+            return;
+        }
         int port = context.getSharedPreferences(WirelessAdbBackend.PREFS, Context.MODE_PRIVATE)
                 .getInt(WirelessAdbBackend.PORT, -1);
         connection = WirelessAdbConnection.discoverAndConnect(context, port, this::stopped, ignored -> {});
@@ -77,9 +84,13 @@ final class WirelessAdbPathReader implements PathReader {
         return null;
     }
 
+    private String request(String command, Callable<String> legacy) throws Exception {
+        return borrowedOffline ? WirelessAdbBackend.scanRead(context, channel, command) : legacy.call();
+    }
+
     @Override public Result read(String path) {
         if (!ProbePaths.isSafe(path)) return Result.of(Status.ERROR);
-        String reply = call(() -> channel.probeRead(path));
+        String reply = call(() -> request("WR\t" + path, () -> channel.probeRead(path)));
         if (reply == null) return Result.of(Status.TIMEOUT);
         if (!reply.matches("(?s)(OK|EMPTY|DENIED|MISSING|ERROR):.*")) {
             broken = true;
@@ -90,7 +101,7 @@ final class WirelessAdbPathReader implements PathReader {
 
     @Override public List<String> list(String dir) {
         if (!ProbePaths.isSafe(dir)) return Collections.emptyList();
-        String reply = call(() -> channel.probeList(dir));
+        String reply = call(() -> request("WD\t" + dir, () -> channel.probeList(dir)));
         if (reply == null || !reply.startsWith("OK:")) {
             broken = true;
             return Collections.emptyList();
@@ -103,7 +114,7 @@ final class WirelessAdbPathReader implements PathReader {
     }
 
     @Override public List<String> findDeepGpuDirs() {
-        String reply = call(() -> connection.findScanGpuDirectories(this::stopped));
+        String reply = call(() -> request("FIND", () -> connection.findScanGpuDirectories(this::stopped)));
         if (reply == null) return Collections.emptyList();
         List<String> dirs = new ArrayList<>();
         boolean success = false;
@@ -122,7 +133,7 @@ final class WirelessAdbPathReader implements PathReader {
         if (closed) return;
         closed = true;
         io.execute(() -> {
-            try { if (channel != null) channel.close(); }
+            try { if (channel != null && !borrowedOffline) channel.close(); }
             finally { if (connection != null) connection.close(); }
         });
         io.shutdown();

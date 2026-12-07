@@ -31,7 +31,8 @@ final class StatusPillManager {
                 && WirelessAdbBackend.selectedForDisplay(activity)
                 && !"WADB".equals(actualMode);
         if (connecting) {
-            setStatus("WADB · CONNECTING", true);
+            String state = WirelessAdbBackend.shortStatus(activity);
+            setStatus(state, !"WADB · READY".equals(state));
         } else if (actualMode == null || actualMode.isEmpty()) {
             setStatus("CHECKING…", false);
         } else {

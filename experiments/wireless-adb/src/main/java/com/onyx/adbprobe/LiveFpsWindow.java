@@ -6,13 +6,16 @@ import java.util.NavigableSet;
 final class LiveFpsWindow {
     private long latest = -1, windowStart = -1, previousRead = -1;
     private int frames;
+    private long intervalSum;
     private boolean sawAdvance;
 
     static final class Result {
-        final double fps;
+        final double fps, intervalMs;
         final boolean advanced, reset;
-        Result(double fps, boolean advanced, boolean reset) {
+        Result(double fps, boolean advanced, boolean reset) { this(fps, advanced, reset, -1); }
+        Result(double fps, boolean advanced, boolean reset, double intervalMs) {
             this.fps = fps;
+            this.intervalMs = intervalMs;
             this.advanced = advanced;
             this.reset = reset;
         }
@@ -21,6 +24,7 @@ final class LiveFpsWindow {
     void reset() {
         latest = windowStart = previousRead = -1;
         frames = 0;
+        intervalSum = 0;
         sawAdvance = false;
     }
 
@@ -46,14 +50,18 @@ final class LiveFpsWindow {
         }
         int added = rows.tailSet(latest, false).size();
         frames += added;
+        if (added > 0) intervalSum += newest - latest;
         if (added > 0) sawAdvance = true;
         latest = newest;
         previousRead = now;
         long elapsed = now - windowStart;
         if (elapsed < 1000) return new Result(-1, added > 0, false);
-        double fps = sawAdvance ? frames * 1000.0 / elapsed : -1;
+        double fps = frames > 0 ? frames * 1000.0 / elapsed : -1;
+        double intervalMs = frames > 0 ? intervalSum / (1e6 * frames) : -1;
         frames = 0;
+        intervalSum = 0;
+        sawAdvance = false;
         windowStart = now;
-        return new Result(fps, added > 0, false);
+        return new Result(fps, added > 0, false, intervalMs);
     }
 }
