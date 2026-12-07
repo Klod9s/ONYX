@@ -13,6 +13,7 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 [![Shizuku](https://img.shields.io/badge/Shizuku-Supported-475569?style=flat-square)](https://shizuku.rikka.app/)
 ![ROOT](https://img.shields.io/badge/ROOT-Supported-475569?style=flat-square)
 ![WADB](https://img.shields.io/badge/Wireless%20ADB-Android%2011%2B-475569?style=flat-square)
+[![AI-Assisted](https://img.shields.io/badge/Development-AI--Assisted-536dfe?style=flat-square)](#development--ai-transparency)
 [![Downloads](https://img.shields.io/github/downloads/Klod9s/ONYX/total?style=flat-square&label=Downloads)](https://github.com/Klod9s/ONYX/releases)
 
 **No ads · No paywalls · No user tracking**
@@ -742,6 +743,16 @@ Compare the reported signer certificate SHA-256 digest against the fingerprint a
 **Note:** F-Droid-distributed APKs may use a separate signing certificate. Verify those against F-Droid's published signing information rather than assuming this fingerprint applies.
 
 </details>
+
+## Development & AI Transparency
+
+ONYX is an independently maintained, AI-assisted open-source project.
+
+AI tools, including ChatGPT and Gemini, assist with code implementation, debugging, research, optimization, documentation, and UI design. The developer directs the project, makes feature and design decisions, tests builds on real devices, reviews changes, and manages releases.
+
+AI assistance does not replace testing, accountability, or community feedback. The source code is publicly available for inspection, review, and contributions.
+
+AI is used during development; ONYX does not require an AI service for its monitoring features.
 
 ## License
 

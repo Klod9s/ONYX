@@ -273,7 +273,7 @@ final class AboutContentBuilder {
 
         TextView creditsText = activity.text(
 
-                "Independently developed and tested. Powered by RikkaApps' Shizuku API for privileged telemetry access.",
+                "Independently maintained by Klod9s with AI assistance from ChatGPT and Gemini. Human-directed development, real-device testing, and community-driven improvements.\n\nPrivileged telemetry access includes RikkaApps' Shizuku API and libadb-android for Wireless ADB. AI is used during development, not for live monitoring.",
 
                 12, false, (activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175)));
 
