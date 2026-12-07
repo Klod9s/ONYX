@@ -514,10 +514,20 @@ final class SettingsContentBuilder {
                 () -> "Export or restore your ONYX configuration",
                 AppBackupSettings.build(activity));
 
+        LinearLayout fpsDiagnosticCard = appearance.panel();
+        addInfoSectionHeader(fpsDiagnosticCard, "FPS DIAGNOSTICS",
+                "Read-only display-specific FPS investigation for Samsung DeX and other displays. "
+                        + "Keep a game running on the selected display and review the report before sharing.", false);
+        fpsDiagnosticCard.addView(FpsDiagnosticsSettings.build(activity));
+
+        LinearLayout allDiagnosticsHeader = new LinearLayout(activity);
+        allDiagnosticsHeader.setOrientation(LinearLayout.VERTICAL);
+        activity.add(allDiagnosticsHeader, appearance.sectionHeading("Diagnostics", R.drawable.ic_diagnostic_report), 0, 0);
         addGroup(content, "advanced", "ADVANCED", false,
-                () -> "Device check · Diagnostics · Background activity",
-                keepPanel(checkCard), keepPanel(pathCard), keepPanel(batteryUnitsCard), keepPanel(diagnosticCard),
-                keepPanel(displayDiagnosticCard), keepPanel(compatibilityCard), keepPanel(backgroundCard));
+                () -> "Background activity · Hardware · Diagnostics",
+                keepPanel(backgroundCard), keepPanel(batteryUnitsCard), keepPanel(pathCard),
+                keepPanel(diagnosticCard), keepPanel(compatibilityCard), allDiagnosticsHeader,
+                keepPanel(checkCard), keepPanel(displayDiagnosticCard), keepPanel(fpsDiagnosticCard));
     }
 
     private void addBatteryUnitChoice(LinearLayout panel, String label, String key) {
@@ -1039,7 +1049,7 @@ final class SettingsContentBuilder {
 
     private void addHardwarePathScan(LinearLayout card) {
         addInfoSectionHeader(card, "HARDWARE PATH SCAN",
-                "The check above shows which metrics ONYX can read. This scan goes one step further: "
+                "This scan checks which sensor paths ONYX can read: "
                         + "it tests the individual sensor files on your device and saves the ones that work, "
                         + "so dead ones stop being polled. It only reads files, never writes, "
                         + "and only runs when you start it.",

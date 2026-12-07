@@ -761,6 +761,11 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     }
 
     @Override
+    public String getFpsDiagnosticReport(int displayId) {
+        return FpsDiagnostics.collect(displayId);
+    }
+
+    @Override
     public String getDisplayLayerStack(int displayId) {
         if (displayId < 0) return "";
         String raw = run(new String[]{"sh", "-c",
@@ -857,7 +862,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return result.toString();
     }
 
-    private static String run(String[] command, long timeoutSeconds, int maxOutputChars) {
+    static String run(String[] command, long timeoutSeconds, int maxOutputChars) {
         return runInner(command, timeoutSeconds, maxOutputChars);
     }
 

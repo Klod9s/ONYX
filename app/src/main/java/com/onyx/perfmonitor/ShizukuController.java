@@ -10,7 +10,7 @@ import rikka.shizuku.Shizuku;
 /** Owns Shizuku permission, binder, and user-service lifecycle. */
 final class ShizukuController {
     private static final int REQUEST_CODE = 1001;
-    static final int USER_SERVICE_VERSION = 19;
+    static final int USER_SERVICE_VERSION = 20;
     private static final String USER_SERVICE_TAG = "onyx-monitor-v19";
     private static final IBinder CLIENT_TOKEN = new android.os.Binder();
 
