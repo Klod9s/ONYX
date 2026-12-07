@@ -76,6 +76,11 @@ final class WirelessAdbDiscovery {
         return discover(context, PAIR_TYPE, cancelled, log, port -> true, null);
     }
 
+    static int pairWithDiscovery(Context context, BooleanSupplier cancelled, Consumer<String> log,
+                                 PortAttempt attempt) throws IOException, InterruptedException {
+        return discover(context, PAIR_TYPE, cancelled, log, attempt, null);
+    }
+
     @SuppressWarnings("deprecation")
     private static int discover(Context context, String serviceType, BooleanSupplier cancelled, Consumer<String> log, PortAttempt attempt, WirelessAdbDiscoveryBudget budget) throws IOException, InterruptedException {
         NsdManager nsd = context.getSystemService(NsdManager.class);
@@ -164,7 +169,8 @@ final class WirelessAdbDiscovery {
                         if (budget != null ? budget.acquire(port, attemptNow)
                                 : attemptNow - lastAttempt.getOrDefault(port, -2000L) >= 1500L) {
                             lastAttempt.put(port, attemptNow);
-                            log.accept("mDNS: verified local service.");
+                            log.accept("mDNS: verified local service " + serviceType + " port=" + port);
+                            if (!activeServices.containsKey(name) || cancelled.getAsBoolean()) continue;
                             if (attempt.connect(port)) return port;
                             connectionFailures++;
                             log.accept("Keeping discovery active for an updated port.");
@@ -174,6 +180,10 @@ final class WirelessAdbDiscovery {
                     rejected.incrementAndGet();
                 }
             }
+            log.accept("mDNS exhausted: type=" + serviceType + " found=" + found.get()
+                    + " resolved=" + resolvedCount.get() + " rejected=" + rejected.get()
+                    + " resolveErrors=" + resolveErrors.get() + " attemptsFailed=" + connectionFailures
+                    + " startError=" + startError.get());
             throw new IOException("No usable local " + serviceType + " service (found=" + found.get()
                     + ", resolved=" + resolvedCount.get() + ", nonlocal/invalid=" + rejected.get()
                     + ", resolveErrors=" + resolveErrors.get() + ", connectionFailures=" + connectionFailures
