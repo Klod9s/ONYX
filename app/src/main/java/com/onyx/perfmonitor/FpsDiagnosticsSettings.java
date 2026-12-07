@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** One user-triggered diagnostic at a time; never runs on the sampler or UI thread. */
 final class FpsDiagnosticsSettings {
     private static final AtomicBoolean RUNNING = new AtomicBoolean();
+    // Keep the latest explicit report in memory across Settings view rebuilds.
+    private static volatile String latestReport = "";
     private FpsDiagnosticsSettings() {}
 
     static LinearLayout build(MainActivity a) {
@@ -30,6 +32,16 @@ final class FpsDiagnosticsSettings {
         a.add(card, run, 0, 4);
         TextView status = a.text("", 12, false, 0xffa6b2c1);
         a.add(card, status, 0, 4);
+        SettingsContentBuilder.ActionButton view = new SettingsContentBuilder.ActionButton(a,
+                R.drawable.ic_diagnostic_report, "View Latest FPS Report");
+        a.add(card, view, 0, 0);
+        view.setOnClickListener(v -> {
+            String report = latestReport;
+            if (report.isEmpty()) toast(a, RUNNING.get() ? "Report is still running" : "Generate a report first");
+            else showReport(a, report);
+        });
+        if (RUNNING.get()) status.setText("FPS diagnostics running…");
+        else if (!latestReport.isEmpty()) status.setText("Latest report available below.");
         run.setOnClickListener(v -> {
             if (RUNNING.get()) { toast(a, "FPS diagnostics already running"); return; }
             DisplayManager dm = (DisplayManager) a.getSystemService(Context.DISPLAY_SERVICE);
@@ -104,14 +116,11 @@ final class FpsDiagnosticsSettings {
                 RUNNING.set(false);
                 a.runOnUiThread(() -> { if (alive(a)) run.setEnabled(true); });
             }
-            String result = report;
+            latestReport = report;
             a.runOnUiThread(() -> {
                 if (!alive(a)) return;
-                status.setText("Report ready. Tap below to view, copy or save.");
+                status.setText("Report ready. Tap View Latest FPS Report to copy or save.");
                 // Do not steal focus from the running game, particularly on DeX.
-                status.setOnClickListener(v -> showReport(a, result));
-                status.setTextColor(a.getAppAccentColor());
-                status.setFocusable(true);
                 toast(a, "FPS diagnostic report ready. Return to ONYX.");
             });
         }, "OnyxFpsDiagnostics");
