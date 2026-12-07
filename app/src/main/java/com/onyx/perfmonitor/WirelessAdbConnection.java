@@ -71,7 +71,7 @@ final class WirelessAdbConnection implements AutoCloseable {
                         manager.getDeviceName());
                      WadbIoDeadline guard = new WadbIoDeadline(pairing.cancellationSocket(), 8000, cancelled)) {
                     pairing.start();
-                    guard.check();
+                    guard.complete();
                 }
                 check(cancelled);
             } finally {
@@ -204,7 +204,7 @@ final class WirelessAdbConnection implements AutoCloseable {
         AdbStream stream;
         try (WadbIoDeadline guard = new WadbIoDeadline(socket, 5000, cancelled)) {
             stream = manager.openStream(destination);
-            guard.check();
+            guard.complete();
         }
         WirelessAdbHelperChannel channel = new WirelessAdbHelperChannel(stream, cancelled, socket);
         boolean success = false;
@@ -253,8 +253,9 @@ final class WirelessAdbConnection implements AutoCloseable {
 
     private static String shell(Manager manager, String command, BooleanSupplier cancelled) throws Exception {
         check(cancelled);
-        try (WadbIoDeadline guard = new WadbIoDeadline(transportSocket(manager), 10000, cancelled);
-             AdbStream stream = manager.openStream("shell:" + command + "; printf '\\n" + SHELL_END + "\\n'")) {
+        try (WadbIoDeadline guard = new WadbIoDeadline(transportSocket(manager), 10000, cancelled)) {
+            String result = null;
+            try (AdbStream stream = manager.openStream("shell:" + command + "; printf '\\n" + SHELL_END + "\\n'")) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[4096];
             long deadline = SystemClock.elapsedRealtime() + 10000;
@@ -268,8 +269,11 @@ final class WirelessAdbConnection implements AutoCloseable {
                 out.write(buffer, 0, count);
                 String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
                 int end = text.indexOf("\n" + SHELL_END + "\n");
-                if (end >= 0) { guard.check(); return text.substring(0, end).trim(); }
+                if (end >= 0) { result = text.substring(0, end).trim(); break; }
             }
+            }
+            guard.complete();
+            if (result != null) return result;
         }
         throw new IOException("Wireless ADB shell response unavailable");
     }

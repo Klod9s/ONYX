@@ -34,14 +34,20 @@ final class WadbIoDeadline implements AutoCloseable {
         try { socket.close(); } catch (IOException ignored) {}
     }
 
-    synchronized void check() throws IOException {
+    /** Complete and disarm under the same lock used by abort. */
+    synchronized void complete() throws IOException {
         if (aborted) throw new IOException("WADB I/O deadline or cancellation");
+        disarm();
     }
 
-    @Override public synchronized void close() {
+    private void disarm() {
         finished = true;
         timeout.cancel(false);
         if (cancellation != null) cancellation.cancel(false);
-        if (aborted) Thread.interrupted();
+    }
+
+    @Override public synchronized void close() {
+        disarm();
+        if (aborted && Thread.currentThread() == owner) Thread.interrupted();
     }
 }

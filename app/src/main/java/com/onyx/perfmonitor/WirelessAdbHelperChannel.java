@@ -220,7 +220,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
             checkCancelled();
             send(command);
             String reply = readReply(prefix);
-            guard.check();
+            guard.complete();
             return reply;
         } catch (Exception failure) {
             // Never reuse a stream with an unknown outstanding response.
@@ -278,13 +278,16 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         closed = true;
         boolean interrupted = Thread.interrupted();
         try (WadbIoDeadline guard = new WadbIoDeadline(socket, 1000, null)) {
-            if (graceful && !interrupted && !cancelled.getAsBoolean()) {
-                try { send("exit"); }
-                catch (Exception ignored) { /* closing stream also signals EOF */ }
+            try {
+                if (graceful && !interrupted && !cancelled.getAsBoolean()) {
+                    try { send("exit"); }
+                    catch (Exception ignored) { /* closing stream also signals EOF */ }
+                }
+            } finally {
+                try { stream.close(); }
+                catch (Exception ignored) { /* connection owner also disconnects */ }
             }
         } finally {
-            try { stream.close(); }
-            catch (Exception ignored) { /* connection owner also disconnects */ }
             if (interrupted) Thread.currentThread().interrupt();
         }
     }
