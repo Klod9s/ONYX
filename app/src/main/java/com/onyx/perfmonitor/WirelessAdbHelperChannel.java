@@ -14,6 +14,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private static final int MAX_REPLY = 600 * 1024;
     private static final long TIMEOUT_MS = WadbRequestPolicy.REPLY_MS;
     private final AdbStream stream;
+    private final java.net.Socket socket;
     private final BooleanSupplier cancelled;
     private final Thread owner = Thread.currentThread();
     private final byte[] buffer = new byte[4096];
@@ -112,8 +113,9 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         return usable ? reply.result : request("T", null);
     }
 
-    WirelessAdbHelperChannel(AdbStream stream, BooleanSupplier cancelled) {
+    WirelessAdbHelperChannel(AdbStream stream, BooleanSupplier cancelled, java.net.Socket socket) {
         this.stream = stream;
+        this.socket = socket;
         this.cancelled = cancelled;
     }
 
@@ -214,10 +216,12 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private String request(String command, String prefix) throws Exception {
         requireOwner();
         if (closed) throw new IOException("Wireless ADB helper closed");
-        try {
+        try (WadbIoDeadline guard = new WadbIoDeadline(socket, TIMEOUT_MS, null)) {
             checkCancelled();
             send(command);
-            return readReply(prefix);
+            String reply = readReply(prefix);
+            guard.check();
+            return reply;
         } catch (Exception failure) {
             // Never reuse a stream with an unknown outstanding response.
             closeStream(false);
@@ -273,7 +277,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         if (closed) return;
         closed = true;
         boolean interrupted = Thread.interrupted();
-        try {
+        try (WadbIoDeadline guard = new WadbIoDeadline(socket, 1000, null)) {
             if (graceful && !interrupted && !cancelled.getAsBoolean()) {
                 try { send("exit"); }
                 catch (Exception ignored) { /* closing stream also signals EOF */ }

@@ -7,6 +7,8 @@ import androidx.annotation.RequiresApi;
 
 import io.github.muntashirakon.adb.AbsAdbConnectionManager;
 import io.github.muntashirakon.adb.AdbStream;
+import io.github.muntashirakon.adb.OnyxPairingConnection;
+import java.net.Socket;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -64,7 +66,13 @@ final class WirelessAdbConnection implements AutoCloseable {
             Manager manager = new Manager(context.getApplicationContext(), true);
             try {
                 check(cancelled);
-                if (!manager.pair(HOST, port, code)) throw new IOException("Wireless ADB pairing rejected");
+                try (OnyxPairingConnection pairing = new OnyxPairingConnection(HOST, port,
+                        code.getBytes(StandardCharsets.UTF_8), manager.privateKey, manager.certificate,
+                        manager.getDeviceName());
+                     WadbIoDeadline guard = new WadbIoDeadline(pairing.cancellationSocket(), 8000, cancelled)) {
+                    pairing.start();
+                    guard.check();
+                }
                 check(cancelled);
             } finally {
                 disconnect(manager);
@@ -192,8 +200,13 @@ final class WirelessAdbConnection implements AutoCloseable {
         String destination = "shell:CLASSPATH='" + apk + "' exec app_process /system/bin"
                 + " --nice-name=onyx_wadb_helper " + RootMetricsHelper.class.getName()
                 + " " + pid + " " + ticks;
-        AdbStream stream = manager.openStream(destination);
-        WirelessAdbHelperChannel channel = new WirelessAdbHelperChannel(stream, cancelled);
+        Socket socket = transportSocket(manager);
+        AdbStream stream;
+        try (WadbIoDeadline guard = new WadbIoDeadline(socket, 5000, cancelled)) {
+            stream = manager.openStream(destination);
+            guard.check();
+        }
+        WirelessAdbHelperChannel channel = new WirelessAdbHelperChannel(stream, cancelled, socket);
         boolean success = false;
         try {
             if (!"OK".equals(channel.ping())) throw new IOException("Unexpected ONYX helper PING");
@@ -228,9 +241,20 @@ final class WirelessAdbConnection implements AutoCloseable {
         }
     }
 
+    private static Socket transportSocket(Manager manager) throws Exception {
+        io.github.muntashirakon.adb.AdbConnection connection = manager.getAdbConnection();
+        if (connection == null) throw new IOException("ADB transport unavailable");
+        java.lang.reflect.Field field = io.github.muntashirakon.adb.AdbConnection.class.getDeclaredField("mSocket");
+        field.setAccessible(true);
+        Object value = field.get(connection);
+        if (!(value instanceof Socket)) throw new IOException("ADB socket unavailable");
+        return (Socket) value;
+    }
+
     private static String shell(Manager manager, String command, BooleanSupplier cancelled) throws Exception {
         check(cancelled);
-        try (AdbStream stream = manager.openStream("shell:" + command + "; printf '\\n" + SHELL_END + "\\n'")) {
+        try (WadbIoDeadline guard = new WadbIoDeadline(transportSocket(manager), 10000, cancelled);
+             AdbStream stream = manager.openStream("shell:" + command + "; printf '\\n" + SHELL_END + "\\n'")) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[4096];
             long deadline = SystemClock.elapsedRealtime() + 10000;
@@ -244,7 +268,7 @@ final class WirelessAdbConnection implements AutoCloseable {
                 out.write(buffer, 0, count);
                 String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
                 int end = text.indexOf("\n" + SHELL_END + "\n");
-                if (end >= 0) return text.substring(0, end).trim();
+                if (end >= 0) { guard.check(); return text.substring(0, end).trim(); }
             }
         }
         throw new IOException("Wireless ADB shell response unavailable");

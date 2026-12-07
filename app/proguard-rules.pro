@@ -2,3 +2,8 @@
 -keep class io.github.muntashirakon.adb.SslUtils {
     private static javax.net.ssl.SSLContext sslContext;
 }
+
+# Deadline watchdog closes the actual libadb socket on stalled operations.
+-keep class io.github.muntashirakon.adb.AdbConnection {
+    private java.net.Socket mSocket;
+}
