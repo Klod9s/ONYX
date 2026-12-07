@@ -12,6 +12,14 @@ public class FpsDiagnosticsTest {
                 "SurfaceView[com.game/.Main]#9"), FpsDiagnostics.candidates(scoped, global, "com.game"));
     }
 
+    @Test public void launcherFramingPreservesReportAndStatus() {
+        String raw = "startup\r\n" + FpsDiagnostics.BEGIN + "\r\nreport text\r\n"
+                + FpsDiagnostics.END + "=0\r\n";
+        assertEquals("report text\nLauncher exit: 0", FpsDiagnostics.decodeLaunch(raw));
+        assertTrue(FpsDiagnostics.decodeLaunch("permission denied").contains("permission denied"));
+        assertTrue(FpsDiagnostics.decodeLaunch(FpsDiagnostics.BEGIN + "\npartial").contains("incomplete"));
+    }
+
     @Test public void noPackageDoesNotGuessGlobalLayer() {
         assertTrue(FpsDiagnostics.candidates("", "SurfaceView[com.game/.Main]#7", "").isEmpty());
     }

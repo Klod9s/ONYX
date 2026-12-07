@@ -11,13 +11,47 @@ public final class FpsDiagnostics {
     private static final int DUMP_LIMIT = 2 * 1024 * 1024;
     private FpsDiagnostics() {}
 
-    // Standalone root app_process entry point; no live helper is reused.
+    static final String BEGIN = "__ONYX_FPS_DIAGNOSTIC_BEGIN__";
+    static final String END = "__ONYX_FPS_DIAGNOSTIC_END__";
+    static final long COMMAND_TIMEOUT_MS = 90000;
+    static final int WIRE_LIMIT = 512 * 1024;
+
+    /** Fixed entry point for Root and WADB. No arbitrary caller shell command. */
+    static String launchCommand(String apk, int displayId) throws java.io.IOException {
+        if (apk == null || !apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk") || displayId < 0)
+            throw new java.io.IOException("Invalid diagnostic APK path or display");
+        return "CLASSPATH='" + apk + "' app_process /system/bin "
+                + FpsDiagnostics.class.getName() + " " + displayId + " 2>&1; rc=$?; printf '\\n"
+                + END + "=%s\\n' \"$rc\"";
+    }
+
+    static String decodeLaunch(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "Privileged launcher returned no output.";
+        String normalized = raw.replace("\r\n", "\n");
+        int start = normalized.indexOf(BEGIN);
+        int end = normalized.lastIndexOf("\n" + END + "=");
+        if (start < 0 || end < start)
+            return "Privileged launch failed or report incomplete. Launcher output:\n"
+                    + normalized.substring(0, Math.min(normalized.length(), 6000));
+        String body = normalized.substring(start + BEGIN.length(), end).trim();
+        return body + "\nLauncher exit: " + normalized.substring(end + END.length() + 2).trim();
+    }
+
+    // Standalone privileged app_process entry point; no live helper is reused.
     public static void main(String[] args) {
+        // app_process may redirect System.out to logcat; use the real shell pipe.
+        java.io.PrintStream out = new java.io.PrintStream(
+                new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
+        out.println(BEGIN);
         try {
-            if (args.length != 1) return;
-            System.out.print(collect(Integer.parseInt(args[0])));
+            if (args.length != 1) throw new IllegalArgumentException("Expected display ID");
+            byte[] report = collect(Integer.parseInt(args[0])).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            out.write(report, 0, report.length);
+            out.println();
         } catch (Exception | LinkageError error) {
-            System.out.println("Root diagnostic failed: " + error.getClass().getSimpleName());
+            out.println("Privileged diagnostic failed: " + error.getClass().getSimpleName());
+        } finally {
+            out.flush();
         }
     }
 

@@ -181,6 +181,46 @@ final class WirelessAdbConnection implements AutoCloseable {
                 + "\\( -name devfreq -o -name '*.mali' \\) 2>/dev/null; echo __FIND_RC$?", cancelled);
     }
 
+    /** One-shot diagnostic on a dedicated authenticated connection, never the live lane. */
+    String fpsDiagnostic(Context context, int displayId, BooleanSupplier cancelled) throws Exception {
+        requireOwner();
+        if (closed || helperOpened) throw new IOException("Diagnostic requires a dedicated connection");
+        check(cancelled);
+        String command = FpsDiagnostics.launchCommand(context.getApplicationInfo().sourceDir, displayId);
+        // Match END even if the legacy ADB shell converts LF into CRLF.
+        byte[] markerName = (FpsDiagnostics.END + "=").getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream output = new ByteArrayOutputStream(8192);
+        byte[] buffer = new byte[4096];
+        boolean complete = false;
+        int matched = 0;
+        boolean sawMarker = false;
+        try (WadbIoDeadline guard = new WadbIoDeadline(transportSocket(manager),
+                FpsDiagnostics.COMMAND_TIMEOUT_MS, cancelled)) {
+            try (AdbStream stream = manager.openStream("shell:" + command)) {
+                while (!complete) {
+                    check(cancelled);
+                    int available = stream.available();
+                    if (available <= 0) { Thread.sleep(10); continue; }
+                    int count = stream.read(buffer, 0, Math.min(buffer.length, available));
+                    if (count <= 0) throw new IOException("FPS diagnostic stream ended");
+                    if (output.size() + count > FpsDiagnostics.WIRE_LIMIT)
+                        throw new IOException("FPS diagnostic exceeded output limit");
+                    output.write(buffer, 0, count);
+                    for (int i = 0; i < count; i++) {
+                        byte value = buffer[i];
+                        if (sawMarker) {
+                            if (value == '\n') { complete = true; break; }
+                        } else if (value == markerName[matched]) {
+                            if (++matched == markerName.length) sawMarker = true;
+                        } else matched = value == markerName[0] ? 1 : 0;
+                    }
+                }
+            }
+            guard.complete();
+        }
+        return FpsDiagnostics.decodeLaunch(new String(output.toByteArray(), StandardCharsets.UTF_8));
+    }
+
     int port() { return port; }
     boolean rootShell() { return rootShell; }
 

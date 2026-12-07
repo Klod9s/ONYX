@@ -26,7 +26,7 @@ final class FpsDiagnosticsSettings {
     static LinearLayout build(MainActivity a) {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        a.add(card, a.text("Root or Shizuku required. Select a display, then return to your game within 5 seconds. Keep the game focused until the report is ready.", 12, false, 0xffa6b2c1), 0, 8);
+        a.add(card, a.text("Root, Shizuku or paired Wireless ADB required. Select a display, then return to your game within 5 seconds. Keep the game focused until the report is ready.", 12, false, 0xffa6b2c1), 0, 8);
         SettingsContentBuilder.ActionButton run = new SettingsContentBuilder.ActionButton(a,
                 R.drawable.ic_diagnostic_report, "Generate FPS Diagnostic Report");
         a.add(card, run, 0, 4);
@@ -70,9 +70,16 @@ final class FpsDiagnosticsSettings {
     }
 
     private static void start(MainActivity a, Display display, SettingsContentBuilder.ActionButton run, TextView status) {
-        String mode = a.monitoringEngine == null ? "" : a.monitoringEngine.currentMonitoringMode();
-        if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) {
-            toast(a, "Select Root or Shizuku and retry. WADB external-display FPS is not supported.");
+        // WADB diagnostics are independent of live external-display support.
+        boolean wadb = android.os.Build.VERSION.SDK_INT >= 30 && a.wirelessAdbAccessSelected();
+        if (wadb && !WirelessAdbBackend.requested(a)) {
+            toast(a, "Connect Wireless ADB first, then retry.");
+            return;
+        }
+        final String mode = wadb ? "WADB" : a.monitoringEngine == null ? ""
+                : a.monitoringEngine.currentMonitoringMode();
+        if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode) && !"WADB".equals(mode)) {
+            toast(a, "Connect Root, Shizuku or Wireless ADB and retry.");
             return;
         }
         if (!RUNNING.compareAndSet(false, true)) return;
@@ -99,13 +106,21 @@ final class FpsDiagnosticsSettings {
                     if (service == null || !service.asBinder().pingBinder())
                         throw new IllegalStateException("Shizuku not connected");
                     report = service.getFpsDiagnosticReport(id);
+                } else if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
+                    long epoch = WadbIdentityGate.INSTANCE.epoch();
+                    java.util.function.BooleanSupplier cancelled = () -> !alive(a)
+                            || !WirelessAdbBackend.requested(a) || !WadbIdentityGate.INSTANCE.current(epoch);
+                    int lastPort = a.getSharedPreferences(WirelessAdbBackend.PREFS, Context.MODE_PRIVATE)
+                            .getInt(WirelessAdbBackend.PORT, -1);
+                    try (WirelessAdbConnection connection = WirelessAdbConnection.discoverAndConnect(
+                            a, lastPort, cancelled, ignored -> {}, new WirelessAdbDiscoveryBudget())) {
+                        report = connection.fpsDiagnostic(a, id, cancelled);
+                    }
                 } else {
-                    String apk = a.getApplicationInfo().sourceDir;
-                    if (apk == null || !apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
-                        throw new IllegalStateException("Unsupported installed APK path");
-                    String command = "CLASSPATH='" + apk + "' exec app_process /system/bin "
-                            + FpsDiagnostics.class.getName() + " " + id;
-                    report = ShizukuShellService.run(new String[]{"su", "-c", command}, 90, 110 * 1024);
+                    String command = FpsDiagnostics.launchCommand(a.getApplicationInfo().sourceDir, id);
+                    report = FpsDiagnostics.decodeLaunch(ShizukuShellService.run(
+                            new String[]{"su", "-c", command}, FpsDiagnostics.COMMAND_TIMEOUT_MS / 1000,
+                            FpsDiagnostics.WIRE_LIMIT));
                 }
                 if (report == null || report.isEmpty()) report = "Probe returned no output (timeout, permission or output limit).";
                 report = metadata + "\n" + report + "\nProbe elapsed ms: " + (SystemClock.elapsedRealtime() - started);
