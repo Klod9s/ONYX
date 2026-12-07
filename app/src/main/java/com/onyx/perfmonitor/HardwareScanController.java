@@ -143,7 +143,8 @@ final class HardwareScanController {
             // Nothing is saved: the previous profile (or the defaults) stays in charge.
             return new Report(result.kind, engineMode, result.message, null, false);
         }
-        if (cancel.get() || ("WADB".equals(engineMode) && !WirelessAdbBackend.selectedForDisplay(activity))) {
+        if (cancel.get() || ("WADB".equals(engineMode)
+                && (android.os.Build.VERSION.SDK_INT < 30 || !WirelessAdbBackend.selectedForDisplay(activity)))) {
             return new Report(HardwarePathScanner.Result.Kind.CANCELLED, engineMode,
                     "Scan cancelled.", null, false);
         }

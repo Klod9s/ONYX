@@ -349,7 +349,7 @@ public class MainActivity extends Activity {
     HardwarePathProfile.Support metricSupport(String metric) {
         String mode = HardwarePathProfileManager.presentationMode(
                 selectedTab == 2 ? hardwareProfileUiMode : monitoringEngine.getMonitoringMode(),
-                WirelessAdbBackend.selectedForDisplay(this));
+                android.os.Build.VERSION.SDK_INT >= 30 && WirelessAdbBackend.selectedForDisplay(this));
         return HardwarePathProfileManager.get(this).support(mode, metric);
     }
 
@@ -1042,7 +1042,7 @@ public class MainActivity extends Activity {
 
     void checkDeviceCapabilities(
             java.util.function.Consumer<java.util.List<DeviceCapabilityCheck.Row>> done) {
-        if (WirelessAdbBackend.selectedForDisplay(this)) {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && WirelessAdbBackend.selectedForDisplay(this)) {
             // Request full-metric reads through the existing app/service
             // sampling machinery instead of competing for the WADB lease.
             final DeviceCapabilityCheck.LiveCheck check =
@@ -1052,6 +1052,7 @@ public class MainActivity extends Activity {
                 @Override public void run() {
                     boolean finished = isFinishing() || isDestroyed();
                     if (!finished && isAppForeground
+                            && android.os.Build.VERSION.SDK_INT >= 30
                             && WirelessAdbBackend.selectedForDisplay(MainActivity.this)
                             && !check.complete()
                             && android.os.SystemClock.elapsedRealtime() < check.deadline) {

@@ -114,7 +114,7 @@ public class FloatingFpsService extends Service {
         MonitoringEngine engine = monitoringEngine;
         String mode = HardwarePathProfileManager.presentationMode(
                 engine == null ? "ANDROID" : engine.getMonitoringMode(),
-                WirelessAdbBackend.selectedForDisplay(this));
+                android.os.Build.VERSION.SDK_INT >= 30 && WirelessAdbBackend.selectedForDisplay(this));
         return HardwarePathProfileManager.get(this).support(mode, metric)
                 != HardwarePathProfile.Support.UNSUPPORTED;
     }

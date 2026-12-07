@@ -247,7 +247,8 @@ final class SamplingController {
         if (activity.running) return true;               // app-owned session
         return screenInteractive && activity.isAppForeground
                 && (activity.selectedTab == 0
-                    || (WirelessAdbBackend.selectedForDisplay(activity)
+                    || (android.os.Build.VERSION.SDK_INT >= 30
+                            && WirelessAdbBackend.selectedForDisplay(activity)
                         && DeviceCapabilityCheck.activeLive(android.os.SystemClock.elapsedRealtime()) != null));
     }
 

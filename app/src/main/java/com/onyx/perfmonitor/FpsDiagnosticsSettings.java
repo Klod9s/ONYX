@@ -72,7 +72,7 @@ final class FpsDiagnosticsSettings {
     private static void start(MainActivity a, Display display, SettingsContentBuilder.ActionButton run, TextView status) {
         // WADB diagnostics are independent of live external-display support.
         boolean wadb = android.os.Build.VERSION.SDK_INT >= 30 && a.wirelessAdbAccessSelected();
-        if (wadb && !WirelessAdbBackend.requested(a)) {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && wadb && !WirelessAdbBackend.requested(a)) {
             toast(a, "Connect Wireless ADB first, then retry.");
             return;
         }
@@ -109,6 +109,7 @@ final class FpsDiagnosticsSettings {
                 } else if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
                     long epoch = WadbIdentityGate.INSTANCE.epoch();
                     java.util.function.BooleanSupplier cancelled = () -> !alive(a)
+                            || android.os.Build.VERSION.SDK_INT < 30
                             || !WirelessAdbBackend.requested(a) || !WadbIdentityGate.INSTANCE.current(epoch);
                     int lastPort = a.getSharedPreferences(WirelessAdbBackend.PREFS, Context.MODE_PRIVATE)
                             .getInt(WirelessAdbBackend.PORT, -1);

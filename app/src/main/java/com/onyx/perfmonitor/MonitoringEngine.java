@@ -919,11 +919,12 @@ final class MonitoringEngine {
         // Explicit opt-in for single-display monitoring, including recording.
         // Default Root/Shizuku priority is unchanged when this option is off.
         Object wadbSampleToken = null;
-        final boolean wadbSelected = WirelessAdbBackend.selectedForDisplay(context);
+        final boolean wadbSelected = android.os.Build.VERSION.SDK_INT >= 30
+                && WirelessAdbBackend.selectedForDisplay(context);
         final DeviceCapabilityCheck.LiveCheck capabilityCheck = wadbSelected && ownerGeneration != 0
                 ? DeviceCapabilityCheck.activeLive(android.os.SystemClock.elapsedRealtime()) : null;
         if (capabilityCheck != null) mask = MetricMask.ALL;
-        if (wadbSelected) {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && wadbSelected) {
             if (wadb == null) wadb = new WirelessAdbBackend(context);
             if (wadb.ensure(ownerGeneration)) wadbSampleToken = wadb.readyToken();
             mode = wadbSampleToken != null ? "WADB" : "ANDROID";
@@ -1055,7 +1056,8 @@ final class MonitoringEngine {
 
         // A failure during a WADB read must not publish a row labelled as
         // privileged or reuse partially collected sysfs/frame data.
-        if ("WADB".equals(mode) && (wadb == null || wadb.readyToken() != wadbSampleToken)) {
+        if ("WADB".equals(mode) && (android.os.Build.VERSION.SDK_INT < 30
+                || wadb == null || wadb.readyToken() != wadbSampleToken)) {
             cachedMonitoringMode = "ANDROID";
             mode = "ANDROID";
             sample = readAndroidSample(recording);
@@ -1067,7 +1069,8 @@ final class MonitoringEngine {
             boolean gap;
             synchronized (wadbRecordingGap) {
                 gap = wadbRecordingGap.observe(recording, wadbSelected,
-                        "WADB".equals(mode) ? WirelessAdbBackend.physicalTransport(wadbSampleToken) : null);
+                        "WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30
+                                ? WirelessAdbBackend.physicalTransport(wadbSampleToken) : null);
             }
             if (gap && mask.has(MetricMask.FRAME_PACING)) {
                 sample.droppedFrameGaps++;
@@ -1095,6 +1098,7 @@ final class MonitoringEngine {
         boolean validScope = screenSampling.accepts(screen) && sampleScope == OverlayMetricsStore.displayScope();
         if (capabilityCheck != null && validScope && OverlayMetricsStore.isCurrentGeneration(ownerGeneration)
                 && capabilityCheck == DeviceCapabilityCheck.activeLive(android.os.SystemClock.elapsedRealtime())
+                && android.os.Build.VERSION.SDK_INT >= 30
                 && wadb != null && wadbSampleToken != null && wadb.readyToken() == wadbSampleToken)
             capabilityCheck.accept(sample, mode);
         return validScope ? sample : null;
@@ -4262,7 +4266,7 @@ final class MonitoringEngine {
     /** Resolve access for the hardware profile without starting telemetry or
      * resetting the sampling engine's transport state. Call off the UI thread. */
     String hardwareProfileMode() {
-        if (WirelessAdbBackend.selectedForDisplay(context))
+        if (android.os.Build.VERSION.SDK_INT >= 30 && WirelessAdbBackend.selectedForDisplay(context))
             return "WADB";
         String mode = probeNormalAccessMode();
         return "ANDROID".equals(mode) && !rootAccess.hasCompletedCheck() ? "CHECKING" : mode;

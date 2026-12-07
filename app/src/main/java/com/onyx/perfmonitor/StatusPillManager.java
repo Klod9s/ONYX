@@ -27,7 +27,8 @@ final class StatusPillManager {
     }
 
     void setMonitoringStatus(String actualMode, boolean recording) {
-        boolean connecting = WirelessAdbBackend.selectedForDisplay(activity)
+        boolean connecting = android.os.Build.VERSION.SDK_INT >= 30
+                && WirelessAdbBackend.selectedForDisplay(activity)
                 && !"WADB".equals(actualMode);
         if (connecting) {
             setStatus("WADB · CONNECTING", true);
