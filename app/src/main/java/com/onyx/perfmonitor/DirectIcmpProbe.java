@@ -47,16 +47,12 @@ final class DirectIcmpProbe {
         FileDescriptor fd = null;
         try {
             if (!active.getAsBoolean()) return FAILED;
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                fd = Os.socket(OsConstants.AF_INET,
-                        OsConstants.SOCK_DGRAM | OsConstants.SOCK_NONBLOCK, OsConstants.IPPROTO_ICMP);
-            } else {
-                // SOCK_NONBLOCK is only exposed in Android's public API from 29.
-                // Older releases can set the equivalent flag via fcntl.
-                fd = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_DGRAM, OsConstants.IPPROTO_ICMP);
-                int flags = Os.fcntlInt(fd, OsConstants.F_GETFL, 0);
-                Os.fcntlInt(fd, OsConstants.F_SETFL, flags | OsConstants.O_NONBLOCK);
-            }
+            // The public nonblocking socket flag is available from API 29.
+            // On API 26-28 let the existing route policy use system ping/TCP;
+            // do not risk a blocking socket or access unavailable framework APIs.
+            if (android.os.Build.VERSION.SDK_INT < 29) return UNSUPPORTED;
+            fd = Os.socket(OsConstants.AF_INET,
+                    OsConstants.SOCK_DGRAM | OsConstants.SOCK_NONBLOCK, OsConstants.IPPROTO_ICMP);
             InetAddress target = InetAddress.getByAddress(address);
             byte[] sent = request(ThreadLocalRandom.current().nextLong());
             byte[] received = new byte[128];
