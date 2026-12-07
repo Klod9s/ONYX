@@ -299,6 +299,7 @@ You can start or stop recording independently of the lock state using the ongoin
 ONYX has been tested on the following devices and environments:
 
 - **Redmi Turbo 4 Pro** — Android 16 / Android 17
+- **Samsung S25 Ultra** — Android 17
 - **Honor 400 Pro** — Android 16 / Android 17
 - **Honor 200** — Android 16
 - **Lenovo Legion Y70 (2026)** — Android 16 / Android 17
