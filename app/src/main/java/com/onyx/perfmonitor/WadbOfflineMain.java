@@ -71,6 +71,7 @@ public final class WadbOfflineMain {
             };
             Object observer = null;
             Object usbObserver = null;
+            String observerStage = "USB observer";
             try {
                 // Register before allowing independent lifetime. No polling and no setting writes.
                 usbObserver = WadbProcessObserver.observeUsb(() -> {
@@ -81,7 +82,9 @@ public final class WadbOfflineMain {
                         Log.i(TAG, "USB debugging revoked; shell helper stopping");
                     }
                 });
+                observerStage = "USB state and package identity";
                 if (usbEnabled() && WadbProcessObserver.validInstall(uid, apk)) {
+                    observerStage = "foreground process observer";
                     observer = WadbProcessObserver.register(uid, foregroundPid -> {
                         if (capability.get() == null || stop.getCount() == 0
                                 || foregroundPid == ownerPid.get()
@@ -105,7 +108,9 @@ public final class WadbOfflineMain {
                                             try {
                                                 if (!WadbProcessObserver.validInstall(uid, apk)) { stop.countDown(); return; }
                                                 deliver(WadbOfflineProvider.AUTHORITY, capability.get(), uid / 100000, endpoint.get(), true);
-                                            } catch (Exception unavailable) { /* bounded foreground retry */ }
+                                            } catch (Exception unavailable) {
+                                                Log.w(TAG, "Reattach delivery failed: " + unavailable.getClass().getSimpleName());
+                                            }
                                         }
                                         SystemClock.sleep(250);
                                     }
@@ -115,9 +120,12 @@ public final class WadbOfflineMain {
                     });
                 }
             } catch (Exception | LinkageError unavailable) {
-                Log.w(TAG, "Reattach observer unavailable; owner-bound fallback");
+                Log.w(TAG, "Reattach observer unavailable at " + observerStage + ": "
+                        + WadbProcessObserver.describe(unavailable) + "; owner-bound fallback");
             }
             final boolean persistentSupported = observer != null && usbObserver != null;
+            Log.i(TAG, "Independent lifetime supported=" + persistentSupported
+                    + " usbObserver=" + (usbObserver != null) + " processObserver=" + (observer != null));
             IOnyxTaskChangeCallback callback = new IOnyxTaskChangeCallback.Stub() {
                 @Override public void onTaskChanged() {
                     IBinder target = events.get();

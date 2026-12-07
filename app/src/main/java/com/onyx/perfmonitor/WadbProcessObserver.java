@@ -48,6 +48,7 @@ final class WadbProcessObserver {
                 });
         Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
         Class.forName("android.app.IActivityManager").getMethod("registerProcessObserver", iface).invoke(am, observer);
+        android.util.Log.i("OnyxWadb", "Foreground process observer registered");
         return observer;
     }
     static Object observeUsb(Runnable changed) throws Exception {
@@ -58,11 +59,27 @@ final class WadbProcessObserver {
         Class<?> iface = Class.forName("android.database.IContentObserver");
         Object transport = android.database.ContentObserver.class.getMethod("getContentObserver").invoke(observer);
         Object service = android.content.ContentResolver.class.getMethod("getContentService").invoke(null);
-        Class.forName("android.content.IContentService").getMethod("registerContentObserver",
-                android.net.Uri.class, boolean.class, iface, int.class, int.class)
-                .invoke(service, android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ADB_ENABLED),
-                        false, transport, 0, android.os.Build.VERSION.SDK_INT);
+        Class<?> content = Class.forName("android.content.IContentService");
+        android.net.Uri uri = android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ADB_ENABLED);
+        int target = android.os.Build.VERSION.SDK_INT;
+        try {
+            Method modern = content.getMethod("registerContentObserver",
+                    android.net.Uri.class, boolean.class, iface, int.class, int.class, String.class);
+            modern.invoke(service, uri, false, transport, 0, target, "com.android.shell");
+            android.util.Log.i("OnyxWadb", "USB observer registered (6-argument API)");
+        } catch (NoSuchMethodException old) {
+            content.getMethod("registerContentObserver", android.net.Uri.class,
+                    boolean.class, iface, int.class, int.class)
+                    .invoke(service, uri, false, transport, 0, target);
+            android.util.Log.i("OnyxWadb", "USB observer registered (5-argument API)");
+        }
         return observer;
+    }
+
+    static String describe(Throwable failure) {
+        Throwable cause = failure;
+        while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
+        return cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage());
     }
 
     static boolean validInstall(int uid, String apk) {
@@ -79,8 +96,16 @@ final class WadbProcessObserver {
                 info = method.invoke(pm, PACKAGE, 0, uid / 100000);
             }
             ApplicationInfo app = (ApplicationInfo) info;
-            return app != null && app.uid == uid && apk != null && apk.equals(app.sourceDir)
+            boolean valid = app != null && app.uid == uid && apk != null && apk.equals(app.sourceDir)
                     && (app.flags & ApplicationInfo.FLAG_STOPPED) == 0;
-        } catch (Exception | LinkageError unavailable) { return false; }
+            if (!valid) android.util.Log.w("OnyxWadb", "Package identity rejected: info=" + (app != null)
+                    + " uidMatch=" + (app != null && app.uid == uid)
+                    + " apkMatch=" + (app != null && apk != null && apk.equals(app.sourceDir))
+                    + " stopped=" + (app != null && (app.flags & ApplicationInfo.FLAG_STOPPED) != 0));
+            return valid;
+        } catch (Exception | LinkageError unavailable) {
+            android.util.Log.w("OnyxWadb", "Package identity verification failed: " + describe(unavailable));
+            return false;
+        }
     }
 }
