@@ -117,6 +117,58 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void wadbStartupDefersTimeStatsOnlyOnceWhileCounterPending() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong statsReads = new AtomicLong();
+        AtomicLong counterReads = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public boolean fastStartupRecovery() { return true; }
+            @Override public String surfaceFlingerLayers() { return "SurfaceView com.example.game#1"; }
+            @Override public String surfaceFlingerLatency(String layer) { return ""; }
+            @Override public String surfaceFlingerDump() {
+                return counterReads.incrementAndGet() == 1
+                        ? "SurfaceView com.example.game#1\nframe=100\n" : "";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() {
+                statsReads.incrementAndGet();
+                return "";
+            }
+        };
+        assertTrue(detector.detect(shell, "com.example.game").pending);
+        assertEquals(0, statsReads.get());
+        clock.addAndGet(500_000_000L);
+        detector.detect(shell, "com.example.game");
+        assertEquals(1, statsReads.get());
+    }
+
+    @Test
+    public void wadbTimeStatsReusesFreshListOnlyWithinPass() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong lists = new AtomicLong();
+        AtomicLong statsReads = new AtomicLong();
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public boolean fastStartupRecovery() { return true; }
+            @Override public String surfaceFlingerLayers() {
+                lists.incrementAndGet();
+                return "SurfaceView com.example.game#1";
+            }
+            @Override public String surfaceFlingerLatency(String layer) { return ""; }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerTimeStatsDump() {
+                statsReads.incrementAndGet();
+                return "layerName = SurfaceView com.example.game#1\ntotalFrames = 100\n";
+            }
+        };
+        detector.detect(shell, "com.example.game");
+        assertEquals(1, lists.get());
+        assertEquals(1, statsReads.get());
+    }
+
+    @Test
     public void obsoleteDiscoveryDoesNotStartCounterOrTimeStats() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);
         AtomicLong expensiveReads = new AtomicLong();

@@ -194,6 +194,7 @@ public class FpsDetector {
     private static final long STARTUP_RECOVERY_MS = 4000;
     private static final long STARTUP_LOOKUP_MS = 500;
     private long startupRecoveryUntil;
+    private boolean startupStatsDeferred;
     private boolean startupRecovering(long now) {
         return now < startupRecoveryUntil;
     }
@@ -376,6 +377,7 @@ public class FpsDetector {
         quietUntil = 0;
         nextRecoveryDiscoveryAt = 0;
         startupRecoveryUntil = 0;
+        startupStatsDeferred = false;
         resetCounterPriority();
     }
 
@@ -513,7 +515,7 @@ public class FpsDetector {
         int[] methods = {M_BLAST, M_LATENCY, M_COUNTER, M_TIMESTATS};
         Result idleResult = null;
         Result pendingCounter = null;
-        DiscoveryPass pass = new DiscoveryPass(shell);
+        DiscoveryPass pass = new DiscoveryPass(shell, elapsedRealtime);
         boolean counterAlreadyRead = false;
         if (!discovery && reuse && !frameCaptureActive && counterPriorityUntil != 0) {
             if (now < counterPriorityUntil && now >= retryAt[M_COUNTER]) {
@@ -594,6 +596,19 @@ public class FpsDetector {
                 if (!discovery) continue;
             }
 
+            // One short startup deferral only. A fresh counter baseline
+            // can produce a rate on the next poll; do not pay for an optional
+            // heavy TimeStats query first. A known TimeStats source, recording
+            // or a failed follow-up always retains normal discovery.
+            if (method == M_TIMESTATS && shell.fastStartupRecovery()
+                    && startupRecovering(now) && !frameCaptureActive && pacingMode == 0
+                    && pendingCounter != null && idleResult == null && !startupStatsDeferred
+                    && !timeStatsWorking && lastAliveMs[M_TIMESTATS] == 0
+                    && (recent == null || recent.statsRetryAt <= now)) {
+                startupStatsDeferred = true;
+                count(shell, FpsProbeStats.Event.STARTUP_TIMESTATS_DEFER);
+                break;
+            }
             Result result = attempt(method, shell, now, pass);
             if (!shell.probeCurrent()) return NONE;
             if (method == M_COUNTER && result.pending) pendingCounter = result;
@@ -782,7 +797,7 @@ public class FpsDetector {
                         break;
                     }
                     count(shell, FpsProbeStats.Event.TIMESTATS);
-                    r = byTimeStats(shell);
+                    r = byTimeStats(shell, pass);
                     lastUnavailableTimeStatsAt = r == NONE ? elapsedRealtime.getAsLong() : -1;
                     statsPendingUntil = r.pending ? elapsedRealtime.getAsLong() + PENDING_REVISIT_MS : 0;
                     if (r.valid()) count(shell, FpsProbeStats.Event.TIMESTATS_VALID);
@@ -1256,11 +1271,23 @@ public class FpsDetector {
         private boolean loaded;
         boolean idleCounterRecheck, sparseLatencySeen, validIdleCounter;
         private String layers;
-        DiscoveryPass(Shell shell) { this.shell = shell; }
+        private long layersAt = -1;
+        private final java.util.function.LongSupplier clock;
+        DiscoveryPass(Shell shell, java.util.function.LongSupplier clock) {
+            this.shell = shell;
+            this.clock = clock;
+        }
+        boolean freshLayers(long now) {
+            return loaded && layersAt >= 0 && now >= layersAt && now - layersAt <= 250
+                    && layers != null && !layers.trim().isEmpty()
+                    && !layers.contains(ExperimentalLatencyTransport.ERROR_PREFIX)
+                    && !layers.toLowerCase(java.util.Locale.ROOT).contains("permission denial");
+        }
         String layers() throws Exception {
             if (!loaded) {
                 count(shell, FpsProbeStats.Event.LIST);
                 layers = shell.surfaceFlingerLayers();
+                layersAt = clock.getAsLong();
                 loaded = true;
             }
             return layers;
@@ -1390,9 +1417,20 @@ public class FpsDetector {
         return false;
     }
 
-    private Result byTimeStats(Shell shell) throws Exception {
+    private Result byTimeStats(Shell shell, DiscoveryPass pass) throws Exception {
 
-        String snapshot = shell.surfaceFlingerTimeStatsSnapshot();
+        // WADB's default snapshot otherwise issues a second list request.
+        // Reuse only a fresh, successful list from this exact pass; retain
+        // the ordinary snapshot during capture and for all other modes.
+        String snapshot;
+        if (shell.fastStartupRecovery() && !frameCaptureActive && livePacingMode == 0
+                && pass.freshLayers(elapsedRealtime.getAsLong()) && shell.probeCurrent()) {
+            count(shell, FpsProbeStats.Event.TIMESTATS_LIST_REUSE);
+            snapshot = "__ONYX_LAYERS__\n" + pass.layers
+                    + "\n__ONYX_TIMESTATS__\n" + shell.surfaceFlingerTimeStatsDump();
+        } else {
+            snapshot = shell.surfaceFlingerTimeStatsSnapshot();
+        }
         if (snapshot == null || snapshot.isEmpty()) {
             return NONE;
         }
