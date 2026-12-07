@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.2.4a: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.3.1: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -31,51 +31,9 @@ final class OfflineHelperProbe {
         if (durationMs != 90000L && (display == null || durationMs != 600000L))
             throw new IOException("Unsupported diagnostic duration");
         String authority = display == null ? OfflineBinderProvider.AUTHORITY : OfflineBinderProvider.FPS_AUTHORITY;
-        String apk = context.getApplicationInfo().sourceDir;
-        if (!apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
-            throw new IOException("Unsupported installed probe APK path");
-        String onyxApk = null;
-        for (String line : shell.run("pm path com.onyx.perfmonitor").split("\\r?\\n")) {
-            if (line.startsWith("package:") && line.endsWith("/base.apk")) {
-                onyxApk = line.substring("package:".length()).trim();
-                break;
-            }
-        }
-        if (onyxApk == null || !onyxApk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
-            throw new IOException("Install the current production ONYX APK first");
-        emit(report, "Using installed ONYX hardware reader");
-        String endpoint = "onyx_offline_" + UUID.randomUUID().toString().replace("-", "");
-        int uid = Process.myUid(), pid = Process.myPid();
-        OfflineBinderProvider.Pending pending = OfflineBinderProvider.begin(endpoint);
-        emit(report, "Probe startup requested app pid=" + pid + " uid=" + uid);
-        try {
-            // Keep the bootstrap shell alive briefly, and capture early runtime errors.
-            // The temporary file is shell-private, randomly named, and removed by the trap.
-            // Only a bounded preview is returned; the launch nonce is never reported.
-            String cmd = "if command -v nohup >/dev/null && command -v setsid >/dev/null; then "
-                    + "umask 077; f=$(mktemp /data/local/tmp/onyx_wadb_probe.XXXXXXXX); "
-                    + "if [ -n \"$f\" ] && [ -f \"$f\" ]; then "
-                    + "trap 'rm -f \"$f\"' EXIT; "
-                    + "log -t OnyxWadbOffline 'Bootstrap shell reached launch'; "
-                    + "CLASSPATH='" + apk + ":" + onyxApk + "' nohup setsid /system/bin/app_process /system/bin"
-                    + " --nice-name=onyx_wadb_offline_probe com.onyx.adbprobe.OfflineHelperMain "
-                    + endpoint + " " + uid + " " + pid + " " + authority + " " + durationMs
-                    + " </dev/null >\"$f\" 2>&1 & child=$!; "
-                    + "echo LAUNCH_REQUESTED; sleep 4; "
-                    + "if kill -0 \"$child\" 2>/dev/null; then echo STARTER_PID_ALIVE; "
-                    + "else echo STARTER_PID_EXITED; fi; "
-                    + "if [ -s \"$f\" ]; then echo RUNTIME_OUTPUT; head -c 2048 \"$f\"; echo; fi; "
-                    + "rm -f \"$f\"; else echo TEMPFILE_UNAVAILABLE; fi; "
-                    + "else echo DETACH_UNAVAILABLE; fi";
-            String launch = shell.run(cmd);
-            emit(report, "Bootstrap result: " + launch.replace(endpoint, "[redacted]"));
-            if (!launch.contains("LAUNCH_REQUESTED")) throw new IOException("Bootstrap launch unavailable");
-            emit(report, "Waiting for Binder delivery");
-            pending.await(cancelled);
-            emit(report, "Binder delivery received");
-            IBinder helper = pending.helper;
-            int helperPid = pending.helperPid;
-            OfflineBinderProvider.end(pending);
+        Session session = launch(context, shell, cancelled, report, authority, durationMs);
+        IBinder helper = session.helper;
+        int helperPid = session.pid;
             try {
                     ping(helper, helperPid);
                     emit(report, "Baseline PASS: shell UID 2000, helper PID " + helperPid);
@@ -209,15 +167,157 @@ final class OfflineHelperProbe {
                             + "\n" + (offlineAdvanced >= 2 ? "OFFLINE TELEMETRY PASS"
                                     : "INCONCLUSIVE: insufficient fresh offline telemetry.");
             } finally {
-                try (OfflineRequestLane cleanup = new OfflineRequestLane("OfflineCleanup")) {
-                    cleanup.call("STOP", 1000, () -> {
-                        request(helper, OfflineHelperMain.STOP, helperPid);
-                        return null;
-                    });
-                } catch (Exception failure) {
-                    Log.w(TAG, "STOP not confirmed; hard helper deadline remains: " + failure.getMessage());
-                }
+                try { session.stop(); }
+                catch (Exception failure) { Log.w(TAG, "STOP not confirmed; hard helper deadline remains", failure); }
             }
+    }
+
+    static Session startPersistent(Context context, Shell shell, Runnable disconnect,
+                                   BooleanSupplier cancelled, Consumer<String> report) throws Exception {
+        Session session = launch(context, shell, cancelled, report, OfflineBinderProvider.AUTHORITY, 0L);
+        boolean success = false;
+        try {
+            session.read(context, report);
+            check(cancelled);
+            disconnect.run();
+            check(cancelled);
+            // Only now remove the bounded bootstrap deadline.
+            session.lane.call("RETAIN", 2500, () -> request(session.helper, OfflineHelperMain.RETAIN, session.pid));
+            success = true;
+            emit(report, "Persistent helper ready; ADB transport closed; no background sampling scheduled. PID " + session.pid);
+            return session;
+        } finally {
+            if (!success) {
+                try { session.stop(); } catch (Exception failure) { Log.w(TAG, "Startup cleanup failed", failure); }
+            }
+        }
+    }
+
+    static final class Session {
+        final IBinder helper;
+        final int pid;
+        // Hold the owner token until explicit cleanup or process death.
+        final IBinder owner;
+        final OfflineRequestLane lane = new OfflineRequestLane("PersistentOfflineClient");
+        private LiveTelemetry telemetry;
+        private long previousReads = -1, previousPings = -1, previousAge = -1;
+        Session(IBinder helper, int pid, IBinder owner) {
+            this.helper = helper; this.pid = pid; this.owner = owner;
+        }
+
+        boolean alive() { return helper.isBinderAlive(); }
+
+        private long[] stats() throws Exception {
+            Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+            try {
+                data.writeInterfaceToken(OfflineHelperMain.DESCRIPTOR);
+                if (!helper.transact(OfflineHelperMain.IDLE_STATS, data, reply, 0))
+                    throw new IOException("Idle statistics rejected");
+                reply.readException();
+                if (reply.readInt() != pid) throw new IOException("Helper identity mismatch");
+                return new long[] {reply.readLong(), reply.readLong(), reply.readLong()};
+            } finally { reply.recycle(); data.recycle(); }
+        }
+
+        String read(Context context, Consumer<String> report) throws Exception {
+            if (!alive()) throw new IOException("Helper is no longer alive");
+            if (Settings.Global.getInt(context.getContentResolver(), Settings.Global.ADB_ENABLED, -1) != 1)
+                throw new IOException("USB debugging disabled or unavailable; stop helper and restart explicitly");
+            long[] before = lane.call("idle stats", 2500, this::stats);
+            String idle = previousReads < 0 ? "Initial reading" :
+                    "Idle interval=" + (before[0] - previousAge) + "ms; extra metrics reads="
+                            + (before[1] - previousReads) + "; extra pings=" + (before[2] - previousPings)
+                            + ((before[1] == previousReads && before[2] == previousPings) ? "; IDLE QUIESCENCE PASS" : "; unexpected requests");
+            if (telemetry == null) {
+                telemetry = new LiveTelemetry(context.getApplicationContext());
+                for (int i = 0; i < telemetry.gpuProbeCount() && telemetry.needsGpuDiscovery(); i++) {
+                    final String command = telemetry.gpuProbeCommand(i);
+                    emit(report, telemetry.acceptGpuProbe(lane.call("GPU probe", 2500, () -> metrics(helper, command))));
+                }
+                emit(report, telemetry.gpuSources());
+            }
+            telemetry.resetCpuBaseline();
+            final String command = telemetry.command();
+            String first = lane.call("metrics baseline", 2500, () -> metrics(helper, command));
+            telemetry.read(first);
+            Thread.sleep(500);
+            String second = lane.call("metrics fresh", 2500, () -> metrics(helper, command));
+            if (cpuRow(first).equals(cpuRow(second))) throw new IOException("CPU counters did not advance");
+            String readings = telemetry.read(second);
+            String identity = lane.call("PING", 2500, () -> ping(helper, pid));
+            long[] after = lane.call("idle stats", 2500, this::stats);
+            previousAge = after[0]; previousReads = after[1]; previousPings = after[2];
+            WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
+            boolean offline = wifi != null && !wifi.isWifiEnabled()
+                    && Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1) == 0;
+            String summary = idle + "\n" + identity + "; age=" + after[0] + "ms; total metrics reads=" + after[1]
+                    + "; total pings=" + after[2] + "; offline=" + offline + readings
+                    + "\n" + (offline ? "PERSISTENT OFFLINE READ PASS" : "Read PASS (not fully offline)");
+            emit(report, summary);
+            return summary;
+        }
+
+        void stop() throws Exception {
+            lane.close();
+            if (!alive()) return;
+            // Independent bounded STOP can release an idle helper even if a previous read failed.
+            try (OfflineRequestLane cleanup = new OfflineRequestLane("OfflineCleanup")) {
+                cleanup.call("STOP", 1000, () -> request(helper, OfflineHelperMain.STOP, pid));
+            }
+            long end = SystemClock.elapsedRealtime() + 2000;
+            while (alive() && SystemClock.elapsedRealtime() < end) Thread.sleep(50);
+            if (alive()) throw new IOException("STOP acknowledged but helper death not yet observed");
+            Log.i(TAG, "Helper shutdown verified pid=" + pid);
+        }
+    }
+
+    private static Session launch(Context context, Shell shell, BooleanSupplier cancelled,
+                                  Consumer<String> report, String authority, long durationMs) throws Exception {
+        String apk = context.getApplicationInfo().sourceDir;
+        if (!apk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
+            throw new IOException("Unsupported installed probe APK path");
+        String onyxApk = null;
+        for (String line : shell.run("pm path com.onyx.perfmonitor").split("\\r?\\n")) {
+            if (line.startsWith("package:") && line.endsWith("/base.apk")) {
+                onyxApk = line.substring("package:".length()).trim();
+                break;
+            }
+        }
+        if (onyxApk == null || !onyxApk.matches("/data/app/[A-Za-z0-9_./+=~-]+/base\\.apk"))
+            throw new IOException("Install the current production ONYX APK first");
+        emit(report, "Using installed ONYX hardware reader");
+        String endpoint = "onyx_offline_" + UUID.randomUUID().toString().replace("-", "");
+        int uid = Process.myUid(), pid = Process.myPid();
+        OfflineBinderProvider.Pending pending = OfflineBinderProvider.begin(endpoint);
+        emit(report, "Probe startup requested app pid=" + pid + " uid=" + uid);
+        try {
+            // Keep the bootstrap shell alive briefly, and capture early runtime errors.
+            // The temporary file is shell-private, randomly named, and removed by the trap.
+            // Only a bounded preview is returned; the launch nonce is never reported.
+            String cmd = "if command -v nohup >/dev/null && command -v setsid >/dev/null; then "
+                    + "umask 077; f=$(mktemp /data/local/tmp/onyx_wadb_probe.XXXXXXXX); "
+                    + "if [ -n \"$f\" ] && [ -f \"$f\" ]; then "
+                    + "trap 'rm -f \"$f\"' EXIT; "
+                    + "log -t OnyxWadbOffline 'Bootstrap shell reached launch'; "
+                    + "CLASSPATH='" + apk + ":" + onyxApk + "' nohup setsid /system/bin/app_process /system/bin"
+                    + " --nice-name=onyx_wadb_offline_probe com.onyx.adbprobe.OfflineHelperMain "
+                    + endpoint + " " + uid + " " + pid + " " + authority + " " + durationMs
+                    + " </dev/null >\"$f\" 2>&1 & child=$!; "
+                    + "echo LAUNCH_REQUESTED; sleep 4; "
+                    + "if kill -0 \"$child\" 2>/dev/null; then echo STARTER_PID_ALIVE; "
+                    + "else echo STARTER_PID_EXITED; fi; "
+                    + "if [ -s \"$f\" ]; then echo RUNTIME_OUTPUT; head -c 2048 \"$f\"; echo; fi; "
+                    + "rm -f \"$f\"; else echo TEMPFILE_UNAVAILABLE; fi; "
+                    + "else echo DETACH_UNAVAILABLE; fi";
+            String launch = shell.run(cmd);
+            emit(report, "Bootstrap result: " + launch.replace(endpoint, "[redacted]"));
+            if (!launch.contains("LAUNCH_REQUESTED")) throw new IOException("Bootstrap launch unavailable");
+            emit(report, "Waiting for Binder delivery");
+            pending.await(cancelled);
+            emit(report, "Binder delivery received");
+            IBinder helper = pending.helper;
+            int helperPid = pending.helperPid;
+            return new Session(helper, helperPid, pending.owner);
         } finally { OfflineBinderProvider.end(pending); }
     }
 

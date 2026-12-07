@@ -40,7 +40,7 @@ public final class ProbeActivity extends Activity {
     private Manager manager;
     private EditText pairingPort, pairingCode, connectPort;
     private TextView status, connectionStatus;
-    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe, offlineFpsProbe, extendedOfflineProbe;
+    private Button pair, connect, probe, disconnect, autoConnect, cancel, notificationPair, helperProbe, fpsProbe, liveFpsProbe, extendedFpsProbe, offlineProbe, offlineFpsProbe, extendedOfflineProbe, persistentStart, persistentRead, persistentStop;
     private static final int NOTIFICATION_PAIR_PERMISSION = 43;
     private static final int PAIR_NETWORK_PERMISSION = 44;
     private String pairingSession;
@@ -71,9 +71,10 @@ public final class ProbeActivity extends Activity {
     private AlertDialog usbConsentDialog;
     private boolean offlineFpsRequested;
     private long offlineDurationMs = 90000L;
+    private volatile OfflineHelperProbe.Session persistentHelper;
 
     private enum Phase { DISCONNECTED, PAIRING, DISCOVERING, CONNECTING, CONNECTED, WAITING, RECOVERING, CANCELLING, FAILED }
-    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, USB_ENABLE, OFFLINE, OFFLINE_FPS_PREP, HEALTH, DISCONNECT, DROP }
+    private enum Kind { PAIR, CONNECT, RECOVER, PROBE, USB_ENABLE, OFFLINE, OFFLINE_FPS_PREP, PERSISTENT_START, PERSISTENT_READ, PERSISTENT_STOP, HEALTH, DISCONNECT, DROP }
 
     private static final class Operation {
         final Kind kind;
@@ -98,7 +99,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(layout);
         setContentView(scroll);
         TextView explanation = new TextView(this);
-        explanation.setText("WADB5.2.4a — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
+        explanation.setText("WADB5.3.1 — localhost only. Pair once, then use Auto connect to discover the current connection port. If discovery fails, enter the port manually. Pair again only if Android has forgotten the saved identity.");
         layout.addView(explanation);
         connectionStatus = new TextView(this);
         connectionStatus.setTextSize(18);
@@ -126,6 +127,9 @@ public final class ProbeActivity extends Activity {
         offlineProbe = button(layout, "Test offline telemetry (90 seconds)");
         offlineFpsProbe = button(layout, "Test offline FPS (90 seconds)");
         extendedOfflineProbe = button(layout, "Test offline FPS (10 minutes)");
+        persistentStart = button(layout, "Start persistent offline helper");
+        persistentRead = button(layout, "Read persistent telemetry");
+        persistentStop = button(layout, "Stop persistent offline helper");
         disconnect = button(layout, "Disconnect");
         cancel = button(layout, "Cancel current operation");
         status = new TextView(this);
@@ -156,6 +160,17 @@ public final class ProbeActivity extends Activity {
         offlineProbe.setOnClickListener(v -> requestOfflineProbe(false, 90000L));
         offlineFpsProbe.setOnClickListener(v -> requestOfflineProbe(true, 90000L));
         extendedOfflineProbe.setOnClickListener(v -> requestOfflineProbe(true, 600000L));
+        persistentStart.setOnClickListener(v -> requestOfflineProbe(false, 0L));
+        persistentRead.setOnClickListener(v -> run(Kind.PERSISTENT_READ, "Read retained Binder helper", () -> {
+            OfflineHelperProbe.Session session = persistentHelper;
+            if (session == null) throw new IOException("Start persistent helper first.");
+            try { session.read(this, this::report); return "Read complete. No sampling scheduled."; }
+            finally { if (!session.alive()) { persistentHelper = null; session.lane.close(); } }
+        }));
+        persistentStop.setOnClickListener(v -> run(Kind.PERSISTENT_STOP, "Stop retained helper", () -> {
+            stopPersistent();
+            return "Persistent helper stopped. USB debugging setting unchanged.";
+        }));
         fpsProbe.setOnClickListener(v -> startFpsTest(false, 180000));
         liveFpsProbe.setOnClickListener(v -> startFpsTest(true, 180000));
         extendedFpsProbe.setOnClickListener(v -> startFpsTest(true, 600000));
@@ -266,6 +281,17 @@ public final class ProbeActivity extends Activity {
     private void startOfflineProbe() {
         if (destroyed || !foreground || operation != null || phase != Phase.CONNECTED) return;
         stopRecovery();
+        if (offlineDurationMs == 0L) {
+            run(Kind.PERSISTENT_START, "Start persistent offline helper", () -> {
+                if (persistentHelper != null) throw new IOException("Stop existing helper first.");
+                try {
+                    persistentHelper = OfflineHelperProbe.startPersistent(this, this::shell,
+                            this::resetConnection, this::cancelled, this::report);
+                    return "Ready. Turn Wi-Fi off, then use Read persistent telemetry. Stop when finished.";
+                } finally { resetConnection(); }
+            });
+            return;
+        }
         if (offlineFpsRequested) {
             run(Kind.OFFLINE_FPS_PREP, "Closing activity ADB connection", () -> {
                 resetConnection();
@@ -530,7 +556,12 @@ public final class ProbeActivity extends Activity {
 
     private void refreshButtons() {
         Operation current = operation;
-        boolean idle = current == null && pairingSession == null && fpsSession == null;
+        boolean free = current == null && pairingSession == null && fpsSession == null;
+        boolean retained = persistentHelper != null;
+        boolean idle = free && !retained;
+        persistentStart.setEnabled(idle && phase == Phase.CONNECTED);
+        persistentRead.setEnabled(free && retained);
+        persistentStop.setEnabled(free && retained);
         pair.setEnabled(idle);
         notificationPair.setEnabled(idle);
         connect.setEnabled(idle);
@@ -663,8 +694,14 @@ public final class ProbeActivity extends Activity {
             // Always close the transport before re-enabling the controls.
             run(Kind.DISCONNECT, "Cancel cleanup", () -> {
                 resetConnection();
+                if (kind == Kind.PERSISTENT_START) stopPersistent();
                 return "Cancelled. Pairing identity retained.";
             });
+            return;
+        }
+        if (kind == Kind.PERSISTENT_START || kind == Kind.PERSISTENT_READ || kind == Kind.PERSISTENT_STOP) {
+            append(failure == null ? result : "FAILED (" + describeFailure(failure) + ")");
+            setPhase(Phase.DISCONNECTED);
             return;
         }
         if (kind == Kind.OFFLINE_FPS_PREP) {
@@ -909,6 +946,13 @@ public final class ProbeActivity extends Activity {
         }
     }
 
+    private void stopPersistent() throws Exception {
+        OfflineHelperProbe.Session session = persistentHelper;
+        if (session == null) return;
+        try { session.stop(); }
+        finally { if (!session.alive()) persistentHelper = null; }
+    }
+
     @Override protected void onDestroy() {
         destroyed = true;
         if (usbConsentDialog != null) usbConsentDialog.dismiss();
@@ -924,6 +968,8 @@ public final class ProbeActivity extends Activity {
         if (current != null) current.cancel();
         worker.execute(() -> {
             resetConnection();
+            try { stopPersistent(); }
+            catch (Exception failure) { android.util.Log.w("OnyxWadbOffline", "Activity cleanup failed", failure); }
         });
         worker.shutdown();
         super.onDestroy();

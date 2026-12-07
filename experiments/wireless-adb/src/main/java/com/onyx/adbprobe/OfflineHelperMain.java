@@ -25,6 +25,7 @@ public final class OfflineHelperMain {
     static final int METRICS = PING + 2;
     static final int FOREGROUND = PING + 3, LAYERS = PING + 4, LATENCY = PING + 5;
     static final int EVENT_START = PING + 6, EVENT_FG = PING + 7;
+    static final int RETAIN = PING + 8, IDLE_STATS = PING + 9;
     static final int TASK_SIGNAL = IBinder.FIRST_CALL_TRANSACTION;
     static final String TASK_DESCRIPTOR = DESCRIPTOR + ".TaskSignal";
 
@@ -32,8 +33,19 @@ public final class OfflineHelperMain {
         Log.i(TAG, "Helper main entered pid=" + Process.myPid() + " uid=" + Process.myUid());
         final boolean extended = args != null && args.length == 5
                 && "600000".equals(args[4]) && OfflineBinderProvider.FPS_AUTHORITY.equals(args[3]);
+        final boolean persistent = args != null && args.length == 5
+                && "0".equals(args[4]) && OfflineBinderProvider.AUTHORITY.equals(args[3]);
+        final java.util.concurrent.CountDownLatch retained = new CountDownLatch(1);
         final long lifetimeMs = extended ? 660000L : 120000L;
         Thread watchdog = new Thread(() -> {
+            if (persistent) {
+                try {
+                    if (retained.await(120, TimeUnit.SECONDS)) return;
+                } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                Log.w(TAG, "Persistent helper startup not acknowledged; exiting");
+                System.exit(1);
+                return;
+            }
             long end = SystemClock.elapsedRealtime() + lifetimeMs;
             while (SystemClock.elapsedRealtime() < end)
                 SystemClock.sleep(Math.max(1L, Math.min(1000L, end - SystemClock.elapsedRealtime())));
@@ -52,7 +64,7 @@ public final class OfflineHelperMain {
             if (!OfflineBinderProvider.AUTHORITY.equals(authority)
                     && !OfflineBinderProvider.FPS_AUTHORITY.equals(authority))
                 throw new IOException("Unexpected provider authority");
-            if (!"90000".equals(args[4]) && !extended)
+            if (!"90000".equals(args[4]) && !extended && !persistent)
                 throw new IOException("Invalid diagnostic duration");
             int ownerUid = Integer.parseInt(args[1]);
             int ownerPid = Integer.parseInt(args[2]);
@@ -113,13 +125,32 @@ public final class OfflineHelperMain {
             Log.i(TAG, "Existing ONYX telemetry reader ready");
             Log.i(TAG, "Creating helper Binder");
             CountDownLatch stop = new CountDownLatch(1);
+            final java.util.concurrent.atomic.AtomicLong reads = new java.util.concurrent.atomic.AtomicLong();
+            final java.util.concurrent.atomic.AtomicLong pings = new java.util.concurrent.atomic.AtomicLong();
+            final long born = SystemClock.elapsedRealtime();
             Binder helper = new Binder() {
                 @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                         throws RemoteException {
-                    if (code != PING && code != STOP && code != METRICS && code != FOREGROUND && code != LAYERS && code != LATENCY && code != EVENT_START && code != EVENT_FG) return super.onTransact(code, data, reply, flags);
+                    if (code != PING && code != STOP && code != METRICS && code != FOREGROUND && code != LAYERS && code != LATENCY && code != EVENT_START && code != EVENT_FG && code != RETAIN && code != IDLE_STATS) return super.onTransact(code, data, reply, flags);
                     if (Binder.getCallingUid() != ownerUid || Binder.getCallingPid() != ownerPid)
                         throw new SecurityException("Owner mismatch");
                     data.enforceInterface(DESCRIPTOR);
+                    if (code == RETAIN || code == IDLE_STATS) {
+                        if (!persistent || data.dataAvail() != 0)
+                            throw new SecurityException("Persistent probe only");
+                        if (code == RETAIN) {
+                            retained.countDown();
+                            Log.i(TAG, "Persistent helper acknowledged; owner-bound lifetime pid=" + Process.myPid());
+                            reply.writeNoException();
+                        } else {
+                            reply.writeNoException();
+                            reply.writeInt(Process.myPid());
+                            reply.writeLong(SystemClock.elapsedRealtime() - born);
+                            reply.writeLong(reads.get());
+                            reply.writeLong(pings.get());
+                        }
+                        return true;
+                    }
                     if (code == EVENT_START || code == EVENT_FG) {
                         if (!OfflineBinderProvider.FPS_AUTHORITY.equals(authority))
                             throw new SecurityException("Event probe not requested");
@@ -204,6 +235,7 @@ public final class OfflineHelperMain {
                         if (!LiveTelemetry.validProbePaths(freq, load) || bits < 0
                                 || (bits & ~LiveTelemetry.MASK) != 0 || data.dataAvail() != 0)
                             throw new SecurityException("Invalid diagnostic metrics request");
+                        reads.incrementAndGet();
                         try {
                             String raw;
                             synchronized (readerLock) {
@@ -224,6 +256,7 @@ public final class OfflineHelperMain {
                         stop.countDown();
                         return true;
                     }
+                    pings.incrementAndGet();
                     try (BufferedReader reader = new BufferedReader(new FileReader("/proc/stat"))) {
                         String cpu = reader.readLine();
                         if (cpu == null || !cpu.startsWith("cpu ")) throw new IOException("CPU stat unavailable");
@@ -247,7 +280,8 @@ public final class OfflineHelperMain {
             stage = "owner death link";
             owner.linkToDeath(stop::countDown, 0);
             Log.i(TAG, "Binder attached pid=" + Process.myPid() + " owner=" + ownerPid);
-            stop.await(lifetimeMs - 5000L, TimeUnit.MILLISECONDS);
+            if (persistent) stop.await();
+            else stop.await(lifetimeMs - 5000L, TimeUnit.MILLISECONDS);
             eventClient.set(null);
             layerLane.close();
             latencyLane.close();
