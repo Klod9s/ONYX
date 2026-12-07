@@ -1,25 +1,19 @@
 package com.onyx.adbprobe;
 
 import android.content.Context;
-import android.net.Credentials;
-import android.net.LocalServerSocket;
-import android.net.LocalSocket;
+import android.os.IBinder;
+import android.os.Parcel;
 import android.net.wifi.WifiManager;
 import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.system.Os;
-import android.system.OsConstants;
-import android.system.StructPollfd;
 import android.util.Log;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.1: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.1.1: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -33,7 +27,8 @@ final class OfflineHelperProbe {
             throw new IOException("Unsupported installed probe APK path");
         String endpoint = "onyx_offline_" + UUID.randomUUID().toString().replace("-", "");
         int uid = Process.myUid(), pid = Process.myPid();
-        try (LocalServerSocket server = new LocalServerSocket(endpoint)) {
+        OfflineBinderProvider.Pending pending = OfflineBinderProvider.begin(endpoint);
+        try {
             // Launch in a separate session, with all standard streams detached.
             // No file writes, remote socket, root access, or general shell endpoint.
             String cmd = "if command -v nohup >/dev/null && command -v setsid >/dev/null; then "
@@ -44,15 +39,12 @@ final class OfflineHelperProbe {
                     + "else echo DETACH_UNAVAILABLE; fi";
             String launch = shell.run(cmd);
             if (!launch.contains("LAUNCH_REQUESTED")) throw new IOException("Detach tools unavailable");
-            try (LocalSocket socket = acceptShell(server, cancelled)) {
-                // The helper is the only connection needed for the rest of the test.
-                socket.setSoTimeout(3000);
-                Credentials peer = socket.getPeerCredentials();
-                int helperPid = peer.getPid();
-                DataInputStream in = new DataInputStream(socket.getInputStream());
-                DataOutputStream out = new DataOutputStream(socket.getOutputStream());
-                try {
-                    ping(in, out, helperPid);
+            pending.await(cancelled);
+            IBinder helper = pending.helper;
+            int helperPid = pending.helperPid;
+            OfflineBinderProvider.end(pending);
+            try {
+                    ping(helper, helperPid);
                     emit(report, "Baseline PASS: shell UID 2000, helper PID " + helperPid);
                     disconnect.run();
                     emit(report, "ADB transport closed deliberately. TURN OFF WIFI NOW. Stay on the probe; test runs for 90 seconds.");
@@ -62,7 +54,7 @@ final class OfflineHelperProbe {
                     while (SystemClock.elapsedRealtime() - start < 90000) {
                         check(cancelled);
                         long t = SystemClock.elapsedRealtime();
-                        ping(in, out, helperPid);
+                        ping(helper, helperPid);
                         int debugging;
                         try { debugging = Settings.Global.getInt(context.getContentResolver(), "adb_wifi_enabled", -1); }
                         catch (RuntimeException unavailable) { debugging = -1; }
@@ -80,42 +72,30 @@ final class OfflineHelperProbe {
                     return "Detached helper test finished. " + passed + " valid replies; "
                             + offline + " with Wi-Fi and Wireless debugging both off. "
                             + (offline > 0 ? "OFFLINE SURVIVAL PASS" : "INCONCLUSIVE: no verified offline interval.");
-                } finally {
-                    try { out.writeByte(OfflineHelperMain.STOP); out.flush(); }
-                    catch (IOException ignored) { /* closing the socket also ends the helper */ }
-                }
-            }
-        }
-    }
-
-    private static LocalSocket acceptShell(LocalServerSocket server, BooleanSupplier cancelled) throws Exception {
-        long deadline = SystemClock.elapsedRealtime() + 10000;
-        StructPollfd poll = new StructPollfd();
-        poll.fd = server.getFileDescriptor();
-        poll.events = (short) OsConstants.POLLIN;
-        while (SystemClock.elapsedRealtime() < deadline) {
-            check(cancelled);
-            if (Os.poll(new StructPollfd[]{poll}, 200) <= 0) continue;
-            if ((poll.revents & OsConstants.POLLIN) == 0) throw new IOException("Local listener failed");
-            LocalSocket peer = server.accept();
-            boolean verified = false;
-            try {
-                Credentials credentials = peer.getPeerCredentials();
-                verified = credentials.getUid() == 2000 && credentials.getPid() > 0;
-                if (verified) return peer;
             } finally {
-                if (!verified) peer.close();
+                try { request(helper, OfflineHelperMain.STOP, helperPid); }
+                catch (Exception ignored) { /* hard helper deadline remains */ }
             }
-        }
-        throw new IOException("No shell-UID helper connected (detach or SELinux restriction)");
+        } finally { OfflineBinderProvider.end(pending); }
     }
 
-    private static void ping(DataInputStream in, DataOutputStream out, int pid) throws IOException {
-        out.writeByte(OfflineHelperMain.PING);
-        out.flush();
-        if (in.readInt() != OfflineHelperMain.MAGIC || in.readInt() != 2000
-                || in.readInt() != pid || !in.readUTF().startsWith("cpu "))
-            throw new IOException("Invalid shell helper reply");
+    private static void ping(IBinder helper, int pid) throws Exception {
+        request(helper, OfflineHelperMain.PING, pid);
+    }
+
+    private static void request(IBinder helper, int code, int pid) throws Exception {
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(OfflineHelperMain.DESCRIPTOR);
+            if (!helper.transact(code, data, reply, 0)) throw new IOException("Binder request rejected");
+            reply.readException();
+            if (code == OfflineHelperMain.PING) {
+                if (reply.readInt() != OfflineHelperMain.MAGIC || reply.readInt() != 2000
+                        || reply.readInt() != pid) throw new IOException("Helper identity mismatch");
+                String cpu = reply.readString();
+                if (cpu == null || !cpu.startsWith("cpu ")) throw new IOException("Invalid CPU reply");
+            }
+        } finally { reply.recycle(); data.recycle(); }
     }
 
     private static void check(BooleanSupplier cancelled) throws InterruptedException {

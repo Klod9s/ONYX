@@ -1,26 +1,29 @@
 package com.onyx.adbprobe;
 
-import android.net.Credentials;
-import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Parcel;
 import android.os.Process;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.Log;
 import java.io.BufferedReader;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.FileReader;
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
-/** Bounded read-only shell-UID experiment. Never accepts commands or files from clients. */
+/** Detached shell-UID test helper; fixed read-only transactions, no arbitrary commands. */
 public final class OfflineHelperMain {
     private static final String TAG = "OnyxWadbOffline";
+    static final String DESCRIPTOR = "com.onyx.adbprobe.OfflineProbe";
     static final int MAGIC = 0x4f4e5935;
-    static final int PING = 1;
-    static final int STOP = 2;
+    static final int PING = IBinder.FIRST_CALL_TRANSACTION;
+    static final int STOP = PING + 1;
 
     public static void main(String[] args) {
-        // Hard lifetime bound, even if connect or a write blocks.
         Thread watchdog = new Thread(() -> {
             SystemClock.sleep(120000);
             Log.w(TAG, "Helper hard deadline reached");
@@ -29,6 +32,7 @@ public final class OfflineHelperMain {
         watchdog.setDaemon(true);
         watchdog.start();
         int result = 1;
+        String stage = "validate";
         try {
             if (Process.myUid() != 2000 || args.length != 3
                     || !args[0].matches("onyx_offline_[a-f0-9]{32}"))
@@ -36,37 +40,95 @@ public final class OfflineHelperMain {
             int ownerUid = Integer.parseInt(args[1]);
             int ownerPid = Integer.parseInt(args[2]);
             if (ownerUid < 10000 || ownerPid <= 0) throw new IOException("Invalid owner");
-            try (LocalSocket socket = new LocalSocket()) {
-                socket.connect(new LocalSocketAddress(args[0], LocalSocketAddress.Namespace.ABSTRACT));
-                Credentials peer = socket.getPeerCredentials();
-                if (peer.getUid() != ownerUid || peer.getPid() != ownerPid)
-                    throw new IOException("Owner credential mismatch");
-                socket.setSoTimeout(12000);
-                DataInputStream in = new DataInputStream(socket.getInputStream());
-                DataOutputStream out = new DataOutputStream(socket.getOutputStream());
-                Log.i(TAG, "Shell helper attached pid=" + Process.myPid() + " owner=" + ownerPid);
-                while (true) {
-                    int request = in.readUnsignedByte();
-                    if (request == STOP) { result = 0; break; }
-                    if (request != PING) throw new IOException("Unknown request");
-                    // Prove that the helper can still perform a privileged read.
-                    String cpu;
-                    try (BufferedReader reader = new BufferedReader(new FileReader("/proc/stat"))) {
-                        cpu = reader.readLine();
+            CountDownLatch stop = new CountDownLatch(1);
+            Binder helper = new Binder() {
+                @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                        throws RemoteException {
+                    if (code != PING && code != STOP) return super.onTransact(code, data, reply, flags);
+                    if (Binder.getCallingUid() != ownerUid || Binder.getCallingPid() != ownerPid)
+                        throw new SecurityException("Owner mismatch");
+                    data.enforceInterface(DESCRIPTOR);
+                    if (code == STOP) {
+                        reply.writeNoException();
+                        stop.countDown();
+                        return true;
                     }
-                    if (cpu == null || !cpu.startsWith("cpu ")) throw new IOException("CPU stat unavailable");
-                    out.writeInt(MAGIC);
-                    out.writeInt(Process.myUid());
-                    out.writeInt(Process.myPid());
-                    out.writeUTF(cpu);
-                    out.flush();
+                    try (BufferedReader reader = new BufferedReader(new FileReader("/proc/stat"))) {
+                        String cpu = reader.readLine();
+                        if (cpu == null || !cpu.startsWith("cpu ")) throw new IOException("CPU stat unavailable");
+                        reply.writeNoException();
+                        reply.writeInt(MAGIC);
+                        reply.writeInt(Process.myUid());
+                        reply.writeInt(Process.myPid());
+                        reply.writeString(cpu);
+                    } catch (IOException e) {
+                        throw new IllegalStateException("CPU read failed", e);
+                    }
+                    return true;
                 }
-            }
-        } catch (Exception failure) {
-            Log.w(TAG, "Helper exit: " + failure.getClass().getSimpleName() + ": " + failure.getMessage());
+            };
+            stage = "provider delivery";
+            IBinder owner = deliver(args[0], ownerUid / 100000, helper);
+            stage = "owner death link";
+            owner.linkToDeath(stop::countDown, 0);
+            Log.i(TAG, "Binder attached pid=" + Process.myPid() + " owner=" + ownerPid);
+            stop.await(115, TimeUnit.SECONDS);
+            // Allow the STOP transaction to return before process exit.
+            SystemClock.sleep(100);
+            result = 0;
+        } catch (Throwable failure) {
+            Throwable cause = failure;
+            while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
+            Log.w(TAG, "Helper failed stage=" + stage + ": " + cause.getClass().getSimpleName()
+                    + ": " + cause.getMessage());
         } finally {
             Log.i(TAG, "Helper stopped pid=" + Process.myPid());
             System.exit(result);
+        }
+    }
+
+    /** Framework provider acquisition; reflect only the platform interface in the shell process. */
+    private static IBinder deliver(String nonce, int user, IBinder helper) throws Exception {
+        String authority = OfflineBinderProvider.AUTHORITY;
+        Class<?> am = Class.forName("android.app.IActivityManager");
+        Object manager = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+        Object holder = am.getMethod("getContentProviderExternal", String.class, int.class,
+                IBinder.class, String.class).invoke(manager, authority, user, null, authority);
+        if (holder == null) throw new IOException("Provider holder missing");
+        try {
+            Object provider = holder.getClass().getField("provider").get(holder);
+            if (provider == null) throw new IOException("Provider missing");
+            Class<?> iface = Class.forName("android.content.IContentProvider");
+            Bundle extras = new Bundle();
+            extras.putBinder("helper", helper);
+            Bundle reply;
+            // Android 12+ attribution-based signature; Android 11 string-based signature.
+            Method modern = null;
+            Class<?> attribution = null;
+            try {
+                attribution = Class.forName("android.content.AttributionSource");
+                modern = iface.getMethod("call", attribution, String.class, String.class,
+                        String.class, Bundle.class);
+            } catch (ClassNotFoundException | NoSuchMethodException oldPlatform) { /* use Android 11 signature */ }
+            if (modern != null) {
+                Class<?> builderClass = Class.forName("android.content.AttributionSource$Builder");
+                Object builder = builderClass.getConstructor(int.class).newInstance(Process.myUid());
+                builderClass.getMethod("setPackageName", String.class).invoke(builder, "com.android.shell");
+                Object source = builderClass.getMethod("build").invoke(builder);
+                reply = (Bundle) modern.invoke(provider, source, authority, OfflineBinderProvider.METHOD, nonce, extras);
+            } else {
+                reply = (Bundle) iface.getMethod("call", String.class, String.class, String.class,
+                        String.class, String.class, Bundle.class).invoke(provider, "com.android.shell",
+                        null, authority, OfflineBinderProvider.METHOD, nonce, extras);
+            }
+            IBinder owner = reply == null ? null : reply.getBinder("owner");
+            if (owner == null) throw new IOException("Owner acknowledgement missing");
+            return owner;
+        } finally {
+            try {
+                am.getMethod("removeContentProviderExternal", String.class, IBinder.class)
+                        .invoke(manager, authority, null);
+            } catch (Exception e) { Log.w(TAG, "Provider release failed", e); }
         }
     }
 }
