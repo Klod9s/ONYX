@@ -698,6 +698,10 @@ final class CustomOverlayView extends View {
                 int index = OverlayMetricsStore.BATTERY_LEVEL_INDEX;
                 dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
             }
+            if (layout.elements[CustomOverlayLayout.BATTERY_CURRENT].enabled) {
+                int index = OverlayMetricsStore.BATTERY_CURRENT_INDEX;
+                dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
+            }
             if (layout.elements[CustomOverlayLayout.POWER].enabled) {
                 int index = OverlayMetricsStore.POWER_INDEX;
                 dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));

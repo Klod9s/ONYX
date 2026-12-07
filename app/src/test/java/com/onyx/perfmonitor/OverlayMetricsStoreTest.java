@@ -120,4 +120,16 @@ public class OverlayMetricsStoreTest {
                 -1, -1, -1, -1, -1, 50, -2, -1);
         assertEquals("-- GB", OverlayMetricsStore.renderSnapshot()[OverlayMetricsStore.RAM_GB_INDEX]);
     }
+
+    @Test public void batteryCurrentPreservesSignedOneZeroAndUnavailable() {
+        OverlayMetricsStore store = new OverlayMetricsStore(null);
+        double[] readings = {-850, 450, -1, 0, Double.NaN, 900};
+        String[] expected = {"-850 mA", "450 mA", "-1 mA", "0 mA", "-- mA", "-- mA"};
+        for (int i = 0; i < readings.length; i++) {
+            store.publish(60, "", 35, 16.7, null, null, -1, -1, 50,
+                    -1, -1, -1, -1, -1, 50, -1, 6.2, false, -1, -1, -1, -1, false,
+                    readings[i], i != readings.length - 1);
+            assertEquals(expected[i], OverlayMetricsStore.renderSnapshot()[OverlayMetricsStore.BATTERY_CURRENT_INDEX]);
+        }
+    }
 }

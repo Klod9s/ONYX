@@ -1318,6 +1318,10 @@ final class CustomOverlayEditor {
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
                     "Remaining battery percentage", CustomOverlayLayout.previewValue(id),
                     R.drawable.ic_metric_bolt, green, false);
+        if (id == CustomOverlayLayout.BATTERY_CURRENT)
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
+                    "Live battery current in mA; negative discharging, positive charging", CustomOverlayLayout.previewValue(id),
+                    R.drawable.ic_metric_bolt, green, false);
         if (id == CustomOverlayLayout.POWER)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
                     "Live battery power in watts", CustomOverlayLayout.previewValue(id),
@@ -1854,6 +1858,7 @@ final class CustomOverlayEditor {
         return id == CustomOverlayLayout.NETWORK_LATENCY || CustomOverlayLayout.isCoreMetric(id) || id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
                 || id == CustomOverlayLayout.RAM || id == CustomOverlayLayout.CPU_FREQ
                 || id == CustomOverlayLayout.GPU_FREQ || id == CustomOverlayLayout.POWER
+                || id == CustomOverlayLayout.BATTERY_CURRENT
                 || id == CustomOverlayLayout.CPU_TEMP || id == CustomOverlayLayout.GPU_TEMP || id == CustomOverlayLayout.SOC_TEMP;
     }
 

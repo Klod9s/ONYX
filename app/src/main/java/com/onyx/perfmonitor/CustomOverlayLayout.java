@@ -8,7 +8,7 @@ final class CustomOverlayLayout {
             THERMAL_ICON = 30, DECOR_START = 31, BACKGROUND = 43, BATTERY_LEVEL = 44, POWER = 45, CUSTOM_FRAME = 46, RECORDING_STATUS = 47, CPU_TEMP = 48, GPU_TEMP = 49, CHARGING_STATUS = 50, SOC_TEMP = 51, CORE_USAGE_START = 52,
             CORE_FREQ_START = CORE_USAGE_START + CpuTopology.MAX_CORES,
             CORE_LABEL_START = CORE_FREQ_START + CpuTopology.MAX_CORES,
-            NETWORK_LATENCY = CORE_LABEL_START + CpuTopology.MAX_CORES, COUNT = NETWORK_LATENCY + 1;
+            NETWORK_LATENCY = CORE_LABEL_START + CpuTopology.MAX_CORES, BATTERY_CURRENT = NETWORK_LATENCY + 1, COUNT = BATTERY_CURRENT + 1;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -40,13 +40,14 @@ final class CustomOverlayLayout {
         if (isCoreMetric(id)) return (isCoreUsage(id) ? OverlayMetricsStore.CORE_USAGE_INDEX
                 : OverlayMetricsStore.CORE_FREQ_INDEX) + coreIndex(id);
         return id == BATTERY_LEVEL ? OverlayMetricsStore.BATTERY_LEVEL_INDEX
+                : id == BATTERY_CURRENT ? OverlayMetricsStore.BATTERY_CURRENT_INDEX
                 : id == POWER ? OverlayMetricsStore.POWER_INDEX
                 : id == CPU_TEMP ? OverlayMetricsStore.CPU_TEMP_INDEX
                 : id == GPU_TEMP ? OverlayMetricsStore.GPU_TEMP_INDEX
                 : id == SOC_TEMP ? OverlayMetricsStore.SOC_TEMP_INDEX
                 : id == CHARGING_STATUS ? OverlayMetricsStore.CHARGING_STATUS_INDEX : READING_INDEX[id];
     }
-    static String previewValue(int id) { if (id == NETWORK_LATENCY) return "24 ms"; if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
+    static String previewValue(int id) { if (id == BATTERY_CURRENT) return "-850 mA"; if (id == NETWORK_LATENCY) return "24 ms"; if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
     static boolean isStatus(int id) { return id == RECORDING_STATUS || id == CHARGING_STATUS; }
     static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
             MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
@@ -304,6 +305,7 @@ final class CustomOverlayLayout {
             return e.decoration == DOT ? "Dot" : e.decoration == VERTICAL_LINE ? "Vertical line" : "Horizontal line";
         }
         if (id == NETWORK_LATENCY) return "Internet latency";
+        if (id == BATTERY_CURRENT) return "Battery current";
         if (isCoreLabel(id)) return "Core " + (id - CORE_LABEL_START) + " label";
         if (isCoreMetric(id)) return "Core " + coreIndex(id) + (isCoreUsage(id) ? " usage" : " frequency");
         if (!isLabel(id)) return NAMES[id];
@@ -600,7 +602,7 @@ final class CustomOverlayLayout {
             e.x = 0; e.y = 0;
             if (isLabel(i)) e.label = DEFAULT_LABELS[i - LABEL_START];
             if (isCoreLabel(i)) e.label = "C" + (i - CORE_LABEL_START);
-            if (i == NETWORK_LATENCY) { e.width = 60; e.height = 16; e.prefix = ""; }
+            if (i == NETWORK_LATENCY || i == BATTERY_CURRENT) { e.width = 60; e.height = 16; e.prefix = ""; }
             if (isIcon(i)) { e.width = 12; e.height = 12; e.size = 12; }
             if (i == CUSTOM_FRAME) e.imageFit = IMAGE_FREE;
             if (i == RECORDING_STATUS) { e.width = e.height = 10; e.size = 10; }
@@ -729,6 +731,7 @@ final class CustomOverlayLayout {
         if (elements[THERMAL_ICON].enabled) bits |= MetricMask.THERMAL;
         if (elements[BATTERY_LEVEL].enabled) bits |= MetricMask.BATTERY_LEVEL;
         if (elements[POWER].enabled) bits |= MetricMask.BATTERY_POWER;
+        if (elements[BATTERY_CURRENT].enabled) bits |= MetricMask.BATTERY_CURRENT;
         if (elements[CPU_TEMP].enabled) bits |= MetricMask.CPU_TEMP;
         if (elements[GPU_TEMP].enabled) bits |= MetricMask.GPU_TEMP;
         if (elements[SOC_TEMP].enabled) bits |= MetricMask.SOC_TEMP;

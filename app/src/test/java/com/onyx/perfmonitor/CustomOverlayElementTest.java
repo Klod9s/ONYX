@@ -115,4 +115,18 @@ public class CustomOverlayElementTest {
         assertEquals(0, l.maskBits());
     }
 
+
+    @Test public void batteryCurrentIsAnIndependentOptInMetric() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;
+        int id = CustomOverlayLayout.BATTERY_CURRENT;
+        l.addElement(id);
+        assertEquals("Battery current", l.elementName(id));
+        assertEquals("-850 mA", CustomOverlayLayout.previewValue(id));
+        assertEquals(OverlayMetricsStore.BATTERY_CURRENT_INDEX, CustomOverlayLayout.readingIndex(id));
+        assertEquals(MetricMask.BATTERY_CURRENT, l.maskBits());
+        assertTrue(l.copy().elements[id].enabled);
+        l.removeElement(id);
+        assertEquals(0, l.maskBits());
+    }
 }
