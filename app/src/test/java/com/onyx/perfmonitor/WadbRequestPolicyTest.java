@@ -19,7 +19,7 @@ public class WadbRequestPolicyTest {
 
     @Test public void invalidRequestsAreRejectedBeforeAccessingStream() throws Exception {
         // Null stream is intentional: reaching any write would fail the test.
-        WirelessAdbHelperChannel channel = new WirelessAdbHelperChannel(null, () -> false);
+        WirelessAdbHelperChannel channel = new WirelessAdbHelperChannel(null, () -> false, null);
         rejects(() -> channel.latency("bad\nlayer"));
         rejects(() -> channel.legacyLatency("bad\tlayer"));
         rejects(() -> channel.counter("bad package"));
