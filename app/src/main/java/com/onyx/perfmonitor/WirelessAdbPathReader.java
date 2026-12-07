@@ -16,6 +16,7 @@ final class WirelessAdbPathReader implements PathReader {
     private final Context context;
     private final BooleanSupplier cancelled;
     private final long deadline;
+    private final long identityEpoch = WadbIdentityGate.INSTANCE.epoch();
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "OnyxWadbScan");
         t.setDaemon(true);
@@ -38,6 +39,7 @@ final class WirelessAdbPathReader implements PathReader {
 
     private boolean stopped() {
         return closed || broken || cancelled.getAsBoolean()
+                || !WadbIdentityGate.INSTANCE.current(identityEpoch)
                 || !WirelessAdbBackend.selectedForDisplay(context)
                 || SystemClock.elapsedRealtime() >= deadline;
     }

@@ -48,8 +48,8 @@ final class WirelessAdbSetupController {
     private Button cancel;
     private AtomicBoolean operation;
     private String nonce;
-    private long expires;
-    private boolean destroyed;
+    private long expires, pairingEpoch;
+    private boolean destroyed, resetting;
     private final Runnable expire = () -> endPairing("Pairing notification expired. Start again.");
 
     WirelessAdbSetupController(MainActivity activity) {
@@ -91,6 +91,7 @@ final class WirelessAdbSetupController {
             connect = action(content, "Connect", this::connectVerified);
             connect.setVisibility(known ? android.view.View.VISIBLE : android.view.View.GONE);
             action(content, "Open developer options", this::openSettings);
+            action(content, "Reset pairing", this::confirmReset);
         }
         cancel = action(content, "Cancel operation", this::cancel);
         actions.remove(cancel);
@@ -175,6 +176,11 @@ final class WirelessAdbSetupController {
             message("Enable ONYX notifications in Android settings to pair.");
             return;
         }
+        pairingEpoch = WadbIdentityGate.INSTANCE.epoch();
+        if (!WadbIdentityGate.INSTANCE.current(pairingEpoch)) {
+            message("Pairing reset is in progress. Try again shortly.");
+            return;
+        }
         nonce = UUID.randomUUID().toString();
         expires = SystemClock.elapsedRealtime() + WirelessAdbPairingReceiver.SESSION_MS;
         try { WirelessAdbPairingReceiver.show(context, this, nonce); }
@@ -190,6 +196,10 @@ final class WirelessAdbSetupController {
 
     void receivePairingInput(String session, CharSequence input) {
         if (destroyed || nonce == null || !nonce.equals(session) || operation != null) return;
+        if (!WadbIdentityGate.INSTANCE.current(pairingEpoch)) {
+            endPairing("Pairing identity changed. Start again.");
+            return;
+        }
         if (SystemClock.elapsedRealtime() >= expires) {
             endPairing("Pairing expired. Start again.");
             return;
@@ -220,6 +230,37 @@ final class WirelessAdbSetupController {
         refresh();
     }
 
+    private void confirmReset() {
+        if (destroyed || dialog == null || operation != null || nonce != null
+                || prefs.getBoolean(WirelessAdbBackend.ENABLED, false)) return;
+        activity.showDarkDialog(activity.darkDialogBuilder()
+                .setTitle("Reset Wireless ADB pairing?")
+                .setMessage("This deletes ONYX's local Wireless ADB credentials and saved port. "
+                        + "Your recordings, settings and hardware profiles are kept. "
+                        + "Forget the old ONYX entry in Android's Wireless debugging paired devices, "
+                        + "then pair again. Disconnect and finish any hardware scan first.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Reset pairing", (d, which) -> resetPairing()), false);
+    }
+
+    private void resetPairing() {
+        if (prefs.getBoolean(WirelessAdbBackend.ENABLED, false)) {
+            message("Disconnect Wireless ADB first.");
+            return;
+        }
+        WirelessAdbBackend.disableLive();
+        run("Resetting Wireless ADB identity...", cancelled -> {
+            if (prefs.getBoolean(WirelessAdbBackend.ENABLED, false))
+                throw new IllegalStateException("Live access enabled");
+            // Clear activation hints first; any partially failed reset stays disabled.
+            if (!prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, false)
+                    .remove(PORT).remove(PAIRED).commit())
+                throw new java.io.IOException("Cannot clear pairing preferences");
+            WirelessAdbIdentity.reset(context);
+            return "Pairing reset. Forget the old ONYX device in Android settings, then pair again.";
+        }, false, true);
+    }
+
     private void connectVerified() {
         if (!ready()) return;
         run("Connecting to Wireless ADB...", this::verify, true);
@@ -243,7 +284,17 @@ final class WirelessAdbSetupController {
     private interface Work { String perform(BooleanSupplier cancelled) throws Exception; }
 
     private void run(String initial, Work work, boolean activateOnSuccess) {
+        run(initial, work, activateOnSuccess, false);
+    }
+
+    private void run(String initial, Work work, boolean activateOnSuccess, boolean reset) {
         if (destroyed || dialog == null || operation != null || nonce != null) return;
+        WadbIdentityGate.Lease lease = WadbIdentityGate.INSTANCE.acquire(reset);
+        if (lease == null) {
+            message("Wireless ADB is busy. Disconnect, finish any scan, and try again.");
+            return;
+        }
+        resetting = reset;
         AtomicBoolean token = new AtomicBoolean();
         operation = token;
         message(initial);
@@ -256,13 +307,17 @@ final class WirelessAdbSetupController {
                 success = true;
             } catch (Exception | LinkageError failure) {
                 // Do not log exception messages or stack traces that might include pairing input.
-                result = "Could not connect. Make sure Wireless debugging is on, then tap Connect or Pair again.";
+                result = reset
+                        ? "Could not fully reset pairing. Keep Wireless ADB disconnected and retry Reset pairing."
+                        : "Could not connect. Make sure Wireless debugging is on, then tap Connect or Pair again. If pairing repeatedly fails, use Reset pairing.";
             }
             String completed = result;
             final boolean verified = success;
             ui.post(() -> {
+                try {
                 if (operation != token) return;
                 operation = null;
+                resetting = false;
                 if (destroyed) return;
                 if (!token.get() && verified && activateOnSuccess && dialog != null
                         && activity.wirelessAdbAccessSelected() && OverlayMetricsStore.displayScope().id < 0) {
@@ -274,13 +329,16 @@ final class WirelessAdbSetupController {
                 }
                 message(token.get() ? "Cancelled. Pairing identity retained." : completed);
                 refresh();
+                } finally {
+                    lease.close();
+                }
             });
         });
     }
 
     private void cancel() {
         endPairing("Pairing notification cancelled.");
-        if (operation != null) {
+        if (operation != null && !resetting) {
             operation.set(true);
             message("Cancelling; waiting for transport cleanup.");
         }
@@ -298,7 +356,7 @@ final class WirelessAdbSetupController {
                 prefs.getBoolean(PAIRED, false) || prefs.contains(PORT)
                         ? android.view.View.VISIBLE : android.view.View.GONE);
         if (cancel != null) {
-            cancel.setVisibility(operation != null || nonce != null
+            cancel.setVisibility(!resetting && (operation != null || nonce != null)
                     ? android.view.View.VISIBLE : android.view.View.GONE);
             cancel.setEnabled(!destroyed && (nonce != null ||
                     (operation != null && !operation.get())));
@@ -309,6 +367,7 @@ final class WirelessAdbSetupController {
         destroyed = true;
         cancel();
         if (dialog != null) dialog.dismiss();
-        worker.shutdownNow();
+        // Let a queued operation run its cancellation/lease cleanup even on destroy.
+        worker.shutdown();
     }
 }

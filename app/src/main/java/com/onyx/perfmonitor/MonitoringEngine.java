@@ -27,6 +27,7 @@ final class MonitoringEngine {
     private String profiledScript = "";
     private final BatteryCurrent batteryCurrent;
     private volatile IOnyxUserService shizukuService;
+    private volatile long shizukuServiceEpoch;
     // Lazily instantiated only when the user opts into the Android 11+ test mode.
     private volatile WirelessAdbBackend wadb;
     private final GpuPathRecovery gpuFreqRecovery = new GpuPathRecovery();
@@ -300,6 +301,12 @@ final class MonitoringEngine {
         if (shizukuService != service) {
             releaseShizukuEvents(true);
             shizukuGpuDiscovery.reset();
+            shizukuServiceEpoch++;
+            if ("SHIZUKU".equals(lastSamplingMode)) {
+                latestFps = null;
+                latestFpsAtMs = 0;
+                synchronized (pendingFrames) { pendingFrames.clear(); }
+            }
         }
         this.shizukuService = service;
     }
@@ -597,6 +604,7 @@ final class MonitoringEngine {
             Object wadbAdapterToken = null;
             long wadbResultLogAt = -1;
             IOnyxUserService adapterService = null;
+            long adapterServiceEpoch = -1;
             FpsDemandState.Snapshot previousProbeDemand = null;
             FpsDemandState.Snapshot parkedDemand = null;
             OverlayMetricsStore.DisplayScope previousScope = null;
@@ -665,12 +673,16 @@ final class MonitoringEngine {
                     FpsDetector.Shell loopShell = null;
                     if (!pkg.isEmpty()) {
                         if ("SHIZUKU".equals(loopMode)) {
-                            IOnyxUserService svc = shizukuService;
-                            if (svc != adapterService) {
-                                adapterService = svc;
-                                shizukuShellAdapter = svc == null ? null : shizukuFpsShell(svc, generation);
+                            synchronized (MonitoringEngine.this) {
+                                IOnyxUserService svc = shizukuService;
+                                long epoch = shizukuServiceEpoch;
+                                if (svc != adapterService || epoch != adapterServiceEpoch) {
+                                    adapterService = svc;
+                                    adapterServiceEpoch = epoch;
+                                    shizukuShellAdapter = svc == null ? null : shizukuFpsShell(svc, generation);
+                                }
+                                loopShell = shizukuShellAdapter;
                             }
-                            loopShell = shizukuShellAdapter;
                         } else if ("ROOT".equals(loopMode)) {
                             loopShell = rootShellAdapter;
                         } else if ("WADB".equals(loopMode) && android.os.Build.VERSION.SDK_INT >= 30
@@ -749,6 +761,9 @@ final class MonitoringEngine {
                                         || OverlayMetricsStore.isCurrentGeneration(probeOwner))
                                     && isFpsProbeCurrent(
                                     pkg, fpsPackage, loopMode, lastSamplingMode)
+                                    && (!"SHIZUKU".equals(loopMode)
+                                        || acceptsShizukuProbe(adapterService, shizukuService,
+                                                adapterServiceEpoch, shizukuServiceEpoch))
                                     && (!"WADB".equals(loopMode)
                                         || (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null
                                             && wadbAdapterToken != null && wadbAdapterToken == wadb.readyToken()
@@ -805,6 +820,10 @@ final class MonitoringEngine {
         }, "OnyxFpsLoop");
         fpsThread.setDaemon(true);
         fpsThread.start();
+    }
+
+    static boolean acceptsShizukuProbe(Object probed, Object current, long started, long epoch) {
+        return probed != null && probed == current && started == epoch;
     }
 
     static boolean acceptsWadbCapture(boolean active, boolean requested, long started, long current) {

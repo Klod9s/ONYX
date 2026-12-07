@@ -59,6 +59,20 @@ final class WirelessAdbIdentity {
         return load(context, false);
     }
 
+    /** Caller holds the exclusive identity-reset lease. No automatic rotation. */
+    static synchronized void reset(Context context) throws Exception {
+        File base = new File(context.getNoBackupFilesDir(), "wadb-identity-v1.bin");
+        AtomicFile file = new AtomicFile(base);
+        file.delete();
+        if (base.exists() || new File(base.getPath() + ".bak").exists()
+                || new File(base.getPath() + ".new").exists())
+            throw new IOException("Cannot remove old pairing identity");
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS);
+        if (store.containsAlias(ALIAS)) throw new IOException("Cannot remove old identity key");
+    }
+
     private static WirelessAdbIdentity load(Context context, boolean allowCreate) throws Exception {
         AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "wadb-identity-v1.bin"));
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");

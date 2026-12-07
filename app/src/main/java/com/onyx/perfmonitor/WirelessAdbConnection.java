@@ -26,14 +26,17 @@ final class WirelessAdbConnection implements AutoCloseable {
     private static final String HOST = "127.0.0.1";
     private static final String SHELL_END = "__ONYX_WADB_SHELL_END__";
     private final Manager manager;
+    private final WadbIdentityGate.Lease identityLease;
     private final Thread owner = Thread.currentThread();
     private final int port;
     private final boolean rootShell;
     private boolean closed;
     private boolean helperOpened;
 
-    private WirelessAdbConnection(Manager manager, int port, boolean rootShell) {
+    private WirelessAdbConnection(Manager manager, int port, boolean rootShell,
+                                  WadbIdentityGate.Lease identityLease) {
         this.manager = manager;
+        this.identityLease = identityLease;
         this.port = port;
         this.rootShell = rootShell;
     }
@@ -57,13 +60,15 @@ final class WirelessAdbConnection implements AutoCloseable {
         requireSupported();
         if (!validPort(port) || !validCode(code)) throw new IOException("Invalid local pairing parameters");
         check(cancelled);
-        Manager manager = new Manager(context.getApplicationContext(), true);
-        try {
-            check(cancelled);
-            if (!manager.pair(HOST, port, code)) throw new IOException("Wireless ADB pairing rejected");
-            check(cancelled);
-        } finally {
-            disconnect(manager);
+        try (WadbIdentityGate.Lease lease = acquireIdentity()) {
+            Manager manager = new Manager(context.getApplicationContext(), true);
+            try {
+                check(cancelled);
+                if (!manager.pair(HOST, port, code)) throw new IOException("Wireless ADB pairing rejected");
+                check(cancelled);
+            } finally {
+                disconnect(manager);
+            }
         }
     }
 
@@ -71,21 +76,32 @@ final class WirelessAdbConnection implements AutoCloseable {
         requireSupported();
         if (!validPort(port)) throw new IOException("Invalid local connection port");
         check(cancelled);
-        Manager manager = new Manager(context.getApplicationContext(), false);
+        WadbIdentityGate.Lease lease = acquireIdentity();
+        Manager manager = null;
         boolean success = false;
         try {
+            manager = new Manager(context.getApplicationContext(), false);
             check(cancelled);
             if (!manager.connect(HOST, port)) throw new IOException("Wireless ADB connection rejected");
             String identity = shell(manager, "id", cancelled);
             if (!identity.startsWith("uid=2000(shell)") && !identity.startsWith("uid=0(root)"))
                 throw new IOException("Unexpected ADB shell identity");
             check(cancelled);
-            WirelessAdbConnection connection = new WirelessAdbConnection(manager, port, identity.startsWith("uid=0(root)"));
+            WirelessAdbConnection connection = new WirelessAdbConnection(manager, port, identity.startsWith("uid=0(root)"), lease);
             success = true;
             return connection;
         } finally {
-            if (!success) disconnect(manager);
+            if (!success) {
+                try { if (manager != null) disconnect(manager); }
+                finally { lease.close(); }
+            }
         }
+    }
+
+    private static WadbIdentityGate.Lease acquireIdentity() throws IOException {
+        WadbIdentityGate.Lease lease = WadbIdentityGate.INSTANCE.acquire(false);
+        if (lease == null) throw new IOException("Wireless ADB identity reset in progress");
+        return lease;
     }
 
     /** Current daemon property, last verified port, then locally verified mDNS. */
@@ -183,7 +199,8 @@ final class WirelessAdbConnection implements AutoCloseable {
         requireOwner();
         if (closed) return;
         closed = true;
-        disconnect(manager);
+        try { disconnect(manager); }
+        finally { identityLease.close(); }
     }
 
     private static void disconnect(Manager manager) {
