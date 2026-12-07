@@ -9,9 +9,20 @@ import java.util.concurrent.*;
 final class OfflineRequestLane implements AutoCloseable {
     private final ThreadPoolExecutor executor;
     private final String name;
+    private final boolean recoverOverrun;
+    /** The request has drained, but its reply spans a long scheduling gap. */
+    static final class SchedulingGap extends IOException {
+        final long elapsed;
+        SchedulingGap(String operation, long elapsed) {
+            super("Discarded " + operation + " after " + elapsed + "ms scheduling gap");
+            this.elapsed = elapsed;
+        }
+    }
     private final java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
-    OfflineRequestLane(String name) {
+    OfflineRequestLane(String name) { this(name, false); }
+    OfflineRequestLane(String name, boolean recoverOverrun) {
         this.name = name;
+        this.recoverOverrun = recoverOverrun;
         executor = new ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(1), task -> {
                     Thread t = new Thread(task, name);
@@ -34,8 +45,32 @@ final class OfflineRequestLane implements AutoCloseable {
             throw new IOException(name + " busy: " + operation, rejected);
         }
         try {
-            return future.get(timeout, TimeUnit.MILLISECONDS);
+            T value = future.get(timeout, TimeUnit.MILLISECONDS);
+            long elapsed = SystemClock.elapsedRealtime() - start;
+            if (recoverOverrun && elapsed > timeout + 2000)
+                throw new SchedulingGap(operation, elapsed);
+            return value;
         } catch (TimeoutException timeoutError) {
+            long elapsed = SystemClock.elapsedRealtime() - start;
+            if (recoverOverrun && elapsed > timeout + 2000) {
+                // If the caller was descheduled, its wait may expire before the
+                // existing worker resumes. Allow that SAME transaction to drain.
+                // Do not queue retries or start another native Binder worker.
+                try {
+                    future.get(1000, TimeUnit.MILLISECONDS);
+                    throw new SchedulingGap(operation, SystemClock.elapsedRealtime() - start);
+                } catch (TimeoutException stillBlocked) {
+                    future.cancel(true);
+                    throw new IOException(name + " still blocked after scheduling gap: " + operation, stillBlocked);
+                } catch (ExecutionException failed) {
+                    Throwable cause = failed.getCause();
+                    if (cause instanceof Exception) throw (Exception) cause;
+                    throw new IOException(name + " failed after scheduling gap: " + operation, cause);
+                } catch (InterruptedException interrupted) {
+                    future.cancel(true);
+                    throw interrupted;
+                }
+            }
             // A native Binder transaction may ignore interruption. Never spawn
             // a replacement worker or queue more calls behind it.
             future.cancel(true);

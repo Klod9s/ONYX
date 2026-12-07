@@ -309,6 +309,8 @@ final class PersistentHelperProbe {
         LiveFpsWindow window = new LiveFpsWindow();
         boolean offline = false, interactive = channel.interactive();
         int screenOffs = 0, screenOns = 0, screenOffMetrics = 0, resumedWindows = 0, longGaps = 0;
+        int recoveredOverruns = 0;
+        boolean verifyAfterGap = false;
         int offlineWindows = 0, offlineMetrics = 0, offlineTransitions = 0;
         long seenEvents = channel.taskEvents(), offlineEvents = 0, eventRefreshes = 0;
         display.accept("WADB · -- FPS");
@@ -316,6 +318,7 @@ final class PersistentHelperProbe {
                 + " seconds; FPS 250 ms, foreground 500 ms, metrics 1000 ms.");
         while (SystemClock.elapsedRealtime() < deadline) {
             channel.checkCancelled();
+            try {
             long now = SystemClock.elapsedRealtime();
             if (now < next) channel.awaitTick(next - now, seenEvents);
             now = SystemClock.elapsedRealtime();
@@ -333,6 +336,9 @@ final class PersistentHelperProbe {
                     if (loopGap > 750) {
                         longGaps++;
                         report.accept("Sampling gap=" + loopGap + " ms; reset FPS history");
+                        verifyAfterGap = true;
+                        if (telemetry != null) telemetry.resetCpuBaseline();
+                        metrics = "";
                     }
                     interactive = screenNow;
                     pkg = "";
@@ -352,6 +358,15 @@ final class PersistentHelperProbe {
                     latest = "-- FPS";
                     report.accept("Verified offline state=" + offline + "; frame history reset");
                 }
+            }
+            if (verifyAfterGap) {
+                report.accept("Resume identity verified: " + channel.diagnostics());
+                if (interactive) {
+                    // Force renewal of the production listener's expired lease.
+                    channel.verifyForeground();
+                    nextFg = 0;
+                }
+                verifyAfterGap = false;
             }
             long eventCount = channel.taskEvents();
             boolean signalled = eventCount != seenEvents;
@@ -511,6 +526,23 @@ final class PersistentHelperProbe {
                         + "; max loop gap=" + maxGap + " ms; " + metrics.replace('\n', ' '));
                 nextReport = now + 10000;
             }
+            } catch (OfflineRequestLane.SchedulingGap gap) {
+                if (offlineState == null) throw gap;
+                recoveredOverruns++;
+                maxGap = Math.max(maxGap, gap.elapsed);
+                report.accept("Sampling interrupted: " + gap.getMessage()
+                        + "; existing request drained; verify original helper before resuming");
+                pkg = "";
+                layer = null;
+                cache.clear();
+                window.reset();
+                latest = "-- FPS";
+                metrics = "";
+                if (telemetry != null) telemetry.resetCpuBaseline();
+                nextFg = nextDiscovery = nextMetrics = next = 0;
+                verifyAfterGap = true;
+                display.accept("WADB Binder · Resuming");
+            }
         }
         return "Live FPS + telemetry test finished."
                 + "\nDuration: " + (SystemClock.elapsedRealtime() - start) + " ms"
@@ -537,6 +569,7 @@ final class PersistentHelperProbe {
                         + "; offline screen-off metrics: " + screenOffMetrics
                         + "; offline FPS windows after screen on: " + resumedWindows
                         + "; gaps over 750 ms: " + longGaps
+                        + "; drained request overruns: " + recoveredOverruns
                         + "\nFinal identity/heap: " + channel.diagnostics()
                         + "\n" + (offlineEvents >= 2 && offlineTransitions >= 2
                                 ? "OFFLINE TASK EVENTS PASS"

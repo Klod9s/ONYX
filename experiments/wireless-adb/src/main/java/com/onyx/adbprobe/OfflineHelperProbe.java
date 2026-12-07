@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.2.4: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.2.4a: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -97,7 +97,7 @@ final class OfflineHelperProbe {
                         android.os.PowerManager power = context.getSystemService(android.os.PowerManager.class);
                         TaskEvents events = new TaskEvents(helperPid);
                         registerEvents(helper, events);
-                        try (OfflineRequestLane requests = new OfflineRequestLane("OfflineClient")) {
+                        try (OfflineRequestLane requests = new OfflineRequestLane("OfflineClient", true)) {
                         return PersistentHelperProbe.testLiveFps(new PersistentHelperProbe.LiveChannel() {
                             private int listenerStatus = -1;
                             @Override public boolean interactive() { return power == null || power.isInteractive(); }

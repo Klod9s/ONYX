@@ -94,6 +94,8 @@ final class LiveTelemetry {
         return -1;
     }
 
+    void resetCpuBaseline() { previousTotal = previousIdle = -1; }
+
     String read(String raw) {
         if (!raw.contains("__PROC_STAT__") || !raw.contains("__END__")) {
             previousTotal = previousIdle = -1;
