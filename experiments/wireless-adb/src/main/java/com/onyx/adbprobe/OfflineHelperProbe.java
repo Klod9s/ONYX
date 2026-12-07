@@ -13,7 +13,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** WADB5.3.2a: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
+/** WADB5.3.3: prove detached local IPC survives closing ADB and disabling Wi-Fi. */
 final class OfflineHelperProbe {
     private static final String TAG = "OnyxWadbOffline";
     interface Shell { String run(String fixedCommand) throws Exception; }
@@ -213,8 +213,20 @@ final class OfflineHelperProbe {
         private final java.util.concurrent.CountDownLatch death = new java.util.concurrent.CountDownLatch(1);
         private final java.util.concurrent.atomic.AtomicBoolean dead = new java.util.concurrent.atomic.AtomicBoolean();
         private volatile boolean stopping;
-        private volatile Runnable shutdownConfirmed;
-        boolean canMonitor() { return alive() && reusable && !monitoring.get(); }
+        private volatile Runnable deathCallback;
+        private final java.util.concurrent.atomic.AtomicBoolean deathDelivered = new java.util.concurrent.atomic.AtomicBoolean();
+        private final java.util.concurrent.atomic.AtomicBoolean revocationCleanup = new java.util.concurrent.atomic.AtomicBoolean();
+        private volatile boolean revoked;
+
+        boolean canMonitor() { return alive() && reusable && !revoked && !monitoring.get(); }
+        boolean stopping() { return stopping; }
+        boolean revoked() { return revoked; }
+        void revoke() {
+            if (!revoked) Log.i(TAG, "USB debugging revoked; invalidate helper pid=" + pid);
+            revoked = true;
+            reusable = false;
+        }
+        boolean claimRevocationCleanup() { return revocationCleanup.compareAndSet(false, true); }
         Session(IBinder helper, int pid, IBinder owner) throws android.os.RemoteException {
             this.helper = helper; this.pid = pid; this.owner = owner;
             try {
@@ -232,11 +244,29 @@ final class OfflineHelperProbe {
             if (!dead.compareAndSet(false, true)) return;
             death.countDown();
             Log.i(TAG, "Helper Binder death observed pid=" + pid);
-            Runnable callback = shutdownConfirmed;
-            if (stopping && callback != null) callback.run();
+            reusable = false;
+            lane.close();
+            notifyDeath();
         }
 
-        void onShutdownConfirmed(Runnable callback) { shutdownConfirmed = callback; }
+        private void notifyDeath() {
+            Runnable callback = deathCallback;
+            if (dead.get() && callback != null && deathDelivered.compareAndSet(false, true)) callback.run();
+        }
+
+        void onDeath(Runnable callback) {
+            deathCallback = callback;
+            if (!helper.isBinderAlive()) markDead();
+            notifyDeath();
+        }
+
+        void observeFailure(Throwable failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof android.os.DeadObjectException) { markDead(); return; }
+                if (cause.getCause() == cause) break;
+            }
+            if (!helper.isBinderAlive()) markDead();
+        }
 
         boolean alive() { return !dead.get() && helper.isBinderAlive(); }
 
@@ -277,6 +307,8 @@ final class OfflineHelperProbe {
             String first = lane.call("metrics baseline", 2500, () -> metrics(helper, command));
             telemetry.read(first);
             Thread.sleep(500);
+            if (revoked || Settings.Global.getInt(context.getContentResolver(), Settings.Global.ADB_ENABLED, -1) != 1)
+                throw new IOException("USB debugging disabled during telemetry read");
             String second = lane.call("metrics fresh", 2500, () -> metrics(helper, command));
             if (cpuRow(first).equals(cpuRow(second))) throw new IOException("CPU counters did not advance");
             String readings = telemetry.read(second);
@@ -316,27 +348,44 @@ final class OfflineHelperProbe {
                 emit(report, lane.call("verify retained identity", 2500, () -> ping(helper, pid)));
                 telemetry.resetCpuBaseline();
                 attempted = true;
-                result = live(context, helper, pid, telemetry, lane, cancelled, report, display, durationMs);
+                result = live(context, helper, pid, telemetry, lane,
+                        () -> cancelled.getAsBoolean() || revoked || !alive(), report, display, durationMs);
             } catch (InterruptedException stopped) {
-                if (!cancelled.getAsBoolean()) throw stopped;
-                result = "Monitoring stopped by request.";
+                if (revoked) result = "Monitoring stopped: USB debugging disabled.";
+                else if (!alive()) result = "Monitoring stopped: helper lost.";
+                else if (cancelled.getAsBoolean()) result = "Monitoring stopped by request.";
+                else throw stopped;
+            } catch (Exception failure) {
+                observeFailure(failure);
+                throw failure;
             } finally {
                 Thread.interrupted();
                 try {
-                    if (attempted)
-                        lane.call("event stop", 3000, () -> request(helper, OfflineHelperMain.EVENT_STOP, pid));
-                    long[] after = lane.call("monitor idle checkpoint", 2500, this::stats);
-                    if (after[4] != 0) throw new IOException("Callback still attached");
-                    checkpoint(after);
-                    emit(report, "Monitoring stopped; helper retained pid=" + pid
-                            + "; total metrics=" + after[1] + "; pings=" + after[2]
-                            + "; FPS/foreground requests=" + after[3] + "; callback attached=false");
+                    if (alive()) {
+                        if (attempted)
+                            lane.call("event stop", 3000, () -> request(helper, OfflineHelperMain.EVENT_STOP, pid));
+                        long[] after = lane.call("monitor idle checkpoint", 2500, this::stats);
+                        if (after[4] != 0) throw new IOException("Callback still attached");
+                        checkpoint(after);
+                        emit(report, "Monitoring stopped; helper retained pid=" + pid
+                                + "; total metrics=" + after[1] + "; pings=" + after[2]
+                                + "; FPS/foreground requests=" + after[3] + "; callback attached=false");
+                    } else {
+                        markDead();
+                        emit(report, "Monitoring cleanup: helper gone pid=" + pid);
+                    }
                 } catch (Exception failure) {
+                    observeFailure(failure);
                     reusable = false;
-                    emit(report, "Monitoring cleanup unconfirmed; explicit helper stop required: " + failure.getMessage());
-                    throw failure;
+                    if (alive()) {
+                        emit(report, "Monitoring cleanup unconfirmed; explicit helper stop required: " + failure.getMessage());
+                        throw failure;
+                    }
+                    emit(report, "Monitoring cleanup: helper gone pid=" + pid);
                 } finally { monitoring.set(false); }
             }
+            if (!alive()) throw new IOException("Persistent helper lost; start again using saved pairing");
+            if (revoked) return "Monitoring stopped: USB debugging disabled; retained helper invalidated.";
             return result + "\nRETAINED HELPER MONITOR STOP PASS; pid=" + pid;
         }
 

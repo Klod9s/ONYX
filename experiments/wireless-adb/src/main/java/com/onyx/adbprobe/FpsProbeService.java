@@ -150,7 +150,8 @@ public class FpsProbeService extends Service {
         }
         report("WADB3.4.3 foreground service active: "
                 + (Build.VERSION.SDK_INT >= 34 ? "specialUse" : "legacy")
-                + ", separate process PID " + android.os.Process.myPid());
+                + (retained ? ", retained owner process PID " : ", separate process PID ")
+                + android.os.Process.myPid());
         startingTest = true;
         if (live) {
             main.postDelayed(liveDeadline, durationMs + 30000);
@@ -567,7 +568,9 @@ public class FpsProbeService extends Service {
                 result = retainedSession.monitor(this, this::isCancelled, this::report,
                         this::onLiveDisplay, durationMs);
             } catch (Exception failure) {
-                result = "Retained monitoring FAILED: " + ProbeActivity.describeFailure(failure);
+                result = !retainedSession.alive() ? "Retained monitoring stopped: helper lost. Enable debugging if needed and Auto connect using saved pairing."
+                        : retainedSession.revoked() ? "Retained monitoring stopped: USB debugging disabled."
+                        : "Retained monitoring FAILED: " + ProbeActivity.describeFailure(failure);
             }
             final String output = result;
             main.post(() -> {
