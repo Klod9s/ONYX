@@ -21,6 +21,9 @@ final class WadbOfflineClient implements AutoCloseable {
     private boolean attached;
     private final IBinder remote, owner;
     private final WadbOfflineLane lane = new WadbOfflineLane("OnyxWadbBinder", true);
+    private final WadbOfflineLane metricsLane = new WadbOfflineLane("OnyxWadbMetricsBinder", true);
+    private volatile boolean separateMetrics;
+    boolean supportsMetricsLane() { return separateMetrics; }
     private final WadbOfflineLane scans = new WadbOfflineLane("OnyxWadbScanBinder");
     private final CountDownLatch dead = new CountDownLatch(1);
     private volatile Runnable deathCallback, taskCallback;
@@ -70,12 +73,13 @@ final class WadbOfflineClient implements AutoCloseable {
                     ticks = reply.readLong();
                     if (ticks < 0 || (ticket != null && ticks != ticket.ticks))
                         throw new SecurityException("Helper process start time mismatch");
+                    separateMetrics = reply.dataAvail() >= 4 && reply.readInt() == 1;
                     return null;
                 });
                 return null;
             });
         } catch (Exception failure) {
-            if (attached) close(); else { lane.close(); scans.close(); }
+            if (attached) close(); else { lane.close(); metricsLane.close(); scans.close(); }
             throw failure;
         }
     }
@@ -123,7 +127,9 @@ final class WadbOfflineClient implements AutoCloseable {
     String read(String command) throws Exception {
         if (closed || !alive()) throw new IOException("Offline helper unavailable");
         if (!WadbOfflineMain.valid(command)) throw new WadbRequestPolicy.LocalRejection("Unsupported offline command");
-        return lane.call("Binder read", WadbRequestPolicy.REPLY_MS, () ->
+        WadbOfflineLane selected = WadbRequestPolicy.separateMetricsLane(
+                WadbRequestPolicy.isMetricsCommand(command), separateMetrics) ? metricsLane : lane;
+        return selected.call("Binder read", WadbRequestPolicy.REPLY_MS, () ->
                 transact(WadbOfflineMain.READ, command, null, p -> {
                     String text = p.readString();
                     if (text == null || text.length() > WadbOfflineMain.MAX_CHARS)
@@ -152,6 +158,7 @@ final class WadbOfflineClient implements AutoCloseable {
         closed = true;
         taskCallback = null;
         lane.close();
+        metricsLane.close();
         scans.close();
         boolean interrupted = Thread.interrupted();
         try {
