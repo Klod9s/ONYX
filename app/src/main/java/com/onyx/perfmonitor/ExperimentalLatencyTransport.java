@@ -30,6 +30,14 @@ final class ExperimentalLatencyTransport {
     private static final int EXACT_SPARSE_HIGH = EXACT_SPARSE_REQUIRED + 6;
     private int sparseAuditAgreements;
     private boolean recordingRead;
+    private long recordingEpoch = Long.MIN_VALUE;
+    void setRecordingEpoch(long epoch) {
+        if (recordingEpoch != epoch) {
+            recordingEpoch = epoch;
+            recordingSparseProofs.clear();
+            sparseProofs.clear();
+        }
+    }
     private final java.util.LinkedHashMap<String, RecordingSparseProof> recordingSparseProofs =
             new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
 
@@ -174,6 +182,7 @@ final class ExperimentalLatencyTransport {
         if (recordingRead != recording) {
             recordingRead = recording;
             recordingSparseProofs.clear();
+            sparseProofs.clear();
         }
         if (!enabled) {
             recordingSparseProofs.clear();
@@ -202,7 +211,10 @@ final class ExperimentalLatencyTransport {
             recordingSparseProofs.remove(layer);
             throw interrupted;
         }
-        catch (ObsoleteFpsProbeException obsolete) { throw obsolete; }
+        catch (ObsoleteFpsProbeException obsolete) {
+            recordingSparseProofs.remove(layer);
+            throw obsolete;
+        }
         catch (Exception | LinkageError error) { raw = ERROR_PREFIX + error.getClass().getSimpleName(); }
         if (Thread.currentThread().isInterrupted()) {
             exactSparseProofs.remove(layer);
@@ -229,7 +241,7 @@ final class ExperimentalLatencyTransport {
         // independently audited zero-presentation proof. No live or cross-layer
         // proof may be imported; never skip a populated or malformed reply.
         long recordingHeader = recording && !directFrames && directError == null
-                ? zeroPresentationHeader(raw, candidate) : -1;
+                ? recordingZeroHeader(raw, candidate) : -1;
         RecordingSparseProof recordingProof = recordingSparseProofs.get(layer);
         if (recordingProof != null && (recordingHeader < 0
                 || !recordingProof.matches(checkedAt, recordingHeader))) {
@@ -247,7 +259,8 @@ final class ExperimentalLatencyTransport {
         long emptyHeader = !directFrames && directError == null
                 && (hadSessionProof || allowSessionSparse)
                 ? zeroPresentationHeader(raw, candidate) : -1;
-        // Keep the pre-existing one-second parsed-shape reuse unchanged.
+        // Preserve the existing short parsed-shape reuse for nonqualifying
+        // shapes; strict recording zero replies use the independent audit.
         ExactSparseProof exact = exactSparseProofs.get(layer);
         if (exact != null && (hadSessionProof || !exact.matches(checkedAt, emptyHeader))) {
             exactSparseProofs.remove(layer);
@@ -286,7 +299,8 @@ final class ExperimentalLatencyTransport {
         boolean auditDue = allowSessionSparse && hadSessionProof && emptyHeader >= 0;
         boolean exactAuditDue = allowSessionSparse && !hadSessionProof && emptyHeader >= 0
                 && exact != null && exact.agreements >= EXACT_SPARSE_REQUIRED;
-        if (!recording && !auditDue && !exactAuditDue && !directFrames && directError == null && sparse != null
+        if ((!recording || recordingHeader < 0) && !auditDue && !exactAuditDue
+                && !directFrames && directError == null && sparse != null
                 && sparseShape(raw, candidate) && sparse.matches(now, candidate)) {
             count(FpsProbeStats.Event.SPARSE_REUSE);
             return raw;
@@ -312,6 +326,7 @@ final class ExperimentalLatencyTransport {
         try {
             baseline = readLegacy(legacy);
         } catch (ObsoleteFpsProbeException obsolete) {
+            recordingSparseProofs.remove(layer);
             throw obsolete;
         } catch (Exception | LinkageError error) {
             if (auditDue) clearSparseConfidence();
@@ -327,7 +342,7 @@ final class ExperimentalLatencyTransport {
         }
         boolean baselineFrames = valid(baseline, reference);
         if (recordingHeader >= 0 && !baselineFrames
-                && zeroPresentationHeader(baseline, reference) == recordingHeader) {
+                && recordingZeroHeader(baseline, reference) == recordingHeader) {
             long auditedAt = clock.getAsLong();
             if (recordingProof == null || !recordingProof.matches(auditedAt, recordingHeader)) {
                 recordingProof = new RecordingSparseProof(recordingHeader, auditedAt);
@@ -528,6 +543,12 @@ final class ExperimentalLatencyTransport {
             buffer.parse(raw);
             return buffer.size == 0 ? header : -1;
         } catch (NumberFormatException ignored) { return -1; }
+    }
+
+    private static long recordingZeroHeader(String raw, LatencyTimestampBuffer buffer) {
+        // A header without an explicit row is not evidence of an idle layer.
+        if (raw == null || raw.trim().indexOf('\n') < 0) return -1;
+        return zeroPresentationHeader(raw, buffer);
     }
 
     private static boolean sparseShape(String raw, LatencyTimestampBuffer buffer) {
