@@ -24,6 +24,7 @@ public final class WadbOfflineMain {
             READ = IDENTITY + 2, EVENTS = IDENTITY + 3, STOP = IDENTITY + 4, SCAN = IDENTITY + 5, ATTACH = IDENTITY + 6,
             SIGNAL = IBinder.FIRST_CALL_TRANSACTION;
     static final int MAX_CHARS = 400 * 1024;
+    private static final WadbUsbDiagnostics USB = new WadbUsbDiagnostics();
 
     public static void main(String[] args) {
         int result = 1;
@@ -88,6 +89,7 @@ public final class WadbOfflineMain {
                         + "; using read-only revocation watchdog");
             }
             final boolean usbVerified = usbEnabled();
+            if (usbVerified) USB.probeCallback();
             if (!usbVerified) Log.w(TAG, "USB debugging verification failed");
             try {
                 if (usbVerified && WadbProcessObserver.validInstall(uid, apk)) {
@@ -373,7 +375,7 @@ public final class WadbOfflineMain {
     }
 
     private static boolean usbEnabled() {
-        return "1".equals(ShizukuShellService.run(new String[]{"settings", "get", "global", "adb_enabled"}, 2, 64).trim());
+        return USB.enabled();
     }
 
     /** Framework provider acquisition; reflect only the platform interface in the shell process. */
