@@ -630,7 +630,7 @@ final class SettingsContentBuilder {
 
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
-        if (activity.isMaterialUi() || "overlay".equals(id)) {
+        if (!activity.isMinimalUi() && (activity.isMaterialUi() || "overlay".equals(id))) {
             android.widget.ImageView icon = new android.widget.ImageView(activity);
             icon.setImageResource(groupIcon(id));
             icon.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(8));
@@ -663,7 +663,9 @@ final class SettingsContentBuilder {
 
         ChevronView chevron = new ChevronView(
                 activity, activity.getResources().getDisplayMetrics().density);
-        header.addView(chevron, new LinearLayout.LayoutParams(
+        TextView expand = activity.isMinimalUi() ? activity.text("Open", 12, false, AppUiStyle.MINIMAL_MUTED) : null;
+        if (expand != null) header.addView(expand);
+        else header.addView(chevron, new LinearLayout.LayoutParams(
                 activity.dp(32), activity.dp(20)));
         group.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -714,11 +716,12 @@ final class SettingsContentBuilder {
         final boolean[] open = {sp.getBoolean(key, defaultOpen)};
         final Runnable refresh = () -> {
             body.setVisibility(open[0] ? View.VISIBLE : View.GONE);
-            chevron.setOpen(open[0]);
+            if (expand != null) expand.setText(open[0] ? "Close" : "Open");
+            else chevron.setOpen(open[0]);
             summaryView.setText(summary.get());
             summaryView.setVisibility(open[0] ? View.GONE : View.VISIBLE);
         };
-        if (activity.isMaterialUi()) {
+        if (activity.isMaterialUi() || activity.isMinimalUi()) {
             header.setFocusable(true);
             android.graphics.drawable.GradientDrawable mask = AppUiStyle.solid(Color.WHITE, activity.dp(16));
             header.setBackground(new android.graphics.drawable.RippleDrawable(
@@ -794,7 +797,7 @@ final class SettingsContentBuilder {
 
             icon = new android.widget.ImageView(activity);
             icon.setImageResource(iconRes);
-            addView(icon, new LayoutParams(activity.dp(18), activity.dp(18)));
+            if (!activity.isMinimalUi()) addView(icon, new LayoutParams(activity.dp(18), activity.dp(18)));
 
             label = new TextView(activity);
             label.setText(text);
@@ -804,7 +807,7 @@ final class SettingsContentBuilder {
             label.setSingleLine(true);
             LayoutParams lp = new LayoutParams(
                     LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            lp.setMarginStart(activity.dp(8));
+            lp.setMarginStart(activity.dp(activity.isMinimalUi() ? 0 : 8));
             addView(label, lp);
 
             activity.appAccentRefreshers.add(this::refreshAccent);
@@ -813,6 +816,11 @@ final class SettingsContentBuilder {
 
         private void refreshAccent() {
             int accent = activity.getAppAccentColor();
+            if (activity.isMinimalUi()) {
+                setBackground(AppUiStyle.minimalAction(accent, false, activity.dp(6), activity.dp(1)));
+                label.setTextColor(Color.WHITE);
+                return;
+            }
 
             android.graphics.drawable.GradientDrawable bg =
                     new android.graphics.drawable.GradientDrawable();
