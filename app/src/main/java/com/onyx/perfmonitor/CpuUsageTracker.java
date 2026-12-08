@@ -13,7 +13,6 @@ final class CpuUsageTracker {
     private final long[] currentTotal = new long[CORES];
     private final long[] currentIdle = new long[CORES];
     private final boolean[] found = new boolean[CORES];
-    private static final java.util.regex.Pattern WHITESPACE = java.util.regex.Pattern.compile("\\s+");
 
     void reset() {
         haveBaseline = false;
@@ -24,40 +23,24 @@ final class CpuUsageTracker {
 
     double[] parse(String raw) {
         double[] loads = new double[CORES];
+        parseInto(raw, loads);
+        return loads;
+    }
+
+    /** Reuse the sample's destination; no split arrays, per-field strings or regex. */
+    void parseInto(String raw, double[] loads) {
+        if (loads.length != CORES) throw new IllegalArgumentException("CPU array size");
         Arrays.fill(found, false);
         Arrays.fill(loads, -1);
-
         if (raw != null) {
-            for (String line : raw.split("\\n")) {
-                if (!line.startsWith("cpu")) continue;
-                String[] fields = WHITESPACE.split(line.trim());
-                if (fields.length < 5) continue;
-
-                final int id;
-                try {
-                    // Parse the complete suffix so cpu10 cannot be mistaken for cpu1.
-                    id = Integer.parseInt(fields[0].substring(3));
-                } catch (NumberFormatException | IndexOutOfBoundsException ignored) {
-                    continue;
+            int length = raw.length();
+            for (int start = 0; start < length; ) {
+                int end = raw.indexOf('\n', start);
+                if (end < 0) end = length;
+                if (end - start > 3 && raw.startsWith("cpu", start)) {
+                    parseRow(raw, start + 3, end);
                 }
-                if (id < 0 || id >= CORES) continue;
-
-                try {
-                    long total = 0;
-                    // Linux already includes guest and guest_nice in user and nice.
-                    // Count only the first eight CPU time fields to avoid double-counting.
-                    int nonGuestFieldCount = Math.min(fields.length, 9);
-                    for (int j = 1; j < nonGuestFieldCount; j++) {
-                        total += Long.parseLong(fields[j]);
-                    }
-                    long idle = Long.parseLong(fields[4]);
-                    if (fields.length > 5) idle += Long.parseLong(fields[5]);
-                    currentTotal[id] = total;
-                    currentIdle[id] = idle;
-                    found[id] = true;
-                } catch (Exception ignored) {
-                    // Ignore malformed core rows; other cores can still be used.
-                }
+                start = end + 1;
             }
         }
 
@@ -86,6 +69,51 @@ final class CpuUsageTracker {
         }
 
         haveBaseline = true;
-        return loads;
+    }
+
+    private void parseRow(String raw, int pos, int end) {
+        int first = pos, id = 0;
+        while (pos < end && digit(raw.charAt(pos))) {
+            id = id * 10 + raw.charAt(pos++) - '0';
+            if (id >= CORES) return;
+        }
+        // Ignore the aggregate cpu row and malformed core suffixes.
+        if (pos == first || pos == end || !space(raw.charAt(pos))) return;
+        long total = 0, idle = 0;
+        int fields = 0;
+        while (fields < 8) {
+            while (pos < end && space(raw.charAt(pos))) pos++;
+            if (pos == end) break;
+            int token = pos;
+            while (pos < end && !space(raw.charAt(pos))) pos++;
+            // Kernel counters are unsigned decimal. Reject malformed/overflowing fields.
+            long value = counter(raw, token, pos);
+            if (value < 0) return;
+            total += value;
+            if (fields == 3 || fields == 4) idle += value;
+            fields++;
+        }
+        if (fields < 4) return;
+        currentTotal[id] = total;
+        currentIdle[id] = idle;
+        found[id] = true;
+    }
+
+    private static boolean digit(char c) { return c >= '0' && c <= '9'; }
+
+    private static boolean space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == 11; }
+
+    private static long counter(String raw, int start, int end) {
+        long value = 0;
+        if (start == end) return -1;
+        for (int i = start; i < end; i++) {
+            char c = raw.charAt(i);
+            if (!digit(c)) return -1;
+            int d = c - '0';
+            if (value > (Long.MAX_VALUE - d) / 10) return -1;
+            value = value * 10 + d;
+        }
+        return value;
     }
 }
+
