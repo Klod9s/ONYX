@@ -46,7 +46,7 @@ final class AboutUpdateCard {
         icon.setImageResource(R.drawable.ic_update_download);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(activity.dp(22), activity.dp(22));
         ip.rightMargin = activity.dp(10);
-        header.addView(icon, ip);
+        if (!activity.isMinimalUi()) header.addView(icon, ip);
         LinearLayout copy = column();
         heading = activity.text("App updates", 15, true, Color.WHITE);
         status = activity.text("", 12, false, activity.isMaterialUi() ? AppUiStyle.MUTED : MUTED);
