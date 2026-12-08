@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.provider.Settings;
 
 /** Opt-in foreground bootstrap only. Never writes USB debugging or other settings. */
+@androidx.annotation.RequiresApi(30)
 final class WadbAutoBootstrap {
     static final String PERMISSION = "android.permission.WRITE_SECURE_SETTINGS";
     static final String CHOICE = "auto_wireless_start";
