@@ -37,7 +37,6 @@ import android.graphics.LinearGradient;
 import android.graphics.Path;
 import android.graphics.Shader;
 
-import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -425,7 +424,7 @@ public class FloatingFpsService extends Service {
     private LinearLayout cpuGpuRow;
 
     // Kept at service level so the graph doesn't reset when the overlay is rebuilt
-    private final ArrayList<Float> frameHistory = new ArrayList<>();
+    private final OverlayGraphHistory frameHistory = new OverlayGraphHistory(CustomOverlayView.GRAPH_CAPACITY);
     private String graphPackage = "";
 
     private boolean attached = false;
@@ -1554,8 +1553,7 @@ public class FloatingFpsService extends Service {
         if (addToGraph && layout.elements[CustomOverlayLayout.GRAPH].enabled) {
             float ms = parseReading(readings[2]);
             // Missing readings occupy history slots without inventing frame times.
-            graphChanged = OverlayRenderState.appendGraphPoint(
-                    frameHistory, ms, CustomOverlayView.GRAPH_CAPACITY);
+            graphChanged = frameHistory.append(ms);
         }
         customOverlayView.setRamGb(effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false));
         customOverlayView.setInternetLatency(internetLatency.value());
@@ -2617,8 +2615,7 @@ public class FloatingFpsService extends Service {
         }
 
         void addFrameTime(float frameTime) {
-            if (OverlayRenderState.appendGraphPoint(
-                    frameHistory, frameTime, CustomOverlayView.GRAPH_CAPACITY)) invalidate();
+            if (frameHistory.append(frameTime)) invalidate();
         }
 
         @Override
@@ -2637,7 +2634,7 @@ public class FloatingFpsService extends Service {
 
                 for (int i = 0; i < n; i++) {
                     px[i] = (i / 59f) * width;
-                    float value = frameHistory.get(i);
+                    float value = frameHistory.valueAt(i);
                     if (!GraphSegments.valid(value)) {
                         py[i] = Float.NaN;
                         continue;
