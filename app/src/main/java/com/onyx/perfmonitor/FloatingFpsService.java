@@ -177,6 +177,7 @@ public class FloatingFpsService extends Service {
             internetLatency.setActive(false);
             handler.removeCallbacks(updater);
             nextGraphAt = 0;
+            lastSafetyRefreshAt = 0;
             handler.removeCallbacks(prefRefresh);
             prefRefreshPending = false;
         } else if (!wasInteractive && attached) {
@@ -187,7 +188,7 @@ public class FloatingFpsService extends Service {
                 if (customOverlayView != null) customOverlayView.invalidate();
             }
             handler.removeCallbacks(updater);
-            handler.post(updater);
+            requestImmediateOverlayRefresh();
         }
     }
     private boolean backgroundShizukuBindRequested = false;
@@ -303,7 +304,7 @@ public class FloatingFpsService extends Service {
                                     sendRecordingStateChanged(true);
                                     if (attached) {
                                         handler.removeCallbacks(updater);
-                                        handler.post(updater);
+                                        requestImmediateOverlayRefresh();
                                     }
                                 });
                             }
@@ -476,6 +477,7 @@ public class FloatingFpsService extends Service {
                 internetLatency.setValueListener(null);
                 handler.removeCallbacks(updater);
                 nextGraphAt = 0;
+                lastSafetyRefreshAt = 0;
                 lastEventReadings = null;
             }
             updateRenderEventGate();
@@ -538,11 +540,12 @@ public class FloatingFpsService extends Service {
     private volatile long lastEventRenderAt;
     private String[] lastEventReadings;
     private String lastEventLatency;
-    private long nextGraphAt;
+    private volatile long nextGraphAt;
+    private long lastSafetyRefreshAt;
 
     private final ForegroundRefreshCoalescer sampleRefresh = new ForegroundRefreshCoalescer(
             task -> handler.postAtTime(task, OverlayRefreshPolicy.eventAt(
-                    android.os.SystemClock.uptimeMillis(), lastEventRenderAt)),
+                    android.os.SystemClock.uptimeMillis(), lastEventRenderAt, nextGraphAt)),
             handler::removeCallbacks, this::renderPublishedValues);
     private final Runnable overlaySampleListener = () -> {
         if (renderEventsEnabled) sampleRefresh.request();
@@ -561,14 +564,27 @@ public class FloatingFpsService extends Service {
 
     private void renderPublishedValues() {
         if (!renderEventsEnabled || !attached || serviceDestroyed || !screenInteractive) return;
-        lastEventRenderAt = android.os.SystemClock.uptimeMillis();
+        long now = android.os.SystemClock.uptimeMillis();
+        if (OverlayRefreshPolicy.eventAt(now, lastEventRenderAt, nextGraphAt) > now) {
+            sampleRefresh.request();
+            return;
+        }
+        lastEventRenderAt = now;
         try {
             String[] readings = readOverlayValues();
             String latency = internetLatency.value();
-            if (readings == lastEventReadings && java.util.Objects.equals(latency, lastEventLatency)) return;
-            refreshOverlay(readings, false);
+            boolean graphDue = graphEnabled && nextGraphAt != 0 && now >= nextGraphAt;
+            if (!graphDue && readings == lastEventReadings
+                    && java.util.Objects.equals(latency, lastEventLatency)) return;
+            if (graphDue) nextGraphAt = now + OverlayRefreshPolicy.GRAPH_MS;
+            P9Profile.Stamp renderStart = P9Profile.mark(profilingPrefs != null
+                    && profilingPrefs.getBoolean(PerformanceTimings.PREF, false));
+            refreshOverlay(readings, graphDue);
+            lastSafetyRefreshAt = now;
             lastEventReadings = readings;
             lastEventLatency = latency;
+            if (renderStart != null) runtimeProfile.record("overlay/event"
+                    + (graphDue ? "/graph-tick" : "/refresh"), renderStart, P9Profile.mark(true));
         } catch (RuntimeException error) {
             android.util.Log.w("OnyxOverlayVisibility", "Event rendering failed; fallback will retry", error);
         }
@@ -586,8 +602,13 @@ public class FloatingFpsService extends Service {
         boolean fresh = !foreground.pkg.isEmpty() && foreground.timestamp > 0 && age >= 0 && age <= 3000;
         if (!hidden && graphEnabled && nextGraphAt == 0)
             nextGraphAt = now + OverlayRefreshPolicy.GRAPH_MS;
-        handler.postAtTime(updater, OverlayRefreshPolicy.fallbackAt(now, hidden, fresh,
-                graphEnabled, nextGraphAt));
+        handler.postAtTime(updater, OverlayRefreshPolicy.fallbackAt(now, lastSafetyRefreshAt,
+                hidden, fresh, graphEnabled, nextGraphAt));
+    }
+
+    private void requestImmediateOverlayRefresh() {
+        lastSafetyRefreshAt = 0;
+        handler.post(updater);
     }
 
     // Full safety refresh and time-based graph maintenance. Graph points do not
@@ -597,16 +618,25 @@ public class FloatingFpsService extends Service {
             if (!attached || serviceDestroyed || !screenInteractive) return;
             long now = android.os.SystemClock.uptimeMillis();
             try {
+                // A recent event already performed a full visible refresh. The
+                // safety timer must not duplicate it unless a graph point is due.
+                boolean graphDue = !confirmedHiddenWindow() && graphEnabled
+                        && nextGraphAt != 0 && now >= nextGraphAt;
+                if (!confirmedHiddenWindow() && !graphDue
+                        && lastSafetyRefreshAt != 0
+                        && now - lastSafetyRefreshAt < OverlayRefreshPolicy.VISIBLE_FALLBACK_MS) return;
                 P9Profile.Stamp renderStart = P9Profile.mark(profilingPrefs != null
                         && profilingPrefs.getBoolean(PerformanceTimings.PREF, false));
-                boolean addPoint = !confirmedHiddenWindow() && graphEnabled
-                        && nextGraphAt != 0 && now >= nextGraphAt;
+                boolean addPoint = graphDue;
+                // Even a failed attempt must not spin on an expired deadline.
+                lastSafetyRefreshAt = now;
                 if (addPoint) nextGraphAt = now + OverlayRefreshPolicy.GRAPH_MS;
                 String[] readings = readOverlayValues();
+                String latency = internetLatency.value();
                 refreshOverlay(readings, addPoint);
                 lastEventRenderAt = now;
                 lastEventReadings = readings;
-                lastEventLatency = internetLatency.value();
+                lastEventLatency = latency;
                 if (renderStart != null)
                     runtimeProfile.record("overlay/" + (profileWindowHidden ? "hidden" : "visible")
                             + (addPoint ? "/graph-tick" : "/refresh"), renderStart, P9Profile.mark(true));
@@ -2437,7 +2467,7 @@ public class FloatingFpsService extends Service {
             overlayRoot.post(this::syncInteractionWindow);
             reattachAttempts = 0;
             handler.removeCallbacks(updater);
-            handler.post(updater);
+            requestImmediateOverlayRefresh();
         } catch (Exception e) {
             DisplayDiagnostics.error("Reattach display " + overlayDisplayId, e);
             android.util.Log.w("FloatingFpsService",
@@ -2480,7 +2510,7 @@ public class FloatingFpsService extends Service {
                             .apply();
                     sendRecordingStateChanged();
                     handler.removeCallbacks(updater);
-                    if (attached) handler.post(updater);
+                    if (attached) requestImmediateOverlayRefresh();
                 }
             }
         }, handler, android.app.Activity.RESULT_CANCELED, null, null);
@@ -2660,7 +2690,7 @@ public class FloatingFpsService extends Service {
                 syncInteractionWindow();
             });
             handler.removeCallbacks(updater);
-            handler.post(updater);
+            requestImmediateOverlayRefresh();
             return true;
         } catch (Exception e) {
             DisplayDiagnostics.error("Add overlay on display " + overlayDisplayId, e);
@@ -3116,7 +3146,7 @@ public class FloatingFpsService extends Service {
                                     Toast.LENGTH_LONG).show();
                             if (attached) {
                                 handler.removeCallbacks(updater);
-                                handler.post(updater);
+                                requestImmediateOverlayRefresh();
                             }
                         });
                     } else {
@@ -3152,7 +3182,7 @@ public class FloatingFpsService extends Service {
         // Update UI/ownership promptly; file completion is a separate event.
         sendRecordingStateChanged();
         handler.removeCallbacks(updater);
-        if (attached) handler.post(updater);
+        if (attached) requestImmediateOverlayRefresh();
     }
 
     private void finishOverlayRecording() {

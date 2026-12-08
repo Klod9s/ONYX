@@ -45,6 +45,57 @@ public class OverlayMetricsStoreTest {
         }
     }
 
+    @Test public void overlayAndMonitorSubscriptionsAreIndependent() {
+        java.util.concurrent.atomic.AtomicInteger monitor = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger overlay = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable m = monitor::incrementAndGet, o = overlay::incrementAndGet;
+        int old = OverlayMetricsStore.nextSampleGeneration();
+        int gen = OverlayMetricsStore.nextSampleGeneration();
+        try {
+            OverlayMetricsStore.setSampleListener(m);
+            OverlayMetricsStore.setOverlaySampleListener(o);
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", old, 1L);
+            assertEquals(0, monitor.get());
+            assertEquals(0, overlay.get());
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", gen, 2L);
+            assertEquals(1, monitor.get());
+            assertEquals(1, overlay.get());
+            OverlayMetricsStore.removeSampleListener(m);
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", gen, 3L);
+            assertEquals(1, monitor.get());
+            assertEquals(2, overlay.get());
+            OverlayMetricsStore.removeOverlaySampleListener(o);
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", gen, 4L);
+            assertEquals(2, overlay.get());
+        } finally {
+            OverlayMetricsStore.removeSampleListener(m);
+            OverlayMetricsStore.removeOverlaySampleListener(o);
+            OverlayMetricsStore.nextSampleGeneration();
+        }
+    }
+
+    @Test public void overlayReplacementAndListenerFailureDoNotBreakMonitor() {
+        java.util.concurrent.atomic.AtomicInteger monitor = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable m = monitor::incrementAndGet;
+        Runnable old = () -> { throw new AssertionError("Old listener called"); };
+        Runnable replacement = () -> { throw new IllegalStateException("UI failure"); };
+        int gen = OverlayMetricsStore.nextSampleGeneration();
+        try {
+            OverlayMetricsStore.setSampleListener(m);
+            OverlayMetricsStore.setOverlaySampleListener(old);
+            OverlayMetricsStore.setOverlaySampleListener(replacement);
+            OverlayMetricsStore.removeOverlaySampleListener(old);
+            Sample sample = new Sample();
+            OverlayMetricsStore.publishSample(sample, "ROOT", gen, 1L);
+            assertEquals(1, monitor.get());
+            assertSame(sample, OverlayMetricsStore.readSampleSnapshot().sample);
+        } finally {
+            OverlayMetricsStore.removeSampleListener(m);
+            OverlayMetricsStore.removeOverlaySampleListener(replacement);
+            OverlayMetricsStore.nextSampleGeneration();
+        }
+    }
+
     @Test public void oldMirrorCannotUnregisterReplacement() {
         java.util.concurrent.atomic.AtomicInteger first = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicInteger second = new java.util.concurrent.atomic.AtomicInteger();
