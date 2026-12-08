@@ -236,28 +236,14 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return ProfiledMetricsReader.positiveInteger(v);
     }
 
-    /** Fallback for cores whose own cpufreq directory is missing: find the policy that covers them. */
-    private static String policyFreq(int core) {
-        File[] policies = new File("/sys/devices/system/cpu/cpufreq").listFiles();
-        if (policies == null) return "";
-        java.util.Arrays.sort(policies);
-        for (File p : policies) {
-            if (!p.getName().startsWith("policy")) continue;
-            String related = readFirstLine(p.getPath() + "/related_cpus");
-            boolean covers = false;
-            for (String tok : related.trim().split("[\\s,]+")) {
-                try {
-                    if (Integer.parseInt(tok) == core) { covers = true; break; }
-                } catch (NumberFormatException ignored) {
-                }
-            }
-            if (!covers) continue;
-            String v = readFirstLine(p.getPath() + "/scaling_cur_freq");
-            if (usableFreq(v)) return v;
-            v = readFirstLine(p.getPath() + "/cpuinfo_cur_freq");
-            if (usableFreq(v)) return v;
+    private static String[] cpuPolicyPaths() {
+        File[] files = new File("/sys/devices/system/cpu/cpufreq").listFiles();
+        if (files == null) return new String[0];
+        java.util.ArrayList<String> paths = new java.util.ArrayList<>();
+        for (File p : files) {
+            if (p.getName().startsWith("policy")) paths.add(p.getPath());
         }
-        return "";
+        return paths.toArray(new String[0]);
     }
 
     /** Same marker format as the shell script. Returns null if a requested GPU node can't be read. */
@@ -322,11 +308,16 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         // CPU frequencies: scaling, then cpuinfo, then the covering policy.
         sb.append("__CPU_FREQ__\n");
         if (mask.needsCpuFrequency()) {
+            CpuPolicyRead fallback = null;
             for (int i = 0, cores = CpuTopology.coreCount(); i < cores; i++) {
                 String base = "/sys/devices/system/cpu/cpu" + i + "/cpufreq/";
                 String v = readFirstLine(base + "scaling_cur_freq");
                 if (!usableFreq(v)) v = readFirstLine(base + "cpuinfo_cur_freq");
-                if (!usableFreq(v)) v = policyFreq(i);
+                if (!usableFreq(v)) {
+                    if (fallback == null) fallback = new CpuPolicyRead(
+                            ShizukuShellService::cpuPolicyPaths, ShizukuShellService::readFirstLine);
+                    v = fallback.frequency(i);
+                }
                 sb.append(usableFreq(v) ? v : "-1").append('\n');
             }
         }
