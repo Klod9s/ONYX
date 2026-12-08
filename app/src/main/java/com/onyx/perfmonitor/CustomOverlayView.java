@@ -724,10 +724,6 @@ final class CustomOverlayView extends View {
                     dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
                 }
             }
-            if (layout.elements[CustomOverlayLayout.CHARGING_STATUS].enabled) {
-                int index = OverlayMetricsStore.CHARGING_STATUS_INDEX;
-                dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
-            }
         }
         if (layout != null && layout.elements[CustomOverlayLayout.THERMAL_ICON].enabled) {
             // Re-evaluate on layout changes too; same-array checks are cheap here.
