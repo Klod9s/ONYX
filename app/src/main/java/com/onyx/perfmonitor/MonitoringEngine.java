@@ -21,8 +21,7 @@ final class MonitoringEngine {
     private final android.content.SharedPreferences appSettings;
     private final HardwarePathProfileManager hardwareProfiles;
     private int profileGeneration = -1;
-    private HardwarePathProfile scriptProfile;
-    private String profiledScript = "";
+    private final ProfiledMetricsScript.Cache profiledScripts = new ProfiledMetricsScript.Cache();
     private final BatteryCurrent batteryCurrent;
     private volatile IOnyxUserService shizukuService;
     private volatile long shizukuServiceEpoch;
@@ -214,7 +213,6 @@ final class MonitoringEngine {
     private HardwarePathProfile specProfile;
     private final java.util.LinkedHashMap<Integer, String> specVariants =
             new java.util.LinkedHashMap<>(16, 0.75f, true);
-    private MetricMask scriptMask;
     private static final ProfiledMetricsReader.Files NO_FILES = new ProfiledMetricsReader.Files() {
         @Override public String firstLine(String path) { return ""; }
         @Override public String whole(String path) { return ""; }
@@ -1247,6 +1245,7 @@ final class MonitoringEngine {
     private synchronized String specFor(HardwarePathProfile profile, MetricMask mask) {
         if (profile != specProfile) {
             specVariants.clear();
+            profiledScripts.clear();
             specProfile = profile;
         }
         String cached = specVariants.get(mask.bits);
@@ -1743,14 +1742,8 @@ final class MonitoringEngine {
         MetricMask mask = activeMask;
         MetricMask readMask = sysfsReadMask(mask);
         String spec = specFor(profile, readMask);
-        if (scriptProfile != profile || !readMask.equals(scriptMask)) {
-            profiledScript = ProfiledMetricsScript.build(
-                    ProfiledReadSpec.parse(spec), CpuTopology.coreCount());
-            scriptProfile = profile;
-            scriptMask = readMask;
-        }
         String output = ProfiledReadSpec.EMPTY.equals(spec)
-                ? emptyProfiledReply() : rootCommand(profiledScript);
+                ? emptyProfiledReply() : rootCommand(profiledScripts.get(spec, CpuTopology.coreCount()));
         long tMetrics = android.os.SystemClock.elapsedRealtime();
         if (output == null || !output.contains("__END__")) return null;
 
@@ -2569,9 +2562,10 @@ final class MonitoringEngine {
                 }
 
 
-                if (freqOutput != null) {
+                // A truncated response must not advance the slow-read cache or CPU baseline.
+                if (freqOutput != null && freqOutput.contains("__END__")) {
                     applySysfsMetrics(freqOutput, sample, readMask);
-                    if (profile == null && freqOutput.contains("__END__")) {
+                    if (profile == null) {
                         cachedGpuFreqPath = gpuFreqRecovery.afterRead(readMask.needsGpuFrequency(),
                                 oldFreq, cachedGpuFreqPath, sample.gpuFreqMHz > 0);
                         cachedGpuLoadPath = gpuLoadRecovery.afterRead(readMask.needsGpuUsage(),
