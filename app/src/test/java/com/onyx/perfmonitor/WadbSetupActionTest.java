@@ -11,10 +11,11 @@ public class WadbSetupActionTest {
         assertEquals(WadbSetupAction.START, WadbSetupAction.resolve(false, false, true));
     }
 
-    @Test public void enabledOrUnconfirmedHelperTakesPriorityOverPairing() {
+    @Test public void enabledHelperTakesPriorityButPendingCleanupDoesNotBlockStart() {
         for (boolean paired : new boolean[]{false, true}) {
             assertEquals(WadbSetupAction.STOP, WadbSetupAction.resolve(true, false, paired));
-            assertEquals(WadbSetupAction.STOP, WadbSetupAction.resolve(false, true, paired));
+            assertEquals(paired ? WadbSetupAction.START : WadbSetupAction.PAIR,
+                    WadbSetupAction.resolve(false, true, paired));
             assertEquals(WadbSetupAction.STOP, WadbSetupAction.resolve(true, true, paired));
         }
     }
