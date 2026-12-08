@@ -46,10 +46,38 @@ final class WadbOfflineClient implements AutoCloseable {
 
     static synchronized boolean shutdownUnconfirmed() { return unconfirmed != null && unconfirmed.alive(); }
 
-    static synchronized void checkPrevious() throws IOException {
-        if (unconfirmed != null && unconfirmed.alive())
-            throw new IOException("Previous offline helper shutdown unconfirmed");
-        unconfirmed = null;
+    private final java.util.concurrent.atomic.AtomicBoolean stopRetried =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    // One bounded retry against the original authenticated Binder, not an
+    // arbitrary PID. Never spawn repeated workers behind a blocked STOP.
+    static void retryPreviousStop() {
+        WadbOfflineClient previous;
+        synchronized (WadbOfflineClient.class) { previous = unconfirmed; }
+        if (previous == null) return;
+        if (previous.alive() && previous.stopRetried.compareAndSet(false, true)) {
+            try (WadbOfflineLane cleanup = new WadbOfflineLane("OnyxWadbStopRetry")) {
+                cleanup.call("STOP retry", 1000, () ->
+                        previous.transact(WadbOfflineMain.STOP, null, null, p -> null));
+                if (previous.alive()) previous.dead.await(2, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (Exception failure) {
+                Log.w("OnyxWadb", "Bounded stop retry: " + failure.getClass().getSimpleName());
+            }
+        }
+        synchronized (WadbOfflineClient.class) {
+            if (unconfirmed == previous && !previous.alive()) unconfirmed = null;
+        }
+    }
+
+    static void checkPrevious() throws IOException {
+        retryPreviousStop();
+        synchronized (WadbOfflineClient.class) {
+            if (unconfirmed != null && unconfirmed.alive())
+                throw new IOException("Existing helper still exiting");
+            unconfirmed = null;
+        }
     }
 
     WadbOfflineClient(android.content.Context context, WadbOfflineProvider.Pending pending) throws Exception {
