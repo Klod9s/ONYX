@@ -510,7 +510,18 @@ public class FloatingFpsService extends Service {
         }
     }
 
-    // Regular 500 ms tick: read live values and retain visibility recovery.
+    // Visible cadence is unchanged. A confirmed hidden window needs only a
+    // bounded recovery heartbeat; foreground and preference events still refresh immediately.
+    private void scheduleOverlayRefresh() {
+        handler.removeCallbacks(updater);
+        if (!attached || serviceDestroyed || !screenInteractive) return;
+        boolean hidden = profileWindowHidden && overlay != null && overlayRoot != null
+                && overlay.getVisibility() == View.INVISIBLE
+                && overlayRoot.getVisibility() == View.VISIBLE;
+        handler.postDelayed(updater, hidden ? 2000L : 500L);
+    }
+
+    // Regular tick: read live values and retain visibility recovery.
     private final Runnable updater = new Runnable() {
         @Override
         public void run() {
@@ -522,7 +533,7 @@ public class FloatingFpsService extends Service {
             } catch (RuntimeException error) {
                 android.util.Log.w("OnyxOverlayVisibility", "Overlay refresh failed; retrying", error);
             } finally {
-                if (attached && !serviceDestroyed && screenInteractive) handler.postDelayed(this, 500);
+                scheduleOverlayRefresh();
             }
         }
     };
@@ -1596,6 +1607,9 @@ public class FloatingFpsService extends Service {
             overlayRoot.requestLayout();
         }
         syncInteractionWindow();
+        // An event can reveal the overlay while a slow hidden tick is pending.
+        // Restart visible cadence now rather than wait for that old deadline.
+        if (previousHidden != hidden) scheduleOverlayRefresh();
         return true;
     }
 
