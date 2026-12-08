@@ -163,6 +163,11 @@ final class WirelessAdbSetupController {
             if (knownPairing()) addMenuAction(menu, popup, "Pair again", this::startNotificationPairing);
             addMenuAction(menu, popup, "Reset pairing", this::confirmReset);
         }
+        if (knownPairing()) {
+            addMenuAction(menu, popup, WadbAutoBootstrap.enabled(context)
+                    ? "Disable automatic startup" : "Enable automatic startup",
+                    this::toggleAutoBootstrap);
+        }
         addMenuAction(menu, popup, "Developer options", this::openSettings);
         popup.showAsDropDown(more, 0, activity.dp(4), Gravity.END);
     }
@@ -184,7 +189,7 @@ final class WirelessAdbSetupController {
     }
 
     private void retryHelper() {
-        if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
+        if (!WirelessAdbBackend.enableWirelessForStart(context)) {
             message("Enable Wireless debugging to retry, then return to ONYX.");
             openSettings();
         } else {
@@ -395,6 +400,7 @@ final class WirelessAdbSetupController {
             if (!prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, false)
                     .remove(PORT).remove(PAIRED).commit())
                 throw new java.io.IOException("Cannot clear pairing preferences");
+            WadbAutoBootstrap.choose(context, false);
             WirelessAdbIdentity.reset(context);
             android.util.Log.i(TAG, "Pairing identity reset completed");
             return "Pairing reset. Forget the old ONYX device in Android settings, then pair again.";
@@ -415,9 +421,47 @@ final class WirelessAdbSetupController {
                 }), false);
     }
 
+    private boolean setupStillOpen() {
+        return !destroyed && dialog != null && dialog.isShowing()
+                && operation == null && nonce == null && permissionContinuation == null;
+    }
+
+    private void toggleAutoBootstrap() {
+        if (WadbAutoBootstrap.enabled(context)) {
+            WadbAutoBootstrap.choose(context, false);
+            message("Automatic startup disabled. Wireless debugging will not be enabled by ONYX.");
+            return;
+        }
+        offerAutoBootstrap(() -> {
+            if (WadbAutoBootstrap.enabled(context))
+                message(WadbAutoBootstrap.granted(context) ? "Automatic startup enabled."
+                        : "Automatic startup enabled. Start once with Wireless debugging on to grant the optional permission.");
+        });
+    }
+
+    private void offerAutoBootstrap(Runnable continuation) {
+        activity.showDarkDialog(activity.darkDialogBuilder()
+                .setTitle("Automatic Wireless debugging startup?")
+                .setMessage("Optional: allow ONYX to request Android's WRITE_SECURE_SETTINGS development permission through your already paired ADB connection. This is a broad system-settings permission; ONYX will use it only to turn on Wireless debugging when you start or retry WADB, or reopen ONYX with WADB still active and no retained helper. USB debugging must already be on. If Android blocks the permission or setting, enable Wireless debugging manually. You can disable automatic startup from the three-dot menu.")
+                .setNegativeButton("Not now", (d, w) -> {
+                    if (!setupStillOpen()) return;
+                    WadbAutoBootstrap.choose(context, false);
+                    continuation.run();
+                })
+                .setPositiveButton("Enable", (d, w) -> {
+                    if (!setupStillOpen()) return;
+                    WadbAutoBootstrap.choose(context, true);
+                    continuation.run();
+                }), false);
+    }
+
     private void startHelper() {
         if (!knownPairing() || !ready(this::startHelper)) return;
-        if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
+        if (!WadbAutoBootstrap.choiceMade(context)) {
+            offerAutoBootstrap(this::startHelper);
+            return;
+        }
+        if (!WirelessAdbBackend.enableWirelessForStart(context)) {
             message("Enable Wireless debugging, then return and tap Start.");
             openSettings();
             return;
