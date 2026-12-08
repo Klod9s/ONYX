@@ -1063,7 +1063,8 @@ final class SettingsContentBuilder {
                         + "and only runs when you start it.",
                 false);
 
-        scanStatus = scanNote("", Color.rgb(210, 220, 232));
+        scanStatus = scanNote("", activity.isMinimalLightUi()
+                ? Color.rgb(75, 75, 75) : Color.rgb(210, 220, 232));
         activity.add(card, scanStatus, 0, 10);
 
         scanButton = new ActionButton(activity, R.drawable.ic_sensor_prune, "Test & Prune Sensor Paths");
