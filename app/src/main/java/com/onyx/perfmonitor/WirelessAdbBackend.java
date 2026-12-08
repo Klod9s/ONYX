@@ -28,7 +28,20 @@ final class WirelessAdbBackend {
         t.setDaemon(true);
         return t;
     });
-    static { IO.setRemoveOnCancelPolicy(true); }
+    // Hardware sampling is independent only when the authenticated helper
+    // advertised the separate Binder lane. Keep the existing serial IO for
+    // control, foreground, FPS and compatibility stream requests.
+    private static final ScheduledThreadPoolExecutor METRICS_IO = new ScheduledThreadPoolExecutor(1, r -> {
+        Thread t = new Thread(r, "OnyxWadbMetricsTransport");
+        t.setDaemon(true);
+        return t;
+    });
+    static {
+        IO.setRemoveOnCancelPolicy(true);
+        METRICS_IO.setRemoveOnCancelPolicy(true);
+        METRICS_IO.setKeepAliveTime(15, TimeUnit.SECONDS);
+        METRICS_IO.allowCoreThreadTimeOut(true);
+    }
     private static final WirelessAdbOwnership OWNERS = new WirelessAdbOwnership();
     private static Session session;
     private static android.database.ContentObserver usbObserver;
@@ -38,6 +51,15 @@ final class WirelessAdbBackend {
     private static Runnable taskCallback;
     private static long taskRenewedAt;
     private final Context context;
+    private volatile boolean profiling;
+    private final PerformanceTimings requestTimings = new PerformanceTimings();
+
+    void setProfiling(boolean enabled) {
+        if (profiling != enabled) {
+            requestTimings.clear();
+            profiling = enabled;
+        }
+    }
 
     WirelessAdbBackend(Context context) { this.context = context.getApplicationContext(); }
 
@@ -409,6 +431,19 @@ final class WirelessAdbBackend {
     }
 
     <T> T read(Object token, java.util.function.BooleanSupplier current, Read<T> read) throws Exception {
+        return readOn(token, current, read, false);
+    }
+
+    String profiledMetrics(Object token, String spec) throws Exception {
+        return readOn(token, () -> true, channel -> channel.profiledMetrics(spec), true);
+    }
+
+    String metrics(Object token, String freq, String load, int bits) throws Exception {
+        return readOn(token, () -> true, channel -> channel.metrics(freq, load, bits), true);
+    }
+
+    private <T> T readOn(Object token, java.util.function.BooleanSupplier current,
+                         Read<T> read, boolean metrics) throws Exception {
         ObsoleteFpsProbeException.requireCurrent(current);
         if (Thread.currentThread().isInterrupted())
             throw new InterruptedException("WADB consumer interrupted");
@@ -416,22 +451,33 @@ final class WirelessAdbBackend {
             throw new IOException("WADB sampling owner unavailable");
         WirelessAdbOwnership.Ticket ticket = (WirelessAdbOwnership.Ticket) token;
         final Session transport;
+        final WirelessAdbHelperChannel channel;
+        final boolean separate;
         synchronized (LOCK) {
             if (ticket.client != this || !accepts(ticket))
                 throw new IOException("WADB sampling owner retired");
             transport = session;
+            channel = transport.channel;
+            separate = WadbRequestPolicy.separateMetricsLane(metrics,
+                    channel != null && channel.supportsMetricsLane());
         }
+        final boolean measure = profiling;
+        final String stage = metrics ? (separate ? "metrics" : "metrics-serial") : "control-fps";
+        final long submitted = measure ? SystemClock.elapsedRealtimeNanos() : 0;
         AtomicLong startedAt = new AtomicLong(-1);
-        Future<T> task = IO.submit(() -> {
+        Future<T> task = (separate ? METRICS_IO : IO).submit(() -> {
             // Skip obsolete queued work before entering the protocol failure path.
             ObsoleteFpsProbeException.requireCurrent(current);
             synchronized (LOCK) {
                 if (!accepts(ticket)) throw new IOException("WADB queued owner retired");
                 startedAt.set(SystemClock.elapsedRealtime());
             }
+            final long startedNs = measure ? SystemClock.elapsedRealtimeNanos() : 0;
+            if (measure && profiling)
+                requestTimings.record("OnyxWadbPerf", stage + "/queue", startedNs - submitted);
             T value;
             try {
-                value = read.get(transport.channel);
+                value = read.get(channel);
             } catch (WadbRequestPolicy.LocalRejection invalid) {
                 // Rejected before writing anything. The authenticated stream is intact.
                 android.util.Log.d("OnyxWadb", "Local request rejected: " + invalid.getMessage());
@@ -443,6 +489,9 @@ final class WirelessAdbBackend {
                 throw failure;
             } finally {
                 startedAt.set(-1);
+                if (measure && profiling)
+                    requestTimings.record("OnyxWadbPerf", stage + "/service",
+                            SystemClock.elapsedRealtimeNanos() - startedNs);
             }
             synchronized (LOCK) {
                 if (!accepts(ticket)) throw new IOException("WADB reply owner retired");
@@ -484,7 +533,8 @@ final class WirelessAdbBackend {
         }
     }
 
-    // Called on the transport worker; cleanup is always performed on this lane.
+    // May be called by either request worker or Binder death callback.
+    // Cleanup remains on the original control/transport lane.
     private static void fail(Session current, Throwable failure) {
         synchronized (LOCK) {
             if (session != current || current.cancelled.get()) return; // retirement already queued cleanup
