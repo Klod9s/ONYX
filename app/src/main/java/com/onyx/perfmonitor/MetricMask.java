@@ -142,39 +142,34 @@ final class MetricMask {
 
     /** What the "data collection" settings allow. Used for the Monitor page and recording. */
     static MetricMask fromCollectionSettings(Context context) {
-        SharedPreferences prefs = SessionDataPreferences.get(context);
+        return fromCollectionSettings(SessionDataPreferences.get(context), thermalSettingOn(context));
+    }
+
+    /** Resolve each legacy category once; explicit per-metric choices still win. */
+    static MetricMask fromCollectionSettings(SharedPreferences prefs, boolean recordThermal) {
         int b = 0;
-        if (SessionDataPreferences.metricEnabled(prefs,
-                SessionDataPreferences.FPS_VALUE, SessionDataPreferences.FPS)) b |= FPS;
-        if (SessionDataPreferences.framePacingEnabled(prefs)) b |= FRAME_PACING;
-        b |= flag(prefs, SessionDataPreferences.BATTERY_LEVEL,
-                SessionDataPreferences.BATTERY, BATTERY_LEVEL);
-        b |= flag(prefs, SessionDataPreferences.BATTERY_CURRENT,
-                SessionDataPreferences.BATTERY, BATTERY_CURRENT);
-        b |= flag(prefs, SessionDataPreferences.BATTERY_VOLTAGE,
-                SessionDataPreferences.BATTERY, BATTERY_VOLTAGE);
-        b |= flag(prefs, SessionDataPreferences.BATTERY_POWER,
-                SessionDataPreferences.BATTERY, BATTERY_POWER);
-        b |= flag(prefs, SessionDataPreferences.BATTERY_DRAIN,
-                SessionDataPreferences.BATTERY, BATTERY_DRAIN);
-        b |= flag(prefs, SessionDataPreferences.BATTERY_TEMP,
-                SessionDataPreferences.BATTERY, BATTERY_TEMP);
-        b |= flag(prefs, SessionDataPreferences.CPU_USAGE,
-                SessionDataPreferences.CPU, CPU_USAGE);
-        b |= flag(prefs, SessionDataPreferences.CPU_TEMP,
-                SessionDataPreferences.CPU, CPU_TEMP);
-        b |= flag(prefs, SessionDataPreferences.CPU_FREQUENCY,
-                SessionDataPreferences.CPU, CPU_FREQUENCY);
-        b |= flag(prefs, SessionDataPreferences.GPU_USAGE,
-                SessionDataPreferences.GPU, GPU_USAGE);
-        b |= flag(prefs, SessionDataPreferences.GPU_TEMP,
-                SessionDataPreferences.GPU, GPU_TEMP);
-        b |= flag(prefs, SessionDataPreferences.GPU_FREQUENCY,
-                SessionDataPreferences.GPU, GPU_FREQUENCY);
-        b |= flag(prefs, SessionDataPreferences.RAM_USAGE,
-                SessionDataPreferences.RAM, RAM);
-        b |= flag(prefs, SessionDataPreferences.SOC_TEMP, SessionDataPreferences.SOC_TEMP, SOC_TEMP);
-        if (thermalSettingOn(context)) b |= THERMAL;
+        boolean fps = prefs.getBoolean(SessionDataPreferences.FPS, true);
+        boolean battery = prefs.getBoolean(SessionDataPreferences.BATTERY, true);
+        boolean cpu = prefs.getBoolean(SessionDataPreferences.CPU, true);
+        boolean gpu = prefs.getBoolean(SessionDataPreferences.GPU, true);
+        boolean ram = prefs.getBoolean(SessionDataPreferences.RAM, true);
+        b |= flag(prefs, SessionDataPreferences.FPS_VALUE, fps, FPS);
+        if (SessionDataPreferences.framePacingEnabled(prefs, fps)) b |= FRAME_PACING;
+        b |= flag(prefs, SessionDataPreferences.BATTERY_LEVEL, battery, BATTERY_LEVEL);
+        b |= flag(prefs, SessionDataPreferences.BATTERY_CURRENT, battery, BATTERY_CURRENT);
+        b |= flag(prefs, SessionDataPreferences.BATTERY_VOLTAGE, battery, BATTERY_VOLTAGE);
+        b |= flag(prefs, SessionDataPreferences.BATTERY_POWER, battery, BATTERY_POWER);
+        b |= flag(prefs, SessionDataPreferences.BATTERY_DRAIN, battery, BATTERY_DRAIN);
+        b |= flag(prefs, SessionDataPreferences.BATTERY_TEMP, battery, BATTERY_TEMP);
+        b |= flag(prefs, SessionDataPreferences.CPU_USAGE, cpu, CPU_USAGE);
+        b |= flag(prefs, SessionDataPreferences.CPU_TEMP, cpu, CPU_TEMP);
+        b |= flag(prefs, SessionDataPreferences.CPU_FREQUENCY, cpu, CPU_FREQUENCY);
+        b |= flag(prefs, SessionDataPreferences.GPU_USAGE, gpu, GPU_USAGE);
+        b |= flag(prefs, SessionDataPreferences.GPU_TEMP, gpu, GPU_TEMP);
+        b |= flag(prefs, SessionDataPreferences.GPU_FREQUENCY, gpu, GPU_FREQUENCY);
+        b |= flag(prefs, SessionDataPreferences.RAM_USAGE, ram, RAM);
+        b |= flag(prefs, SessionDataPreferences.SOC_TEMP, true, SOC_TEMP);
+        if (recordThermal) b |= THERMAL;
         return new MetricMask(b);
     }
 
@@ -230,7 +225,7 @@ final class MetricMask {
                 .getBoolean("show_thermal_throttling", true);
     }
 
-    private static int flag(SharedPreferences prefs, String key, String legacy, int bit) {
-        return SessionDataPreferences.metricEnabled(prefs, key, legacy) ? bit : 0;
+    private static int flag(SharedPreferences prefs, String key, boolean fallback, int bit) {
+        return prefs.getBoolean(key, fallback) ? bit : 0;
     }
 }
