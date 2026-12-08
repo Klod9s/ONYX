@@ -53,7 +53,7 @@ final class OverlayStylePickerBuilder {
             selected[0] = style == 1 || CustomOverlayLayout.isCustom(style) ? style : 0;
             picker.setText(CustomOverlayStore.styleName(activity.getPrefs(), selected[0]));
             picker.setContentDescription("Overlay Style: " + picker.getText());
-            picker.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_overlay_dropdown, 0);
+            picker.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, activity.isMinimalUi() ? 0 : R.drawable.ic_overlay_dropdown, 0);
             picker.setCompoundDrawableTintList(ColorStateList.valueOf(0xff919eaf));
             GradientDrawable neutral = new GradientDrawable();
             neutral.setColor(activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d);
@@ -106,6 +106,7 @@ final class OverlayStylePickerBuilder {
     }
 
     static void settingIcon(MainActivity activity, TextView view, int resource) {
+        if (activity.isMinimalUi()) return;
         android.graphics.drawable.Drawable icon = activity.getDrawable(resource).mutate();
         icon.setBounds(0, 0, activity.dp(18), activity.dp(18));
         view.setCompoundDrawablesRelative(icon, null, null, null);
