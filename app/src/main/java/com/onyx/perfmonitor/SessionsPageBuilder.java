@@ -67,10 +67,24 @@ final class SessionsPageBuilder {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         countParams.rightMargin = activity.dp(4);
-        if (!material) sessionsHeader.addView(countPill, countParams);
+        if (!material && !activity.isMinimalUi()) sessionsHeader.addView(countPill, countParams);
 
         activity.sessionsActions = new LinearLayout(activity);
         activity.sessionsActions.setOrientation(LinearLayout.HORIZONTAL);
+        if (activity.isMinimalUi()) {
+            TextView importText = activity.text("Import", 12, true, activity.getAppAccentColor());
+            TextView moreText = activity.text("More", 12, true, activity.getAppAccentColor());
+            for (TextView action : new TextView[]{importText, moreText}) {
+                action.setGravity(Gravity.CENTER);
+                action.setMinWidth(activity.dp(52));
+                action.setFocusable(true);
+                action.setBackground(AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(6)));
+                activity.appAccentTextViews.add(action);
+                activity.sessionsActions.addView(action, new LinearLayout.LayoutParams(-2, activity.dp(48)));
+            }
+            importText.setOnClickListener(v -> activity.importSession());
+            moreText.setOnClickListener(v -> activity.showTopMenu(v));
+        } else {
         android.widget.ImageButton importButton = activity.headerIcon(R.drawable.ic_import, "Import CSV",
                 v -> activity.importSession());
         android.widget.ImageButton moreButton = activity.headerIcon(R.drawable.ic_more_vert, "More options",
@@ -90,12 +104,19 @@ final class SessionsPageBuilder {
         if (material) importParams.rightMargin = activity.dp(8);
         activity.sessionsActions.addView(importButton, importParams);
         activity.sessionsActions.addView(moreButton, new LinearLayout.LayoutParams(actionSize, actionSize));
+        }
         sessionsHeader.addView(activity.sessionsActions);
 
         activity.sessionsCancel = activity.text("CANCEL", 13, true, activity.getAppAccentColor());
         activity.sessionsCancel.setPadding(activity.dp(12), activity.dp(10), activity.dp(4), activity.dp(10));
 
-        activity.add(page, sessionsHeader, 0, material ? 8 : 12);
+        activity.add(page, sessionsHeader, 0, material || activity.isMinimalUi() ? 8 : 12);
+        if (activity.isMinimalUi()) {
+            activity.sessionsCount.setTextColor(AppUiStyle.MINIMAL_MUTED);
+            activity.add(page, activity.text("Tap to open · Swipe for actions", 11, false, AppUiStyle.MINIMAL_MUTED), 0, 4);
+            countPill.removeView(activity.sessionsCount);
+            activity.add(page, activity.sessionsCount, 0, 8);
+        }
         if (material) {
             LinearLayout statusRow = new LinearLayout(activity);
             statusRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -192,7 +213,7 @@ final class SessionsPageBuilder {
                 activity.dp(material ? 20 : 14), activity.dp(material ? 28 : 16));
         if (material) activity.sessionsEmpty.setGravity(Gravity.CENTER);
         activity.sessionsEmpty.setBackground(activity.cardBg(14));
-        activity.sessionsEmpty.setElevation(material ? 0 : activity.dp(3));
+        activity.sessionsEmpty.setElevation(material || activity.isMinimalUi() ? 0 : activity.dp(3));
         activity.add(page, activity.sessionsEmpty, 0, 8);
 
         // The list
