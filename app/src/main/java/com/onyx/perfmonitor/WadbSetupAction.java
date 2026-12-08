@@ -8,7 +8,9 @@ enum WadbSetupAction {
     WadbSetupAction(String label) { this.label = label; }
 
     static WadbSetupAction resolve(boolean enabled, boolean pendingHelper, boolean paired) {
-        if (enabled || pendingHelper) return STOP;
+        // Pending cleanup is reconciled by the backend on the next Start.
+        // It must not turn a disabled helper into an endless Stop button.
+        if (enabled) return STOP;
         return paired ? START : PAIR;
     }
 }
