@@ -71,7 +71,9 @@ final class WirelessAdbBackend {
     }
 
     static boolean selectedForDisplay(Context context) {
-        return requested(context) && OverlayMetricsStore.displayScope().id < 0;
+        return requested(context) && OverlayMetricsStore.displayScope().id < 0
+                && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getBoolean("access_picker_wadb", true);
     }
 
     private static final class Session {
@@ -111,7 +113,8 @@ final class WirelessAdbBackend {
         return usbEnabled(context) && wirelessDebuggingEnabled(context);
     }
 
-    // Called only by foreground startup actions, never by ensure() or a watchdog.
+    // Immediate foreground startup path. Active sampling recovery below waits
+    // for a retained offer before attempting the opt-in setting write.
     static boolean enableWirelessForStart(Context context) {
         synchronized (LOCK) {
             if (wirelessDebuggingEnabled(context)) return true;
@@ -137,6 +140,7 @@ final class WirelessAdbBackend {
         synchronized (LOCK) {
             if (session != null) retireLocked(session, "USB debugging disabled");
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, false).apply();
+            retainedWaitSince = -1;
             RECOVERY.reset();
         }
     }
@@ -162,7 +166,8 @@ final class WirelessAdbBackend {
     static String status(Context context) {
         synchronized (LOCK) {
             if (session != null && session.ready && session.channel != null)
-                return "Offline helper ready · PID " + session.channel.helperPid();
+                return (OWNERS.current() == null ? "Offline helper idle · PID " : "Offline helper ready · PID ")
+                        + session.channel.helperPid();
             if (session != null) return "Starting offline helper… keep Wi-Fi on";
             if (WadbOfflineTicket.load(context) != null && usbEnabled(context))
                 return "Reconnecting to existing helper…";
@@ -217,7 +222,7 @@ final class WirelessAdbBackend {
         Context app = context.getApplicationContext();
         synchronized (LOCK) {
             if (!selectedForDisplay(app) || !usbEnabled(app) || session != null) return;
-            if (!explicitRetry && WadbOfflineTicket.load(app) != null) return;
+            if (WadbOfflineTicket.load(app) != null) return;
             // warm() is invoked on Activity resume, retry() by an explicit start/retry.
             // An unresolved retained capability always wins over automatic startup.
             if (!wirelessDebuggingEnabled(app) && !enableWirelessForStart(app)) return;
@@ -651,6 +656,7 @@ final class WirelessAdbBackend {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, false).commit();
         disableLive();
         IO.execute(() -> {
+            WadbOfflineClient.retryPreviousStop();
             boolean confirmed = WadbOfflineTicket.load(app) == null && !WadbOfflineClient.shutdownUnconfirmed();
             synchronized (LOCK) { confirmed = confirmed && session == null; }
             final boolean result = confirmed;
