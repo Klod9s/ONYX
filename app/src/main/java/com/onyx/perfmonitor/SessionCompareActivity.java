@@ -40,7 +40,7 @@ public class SessionCompareActivity extends Activity {
     private boolean material, minimal;
 
     private int pageBackground() {
-        return minimal ? AppUiStyle.MINIMAL_BG : material ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26);
+        return minimal ? AppUiStyle.minimalBg(this) : material ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26);
     }
 
     @Override
@@ -49,6 +49,7 @@ public class SessionCompareActivity extends Activity {
         String style = AppUiStyle.selected(this);
         material = AppUiStyle.MATERIAL.equals(style);
         minimal = AppUiStyle.MINIMAL.equals(style);
+        AppUiStyle.applySystemBars(this);
 
         String firstName = getIntent().getStringExtra("a");
         String secondName = getIntent().getStringExtra("b");
@@ -125,7 +126,7 @@ public class SessionCompareActivity extends Activity {
         TextView label = new TextView(this);
         label.setText("Loading sessions…");
         label.setTextSize(13);
-        label.setTextColor(material ? AppUiStyle.MUTED : Color.rgb(180, 194, 210));
+        label.setTextColor(minimal ? AppUiStyle.minimalMuted(this) : material ? AppUiStyle.MUTED : Color.rgb(180, 194, 210));
         label.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -169,14 +170,14 @@ public class SessionCompareActivity extends Activity {
         header.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(21, 29, 41), Color.rgb(14, 20, 29)}));
-        if (minimal) header.setBackgroundColor(AppUiStyle.MINIMAL_BG);
+        if (minimal) header.setBackgroundColor(AppUiStyle.minimalBg(this));
         else if (material) header.setBackgroundColor(AppUiStyle.SURFACE);
         header.setElevation(material || minimal ? 0 : dp(6));
 
         TextView back = new TextView(this);
         back.setText(minimal ? "Back" : material ? "‹" : "✕");
         back.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, (minimal ? 11f : 18f) * hs);
-        back.setTextColor(Color.WHITE);
+        back.setTextColor(AppUiStyle.foreground(this));
         back.setGravity(Gravity.CENTER);
         back.setContentDescription("Back");
         back.setOnClickListener(v -> finish());
@@ -234,8 +235,8 @@ public class SessionCompareActivity extends Activity {
 
         Runnable refreshLink = () -> {
             if (minimal) {
-                pillBg.setColor(AppUiStyle.MINIMAL_SURFACE);
-                pillBg.setStroke(dp(1), linked ? accent : AppUiStyle.MINIMAL_LINE);
+                pillBg.setColor(AppUiStyle.minimalSurfaceColor(this));
+                pillBg.setStroke(dp(1), linked ? accent : AppUiStyle.minimalLine(this));
                 linkLabel.setText(linked ? "Linked" : "Link");
             } else if (material) {
                 pillBg.setColor(linked ? AppUiStyle.accentContainer(accent) : AppUiStyle.CONTAINER);
@@ -243,7 +244,7 @@ public class SessionCompareActivity extends Activity {
                 pillBg.setStroke(dp(1), linked ? accent : Color.rgb(43, 52, 65));
             }
             dotBg.setColor(linked ? accent : Color.rgb(90, 102, 118));
-            linkLabel.setTextColor(linked ? Color.WHITE : (minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
+            linkLabel.setTextColor(linked ? AppUiStyle.foreground(this) : (minimal ? AppUiStyle.minimalMuted(this) : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
         };
         refreshLink.run();
 
@@ -276,9 +277,9 @@ public class SessionCompareActivity extends Activity {
         int segmentInset = ChartZoomControl.headerDp(this, 2);
         segmented.setPadding(segmentInset, segmentInset, segmentInset, segmentInset);
         GradientDrawable segBg = new GradientDrawable();
-        segBg.setColor(minimal ? AppUiStyle.MINIMAL_SURFACE : material ? AppUiStyle.CONTAINER : Color.rgb(24, 32, 44));
+        segBg.setColor(minimal ? AppUiStyle.minimalSurfaceColor(this) : material ? AppUiStyle.CONTAINER : Color.rgb(24, 32, 44));
         segBg.setCornerRadius(actionHeight / 2f);
-        if (!material) segBg.setStroke(dp(1), minimal ? AppUiStyle.MINIMAL_LINE : Color.rgb(43, 52, 65));
+        if (!material) segBg.setStroke(dp(1), minimal ? AppUiStyle.minimalLine(this) : Color.rgb(43, 52, 65));
         segmented.setBackground(segBg);
 
         View chartsTab = createModeIcon(R.drawable.ic_compare_charts, "Charts");
@@ -303,7 +304,7 @@ public class SessionCompareActivity extends Activity {
                         Color.argb(210, Color.red(accent), Color.green(accent), Color.blue(accent)),
                         Color.argb(210, Color.red(colorB), Color.green(colorB), Color.blue(colorB)),
                         Color.argb(0, Color.red(colorB), Color.green(colorB), Color.blue(colorB))}));
-        if (minimal) line.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
+        if (minimal) line.setBackgroundColor(AppUiStyle.minimalLine(this));
         else if (material) line.setBackgroundColor(AppUiStyle.OUTLINE);
         root.addView(line, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
@@ -343,7 +344,7 @@ public class SessionCompareActivity extends Activity {
                 + 0.587 * Color.green(accent)
                 + 0.114 * Color.blue(accent)) / 255.0;
         int activeTabText = accentLum > 0.6 ? Color.rgb(13, 18, 26) : Color.WHITE;
-        int idleTabText = minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180);
+        int idleTabText = minimal ? AppUiStyle.minimalMuted(this) : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180);
 
         Runnable applyMode = () -> {
             panes.setVisibility(statsMode ? View.GONE : View.VISIBLE);
@@ -413,7 +414,7 @@ public class SessionCompareActivity extends Activity {
         labelBar.setOrientation(LinearLayout.HORIZONTAL);
         labelBar.setGravity(Gravity.CENTER_VERTICAL);
         labelBar.setPadding(dp(10), dp(6), dp(10), dp(6));
-        labelBar.setBackgroundColor(minimal ? AppUiStyle.MINIMAL_SURFACE : material ? AppUiStyle.accentContainer(color) : paneBarColor(color));
+        labelBar.setBackgroundColor(minimal ? AppUiStyle.minimalSurfaceColor(this) : material ? AppUiStyle.accentContainer(color) : paneBarColor(color));
 
         TextView chip = new TextView(this);
         chip.setText(tag);
@@ -441,7 +442,7 @@ public class SessionCompareActivity extends Activity {
                 + "  ·  " + d.dateLabel());
         label.setTextSize(11);
         label.setTypeface(null, android.graphics.Typeface.BOLD);
-        label.setTextColor(Color.rgb(225, 232, 240));
+        label.setTextColor(minimal ? AppUiStyle.foreground(this) : Color.rgb(225, 232, 240));
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         labelBar.addView(label, new LinearLayout.LayoutParams(
@@ -568,9 +569,9 @@ public class SessionCompareActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(message);
         view.setTextSize(17);
-        view.setTextColor(Color.WHITE);
+        view.setTextColor(AppUiStyle.foreground(this));
         view.setPadding(24, 32, 24, 24);
-        view.setBackgroundColor(material ? AppUiStyle.BACKGROUND : Color.rgb(18, 18, 18));
+        view.setBackgroundColor(minimal ? AppUiStyle.minimalBg(this) : material ? AppUiStyle.BACKGROUND : Color.rgb(18, 18, 18));
         setContentView(view);
     }
 }

@@ -517,9 +517,9 @@ final class GlassStyle {
 
             if (minimal) {
                 fill.setShader(null);
-                fill.setColor(AppUiStyle.MINIMAL_SURFACE);
+                fill.setColor(accent == Color.BLACK ? 0xfffafafa : AppUiStyle.MINIMAL_SURFACE);
                 stroke.setShader(null);
-                stroke.setColor(AppUiStyle.MINIMAL_LINE);
+                stroke.setColor(accent == Color.BLACK ? 0xffd4d4d4 : AppUiStyle.MINIMAL_LINE);
                 glow.setShader(null);
                 return;
             }

@@ -46,7 +46,7 @@ public class SessionAnalysisActivity extends Activity {
     private boolean material, minimal;
 
     private int pageBackground() {
-        return minimal ? AppUiStyle.MINIMAL_BG : material ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26);
+        return minimal ? AppUiStyle.minimalBg(this) : material ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26);
     }
 
     @Override
@@ -55,6 +55,7 @@ public class SessionAnalysisActivity extends Activity {
         String style = AppUiStyle.selected(this);
         material = AppUiStyle.MATERIAL.equals(style);
         minimal = AppUiStyle.MINIMAL.equals(style);
+        AppUiStyle.applySystemBars(this);
 
         String filename = getIntent().getStringExtra("session_filename");
 
@@ -97,7 +98,7 @@ public class SessionAnalysisActivity extends Activity {
         TextView label = new TextView(this);
         label.setText("Loading session…");
         label.setTextSize(13);
-        label.setTextColor(material ? AppUiStyle.MUTED : Color.rgb(180, 194, 210));
+        label.setTextColor(minimal ? AppUiStyle.minimalMuted(this) : material ? AppUiStyle.MUTED : Color.rgb(180, 194, 210));
         label.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -133,14 +134,14 @@ public class SessionAnalysisActivity extends Activity {
         header.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(21, 29, 41), Color.rgb(14, 20, 29)}));
-        if (minimal) header.setBackgroundColor(AppUiStyle.MINIMAL_BG);
+        if (minimal) header.setBackgroundColor(AppUiStyle.minimalBg(this));
         else if (material) header.setBackgroundColor(AppUiStyle.SURFACE);
         header.setElevation(material || minimal ? 0 : dp(6));
 
         TextView back = new TextView(this);
         back.setText(minimal ? "Back" : material ? "‹" : "✕");
         back.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, (minimal ? 11f : 18f) * hs);
-        back.setTextColor(Color.WHITE);
+        back.setTextColor(AppUiStyle.foreground(this));
         back.setGravity(Gravity.CENTER);
         back.setContentDescription("Back");
         back.setOnClickListener(v -> finish());
@@ -170,7 +171,7 @@ public class SessionAnalysisActivity extends Activity {
         export.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 9.5f * hs);
         export.setTypeface(null, android.graphics.Typeface.BOLD);
         export.setLetterSpacing(material ? 0f : 0.05f);
-        export.setTextColor(Color.WHITE);
+        export.setTextColor(AppUiStyle.foreground(this));
         export.setGravity(Gravity.CENTER);
         export.setSingleLine(true);
         int exportPadX = ChartZoomControl.headerDp(this, 10);
@@ -179,7 +180,7 @@ public class SessionAnalysisActivity extends Activity {
         exportBackground.setColor(Color.rgb(31, 48, 65));
         exportBackground.setCornerRadius(ChartZoomControl.headerDp(this, 8));
         exportBackground.setStroke(dp(1), accent);
-        export.setBackground(minimal ? AppUiStyle.minimalAction(accent, false, dp(6), dp(1)) : material
+        export.setBackground(minimal ? AppUiStyle.minimalAction(this, accent, false, dp(6), dp(1)) : material
                 ? AppUiStyle.solid(AppUiStyle.actionColor(accent), actionHeight / 2f)
                 : exportBackground);
         export.setContentDescription("Export full session analysis as PNG");
@@ -200,7 +201,7 @@ public class SessionAnalysisActivity extends Activity {
                         Color.argb(0, r, g, b),
                         Color.argb(210, r, g, b),
                         Color.argb(0, r, g, b)}));
-        if (minimal) line.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
+        if (minimal) line.setBackgroundColor(AppUiStyle.minimalLine(this));
         else if (material) line.setBackgroundColor(AppUiStyle.OUTLINE);
         root.addView(line, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
@@ -339,9 +340,9 @@ public class SessionAnalysisActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(message);
         view.setTextSize(17);
-        view.setTextColor(Color.WHITE);
+        view.setTextColor(AppUiStyle.foreground(this));
         view.setPadding(24, 32, 24, 24);
-        view.setBackgroundColor(material ? AppUiStyle.BACKGROUND : Color.rgb(18, 18, 18));
+        view.setBackgroundColor(minimal ? AppUiStyle.minimalBg(this) : material ? AppUiStyle.BACKGROUND : Color.rgb(18, 18, 18));
         setContentView(view);
     }
 }

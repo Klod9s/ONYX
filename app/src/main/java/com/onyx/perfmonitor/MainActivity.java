@@ -101,17 +101,18 @@ public class MainActivity extends Activity {
     final ArrayList<String> recoveryFiles = new ArrayList<>();
     private LinearLayout bottomNavigation;
     int selectedTab = 0;
-    private boolean materialUi, minimalUi;
+    private boolean materialUi, minimalUi, minimalLightUi;
+    boolean isMinimalLightUi() { return minimalLightUi; }
     private String activeUiStyle;
     boolean isMinimalUi() { return minimalUi; }
     String activeUiStyle() { return activeUiStyle; }
 
     boolean isMaterialUi() { return materialUi; }
 
-    int pageColor() { return minimalUi ? AppUiStyle.MINIMAL_BG : materialUi ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26); }
+    int pageColor() { return minimalUi ? AppUiStyle.minimalBg(this) : materialUi ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26); }
 
     android.graphics.drawable.Drawable sessionButtonBackground(boolean recording) {
-        if (minimalUi) return AppUiStyle.minimalAction(recording ? 0xfff16b75 : getAppAccentColor(), true, dp(6), dp(1));
+        if (minimalUi) return AppUiStyle.minimalAction(this, recording ? 0xfff16b75 : getAppAccentColor(), true, dp(6), dp(1));
         if (materialUi) {
             return AppUiStyle.monitorAction(recording ? 0xfff16b75
                     : getAppAccentColor(), true, dp(28), dp(1));
@@ -396,6 +397,8 @@ public class MainActivity extends Activity {
         activeUiStyle = AppUiStyle.selected(this);
         materialUi = AppUiStyle.MATERIAL.equals(activeUiStyle);
         minimalUi = AppUiStyle.MINIMAL.equals(activeUiStyle);
+        minimalLightUi = minimalUi && AppUiStyle.lightSelected(this);
+        AppUiStyle.applySystemBars(this);
         shizukuController = new ShizukuController(this);
         sessionDeleteController = new SessionDeleteController(this);
         overlayMetricsStore = new OverlayMetricsStore(this);
@@ -462,7 +465,7 @@ public class MainActivity extends Activity {
         bottomNavigation = new LinearLayout(this);
         bottomNavigation.setOrientation(LinearLayout.HORIZONTAL);
         bottomNavigation.setGravity(Gravity.CENTER_VERTICAL);
-        bottomNavigation.setBackgroundColor(minimalUi ? AppUiStyle.MINIMAL_BG : materialUi ? AppUiStyle.SURFACE : Color.rgb(19, 26, 36));
+        bottomNavigation.setBackgroundColor(minimalUi ? AppUiStyle.minimalBg(this) : materialUi ? AppUiStyle.SURFACE : Color.rgb(19, 26, 36));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER);
@@ -578,8 +581,8 @@ public class MainActivity extends Activity {
 
     void updateHeaderLine() {
         if (minimalUi) {
-            if (headerLine != null) headerLine.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
-            if (navDivider != null) navDivider.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
+            if (headerLine != null) headerLine.setBackgroundColor(AppUiStyle.minimalLine(this));
+            if (navDivider != null) navDivider.setBackgroundColor(AppUiStyle.minimalLine(this));
             return;
         }
         if (materialUi) {
@@ -754,7 +757,7 @@ public class MainActivity extends Activity {
             if (navLabels[i] == null || navIndicators[i] == null) continue;
             boolean selected = i == selectedTab;
             if (minimalUi) {
-                navLabels[i].setTextColor(selected ? accent : AppUiStyle.MINIMAL_MUTED);
+                navLabels[i].setTextColor(selected ? accent : AppUiStyle.minimalMuted(this));
                 navIndicators[i].setBackgroundColor(selected ? accent : Color.TRANSPARENT);
                 if (navLabels[i].getParent() instanceof View)
                     ((View) navLabels[i].getParent()).setSelected(selected);
@@ -935,7 +938,7 @@ public class MainActivity extends Activity {
     android.app.AlertDialog.Builder darkDialogBuilder() {
         return new android.app.AlertDialog.Builder(
                 this,
-                android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK);
+                minimalLightUi ? android.app.AlertDialog.THEME_DEVICE_DEFAULT_LIGHT : android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK);
     }
 
     void showDarkDialog(android.app.AlertDialog.Builder builder,
@@ -979,7 +982,7 @@ public class MainActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
-        view.setTextColor(color);
+        view.setTextColor(AppUiStyle.textColor(this, color));
 
         if (bold) {
             if (materialUi) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -1358,9 +1361,9 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
-        bg.setColor(minimalUi ? AppUiStyle.MINIMAL_BG : materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
+        bg.setColor(minimalUi ? AppUiStyle.minimalBg(this) : materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
         bg.setCornerRadius(dp(minimalUi ? 6 : materialUi ? 20 : 12));
-        if (!materialUi) bg.setStroke(dp(1), minimalUi ? AppUiStyle.MINIMAL_LINE : Color.rgb(47, 59, 78));
+        if (!materialUi) bg.setStroke(dp(1), minimalUi ? AppUiStyle.minimalLine(this) : Color.rgb(47, 59, 78));
         menu.setBackground(bg);
 
         final android.widget.PopupWindow popup =
@@ -1425,7 +1428,12 @@ public class MainActivity extends Activity {
         if (pinBanner == null) return;
 
         int accent = getAppAccentColor();
-        if (materialUi) {
+        if (minimalUi) {
+            pinBannerBg.setColor(AppUiStyle.minimalSurfaceColor(this));
+            pinBannerBg.setStroke(dp(1), AppUiStyle.minimalLine(this));
+            pinBannerText.setTextColor(accent);
+            pinBannerCancel.setTextColor(accent);
+        } else if (materialUi) {
             pinBannerBg.setColor(AppUiStyle.accentContainer(accent));
             pinBannerBg.setStroke(0, Color.TRANSPARENT);
             pinBannerText.setTextColor(Color.WHITE);
@@ -1464,9 +1472,9 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
-        bg.setColor(minimalUi ? AppUiStyle.MINIMAL_BG : materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
+        bg.setColor(minimalUi ? AppUiStyle.minimalBg(this) : materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
         bg.setCornerRadius(dp(minimalUi ? 6 : materialUi ? 20 : 12));
-        if (!materialUi) bg.setStroke(dp(1), minimalUi ? AppUiStyle.MINIMAL_LINE : Color.rgb(47, 59, 78));
+        if (!materialUi) bg.setStroke(dp(1), minimalUi ? AppUiStyle.minimalLine(this) : Color.rgb(47, 59, 78));
         menu.setBackground(bg);
 
         final android.widget.PopupWindow popup =
