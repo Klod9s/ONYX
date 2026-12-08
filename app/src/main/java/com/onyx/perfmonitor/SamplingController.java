@@ -8,6 +8,7 @@ import android.os.Handler;
  */
 final class SamplingController {
     private final MainActivity activity;
+    private final P9Profile uiProfile = new P9Profile();
     private boolean busy;
     private boolean screenInteractive = true;
     private boolean screenReceiverRegistered;
@@ -153,6 +154,7 @@ final class SamplingController {
                     }
                     if (OverlayMetricsStore.acceptsDisplaySample(sample)) {
                         if (activity.running && !activity.isOverlaySession()) {
+                            P9Profile.Stamp recordStart = P9Profile.mark(activity.monitoringEngine.profilingEnabled());
                             if (!activity.samples.isEmpty()) {
                                 Sample previous = activity.samples.get(
                                         activity.samples.size() - 1);
@@ -179,10 +181,15 @@ final class SamplingController {
                                     collection.has(MetricMask.FRAME_PACING));
                             activity.samples.add(sessionSample);
                             SessionCsvFormatter.appendSample(activity.csv, sessionSample);
+                            if (recordStart != null)
+                                uiProfile.record(mode + "/app/record", recordStart, P9Profile.mark(true));
                         }
 
                         if (screenInteractive && activity.isAppForeground && activity.selectedTab == 0) {
+                            P9Profile.Stamp renderStart = P9Profile.mark(activity.monitoringEngine.profilingEnabled());
                             activity.render(sample);
+                            if (renderStart != null)
+                                uiProfile.record(mode + "/app/render", renderStart, P9Profile.mark(true));
                         }
                     }
 
