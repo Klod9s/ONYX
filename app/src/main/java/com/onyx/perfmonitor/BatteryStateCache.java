@@ -49,7 +49,7 @@ final class BatteryStateCache {
     }
 
     static synchronized State read(Context context, Object requester, int lease,
-                                   boolean refreshPowerState, long now) {
+                                   boolean freshRecordingPower, boolean refreshPowerState, long now) {
         // One-off device checks must neither acquire nor release a live receiver.
         if (lease == 0 || !OverlayMetricsStore.isCurrentGeneration(lease))
             return sticky(context);
@@ -83,12 +83,12 @@ final class BatteryStateCache {
         }
         // Power/current calibration still gets a bounded fresh sticky snapshot,
         // even if the OEM defers delivery of dynamic broadcasts.
-        if (receiver == null || latest == null
+        if (freshRecordingPower || receiver == null || latest == null
                 || (refreshPowerState && SamplingCadence.due(now, lastStickyRead, 2000))) {
             State fresh = sticky(context);
             if (fresh != null) latest = fresh;
             lastStickyRead = now;
-            if (fresh == null && receiver == null) latest = null;
+            if (fresh == null && (receiver == null || freshRecordingPower)) latest = null;
         }
         return latest;
     }
