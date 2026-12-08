@@ -3317,26 +3317,26 @@ final class MonitoringEngine {
             return new SysfsBatteryValues(current, voltage, percent);
         }
 
-        String[] values = raw.trim().split("\\s+");
-        if (values.length > 0 && !"-".equals(values[0])) {
+        MetricTokens tokens = new MetricTokens(raw);
+        if (tokens.advance() && !tokens.is("-")) {
             try {
-                long parsed = Long.parseLong(values[0]);
+                long parsed = Long.parseLong(tokens.value());
                 if (BatteryReadPolicy.validCurrent(parsed)) current = parsed;
             } catch (NumberFormatException ignored) {
                 // Keep only the current unavailable.
             }
         }
-        if (values.length > 1 && !"-".equals(values[1])) {
+        if (tokens.advance() && !tokens.is("-")) {
             try {
-                long parsed = Long.parseLong(values[1]);
+                long parsed = Long.parseLong(tokens.value());
                 voltage = BatteryReadPolicy.normalizeVoltage(parsed);
             } catch (NumberFormatException ignored) {
                 // Keep only the voltage unavailable.
             }
         }
-        if (values.length > 2 && !"-".equals(values[2])) {
+        if (tokens.advance() && !tokens.is("-")) {
             try {
-                int parsed = Integer.parseInt(values[2]);
+                int parsed = Integer.parseInt(tokens.value());
                 if (parsed >= 0 && parsed <= 100) percent = parsed;
             } catch (NumberFormatException ignored) {
                 // Keep only the battery percentage unavailable.
@@ -3525,32 +3525,23 @@ final class MonitoringEngine {
         java.util.Arrays.fill(destination, -1);
         if (raw == null || raw.trim().isEmpty()) return;
 
-        String[] values = raw.trim().split("\\s+");
-        for (int i = 0; i < destination.length && i < values.length; i++) {
-            try {
-                double khz = Double.parseDouble(values[i]);
-                if (Double.isFinite(khz) && khz > 0) {
-                    destination[i] = khz / 1000.0;
-                }
-            } catch (NumberFormatException ignored) {
-                // Keep this core unavailable; preserve later core indices.
-            }
+        MetricTokens tokens = new MetricTokens(raw);
+        for (int i = 0; i < destination.length && tokens.advance(); i++) {
+            double khz = tokens.number();
+            if (Double.isFinite(khz) && khz > 0) destination[i] = khz / 1000.0;
         }
     }
 
     static double parseGpuFrequencyMHz(String raw) {
         if (raw == null || raw.trim().isEmpty()) return -1;
 
-        String[] parts = raw.trim().split("\\s+");
-        try {
-            double value = Double.parseDouble(parts[0]);
-            if (!Double.isFinite(value) || value <= 0) return -1;
-            if (value > 100000) return value / 1000000.0;
-            if (value > 100) return value / 1000.0;
-            return value;
-        } catch (NumberFormatException ignored) {
-            return -1;
-        }
+        MetricTokens tokens = new MetricTokens(raw);
+        if (!tokens.advance()) return -1;
+        double value = tokens.number();
+        if (!Double.isFinite(value) || value <= 0) return -1;
+        if (value > 100000) return value / 1000000.0;
+        if (value > 100) return value / 1000.0;
+        return value;
     }
 
     static double parseGpuFrequencyMHz(String raw, String sourcePath) {
@@ -3648,10 +3639,13 @@ final class MonitoringEngine {
         return "";
     }
 
+    private static final java.util.regex.Pattern SYSFS_PATH_PATTERN =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_./,-]+");
+
     private static String validateSysfsPath(String path) {
         if (path == null || path.isEmpty() ||
                 (!path.startsWith("/sys/") && !GpuFrequency.allowedProc(path)) ||
-                !path.matches("[A-Za-z0-9_./,-]+") ||
+                !SYSFS_PATH_PATTERN.matcher(path).matches() ||
                 path.contains("..")) {
             return "";
         }
