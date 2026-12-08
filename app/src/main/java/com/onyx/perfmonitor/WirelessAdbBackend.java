@@ -437,7 +437,8 @@ final class WirelessAdbBackend {
                 android.util.Log.d("OnyxWadb", "Local request rejected: " + invalid.getMessage());
                 throw invalid;
             } catch (Exception | LinkageError failure) {
-                // Unknown outstanding response or genuine wire failure: retire the stream.
+                // The failure classifier preserves only successfully drained late
+                // Binder replies. Unknown outstanding responses still retire the transport.
                 fail(transport, failure);
                 throw failure;
             } finally {
@@ -461,13 +462,15 @@ final class WirelessAdbBackend {
             task.cancel(false);
             synchronized (LOCK) {
                 long started = startedAt.get();
-                if (accepts(ticket) && WadbRequestPolicy.activeDeadlineExpired(
+                if (accepts(ticket) && WadbRequestPolicy.retireOnConsumerDeadline(
+                        transport.channel != null && transport.channel.offline(),
                         started, SystemClock.elapsedRealtime())) {
                     scheduleRetryLocked(transport);
                     retireLocked(transport, "active request deadline");
                 } else {
-                    // Queue delay is not wire time. Let any active reply drain
-                    // on IO; its own channel deadline still invalidates a broken stream.
+                    // Queue delay and a suspended Binder consumer are not proof of a
+                    // broken transport. The bounded Binder lane decides whether the
+                    // native transaction drained or remained blocked.
                     android.util.Log.d("OnyxWadb", "Consumer deadline: dropping queued request or draining active reply");
                 }
             }
@@ -486,6 +489,13 @@ final class WirelessAdbBackend {
         synchronized (LOCK) {
             if (session != current || current.cancelled.get()) return; // retirement already queued cleanup
             boolean intentional = current.stopped();
+            if (!intentional && WadbRequestPolicy.retainAfterSchedulingGap(
+                    current.ready, current.channel != null && current.channel.offlineAlive(), failure)) {
+                android.util.Log.w("OnyxWadb", "Discarded late Binder reply; retaining offline helper pid="
+                        + current.channel.helperPid() + " elapsed="
+                        + ((WadbOfflineLane.SchedulingGap) failure).elapsed + "ms");
+                return;
+            }
             if (!intentional) scheduleRetryLocked(current);
             retireLocked(current, intentional ? "selection changed"
                     : "failure: " + failure.getClass().getSimpleName() + ": " + failure.getMessage());
