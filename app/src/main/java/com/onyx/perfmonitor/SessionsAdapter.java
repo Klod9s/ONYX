@@ -242,7 +242,8 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     private Drawable pinnedBackground(int accent) {
         if (minimal) {
             GradientDrawable selected = AppUiStyle.minimalSurface(dp(6), dp(1));
-            selected.setStroke(dp(1), accent);
+            selected.setColor(Color.BLACK);
+            selected.setStroke(dp(1), Color.WHITE);
             return selected;
         }
         if (material) {
@@ -423,10 +424,11 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         h.badge.setVisibility(pinned ? View.VISIBLE : View.GONE);
         if (pinned) {
             GradientDrawable badgeBg = new GradientDrawable();
-            badgeBg.setColor(accent);
+            badgeBg.setColor(minimal ? Color.BLACK : accent);
+            if (minimal) badgeBg.setStroke(dp(1), Color.WHITE);
             badgeBg.setCornerRadius(dp(material ? 13 : 8));
             h.badge.setBackground(badgeBg);
-            h.badge.setTextColor(
+            h.badge.setTextColor(minimal ? Color.WHITE :
                     androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.6
                             ? Color.rgb(13, 18, 26) : Color.WHITE);
         }

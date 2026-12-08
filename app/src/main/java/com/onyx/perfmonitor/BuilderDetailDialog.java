@@ -171,7 +171,7 @@ final class BuilderDetailDialog {
         search.setContentDescription("Search choices");
         search.setHintTextColor(MUTED); search.setTextColor(Color.WHITE);
         search.setPadding(dp(12), 0, dp(12), 0);
-        search.setBackground(shape(CARD, BORDER, activity.isMaterialUi() ? 22 : 10));
+        search.setBackground(shape(CARD, BORDER, activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 22 : 10));
         android.graphics.drawable.Drawable icon = activity.getDrawable(R.drawable.ic_builder_search);
         if (icon != null) {
             icon = icon.mutate(); icon.setTint(MUTED); icon.setBounds(0, 0, dp(18), dp(18));
@@ -236,7 +236,7 @@ final class BuilderDetailDialog {
                 heading.setPadding(0, dp(4), 0, dp(8)); body.addView(heading);
             }
             LinearLayout card = column();
-            card.setBackground(shape(CARD, 0, activity.isMaterialUi() ? 20 : 12));
+            card.setBackground(shape(CARD, 0, activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 20 : 12));
             card.setClipToOutline(true);
             for (Item item : group.getValue()) {
                 if (card.getChildCount() > 0) divider(card);

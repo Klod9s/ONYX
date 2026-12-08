@@ -402,7 +402,7 @@ public class MainActivity extends Activity {
         monitoringEngine = new MonitoringEngine(getApplicationContext());
         shizukuController.registerListeners();
         buildUi();
-        setAnimationsEnabled(getSharedPreferences("app_settings", MODE_PRIVATE)
+        setAnimationsEnabled(!minimalUi && getSharedPreferences("app_settings", MODE_PRIVATE)
                 .getBoolean("allow_animations", true));
 
         android.content.SharedPreferences sessionState =
@@ -1042,6 +1042,7 @@ public class MainActivity extends Activity {
     }
 
     void setAnimationsEnabled(boolean enabled) {
+        enabled = enabled && !minimalUi;
         if (brand != null) {
             brand.setAnimationsEnabled(enabled);
             if (enabled && isAppForeground) brand.startShine();
@@ -1357,9 +1358,9 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
-        bg.setColor(materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
-        bg.setCornerRadius(dp(materialUi ? 20 : 12));
-        if (!materialUi) bg.setStroke(dp(1), Color.rgb(47, 59, 78));
+        bg.setColor(minimalUi ? AppUiStyle.MINIMAL_BG : materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
+        bg.setCornerRadius(dp(minimalUi ? 6 : materialUi ? 20 : 12));
+        if (!materialUi) bg.setStroke(dp(1), minimalUi ? AppUiStyle.MINIMAL_LINE : Color.rgb(47, 59, 78));
         menu.setBackground(bg);
 
         final android.widget.PopupWindow popup =
@@ -1367,7 +1368,7 @@ public class MainActivity extends Activity {
                         LinearLayout.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(
                 new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(dp(8));
+        popup.setElevation(dp(minimalUi ? 0 : 8));
 
         menu.addView(menuRow("Export CSV", Color.WHITE, () -> {
             popup.dismiss();
@@ -1463,9 +1464,9 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
-        bg.setColor(materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
-        bg.setCornerRadius(dp(materialUi ? 20 : 12));
-        if (!materialUi) bg.setStroke(dp(1), Color.rgb(47, 59, 78));
+        bg.setColor(minimalUi ? AppUiStyle.MINIMAL_BG : materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
+        bg.setCornerRadius(dp(minimalUi ? 6 : materialUi ? 20 : 12));
+        if (!materialUi) bg.setStroke(dp(1), minimalUi ? AppUiStyle.MINIMAL_LINE : Color.rgb(47, 59, 78));
         menu.setBackground(bg);
 
         final android.widget.PopupWindow popup =
@@ -1473,7 +1474,7 @@ public class MainActivity extends Activity {
                         LinearLayout.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(
                 new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(dp(8));
+        popup.setElevation(dp(minimalUi ? 0 : 8));
 
         // Temporary: goes away when swipe-to-compare arrives
         menu.addView(menuRow("Export all", Color.WHITE, () -> {

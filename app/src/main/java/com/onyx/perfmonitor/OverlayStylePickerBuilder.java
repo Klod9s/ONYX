@@ -56,12 +56,12 @@ final class OverlayStylePickerBuilder {
             picker.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, activity.isMinimalUi() ? 0 : R.drawable.ic_overlay_dropdown, 0);
             picker.setCompoundDrawableTintList(ColorStateList.valueOf(0xff919eaf));
             GradientDrawable neutral = new GradientDrawable();
-            neutral.setColor(activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d);
-            neutral.setCornerRadius(activity.dp(activity.isMaterialUi() ? 24 : 12));
-            if (!activity.isMaterialUi()) neutral.setStroke(activity.dp(1), 0xff374658);
+            neutral.setColor(activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d);
+            neutral.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 12));
+            if (!activity.isMaterialUi()) neutral.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : 0xff374658);
             picker.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), neutral, null));
             picker.setPadding(activity.dp(10), 0, activity.dp(10), 0);
-            picker.setTextColor(0xffd2dce8);
+            picker.setTextColor(activity.isMinimalUi() ? activity.getAppAccentColor() : 0xffd2dce8);
             boolean custom = CustomOverlayLayout.isCustom(selected[0]);
             if (global && activity.settingsContentBuilder != null) {
                 activity.settingsContentBuilder.refreshHardwareProfileUi();
@@ -143,8 +143,8 @@ final class OverlayStylePickerBuilder {
 
         int accent = activity.getAppAccentColor();
         GradientDrawable background = new GradientDrawable();
-        background.setColor(activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff293440);
-        background.setCornerRadius(activity.dp(activity.isMaterialUi() ? 24 : 16));
+        background.setColor(activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff293440);
+        background.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 16));
         if (!activity.isMaterialUi()) background.setStroke(activity.dp(1), accent);
 
         android.graphics.Rect frame = new android.graphics.Rect();
@@ -218,7 +218,7 @@ final class OverlayStylePickerBuilder {
         int accent = activity.getAppAccentColor();
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(activity.isMaterialUi() ? AppUiStyle.accentContainer(accent) : (accent & 0x00ffffff) | 0x14000000);
-        bg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 24 : 12));
+        bg.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 12));
         if (!activity.isMaterialUi()) bg.setStroke(activity.dp(1), accent);
         view.setBackground(new RippleDrawable(
                 ColorStateList.valueOf((accent & 0x00ffffff) | 0x28000000), bg, null));

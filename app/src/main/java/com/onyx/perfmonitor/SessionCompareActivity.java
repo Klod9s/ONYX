@@ -190,7 +190,8 @@ public class SessionCompareActivity extends Activity {
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         titleParams.rightMargin = ChartZoomControl.headerDp(this, 8);
-        header.addView(minimal ? new View(this) : title, titleParams);
+        if (minimal) header.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        else header.addView(title, titleParams);
 
         View zoomBtn = ChartZoomControl.createButton(
                 this, accent, (percent, settled) -> {
@@ -275,9 +276,9 @@ public class SessionCompareActivity extends Activity {
         int segmentInset = ChartZoomControl.headerDp(this, 2);
         segmented.setPadding(segmentInset, segmentInset, segmentInset, segmentInset);
         GradientDrawable segBg = new GradientDrawable();
-        segBg.setColor(material ? AppUiStyle.CONTAINER : Color.rgb(24, 32, 44));
+        segBg.setColor(minimal ? AppUiStyle.MINIMAL_SURFACE : material ? AppUiStyle.CONTAINER : Color.rgb(24, 32, 44));
         segBg.setCornerRadius(actionHeight / 2f);
-        if (!material) segBg.setStroke(dp(1), Color.rgb(43, 52, 65));
+        if (!material) segBg.setStroke(dp(1), minimal ? AppUiStyle.MINIMAL_LINE : Color.rgb(43, 52, 65));
         segmented.setBackground(segBg);
 
         View chartsTab = createModeIcon(R.drawable.ic_compare_charts, "Charts");
@@ -412,7 +413,7 @@ public class SessionCompareActivity extends Activity {
         labelBar.setOrientation(LinearLayout.HORIZONTAL);
         labelBar.setGravity(Gravity.CENTER_VERTICAL);
         labelBar.setPadding(dp(10), dp(6), dp(10), dp(6));
-        labelBar.setBackgroundColor(material ? AppUiStyle.accentContainer(color) : paneBarColor(color));
+        labelBar.setBackgroundColor(minimal ? AppUiStyle.MINIMAL_SURFACE : material ? AppUiStyle.accentContainer(color) : paneBarColor(color));
 
         TextView chip = new TextView(this);
         chip.setText(tag);

@@ -65,7 +65,9 @@ final class DialogStyleManager {
                     button.setAllCaps(false);
                     button.setBackgroundTintList(null);
                     button.setStateListAnimator(null);
-                    button.setBackground(AppUiStyle.minimalAction(accent, false, activity.dp(6), activity.dp(1)));
+                    button.setBackground(AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(6)));
+                    button.setElevation(0f);
+                    button.setTextColor(button == positive && destructive ? positiveColor : accent);
                 }
             } else if (activity.isMaterialUi()) {
                 styleMaterialButton(positive, positiveColor, true);

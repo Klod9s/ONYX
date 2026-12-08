@@ -13,7 +13,7 @@ final class StatusPillManager {
     void setStatus(String text, boolean error) {
         if (activity.status == null) return;
         activity.status.setText(activity.isMinimalUi() ? text.replace("RECORDING", "REC") : text);
-        if (activity.isMinimalUi()) activity.status.setTextColor(error ? 0xfff0687a : AppUiStyle.MINIMAL_MUTED);
+        if (activity.isMinimalUi()) activity.status.setTextColor(error ? 0xfff0687a : Color.WHITE);
         if (activity.statusDotBg != null) {
             int dotColor;
             if (error) {

@@ -640,7 +640,12 @@ final class MonitorPageBuilder {
             row.setPadding(activity.dp(12), 0, activity.dp(12), 0);
             row.setMinHeight(activity.dp(48));
             row.setFocusable(true);
-            row.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity.getAppAccentColor(), selected, activity.dp(6), activity.dp(1)) : AppUiStyle.actionRipple(
+            if (activity.isMinimalUi() && wireless) {
+                View separator = new View(activity);
+                separator.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
+                menu.addView(separator, new LinearLayout.LayoutParams(-1, activity.dp(1)));
+            }
+            row.setBackground(activity.isMinimalUi() ? AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(0)) : AppUiStyle.actionRipple(
                     selected ? AppUiStyle.accentContainer(activity.getAppAccentColor())
                             : Color.TRANSPARENT, activity.dp(12)));
             row.setOnClickListener(v -> {

@@ -42,12 +42,12 @@ final class SettingsToggle extends Switch {
     void refreshAccent() {
         int accent = activity.getAppAccentColor();
         boolean material = activity.isMaterialUi();
-        int neutral = material ? AppUiStyle.OUTLINE : 0xff374658;
-        int muted = material ? AppUiStyle.MUTED : 0xff9baec2;
+        int neutral = activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : 0xff374658;
+        int muted = activity.isMinimalUi() ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : 0xff9baec2;
         int[][] states = {{android.R.attr.state_checked}, {}};
         setThumbTintList(new ColorStateList(states, new int[]{accent, muted}));
         setTrackTintList(new ColorStateList(states, new int[]{
-                GlassStyle.mix(material ? AppUiStyle.BACKGROUND : 0xff19212d, accent, .48f),
+                GlassStyle.mix(activity.isMinimalUi() ? AppUiStyle.MINIMAL_BG : material ? AppUiStyle.BACKGROUND : 0xff19212d, accent, .48f),
                 neutral}));
     }
 }

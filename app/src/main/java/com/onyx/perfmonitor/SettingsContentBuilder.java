@@ -366,9 +366,11 @@ final class SettingsContentBuilder {
         activity.add(overlayAppearanceCard, palettePanel, 0, 10);
 
         // App motion remains available even when using a custom overlay.
-        LinearLayout motionPanel = appearance.panel();
-        motionPanel.addView(appearance.buildMotionRow());
-        activity.add(overlayAppearanceCard, motionPanel, 0, 0);
+        if (!activity.isMinimalUi()) {
+            LinearLayout motionPanel = appearance.panel();
+            motionPanel.addView(appearance.buildMotionRow());
+            activity.add(overlayAppearanceCard, motionPanel, 0, 0);
+        }
 
         // ANALYSIS DISPLAY OPTIONS
         LinearLayout analysisDisplayCard = appearance.panel();
@@ -475,7 +477,7 @@ final class SettingsContentBuilder {
                     boolean anim = activity.getSharedPreferences(
                                     "app_settings", android.content.Context.MODE_PRIVATE)
                             .getBoolean("allow_animations", true);
-                    return AppUiStyle.label(AppUiStyle.selected(activity)) + " · " + accent + " · animations " + (anim ? "on" : "off");
+                    return AppUiStyle.label(AppUiStyle.selected(activity)) + " · " + accent + (activity.isMinimalUi() ? "" : " · animations " + (anim ? "on" : "off"));
                 },
                 appAppearanceCard, overlayAppearanceCard);
 

@@ -158,6 +158,11 @@ final class AboutUpdateCard {
 
     private void buttonStyle(TextView v, boolean primary) {
         int accent = activity.getAppAccentColor();
+        if (activity.isMinimalUi()) {
+            v.setBackground(AppUiStyle.minimalAction(accent, false, activity.dp(6), activity.dp(1)));
+            v.setTextColor(accent);
+            return;
+        }
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(activity.dp(22));
         int fill = activity.isMaterialUi() ? AppUiStyle.actionColor(accent) : accent;

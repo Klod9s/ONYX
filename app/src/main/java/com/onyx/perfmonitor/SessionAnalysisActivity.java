@@ -154,7 +154,8 @@ public class SessionAnalysisActivity extends Activity {
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         titleParams.rightMargin = ChartZoomControl.headerDp(this, 8);
-        header.addView(minimal ? new View(this) : title, titleParams);
+        if (minimal) header.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        else header.addView(title, titleParams);
 
         View zoomBtn = ChartZoomControl.createButton(
                 this, accent, (percent, settled) ->
