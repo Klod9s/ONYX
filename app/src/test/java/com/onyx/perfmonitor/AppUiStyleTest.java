@@ -14,4 +14,9 @@ public class AppUiStyleTest {
         assertEquals(AppUiStyle.MATERIAL, AppUiStyle.normalize(AppUiStyle.MATERIAL));
         assertEquals("Material 3", AppUiStyle.label(AppUiStyle.MATERIAL));
     }
+    @Test public void minimalStyleIsExplicitOptIn() {
+        assertEquals(AppUiStyle.MINIMAL, AppUiStyle.normalize(AppUiStyle.MINIMAL));
+        assertEquals("Minimal", AppUiStyle.label(AppUiStyle.MINIMAL));
+        assertEquals(AppUiStyle.ONYX, AppUiStyle.normalize("Minimal"));
+    }
 }
