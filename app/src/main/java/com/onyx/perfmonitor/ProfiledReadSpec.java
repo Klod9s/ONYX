@@ -38,6 +38,7 @@ final class ProfiledReadSpec {
         final List<String> cpuTemp = new ArrayList<>();
         final List<String> gpuTemp = new ArrayList<>();
         final List<String> socTemp = new ArrayList<>();
+        final java.util.Set<String> repeatedThermalPaths = new java.util.HashSet<>();
         final List<String> batteryCurrent = new ArrayList<>();
         final List<String> batteryVoltage = new ArrayList<>();
         final List<String> batteryCapacity = new ArrayList<>();
@@ -191,6 +192,12 @@ final class ProfiledReadSpec {
         for (List<String> paths : spec.cpuFreq) {
             for (String path : paths) {
                 if (!seen.add(path)) spec.repeatedCpuFrequencyPaths.add(path);
+            }
+        }
+        seen.clear();
+        for (List<String> paths : java.util.Arrays.asList(spec.cpuTemp, spec.gpuTemp, spec.socTemp)) {
+            for (String path : paths) {
+                if (!seen.add(path)) spec.repeatedThermalPaths.add(path);
             }
         }
         return spec;
