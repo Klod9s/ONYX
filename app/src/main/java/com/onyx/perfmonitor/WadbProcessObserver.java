@@ -26,6 +26,15 @@ final class WadbProcessObserver {
         Field field = stub.getDeclaredField("TRANSACTION_onForegroundActivitiesChanged");
         field.setAccessible(true);
         int transaction = field.getInt(null);
+        int serviceCode = -1;
+        try {
+            Field services = stub.getDeclaredField("TRANSACTION_onForegroundServicesChanged");
+            services.setAccessible(true);
+            serviceCode = services.getInt(null);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            android.util.Log.w("OnyxWadb", "Foreground service observer transaction unavailable");
+        }
+        final int serviceTransaction = serviceCode;
         Binder endpoint = new Binder() {
             @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                     throws RemoteException {
@@ -39,6 +48,10 @@ final class WadbProcessObserver {
                     int pid = data.readInt(), appUid = data.readInt();
                     boolean active = data.readInt() != 0;
                     if (active && appUid == uid && pid > 0) foreground.accept(pid);
+                } else if (code == serviceTransaction) {
+                    data.enforceInterface(DESCRIPTOR);
+                    int pid = data.readInt(), appUid = data.readInt(), types = data.readInt();
+                    if (types != 0 && appUid == uid && pid > 0) foreground.accept(pid);
                 }
                 return true;
             }
@@ -53,7 +66,7 @@ final class WadbProcessObserver {
                 });
         Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
         Class.forName("android.app.IActivityManager").getMethod("registerProcessObserver", iface).invoke(am, observer);
-        android.util.Log.i("OnyxWadb", "Foreground process observer registered");
+        android.util.Log.i("OnyxWadb", "Foreground process observer registered; services=" + (serviceTransaction >= 0));
         return observer;
     }
     static Object observeUsb(Runnable changed) throws Exception {
