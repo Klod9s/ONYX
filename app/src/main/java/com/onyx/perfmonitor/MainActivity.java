@@ -167,6 +167,13 @@ public class MainActivity extends Activity {
         wirelessAdbSetup.show();
     }
 
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (android.os.Build.VERSION.SDK_INT >= 30 && wirelessAdbSetup != null)
+            wirelessAdbSetup.onPermissionResult(requestCode, grantResults);
+    }
+
     private final DialogStyleManager dialogStyleManager =
             new DialogStyleManager(this);
     private final OverlayStylePickerBuilder overlayStylePickerBuilder =
