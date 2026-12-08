@@ -56,21 +56,21 @@ final class WadbOfflineLane implements AutoCloseable {
                 throw new SchedulingGap(operation, elapsed);
             return value;
         } catch (TimeoutException timeoutError) {
-            long elapsed = clock.getAsLong() - start;
-            if (recoverOverrun && elapsed > timeout + 2000) {
-                // If the caller was descheduled, its wait may expire before the
-                // existing worker resumes. Allow that SAME transaction to drain.
+            if (recoverOverrun) {
+                // Give the SAME native call one bounded drain opportunity, even
+                // when the initial deadline was missed without a scheduling gap.
+                // Only a successfully drained reply earns the recoverable result.
                 // Do not queue retries or start another native Binder worker.
                 try {
                     future.get(1000, TimeUnit.MILLISECONDS);
                     throw new SchedulingGap(operation, clock.getAsLong() - start);
                 } catch (TimeoutException stillBlocked) {
                     future.cancel(true);
-                    throw new IOException(name + " still blocked after scheduling gap: " + operation, stillBlocked);
+                    throw new IOException(name + " still blocked after drain grace: " + operation, stillBlocked);
                 } catch (ExecutionException failed) {
                     Throwable cause = failed.getCause();
                     if (cause instanceof Exception) throw (Exception) cause;
-                    throw new IOException(name + " failed after scheduling gap: " + operation, cause);
+                    throw new IOException(name + " failed during drain grace: " + operation, cause);
                 } catch (InterruptedException interrupted) {
                     future.cancel(true);
                     throw interrupted;
