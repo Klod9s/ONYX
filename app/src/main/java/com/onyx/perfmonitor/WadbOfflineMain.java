@@ -178,6 +178,7 @@ public final class WadbOfflineMain {
                 }
             };
             try (WadbOfflineLane commands = new WadbOfflineLane("OnyxWadbShellRead");
+                 WadbOfflineLane metrics = new WadbOfflineLane("OnyxWadbShellMetrics");
                  WadbOfflineLane scans = new WadbOfflineLane("OnyxWadbShellScan")) {
                 Binder helper = new Binder() {
                     @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
@@ -211,6 +212,8 @@ public final class WadbOfflineMain {
                             if (data.dataAvail() != 0) throw new SecurityException("Invalid identity request");
                             reply.writeNoException(); reply.writeInt(Process.myUid()); reply.writeInt(Process.myPid());
                             reply.writeLong(HelperProcessIdentity.readStartTime(Process.myPid()));
+                            // Optional trailing capability. Older clients ignore it.
+                            reply.writeInt(1);
                         } else if (code == RETAIN) {
                             String secret = data.readString();
                             if (data.dataAvail() != 0 || secret == null || !secret.matches("[0-9a-f]{64}"))
@@ -257,7 +260,12 @@ public final class WadbOfflineMain {
                                             }
                                         }
                                     };
-                                    String value = scan ? scans.call("scan", 10000, work) : commands.call("read", 4400, work);
+                                    // Only already-validated M/P reads can run independently.
+                                    // Owner accounting and revocation apply to both lanes.
+                                    String value = scan ? scans.call("scan", 10000, work)
+                                            : WadbRequestPolicy.isMetricsCommand(request)
+                                                ? metrics.call("metrics", 4400, work)
+                                                : commands.call("read", 4400, work);
                                     if (value == null) value = "";
                                     if (value.length() > MAX_CHARS)
                                         value = ExperimentalLatencyTransport.ERROR_PREFIX + "reply too large";
