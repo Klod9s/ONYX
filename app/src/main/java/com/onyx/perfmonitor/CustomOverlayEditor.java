@@ -123,7 +123,7 @@ final class CustomOverlayEditor {
 
     private void show() {
         LinearLayout shell = column();
-        shell.setBackgroundColor(activity.pageColor());
+        shell.setBackgroundColor(activity.isMinimalUi() ? activity.pageColor() : activity.isMaterialUi() ? AppUiStyle.BACKGROUND : 0xff10151e);
         shell.setPadding(dp(16), dp(8), dp(16), dp(8));
         shell.setFocusableInTouchMode(true);
         AlertDialog dialog = activity.darkDialogBuilder().setView(shell).create();
@@ -659,7 +659,7 @@ final class CustomOverlayEditor {
         });
         dialog.show();
         if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(activity.pageColor()));
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(activity.isMinimalUi() ? activity.pageColor() : 0xff10151e));
             dialog.getWindow().setLayout(-1, -1);
             dialog.getWindow().setSoftInputMode(
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
@@ -1763,9 +1763,9 @@ final class CustomOverlayEditor {
     private void refreshColor() {
         boolean original = CustomOverlayLayout.isImportedIcon(selected) && current().customColor == null;
         GradientDrawable swatch = new GradientDrawable();
-        swatch.setColor(original ? 0xff374658 : elementColor() | 0xff000000);
+        swatch.setColor(original ? (activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : 0xff374658) : elementColor() | 0xff000000);
         swatch.setCornerRadius(dp(4));
-        swatch.setStroke(dp(1), 0xff637083);
+        swatch.setStroke(dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : 0xff637083);
         colorSwatch.setBackground(swatch);
         colorValue.setText(original ? "Original  ›" : String.format(java.util.Locale.US,
                 "#%06X  ›", elementColor() & 0xffffff));
@@ -2102,7 +2102,7 @@ final class CustomOverlayEditor {
         android.widget.ImageButton b = arrowButton(dx < 0 ? 270f : dx > 0 ? 90f : dy > 0 ? 180f : 0f);
         b.setContentDescription(dx < 0 ? "Move left" : dx > 0 ? "Move right" : dy < 0 ? "Move up" : "Move down");
         b.setBackground(ripple(0xff17212c, 0xff465464, 8));
-        b.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        b.setImageTintList(ColorStateList.valueOf(AppUiStyle.foreground(activity)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
         lp.setMargins(dp(2), 0, dp(2), 0);
         row.addView(b, lp);
