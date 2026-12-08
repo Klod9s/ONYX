@@ -3,6 +3,13 @@ package com.onyx.perfmonitor;
 /** Demand-driven recovery; no independent reconnect loop. */
 final class WirelessAdbRecoveryPolicy {
     static final long IDLE_GRACE_MS = 5000;
+    static final long REATTACH_GRACE_MS = 5000;
+
+    static boolean mayRecoverRetained(boolean activeOwner, long since, long now) {
+        return activeOwner && since >= 0 && now >= since
+                && now - since >= REATTACH_GRACE_MS;
+    }
+
     static final long STABLE_MS = 10_000;
     private static final long[] RETRY_MS = {1000, 2000, 5000, 10000, 30000};
     private int failures;
