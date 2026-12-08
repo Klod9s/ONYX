@@ -55,13 +55,15 @@ final class ProfiledReadSpec {
 
     /** One validated, read-only spec per service instance; no sensor values cached. */
     static final class Cache {
-        private String key;
-        private Spec spec;
+        private final java.util.LinkedHashMap<String, Spec> variants =
+                new java.util.LinkedHashMap<>(16, 0.75f, true);
 
         synchronized Spec get(String raw) {
-            if (spec == null || !java.util.Objects.equals(key, raw)) {
+            Spec spec = variants.get(raw);
+            if (spec == null) {
                 spec = parse(raw);
-                key = raw;
+                if (variants.size() >= 16) variants.remove(variants.keySet().iterator().next());
+                variants.put(raw, spec);
             }
             return spec;
         }
