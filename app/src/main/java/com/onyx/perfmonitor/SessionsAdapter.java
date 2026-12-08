@@ -423,7 +423,9 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             h.date.setTextColor(pinned ? Color.WHITE : AppUiStyle.foreground(context));
             h.stats.setTextColor(pinned ? 0xffd0d0d0 : AppUiStyle.minimalMuted(context));
             h.device.setTextColor(pinned ? 0xffb0b0b0 : AppUiStyle.minimalMuted(context));
-            h.imported.setTextColor(pinned ? 0xffb0b0b0 : AppUiStyle.minimalMuted(context));
+            // Preserve the imported-session marker in both Minimal palettes, including pinned cards.
+            h.imported.setTextColor(pinned ? Color.rgb(255, 190, 80)
+                    : AppUiStyle.textColor(context, Color.rgb(255, 190, 80)));
         }
         h.menu.setVisibility(pinned ? View.GONE : View.VISIBLE);
 
