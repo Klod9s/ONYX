@@ -67,6 +67,7 @@ final class RamFormatRow extends LinearLayout {
     }
 
     void setMetricIcon(int resource) {
+        if (activity.isMinimalUi()) return;
         metricIcon = activity.getDrawable(resource).mutate();
         metricIcon.setBounds(0, 0, activity.dp(18), activity.dp(18));
         label.setCompoundDrawablesRelative(metricIcon, null, null, null);
