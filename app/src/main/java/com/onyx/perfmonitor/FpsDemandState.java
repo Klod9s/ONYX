@@ -29,6 +29,13 @@ final class FpsDemandState {
         return started.needed && current == started;
     }
 
+    /** Park until the earliest existing expiry deadline; demand transitions notify the engine. */
+    static long parkedWaitMs(Snapshot state, long lastSample, long now) {
+        long leaseRemaining = SAMPLE_LEASE_MS - (now - lastSample) + 1;
+        long idleRemaining = IDLE_RETENTION_MS - (now - state.idleSince);
+        return Math.max(1L, Math.min(leaseRemaining, idleRemaining));
+    }
+
     static boolean expired(Snapshot state, long lastSample, long now) {
         return now - lastSample > SAMPLE_LEASE_MS
                 || (!state.needed && now - state.idleSince >= IDLE_RETENTION_MS);
