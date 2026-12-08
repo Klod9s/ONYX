@@ -39,6 +39,18 @@ public final class OverlayMetricsStore {
     private static volatile SampleSnapshot latestSampleSnapshot;
     private static volatile int activeSampleGeneration = 0;
     private static final Object SAMPLE_LOCK = new Object();
+    // Single visible Monitor mirror. Callback only enqueues main-thread work.
+    private static Runnable sampleListener;
+
+    static void setSampleListener(Runnable listener) {
+        synchronized (SAMPLE_LOCK) { sampleListener = listener; }
+    }
+
+    static void removeSampleListener(Runnable expected) {
+        synchronized (SAMPLE_LOCK) {
+            if (sampleListener == expected) sampleListener = null;
+        }
+    }
     static final class DisplayScope {
         final int id;
         DisplayScope(int id) { this.id = id; }
@@ -236,6 +248,10 @@ public final class OverlayMetricsStore {
                 return;
             }
             latestSampleSnapshot = new SampleSnapshot(sample, mode, timestampMs, generation);
+            if (sampleListener != null) {
+                try { sampleListener.run(); }
+                catch (RuntimeException ignored) { /* UI listener cannot break sampling */ }
+            }
         }
     }
 
