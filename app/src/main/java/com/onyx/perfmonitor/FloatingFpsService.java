@@ -286,7 +286,12 @@ public class FloatingFpsService extends Service {
                                 && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))
                                 && sessionRecorder != null && sessionRecorder.isRecording()) {
                             final int request = activeRecordingRequestGeneration;
-                            if (!sessionRecorder.append(sample, monitoringEngine.getMonitoringMode())) {
+                            P9Profile.Stamp recordingStart = P9Profile.mark(monitoringEngine.profilingEnabled());
+                            boolean appended = sessionRecorder.append(sample, monitoringEngine.getMonitoringMode());
+                            if (recordingStart != null)
+                                runtimeProfile.record(monitoringEngine.getMonitoringMode() + "/overlay/record",
+                                        recordingStart, P9Profile.mark(true));
+                            if (!appended) {
                                 finishOverlayRecording();
                                 handler.post(() -> {
                                     if (serviceDestroyed || request != recordingRequestGeneration
@@ -358,6 +363,8 @@ public class FloatingFpsService extends Service {
         notifyShizukuDisconnected();
     };
     private SharedPreferences overlayPrefs;
+    private SharedPreferences profilingPrefs;
+    private final P9Profile runtimeProfile = new P9Profile();
     private OverlayProfileStore.Config effectiveOverlay;
     private SharedPreferences sessionPrefs;
     private int overlayAccentColor = Color.rgb(69, 168, 245);
@@ -527,8 +534,13 @@ public class FloatingFpsService extends Service {
         public void run() {
             if (!attached || serviceDestroyed || !screenInteractive) return;
             try {
+                P9Profile.Stamp renderStart = P9Profile.mark(profilingPrefs != null
+                        && profilingPrefs.getBoolean(PerformanceTimings.PREF, false));
                 boolean addPoint = (++graphTick % 4 == 0);
                 refreshOverlay(readOverlayValues(), addPoint);
+                if (renderStart != null)
+                    runtimeProfile.record("overlay/" + (profileWindowHidden ? "hidden" : "visible")
+                            + (addPoint ? "/graph-tick" : "/refresh"), renderStart, P9Profile.mark(true));
                 logHiddenHeartbeat();
             } catch (RuntimeException error) {
                 android.util.Log.w("OnyxOverlayVisibility", "Overlay refresh failed; retrying", error);
@@ -800,6 +812,7 @@ public class FloatingFpsService extends Service {
         if (notificationManager != null) notificationManager.cancel(IDLE_NOTIFICATION_ID);
 
         overlayPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        profilingPrefs = getSharedPreferences("app_settings", MODE_PRIVATE);
         effectiveOverlay = OverlayProfileStore.global(this);
         sessionPrefs = getSharedPreferences("session_state", MODE_PRIVATE);
         monitoringEngine = new MonitoringEngine(getApplicationContext());
