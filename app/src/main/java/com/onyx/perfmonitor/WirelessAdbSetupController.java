@@ -49,6 +49,8 @@ final class WirelessAdbSetupController {
     private Button more;
     private Button cancel;
     private AtomicBoolean operation;
+    private Runnable permissionContinuation;
+    private int permissionRequest;
     private String nonce;
     private long expires, pairingEpoch;
     private boolean destroyed, resetting;
@@ -142,8 +144,8 @@ final class WirelessAdbSetupController {
         android.widget.PopupMenu menu = new android.widget.PopupMenu(activity, more);
         if (enabled) menu.getMenu().add(0, 1, 0, "Retry helper connection");
         if (!enabled && pending && knownPairing()) menu.getMenu().add(0, 5, 0, "Recover previous helper");
-        if (!enabled && !pending && knownPairing()) {
-            menu.getMenu().add(0, 2, 0, "Pair again");
+        if (!enabled && !pending) {
+            if (knownPairing()) menu.getMenu().add(0, 2, 0, "Pair again");
             menu.getMenu().add(0, 3, 1, "Reset pairing");
         }
         menu.getMenu().add(0, 4, 2, "Developer options");
@@ -207,8 +209,9 @@ final class WirelessAdbSetupController {
         return button;
     }
 
-    private boolean ready() {
-        if (destroyed || dialog == null || operation != null || nonce != null) return false;
+    private boolean ready(Runnable continuation) {
+        if (destroyed || dialog == null || operation != null || nonce != null
+                || permissionContinuation != null || !activity.wirelessAdbAccessSelected()) return false;
         if (prefs.getBoolean(WirelessAdbBackend.ENABLED, false)) {
             message("Stop Wireless ADB first.");
             return false;
@@ -219,11 +222,36 @@ final class WirelessAdbSetupController {
         }
         if (Build.VERSION.SDK_INT >= 37 &&
                 activity.checkSelfPermission(LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
-            message("Allow local network access, then tap the action again.");
-            activity.requestPermissions(new String[]{LOCAL_NETWORK}, 4201);
+            requestPermission(LOCAL_NETWORK, 4201, continuation);
             return false;
         }
         return true;
+    }
+
+    private void requestPermission(String permission, int requestCode, Runnable continuation) {
+        permissionContinuation = continuation;
+        permissionRequest = requestCode;
+        message("Waiting for Android permission…");
+        refresh();
+        try { activity.requestPermissions(new String[]{permission}, requestCode); }
+        catch (RuntimeException unavailable) {
+            permissionContinuation = null;
+            permissionRequest = 0;
+            message("Permission unavailable. Grant it in Android settings and try again.");
+            refresh();
+        }
+    }
+
+    void onPermissionResult(int requestCode, int[] grants) {
+        if (permissionContinuation == null || permissionRequest != requestCode) return;
+        Runnable continuation = permissionContinuation;
+        permissionContinuation = null;
+        permissionRequest = 0;
+        if (destroyed || dialog == null || !dialog.isShowing()) return;
+        refresh();
+        if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED)
+            continuation.run();
+        else message("Permission required. Tap the action to try again.");
     }
 
     private void openSettings() {
@@ -232,16 +260,14 @@ final class WirelessAdbSetupController {
     }
 
     private void startNotificationPairing() {
-        if (!ready() || currentAction() == WadbSetupAction.STOP) return;
+        if (currentAction() == WadbSetupAction.STOP || !ready(this::startNotificationPairing)) return;
         beginNotificationPairing();
     }
 
     private void beginNotificationPairing() {
-        if (!ready()) return;
         if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(
                 android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            message("Allow notifications, then tap pairing again.");
-            activity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 4202);
+            requestPermission(android.Manifest.permission.POST_NOTIFICATIONS, 4202, this::startNotificationPairing);
             return;
         }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -367,7 +393,7 @@ final class WirelessAdbSetupController {
     }
 
     private void startHelper() {
-        if (!ready() || !knownPairing()) return;
+        if (!knownPairing() || !ready(this::startHelper)) return;
         if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
             message("Enable Wireless debugging, then return and tap Start.");
             openSettings();
@@ -473,6 +499,8 @@ final class WirelessAdbSetupController {
     }
 
     private void cancel() {
+        permissionContinuation = null;
+        permissionRequest = 0;
         endPairing("Pairing notification cancelled.");
         if (operation != null && !resetting) {
             operation.set(true);
@@ -486,7 +514,7 @@ final class WirelessAdbSetupController {
     }
 
     private void refresh() {
-        boolean idle = operation == null && nonce == null && !destroyed;
+        boolean idle = operation == null && nonce == null && permissionContinuation == null && !destroyed;
         for (Button button : actions) button.setEnabled(idle);
         if (primary != null) {
             primary.setText(currentAction().label);
