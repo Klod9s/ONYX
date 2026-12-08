@@ -55,7 +55,7 @@ final class SessionDataPreferences {
         return metricEnabled(get(context), key, legacyCategory);
     }
 
-    private static boolean metricEnabled(SharedPreferences prefs, String key, String legacyCategory) {
+    static boolean metricEnabled(SharedPreferences prefs, String key, String legacyCategory) {
         return prefs.getBoolean(key, prefs.getBoolean(legacyCategory, true));
     }
 
@@ -68,7 +68,7 @@ final class SessionDataPreferences {
         return framePacingEnabled(get(context));
     }
 
-    private static boolean framePacingEnabled(SharedPreferences prefs) {
+    static boolean framePacingEnabled(SharedPreferences prefs) {
         if (prefs.contains(FRAME_PACING)) {
             return prefs.getBoolean(FRAME_PACING, true);
         }
