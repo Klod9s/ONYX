@@ -486,10 +486,12 @@ public class MainActivity extends Activity {
         header.setElevation(materialUi || minimalUi ? 0f : dp(6));
 
         if (minimalUi) {
-            TextView wordmark = text("ONYX", 20, true, Color.WHITE);
-            wordmark.setLetterSpacing(.12f);
-            wordmark.setGravity(Gravity.CENTER);
-            header.addView(wordmark, new LinearLayout.LayoutParams(-1, dp(32)));
+            android.widget.ImageView wordmark = new android.widget.ImageView(this);
+            wordmark.setImageResource(R.drawable.ic_onyx_minimal_wordmark);
+            wordmark.setImageTintList(android.content.res.ColorStateList.valueOf(AppUiStyle.foreground(this)));
+            wordmark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            wordmark.setContentDescription("ONYX");
+            header.addView(wordmark, new LinearLayout.LayoutParams(dp(104), dp(32)));
         } else if (materialUi) {
             materialBrand = new MaterialOnyxLogoView(this);
             Runnable refreshWordmark = () -> materialBrand.refreshAccentColor(getAppAccentColor());

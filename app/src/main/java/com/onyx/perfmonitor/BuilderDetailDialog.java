@@ -72,7 +72,7 @@ final class BuilderDetailDialog {
         header.setPadding(dp(16), dp(12), dp(16), dp(12));
         if (!guide && large) {
             View handle = new View(activity);
-            handle.setBackground(shape(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff4b5969, 0, 4));
+            handle.setBackground(shape(activity.isMinimalUi() ? BORDER : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff4b5969, 0, 4));
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(32), dp(4));
             hp.gravity = Gravity.CENTER_HORIZONTAL; hp.bottomMargin = dp(10);
             header.addView(handle, hp);
@@ -244,7 +244,7 @@ final class BuilderDetailDialog {
                 line.setMinimumHeight(dp(50));
                 line.setPadding(dp(12), dp(9), dp(12), dp(9));
                 line.setBackground(ripple(Color.TRANSPARENT, 0, 0));
-                line.addView(badge(item), new LinearLayout.LayoutParams(dp(30), dp(30)));
+                if (!activity.isMinimalUi() || item.swatch || item.icon != 0) line.addView(badge(item), new LinearLayout.LayoutParams(dp(30), dp(30)));
                 LinearLayout copy = column();
                 copy.setPadding(dp(11), 0, dp(6), 0);
                 copy.addView(text(item.title, 14, Color.WHITE, true));
@@ -311,12 +311,12 @@ final class BuilderDetailDialog {
 
     private View badge(Item item) {
         FrameLayout box = new FrameLayout(activity);
-        box.setBackground(shape(item.swatch ? item.color : blend(item.color, CARD, .20f),
-                item.swatch ? BORDER : 0, 18));
+        box.setBackground(shape(item.swatch ? item.color : activity.isMinimalUi() ? CARD : blend(item.color, CARD, .20f),
+                item.swatch || activity.isMinimalUi() ? BORDER : 0, activity.isMinimalUi() ? 6 : 18));
         if (item.icon != 0) {
             ImageView icon = new ImageView(activity);
             icon.setImageResource(item.icon);
-            icon.setColorFilter(item.color);
+            icon.setColorFilter(activity.isMinimalUi() && !item.swatch ? AppUiStyle.foreground(activity) : item.color);
             box.addView(icon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         }
         return box;
@@ -343,7 +343,7 @@ final class BuilderDetailDialog {
         if (stroke != 0) d.setStroke(dp(1), stroke); return d;
     }
     private RippleDrawable ripple(int color, int stroke, int radius) {
-        return new RippleDrawable(ColorStateList.valueOf(0x22ffffff), shape(color, stroke, radius),
+        return new RippleDrawable(ColorStateList.valueOf(activity.isMinimalLightUi() ? 0x18000000 : 0x22ffffff), shape(color, stroke, radius),
                 shape(Color.WHITE, 0, radius));
     }
     private static int blend(int foreground, int background, float fraction) {

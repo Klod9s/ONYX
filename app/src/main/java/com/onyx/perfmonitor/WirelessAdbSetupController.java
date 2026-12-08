@@ -73,13 +73,18 @@ final class WirelessAdbSetupController {
         actions.clear();
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(activity.dp(20), activity.dp(8), activity.dp(20), activity.dp(12));
+        content.setPadding(activity.dp(20), activity.dp(8), activity.dp(20), activity.dp(20));
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
         label(content, "Pair once, then start. Keep USB debugging enabled for offline monitoring. Wi-Fi and Wireless debugging can be turned off once the helper is ready.", 13, false);
         status = label(content, currentStatus(), 13, true);
         status.setTextColor(activity.getAppAccentColor());
         LinearLayout controls = new LinearLayout(activity);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.setClipChildren(false);
+        controls.setClipToPadding(false);
+        controls.setPadding(0, 0, 0, activity.dp(4));
         content.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         primary = action(controls, "", this::primaryAction);
         LinearLayout.LayoutParams primaryParams = new LinearLayout.LayoutParams(0, activity.dp(48), 1f);
@@ -94,8 +99,12 @@ final class WirelessAdbSetupController {
         more.setTextSize(22);
         cancel = action(content, "Cancel operation", this::cancel);
         actions.remove(cancel);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        scroll.setClipToPadding(false);
+        scroll.setFillViewport(false);
+        scroll.addView(content, new android.widget.ScrollView.LayoutParams(-1, -2));
         dialog = activity.darkDialogBuilder().setTitle("Wireless ADB")
-                .setView(content).setNegativeButton("Close", null).create();
+                .setView(scroll).setNegativeButton("Close", null).create();
         dialog.setOnDismissListener(d -> {
             cancel();
             dialog = null;
@@ -230,7 +239,10 @@ final class WirelessAdbSetupController {
         button.setGravity(Gravity.CENTER);
         button.setBackgroundTintList(null);
         button.setStateListAnimator(null);
-        button.setBackground(activity.isMaterialUi()
+        button.setElevation(0f);
+        button.setMinHeight(activity.dp(48));
+        button.setMinimumHeight(activity.dp(48));
+        button.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity, activity.getAppAccentColor(), false, activity.dp(6), activity.dp(1)) : activity.isMaterialUi()
                 ? AppUiStyle.monitorAction(activity.getAppAccentColor(), false, activity.dp(24), activity.dp(1))
                 : activity.flatBg(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, activity.dp(48));
