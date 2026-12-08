@@ -37,16 +37,18 @@ public class SessionCompareActivity extends Activity {
     private boolean statsMode = false;
     private ScrollView activeLeader = null;
 
-    private boolean material;
+    private boolean material, minimal;
 
     private int pageBackground() {
-        return material ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26);
+        return minimal ? AppUiStyle.MINIMAL_BG : material ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(this));
+        String style = AppUiStyle.selected(this);
+        material = AppUiStyle.MATERIAL.equals(style);
+        minimal = AppUiStyle.MINIMAL.equals(style);
 
         String firstName = getIntent().getStringExtra("a");
         String secondName = getIntent().getStringExtra("b");
@@ -77,7 +79,16 @@ public class SessionCompareActivity extends Activity {
         });
     }
 
-    private ImageView createModeIcon(int drawableRes, String description) {
+    private View createModeIcon(int drawableRes, String description) {
+        if (minimal) {
+            TextView label = new TextView(this);
+            label.setText(description);
+            label.setTextSize(10);
+            label.setGravity(Gravity.CENTER);
+            label.setFocusable(true);
+            label.setContentDescription(description);
+            return label;
+        }
         ImageView icon = new ImageView(this);
         icon.setImageResource(drawableRes);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -158,12 +169,13 @@ public class SessionCompareActivity extends Activity {
         header.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(21, 29, 41), Color.rgb(14, 20, 29)}));
-        if (material) header.setBackgroundColor(AppUiStyle.SURFACE);
-        header.setElevation(material ? 0 : dp(6));
+        if (minimal) header.setBackgroundColor(AppUiStyle.MINIMAL_BG);
+        else if (material) header.setBackgroundColor(AppUiStyle.SURFACE);
+        header.setElevation(material || minimal ? 0 : dp(6));
 
         TextView back = new TextView(this);
-        back.setText(material ? "‹" : "✕");
-        back.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 18f * hs);
+        back.setText(minimal ? "Back" : material ? "‹" : "✕");
+        back.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, (minimal ? 11f : 18f) * hs);
         back.setTextColor(Color.WHITE);
         back.setGravity(Gravity.CENTER);
         back.setContentDescription("Back");
@@ -173,20 +185,20 @@ public class SessionCompareActivity extends Activity {
                 ChartZoomControl.headerDp(this, 38)));
 
         TextView title = new TextView(this);
-        title.setText(material ? "Session compare" : "SESSION COMPARE");
+        title.setText(minimal ? "Compare" : material ? "Session compare" : "SESSION COMPARE");
         ChartZoomControl.styleHeaderTitle(title, this);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         titleParams.rightMargin = ChartZoomControl.headerDp(this, 8);
         header.addView(title, titleParams);
 
-        android.widget.ImageView zoomBtn = ChartZoomControl.createButton(
+        View zoomBtn = ChartZoomControl.createButton(
                 this, accent, (percent, settled) -> {
                     AnalysisContentBuilder.applyContentScale(scrollA, percent, settled);
                     AnalysisContentBuilder.applyContentScale(scrollB, percent, settled);
                 });
         LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(
-                actionHeight, actionHeight);
+                minimal ? ChartZoomControl.headerDp(this, 44) : actionHeight, actionHeight);
         zoomParams.rightMargin = ChartZoomControl.headerDp(this, 6);
 
         // link pill: dot + label, same style as the status pill on Monitor
@@ -209,10 +221,10 @@ public class SessionCompareActivity extends Activity {
         int dotSize = ChartZoomControl.headerDp(this, 6);
         LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dotSize, dotSize);
         dotParams.rightMargin = ChartZoomControl.headerDp(this, 6);
-        linkPill.addView(dot, dotParams);
+        if (!minimal) linkPill.addView(dot, dotParams);
 
         TextView linkLabel = new TextView(this);
-        linkLabel.setText(material ? "Link scroll" : "LINK SCROLL");
+        linkLabel.setText(minimal ? "Link" : material ? "Link scroll" : "LINK SCROLL");
         linkLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 9.5f * hs);
         linkLabel.setTypeface(null, android.graphics.Typeface.BOLD);
         linkLabel.setLetterSpacing(material ? 0f : 0.05f);
@@ -220,7 +232,11 @@ public class SessionCompareActivity extends Activity {
         linkPill.addView(linkLabel);
 
         Runnable refreshLink = () -> {
-            if (material) {
+            if (minimal) {
+                pillBg.setColor(AppUiStyle.MINIMAL_SURFACE);
+                pillBg.setStroke(dp(1), linked ? accent : AppUiStyle.MINIMAL_LINE);
+                linkLabel.setText(linked ? "Linked" : "Link");
+            } else if (material) {
                 pillBg.setColor(linked ? AppUiStyle.accentContainer(accent) : AppUiStyle.CONTAINER);
             } else {
                 pillBg.setStroke(dp(1), linked ? accent : Color.rgb(43, 52, 65));
@@ -264,14 +280,14 @@ public class SessionCompareActivity extends Activity {
         if (!material) segBg.setStroke(dp(1), Color.rgb(43, 52, 65));
         segmented.setBackground(segBg);
 
-        ImageView chartsTab = createModeIcon(R.drawable.ic_compare_charts, "Charts");
-        ImageView statsTab = createModeIcon(R.drawable.ic_compare_stats, "Stats");
+        View chartsTab = createModeIcon(R.drawable.ic_compare_charts, "Charts");
+        View statsTab = createModeIcon(R.drawable.ic_compare_stats, "Stats");
         segmented.addView(chartsTab, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
         segmented.addView(statsTab, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
         header.addView(segmented, new LinearLayout.LayoutParams(
-                ChartZoomControl.headerDp(this, 64), actionHeight));
+                ChartZoomControl.headerDp(this, minimal ? 90 : 64), actionHeight));
 
         root.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -286,7 +302,8 @@ public class SessionCompareActivity extends Activity {
                         Color.argb(210, Color.red(accent), Color.green(accent), Color.blue(accent)),
                         Color.argb(210, Color.red(colorB), Color.green(colorB), Color.blue(colorB)),
                         Color.argb(0, Color.red(colorB), Color.green(colorB), Color.blue(colorB))}));
-        if (material) line.setBackgroundColor(AppUiStyle.OUTLINE);
+        if (minimal) line.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
+        else if (material) line.setBackgroundColor(AppUiStyle.OUTLINE);
         root.addView(line, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
 
@@ -335,12 +352,12 @@ public class SessionCompareActivity extends Activity {
 
             chartsTab.setSelected(!statsMode);
             chartsTab.setBackground(statsMode ? null : chartsActiveBg);
-            chartsTab.setImageTintList(ColorStateList.valueOf(
-                    statsMode ? idleTabText : activeTabText));
+            if (chartsTab instanceof TextView) ((TextView) chartsTab).setTextColor(statsMode ? idleTabText : activeTabText);
+            else ((ImageView) chartsTab).setImageTintList(ColorStateList.valueOf(statsMode ? idleTabText : activeTabText));
             statsTab.setSelected(statsMode);
             statsTab.setBackground(statsMode ? statsActiveBg : null);
-            statsTab.setImageTintList(ColorStateList.valueOf(
-                    statsMode ? activeTabText : idleTabText));
+            if (statsTab instanceof TextView) ((TextView) statsTab).setTextColor(statsMode ? activeTabText : idleTabText);
+            else ((ImageView) statsTab).setImageTintList(ColorStateList.valueOf(statsMode ? activeTabText : idleTabText));
         };
         applyMode.run();
 
