@@ -87,9 +87,11 @@ final class ProfiledMetricsReader {
         }
 
         out.append("__THERMAL_BLOCK__\n");
-        appendTemps(out, "CPU", spec.cpuTemp, files);
-        appendTemps(out, "GPU", spec.gpuTemp, files);
-        appendTemps(out, "SOC", spec.socTemp, files);
+        java.util.Map<String, String> sharedTemps = spec.repeatedThermalPaths.isEmpty()
+                ? null : new java.util.HashMap<>();
+        appendTemps(out, "CPU", spec.cpuTemp, files, spec.repeatedThermalPaths, sharedTemps);
+        appendTemps(out, "GPU", spec.gpuTemp, files, spec.repeatedThermalPaths, sharedTemps);
+        appendTemps(out, "SOC", spec.socTemp, files, spec.repeatedThermalPaths, sharedTemps);
 
         out.append("__COOLING_BLOCK__\n");
         for (ProfiledReadSpec.Cooling cooling : spec.cooling) {
@@ -130,9 +132,18 @@ final class ProfiledMetricsReader {
         return selected;
     }
 
-    private static void appendTemps(StringBuilder out, String kind, List<String> paths, Files files) {
+    private static void appendTemps(StringBuilder out, String kind, List<String> paths, Files files,
+                                    java.util.Set<String> repeated, java.util.Map<String, String> shared) {
         for (String path : paths) {
-            String v = files.firstLine(path);
+            String v;
+            if (shared != null && repeated.contains(path)) {
+                v = shared.get(path);
+                if (v == null) {
+                    v = files.firstLine(path);
+                    if (v == null) v = "";
+                    shared.put(path, v);
+                }
+            } else v = files.firstLine(path);
             if (integer(v, true)) {
                 out.append(kind).append(' ').append(v).append(' ').append(path).append('\n');
             }
