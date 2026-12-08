@@ -88,7 +88,7 @@ final class CpuUsageTracker {
             while (pos < end && !space(raw.charAt(pos))) pos++;
             // Kernel counters are unsigned decimal. Reject malformed/overflowing fields.
             long value = counter(raw, token, pos);
-            if (value < 0) return;
+            if (value < 0 || total > Long.MAX_VALUE - value) return;
             total += value;
             if (fields == 3 || fields == 4) idle += value;
             fields++;
