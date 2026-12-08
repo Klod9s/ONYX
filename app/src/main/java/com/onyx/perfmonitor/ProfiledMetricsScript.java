@@ -13,6 +13,29 @@ final class ProfiledMetricsScript {
     private ProfiledMetricsScript() {
     }
 
+    /** Cache generated commands, not sensor values. Bounded by recurring read masks. */
+    static final class Cache {
+        private final java.util.LinkedHashMap<String, String> variants =
+                new java.util.LinkedHashMap<>(16, 0.75f, true);
+        private int coreCount = -1;
+
+        String get(String spec, int cores) {
+            if (coreCount != cores) {
+                variants.clear();
+                coreCount = cores;
+            }
+            String script = variants.get(spec);
+            if (script == null) {
+                script = build(ProfiledReadSpec.parse(spec), cores);
+                if (variants.size() >= 16) variants.remove(variants.keySet().iterator().next());
+                variants.put(spec, script);
+            }
+            return script;
+        }
+
+        void clear() { variants.clear(); }
+    }
+
     static String build(HardwarePathProfile profile) {
         return build(ProfiledReadSpec.parse(profile.readSpec()), CpuTopology.coreCount());
     }
