@@ -270,6 +270,22 @@ final class WirelessAdbConnection implements AutoCloseable {
             throw new IOException("USB debugging activation not verified");
     }
 
+    // Fixed grant to this installed app only, after explicit opt-in.
+    void grantAutoBootstrap(Context context, BooleanSupplier cancelled) throws Exception {
+        requireOwner();
+        check(cancelled);
+        if (closed || helperOpened || rootShell
+                || !"com.onyx.perfmonitor".equals(context.getPackageName())
+                || !WirelessAdbBackend.usbEnabled(context)
+                || !WadbAutoBootstrap.claimGrant(context)) return;
+        check(cancelled);
+        if (!WadbAutoBootstrap.enabled(context)) return;
+        shell(manager, "pm grant --user " + (android.os.Process.myUid() / 100000)
+                + " com.onyx.perfmonitor android.permission.WRITE_SECURE_SETTINGS", cancelled);
+        android.util.Log.i("OnyxWadb", "Optional startup permission granted="
+                + WadbAutoBootstrap.granted(context));
+    }
+
     WirelessAdbHelperChannel openOfflineHelper(Context context, BooleanSupplier cancelled) throws Exception {
         requireOwner();
         if (closed || helperOpened || rootShell) throw new IOException("Detached helper requires shell ADB");
