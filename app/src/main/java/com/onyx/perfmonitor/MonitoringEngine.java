@@ -731,11 +731,15 @@ final class MonitoringEngine {
                                 fpsDetector.resetAfterIdle();
                             previousProbeDemand = probeDemand;
                             long fpsStart = perfStart();
+                            boolean profileCapture = frameCaptureActive;
                             FpsProbeStats probeStats = loopShell.probeStats();
                             if (probeStats != null) probeStats.begin(timingEnabled);
                             try { r = fpsDetector.detect(loopShell, pkg); }
                             finally {
                                 perfEnd("OnyxFpsPerf", loopMode + "/detect", fpsStart);
+                                if (fpsStart != 0)
+                                    perfEnd("OnyxFpsPerf", loopMode + "/detect/"
+                                            + (profileCapture ? "capture" : "live"), fpsStart);
                                 if (probeStats != null) {
                                     String report = probeStats.end();
                                     if (report != null) android.util.Log.d("OnyxFpsProbes",
@@ -2438,10 +2442,13 @@ final class MonitoringEngine {
                 return legacy;
             }
             @Override public String surfaceFlingerLatency(String layer) throws Exception {
+                latency.setRecordingEpoch(frameCaptureEpoch);
                 String raw = latency.read(directBinderFpsEnabled(),
                         !frameCaptureActive && !frameCaptureRequested, layer,
-                        () -> readCurrent(c -> c.latency(layer)),
-                        () -> readCurrent(c -> c.legacyLatency(layer)));
+                        () -> timedRead("OnyxFpsPerf", "WADB/binder-latency",
+                                () -> readCurrent(c -> c.latency(layer))),
+                        () -> timedRead("OnyxFpsPerf", "WADB/dumpsys-latency",
+                                () -> readCurrent(c -> c.legacyLatency(layer))));
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (timingEnabled && (lastLatencyLog < 0 || now - lastLatencyLog >= 3000)) {
                     lastLatencyLog = now;
@@ -3847,6 +3854,7 @@ final class MonitoringEngine {
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
                 RootShell helper = rootHelperShell;
                 transport.setConnection(helper);
+                transport.setRecordingEpoch(frameCaptureEpoch);
                 return transport.read(directBinderFpsEnabled() && rootHelperReady && helper != null,
                         !frameCaptureActive && !frameCaptureRequested, layerName, () -> timedRead("OnyxFpsPerf", "ROOT/binder-latency",
                                 () -> SurfaceFlingerBinderDump.safeLayer(layerName)
@@ -3953,6 +3961,7 @@ final class MonitoringEngine {
                 return directBinderFpsEnabled();
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
+                transport.setRecordingEpoch(frameCaptureEpoch);
                 return transport.read(directBinderFpsEnabled(),
                         !frameCaptureActive && !frameCaptureRequested, layerName,
                         () -> timedRead("OnyxFpsPerf", "SHIZUKU/binder-latency",
