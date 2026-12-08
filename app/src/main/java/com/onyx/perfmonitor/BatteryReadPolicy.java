@@ -47,7 +47,8 @@ final class BatteryReadPolicy {
         return candidateValue(path, path.endsWith("/uevent") ? files.whole(path) : files.firstLine(path), kind);
     }
 
-    /** Share a /uevent snapshot within one battery acquisition only. Never cache current across samples. */
+    /** Share exact node snapshots only within one acquisition. A zero or
+     * unavailable candidate still permits every distinct fallback path. */
     static final class CandidateReader {
         private final ProfiledMetricsReader.Files files;
         private java.util.Map<String, String> snapshots;
@@ -55,15 +56,15 @@ final class BatteryReadPolicy {
         CandidateReader(ProfiledMetricsReader.Files files) { this.files = files; }
 
         String read(String path, int kind) {
-            if (!path.endsWith("/uevent")) return files.firstLine(path);
+            boolean uevent = path.endsWith("/uevent");
             if (snapshots == null) snapshots = new java.util.HashMap<>();
             String raw = snapshots.get(path);
             if (raw == null) {
-                raw = files.whole(path);
+                raw = uevent ? files.whole(path) : files.firstLine(path);
                 if (raw == null) raw = "";
                 snapshots.put(path, raw);
             }
-            return ueventValue(raw, kind);
+            return uevent ? ueventValue(raw, kind) : raw;
         }
     }
 
