@@ -50,9 +50,8 @@ public class WadbMetricsLaneTest {
         }
     }
 
-    @Test public void drainedSchedulingGapRemainsRecoverableInMetricsLane() throws Exception {
-        java.util.concurrent.atomic.AtomicLong time = new java.util.concurrent.atomic.AtomicLong();
-        // Use a short fake elapsed interval without calling Android Log.
+    @Test public void metricsLaneRetainsExistingSchedulingGapPolicy() throws Exception {
+        // Constant fake time avoids Android logging in this JVM test.
         try (WadbOfflineLane lane = new WadbOfflineLane("test-metrics", true, () -> 0)) {
             assertEquals("sample", lane.call("metrics", 2000, () -> "sample"));
             assertEquals("next", lane.call("metrics", 2000, () -> "next"));
