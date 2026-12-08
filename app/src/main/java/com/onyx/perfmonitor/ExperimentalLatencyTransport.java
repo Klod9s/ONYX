@@ -29,6 +29,23 @@ final class ExperimentalLatencyTransport {
     private static final int EXACT_SPARSE_MEDIUM = EXACT_SPARSE_REQUIRED + 3;
     private static final int EXACT_SPARSE_HIGH = EXACT_SPARSE_REQUIRED + 6;
     private int sparseAuditAgreements;
+    private boolean recordingRead;
+    private final java.util.LinkedHashMap<String, RecordingSparseProof> recordingSparseProofs =
+            new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
+
+    private static final class RecordingSparseProof {
+        final long header;
+        long at;
+        int agreements;
+        boolean skipped;
+        RecordingSparseProof(long header, long at) { this.header = header; this.at = at; }
+        boolean matches(long now, long value) {
+            return value == header && now >= at && now - at < 5_000;
+        }
+        boolean canSkip(long now) {
+            return agreements >= 3 && !skipped && now >= at && now - at < 2_000;
+        }
+    }
     private final java.util.LinkedHashMap<String, ExactSparseProof> exactSparseProofs =
             new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
 
@@ -153,7 +170,13 @@ final class ExperimentalLatencyTransport {
 
     String read(boolean enabled, boolean allowSessionSparse, String layer, Read direct, Read legacy)
             throws Exception {
+        boolean recording = !allowSessionSparse;
+        if (recordingRead != recording) {
+            recordingRead = recording;
+            recordingSparseProofs.clear();
+        }
         if (!enabled) {
+            recordingSparseProofs.clear();
             if (handoff != null) handoff.clear();
             if (enabledLast) clearVerification();
             enabledLast = false;
@@ -165,7 +188,10 @@ final class ExperimentalLatencyTransport {
         if (!allowSessionSparse) exactSparseProofs.clear();
         long now = clock.getAsLong();
         if (!layer.equals(currentLayer)) switchLayer(layer, now);
-        if (now < retryAt) return readLegacy(legacy);
+        if (now < retryAt) {
+            recordingSparseProofs.remove(layer);
+            return readLegacy(legacy);
+        }
         if (failures >= MAX_FAILURES) failures = 0;
 
         String raw;
@@ -173,12 +199,14 @@ final class ExperimentalLatencyTransport {
         try { raw = direct.get(); }
         catch (InterruptedException interrupted) {
             exactSparseProofs.remove(layer);
+            recordingSparseProofs.remove(layer);
             throw interrupted;
         }
         catch (ObsoleteFpsProbeException obsolete) { throw obsolete; }
         catch (Exception | LinkageError error) { raw = ERROR_PREFIX + error.getClass().getSimpleName(); }
         if (Thread.currentThread().isInterrupted()) {
             exactSparseProofs.remove(layer);
+            recordingSparseProofs.remove(layer);
             throw new InterruptedException();
         }
         String directError = error(raw);
@@ -197,6 +225,25 @@ final class ExperimentalLatencyTransport {
         SparseProof sparse = sparseProofs.get(layer);
         long checkedAt = clock.getAsLong();
         boolean hadSessionProof = sessionProven(checkedAt);
+        // During capture, only the exact same layer may earn its own short,
+        // independently audited zero-presentation proof. No live or cross-layer
+        // proof may be imported; never skip a populated or malformed reply.
+        long recordingHeader = recording && !directFrames && directError == null
+                ? zeroPresentationHeader(raw, candidate) : -1;
+        RecordingSparseProof recordingProof = recordingSparseProofs.get(layer);
+        if (recordingProof != null && (recordingHeader < 0
+                || !recordingProof.matches(checkedAt, recordingHeader))) {
+            recordingSparseProofs.remove(layer);
+            recordingProof = null;
+        }
+        if (recordingProof != null && recordingProof.canSkip(checkedAt)) {
+            recordingProof.skipped = true;
+            verified = false;
+            recentVerified.remove(layer);
+            sparseProofs.remove(layer);
+            count(FpsProbeStats.Event.RECORDING_SPARSE_SKIP);
+            return raw;
+        }
         long emptyHeader = !directFrames && directError == null
                 && (hadSessionProof || allowSessionSparse)
                 ? zeroPresentationHeader(raw, candidate) : -1;
@@ -239,7 +286,7 @@ final class ExperimentalLatencyTransport {
         boolean auditDue = allowSessionSparse && hadSessionProof && emptyHeader >= 0;
         boolean exactAuditDue = allowSessionSparse && !hadSessionProof && emptyHeader >= 0
                 && exact != null && exact.agreements >= EXACT_SPARSE_REQUIRED;
-        if (!auditDue && !exactAuditDue && !directFrames && directError == null && sparse != null
+        if (!recording && !auditDue && !exactAuditDue && !directFrames && directError == null && sparse != null
                 && sparseShape(raw, candidate) && sparse.matches(now, candidate)) {
             count(FpsProbeStats.Event.SPARSE_REUSE);
             return raw;
@@ -269,14 +316,35 @@ final class ExperimentalLatencyTransport {
         } catch (Exception | LinkageError error) {
             if (auditDue) clearSparseConfidence();
             exactSparseProofs.remove(layer);
+            recordingSparseProofs.remove(layer);
             throw error;
         }
         if (Thread.currentThread().isInterrupted()) {
             if (auditDue) clearSparseConfidence();
             exactSparseProofs.remove(layer);
+            recordingSparseProofs.remove(layer);
             throw new InterruptedException();
         }
         boolean baselineFrames = valid(baseline, reference);
+        if (recordingHeader >= 0 && !baselineFrames
+                && zeroPresentationHeader(baseline, reference) == recordingHeader) {
+            long auditedAt = clock.getAsLong();
+            if (recordingProof == null || !recordingProof.matches(auditedAt, recordingHeader)) {
+                recordingProof = new RecordingSparseProof(recordingHeader, auditedAt);
+                recordingSparseProofs.put(layer, recordingProof);
+                if (recordingSparseProofs.size() > MAX_VERIFIED_LAYERS)
+                    recordingSparseProofs.remove(recordingSparseProofs.keySet().iterator().next());
+            }
+            recordingProof.at = auditedAt;
+            recordingProof.agreements = Math.min(3, recordingProof.agreements + 1);
+            recordingProof.skipped = false;
+            failures = 0;
+            retryAt = 0;
+            count(FpsProbeStats.Event.RECORDING_SPARSE_AUDIT);
+            count(FpsProbeStats.Event.VERIFY_SPARSE_BOTH);
+            return baseline;
+        }
+        if (recording) recordingSparseProofs.remove(layer);
         long baselineHeader = allowSessionSparse && emptyHeader >= 0 && !baselineFrames
                 ? zeroPresentationHeader(baseline, reference) : -1;
         if (auditDue && baselineHeader == emptyHeader) {
@@ -389,6 +457,7 @@ final class ExperimentalLatencyTransport {
 
     private void clearVerification() {
         recentVerified.clear();
+        recordingSparseProofs.clear();
         clearSparseConfidence();
         reset("");
     }
