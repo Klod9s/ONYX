@@ -75,10 +75,10 @@ public final class WadbOfflineMain {
             Object observer = null;
             Object usbObserver = null;
             final Runnable revokeUsb = () -> {
-                usbRevoked.set(true);
+                if (!usbRevoked.compareAndSet(false, true)) return;
                 capability.set(null);
-                stop.countDown();
                 Log.i(TAG, "USB debugging revoked or unavailable; shell helper stopping");
+                stop.countDown();
             };
             try {
                 usbObserver = WadbProcessObserver.observeUsb(() -> {
@@ -88,9 +88,15 @@ public final class WadbOfflineMain {
                 Log.w(TAG, "USB observer unavailable: " + WadbProcessObserver.describe(unavailable)
                         + "; using read-only revocation watchdog");
             }
-            final boolean usbVerified = usbEnabled();
-            if (usbVerified) USB.probeCallback();
-            if (!usbVerified) Log.w(TAG, "USB debugging verification failed");
+            final boolean initialUsb = usbEnabled();
+            final boolean adbCallback = initialUsb && USB.registerCallback(revokeUsb);
+            // Close the startup registration window with a fresh real setting
+            // read; neither callback registration nor an enable event authorizes.
+            final boolean usbVerified = initialUsb && usbEnabled() && !usbRevoked.get();
+            if (!usbVerified) {
+                revokeUsb.run();
+                return;
+            }
             try {
                 if (usbVerified && WadbProcessObserver.validInstall(uid, apk)) {
                     observer = WadbProcessObserver.register(uid, foregroundPid -> {
@@ -135,8 +141,10 @@ public final class WadbOfflineMain {
             final boolean persistentSupported = observer != null && usbVerified;
             final boolean usbEventDriven = usbObserver != null;
             Log.i(TAG, "Independent lifetime supported=" + persistentSupported
-                    + " usbObserver=" + usbEventDriven + " processObserver=" + (observer != null)
-                    + " usbWatchdog=" + (persistentSupported && !usbEventDriven));
+                    + " usbObserver=" + usbEventDriven + " adbCallback=" + adbCallback
+                    + " processObserver=" + (observer != null)
+                    + " usbWatchdog=" + (persistentSupported && !usbEventDriven)
+                    + " detachedWatchdog=" + persistentSupported);
             if (persistentSupported) {
                 // A denied observer never grants access: the already-authorized shell
                 // reads the real setting. Fail closed on 0 or an unavailable read.
@@ -145,7 +153,8 @@ public final class WadbOfflineMain {
                     try {
                         while (!stop.await(10, TimeUnit.SECONDS)) {
                             boolean detached = ownerPid.get() == 0;
-                            if ((!usbEventDriven || detached) && !usbEnabled()) {
+                            if (WadbUsbRevocationPolicy.needsPeriodicRead(usbEventDriven, detached)
+                                    && !usbEnabled()) {
                                 revokeUsb.run();
                                 return;
                             }
@@ -282,6 +291,8 @@ public final class WadbOfflineMain {
                     }
                 };
                 endpoint.set(helper);
+                if (usbRevoked.get() || stop.getCount() == 0)
+                    throw new SecurityException("USB revoked before delivery");
                 IBinder owner = deliver(WadbOfflineProvider.AUTHORITY, args[0], uid / 100000, helper, false);
                 synchronized (ownerLock) {
                     owner.linkToDeath(() -> ownerDied.accept(owner), 0);
