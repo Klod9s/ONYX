@@ -212,8 +212,8 @@ final class MonitoringEngine {
     private final SensorGlitchFilter cpuTempFilter;
     private final SensorGlitchFilter gpuTempFilter;
     private HardwarePathProfile specProfile;
-    private MetricMask specMask;
-    private String specCached = "";
+    private final java.util.LinkedHashMap<Integer, String> specVariants =
+            new java.util.LinkedHashMap<>(16, 0.75f, true);
     private MetricMask scriptMask;
     private static final ProfiledMetricsReader.Files NO_FILES = new ProfiledMetricsReader.Files() {
         @Override public String firstLine(String path) { return ""; }
@@ -1024,7 +1024,8 @@ final class MonitoringEngine {
         activeMask = mask;
         if (recording || mask.needsBatterySysfs() || mask.has(MetricMask.BATTERY_TEMP)) {
             sampleBatteryState = BatteryStateCache.read(context, this, ownerGeneration,
-                    recording || mask.needsBatteryCurrent() || mask.needsBatteryVoltage(),
+                    recording && (mask.needsBatteryCurrent() || mask.needsBatteryVoltage()),
+                    mask.needsBatteryCurrent() || mask.needsBatteryVoltage(),
                     android.os.SystemClock.elapsedRealtime());
             int observed = sampleBatteryState == null ? -1 : sampleBatteryState.level;
             if (observed != observedBatteryLevel) capacityAt = -1;
@@ -1050,7 +1051,10 @@ final class MonitoringEngine {
             frameCaptureActive = false;
         }
 
-        if (!screenSampling.accepts(screen)) return null;
+        if (!screenSampling.accepts(screen)) {
+            BatteryStateCache.release(this);
+            return null;
+        }
         Sample sample;
 
         if ("ROOT".equals(mode)) {
@@ -1239,14 +1243,19 @@ final class MonitoringEngine {
         }
     }
 
-    /** Profile spec limited to the active metrics; re-encoded only when either changes. */
+    /** Keep recurring read-mask variants so slow deadlines do not churn profile encodings. */
     private synchronized String specFor(HardwarePathProfile profile, MetricMask mask) {
-        if (profile != specProfile || !mask.equals(specMask)) {
-            specCached = ProfiledReadSpec.encode(profile, mask);
+        if (profile != specProfile) {
+            specVariants.clear();
             specProfile = profile;
-            specMask = mask;
         }
-        return specCached;
+        String cached = specVariants.get(mask.bits);
+        if (cached == null) {
+            cached = ProfiledReadSpec.encode(profile, mask);
+            if (specVariants.size() >= 16) specVariants.remove(specVariants.keySet().iterator().next());
+            specVariants.put(mask.bits, cached);
+        }
+        return cached;
     }
 
     private void clearThermalCache() {
@@ -2295,7 +2304,7 @@ final class MonitoringEngine {
             MetricMask mask = activeMask;
             HardwarePathProfile profile = profileFor("WADB");
             MetricMask readMask = sysfsReadMask(mask);
-                final String oldFreq = cachedGpuFreqPath, oldLoad = cachedGpuLoadPath;
+            final String oldFreq = cachedGpuFreqPath, oldLoad = cachedGpuLoadPath;
             final long now = android.os.SystemClock.elapsedRealtime();
             String raw;
             if (profile != null) {
@@ -2496,7 +2505,7 @@ final class MonitoringEngine {
                 MetricMask mask = activeMask;
                 HardwarePathProfile profile = profileFor("SHIZUKU");
                 MetricMask readMask = sysfsReadMask(mask);
-                        String shizukuSpec = profile != null ? specFor(profile, readMask) : null;
+                String shizukuSpec = profile != null ? specFor(profile, readMask) : null;
                 String oldFreq = cachedGpuFreqPath, oldLoad = cachedGpuLoadPath;
                 String freqOutput;
                 if (profile != null) {
@@ -3455,6 +3464,8 @@ final class MonitoringEngine {
 
     private void applyThermalReading(String output, Sample sample, MetricMask readMask) {
         if (!readMask.needsThermalSysfs()) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (lastThermalReadMs > 0 && now - lastThermalReadMs >= THERMAL_CACHE_MS) return;
             sample.cpuTemperatureC = cachedCpuTempC;
             sample.gpuTemperatureC = cachedGpuTempC;
             sample.socTemperatureC = cachedSocTempC;
