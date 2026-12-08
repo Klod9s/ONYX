@@ -30,7 +30,7 @@ public class AnalysisContentBuilder {
 
     private final Context context;
     private final SessionData d;
-    private final boolean material;
+    private final boolean material, minimal;
 
     private boolean showHeader = true;
     private int chartHeightDp = 180;
@@ -138,7 +138,9 @@ public class AnalysisContentBuilder {
     public AnalysisContentBuilder(Context context, SessionData data) {
         this.context = context;
         this.d = data;
-        this.material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
+        String style = AppUiStyle.selected(context);
+        this.material = AppUiStyle.MATERIAL.equals(style);
+        this.minimal = AppUiStyle.MINIMAL.equals(style);
         this.contentScale = savedChartZoom(context) / 100f;
     }
 
@@ -326,11 +328,11 @@ public class AnalysisContentBuilder {
     private TextView sectionHeading(String value) {
         int accent = getAppAccentColor();
         TextView heading = new TextView(context);
-        heading.setText(material ? materialHeading(value) : value);
+        heading.setText(material || minimal ? materialHeading(value) : value);
         heading.setTextSize(sp(material ? 14 : 13));
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
         heading.setTextColor(material ? Color.WHITE : accent);
-        if (material) return heading;
+        if (material || minimal) return heading;
         heading.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 R.drawable.ic_section_mark, 0, 0, 0);
         heading.setCompoundDrawablePadding(dp(8));
@@ -552,6 +554,7 @@ public class AnalysisContentBuilder {
     }
 
     private android.graphics.drawable.GradientDrawable cardBackground() {
+        if (minimal) return AppUiStyle.minimalSurface(dp(6), dp(1));
         if (material) return AppUiStyle.solid(AppUiStyle.CONTAINER, dp(24));
         int a = getAppAccentColor();
         android.graphics.drawable.GradientDrawable bg =
@@ -569,7 +572,7 @@ public class AnalysisContentBuilder {
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(18), dp(showHeader ? 40 : 12), dp(18), dp(28));
-        layout.setBackgroundColor(material ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26));
+        layout.setBackgroundColor(minimal ? AppUiStyle.MINIMAL_BG : material ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26));
 
         int green = getAppAccentColor();
         int white = Color.WHITE;
@@ -585,7 +588,7 @@ public class AnalysisContentBuilder {
                     android.graphics.Typeface.NORMAL));
             brand.setLetterSpacing(0.18f);
             brand.setTextColor(Color.WHITE);
-            brand.setShadowLayer(14f, 0f, 0f, Color.rgb(55, 190, 135));
+            if (!minimal) brand.setShadowLayer(14f, 0f, 0f, Color.rgb(55, 190, 135));
             layout.addView(brand);
 
             TextView heading = new TextView(context);
@@ -603,7 +606,7 @@ public class AnalysisContentBuilder {
         infoCard.setOrientation(LinearLayout.VERTICAL);
         infoCard.setPadding(dp(14), dp(14), dp(14), dp(14));
         infoCard.setBackground(cardBackground());
-        infoCard.setElevation(material ? 0 : dp(4));
+        infoCard.setElevation(material || minimal ? 0 : dp(4));
 
         java.util.Date when = d.sessionDate();
         String datePart = new java.text.SimpleDateFormat(
@@ -815,7 +818,7 @@ public class AnalysisContentBuilder {
         drainCard.setOrientation(LinearLayout.VERTICAL);
         drainCard.setPadding(dp(14), dp(14), dp(14), dp(14));
         drainCard.setBackground(cardBackground());
-        drainCard.setElevation(material ? 0 : dp(4));
+        drainCard.setElevation(material || minimal ? 0 : dp(4));
 
         LinearLayout intervalList = new LinearLayout(context);
         intervalList.setOrientation(LinearLayout.VERTICAL);
@@ -1138,7 +1141,7 @@ public class AnalysisContentBuilder {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(14), dp(14), dp(14));
         card.setBackground(cardBackground());
-        card.setElevation(material ? 0 : dp(4));
+        card.setElevation(material || minimal ? 0 : dp(4));
 
         // Concise session notes; full formulas live in About > How Metrics Work.
         StringBuilder infoMessage = new StringBuilder();
@@ -1391,7 +1394,7 @@ public class AnalysisContentBuilder {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(11), dp(10), dp(11), dp(9));
         card.setBackground(cardBackground());
-        card.setElevation(material ? 0 : dp(4));
+        card.setElevation(material || minimal ? 0 : dp(4));
 
         TextView heading = sectionHeading(title);
         boolean isFpsChart = "FPS OVER TIME".equals(title);
@@ -1567,7 +1570,7 @@ public class AnalysisContentBuilder {
                     if (!material) coreBg.setStroke(dp(1), Color.rgb(55, 70, 88));
 
                     coreCard.setBackground(coreBg);
-                    coreCard.setElevation(dp(2));
+                    coreCard.setElevation(minimal ? 0 : dp(2));
 
                     TextView coreName = new TextView(context);
                     coreName.setText("CPU " + core);
