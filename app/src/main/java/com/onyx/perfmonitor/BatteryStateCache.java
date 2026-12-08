@@ -53,6 +53,7 @@ final class BatteryStateCache {
         // One-off device checks must neither acquire nor release a live receiver.
         if (lease == 0 || !OverlayMetricsStore.isCurrentGeneration(lease))
             return sticky(context);
+        boolean freshRegistration = false;
         if (owner != requester || generation != lease) {
             clear();
             owner = requester;
@@ -76,6 +77,7 @@ final class BatteryStateCache {
                 receiver = candidate;
                 latest = initial == null ? null : new State(initial);
                 lastStickyRead = now;
+                freshRegistration = initial != null;
             } catch (RuntimeException unavailable) {
                 // Preserve the old sticky-query path if registration is restricted.
                 receiver = null;
@@ -83,7 +85,7 @@ final class BatteryStateCache {
         }
         // Power/current calibration still gets a bounded fresh sticky snapshot,
         // even if the OEM defers delivery of dynamic broadcasts.
-        if (freshRecordingPower || receiver == null || latest == null
+        if ((freshRecordingPower && !freshRegistration) || receiver == null || latest == null
                 || (refreshPowerState && SamplingCadence.due(now, lastStickyRead, 2000))) {
             State fresh = sticky(context);
             if (fresh != null) latest = fresh;
