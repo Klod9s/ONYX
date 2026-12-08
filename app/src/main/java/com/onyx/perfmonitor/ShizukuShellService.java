@@ -224,7 +224,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private static String readWhole(String path) {
         try (FileInputStream in = new FileInputStream(path)) {
-            return sensorReader.get().read(in, false);
+            return "/proc/stat".equals(path) ? sensorReader.get().readCpuRows(in)
+                    : sensorReader.get().read(in, false);
         } catch (Exception e) {
             return "";
         }
