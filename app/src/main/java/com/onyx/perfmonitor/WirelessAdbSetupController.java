@@ -156,17 +156,17 @@ final class WirelessAdbSetupController {
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(activity.dp(8));
         popup.setOutsideTouchable(true);
-        if (enabled) addMenuAction(menu, popup, "Retry helper connection", this::retryHelper);
+        if (enabled) addMenuAction(menu, popup, "Retry connection", this::retryHelper);
         if (!enabled && !pending) {
             if (knownPairing()) addMenuAction(menu, popup, "Pair again", this::startNotificationPairing);
             addMenuAction(menu, popup, "Reset pairing", this::confirmReset);
         }
         if (knownPairing()) {
             addMenuAction(menu, popup, WadbAutoBootstrap.enabled(context)
-                    ? "Disable automatic startup" : "Enable automatic startup",
+                    ? "Turn off auto-start" : "Turn on auto-start",
                     this::toggleAutoBootstrap);
         }
-        addMenuAction(menu, popup, "Developer options", this::openSettings);
+        addMenuAction(menu, popup, "Open Developer options", this::openSettings);
         popup.showAsDropDown(more, 0, activity.dp(4), Gravity.END);
     }
 
