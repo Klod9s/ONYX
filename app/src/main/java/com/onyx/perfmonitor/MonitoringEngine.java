@@ -88,6 +88,9 @@ final class MonitoringEngine {
     private volatile long lastRegularForegroundCheckMs = 0;
     private volatile boolean timingEnabled;
     private final PerformanceTimings timings = new PerformanceTimings();
+    private final P9Profile sampleProfile = new P9Profile();
+
+    boolean profilingEnabled() { return timingEnabled; }
 
     private long perfStart() {
         return timingEnabled ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
@@ -910,8 +913,10 @@ final class MonitoringEngine {
                 .getBoolean(PerformanceTimings.PREF, false);
         if (timingEnabled != diagnostic) {
             timings.clear();
+            sampleProfile.clear();
             timingEnabled = diagnostic;
         }
+        P9Profile.Stamp profileStart = P9Profile.mark(diagnostic);
         final OverlayMetricsStore.DisplayScope sampleScope = OverlayMetricsStore.displayScope();
         syncForegroundScope(sampleScope);
         if (mask == null) mask = MetricMask.ALL;
@@ -1054,6 +1059,7 @@ final class MonitoringEngine {
             return null;
         }
         Sample sample;
+        P9Profile.Stamp profilePrepared = P9Profile.mark(diagnostic);
 
         if ("ROOT".equals(mode)) {
             sample = null;
@@ -1083,6 +1089,7 @@ final class MonitoringEngine {
             sample = readAndroidSample(recording);
         }
 
+        P9Profile.Stamp profileRead = P9Profile.mark(diagnostic);
         if (sample != null && screenSampling.accepts(screen)
                 && sampleScope == OverlayMetricsStore.displayScope()
                 && (ownerGeneration == 0 || OverlayMetricsStore.isCurrentGeneration(ownerGeneration))) {
@@ -1122,6 +1129,14 @@ final class MonitoringEngine {
                 && wadb != null && wadbSampleToken != null && wadb.readyToken() == wadbSampleToken)
             capabilityCheck.accept(sample, mode);
         if (screenSampling.snapshot().suspended) BatteryStateCache.release(this);
+        if (profileStart != null && timingEnabled && validScope && sample != null) {
+            P9Profile.Stamp profileEnd = P9Profile.mark(true);
+            String stage = mode + (recording ? "/record/" : "/live/");
+            sampleProfile.record(stage + "prepare", profileStart, profilePrepared);
+            sampleProfile.record(stage + "read", profilePrepared, profileRead);
+            sampleProfile.record(stage + "finish", profileRead, profileEnd);
+            sampleProfile.record(stage + "sample", profileStart, profileEnd);
+        }
         return validScope ? sample : null;
     }
 
