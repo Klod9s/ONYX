@@ -108,6 +108,17 @@ final class WirelessAdbBackend {
     private static boolean bootstrapAvailable(Context context) {
         return usbEnabled(context) && wirelessDebuggingEnabled(context);
     }
+
+    // Called only by foreground startup actions, never by ensure() or a watchdog.
+    static boolean enableWirelessForStart(Context context) {
+        synchronized (LOCK) {
+            if (wirelessDebuggingEnabled(context)) return true;
+            if (!WadbAutoBootstrap.mayEnable(WadbAutoBootstrap.enabled(context),
+                    WadbAutoBootstrap.granted(context), usbEnabled(context),
+                    session != null, WadbOfflineTicket.load(context) != null)) return false;
+            return WadbAutoBootstrap.enableWireless(context);
+        }
+    }
     private static void observeUsbLocked(Context context) {
         if (usbObserver != null) return;
         usbObserver = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
@@ -202,8 +213,11 @@ final class WirelessAdbBackend {
     private static void warm(Context context, boolean explicitRetry) {
         Context app = context.getApplicationContext();
         synchronized (LOCK) {
-            if (!selectedForDisplay(app) || !bootstrapAvailable(app) || session != null) return;
+            if (!selectedForDisplay(app) || !usbEnabled(app) || session != null) return;
             if (!explicitRetry && WadbOfflineTicket.load(app) != null) return;
+            // warm() is invoked on Activity resume, retry() by an explicit start/retry.
+            // An unresolved retained capability always wins over automatic startup.
+            if (!wirelessDebuggingEnabled(app) && !enableWirelessForStart(app)) return;
             observeUsbLocked(app);
             Session next = new Session(app);
             session = next;
@@ -274,6 +288,17 @@ final class WirelessAdbBackend {
             next.connection = WirelessAdbConnection.discoverAndConnect(next.context, port,
                     next::stopped, ignored -> {}, new WirelessAdbDiscoveryBudget());
             int verifiedPort = next.connection.port();
+            // Optional permission is attempted only after explicit consent and
+            // authenticated local ADB. A rejected grant does not prevent monitoring.
+            try {
+                next.connection.grantAutoBootstrap(next.context, next::stopped);
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception | LinkageError denied) {
+                android.util.Log.w("OnyxWadb", "Optional startup permission unavailable: "
+                        + denied.getClass().getSimpleName());
+            }
+            if (next.stopped()) throw new InterruptedException();
             next.channel = next.connection.openOfflineHelper(next.context, next::stopped);
             next.connection = null; // bootstrap closed its TLS transport
             next.channel.onDeath(() -> fail(next, new android.os.DeadObjectException()));
