@@ -151,15 +151,11 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT < 30) return;
         android.content.SharedPreferences prefs =
                 getSharedPreferences(WirelessAdbBackend.PREFS, MODE_PRIVATE);
-        boolean disable = !wireless && WirelessAdbBackend.requested(this);
-        android.content.SharedPreferences.Editor editor =
-                prefs.edit().putBoolean("access_picker_wadb", wireless);
-        if (disable) editor.putBoolean(WirelessAdbBackend.ENABLED, false);
-        editor.apply();
-        if (disable) {
-            WirelessAdbBackend.disableLive();
-            wakeSampler();
-        }
+        // Selecting another telemetry source suspends sampling, not the
+        // already-authorized helper. Only Stop disables its lifetime.
+        prefs.edit().putBoolean("access_picker_wadb", wireless).apply();
+        if (wireless && WirelessAdbBackend.requested(this)) WirelessAdbBackend.warm(this);
+        wakeSampler();
     }
     void showWirelessAdbSetup() {
         if (android.os.Build.VERSION.SDK_INT < 30) return;
