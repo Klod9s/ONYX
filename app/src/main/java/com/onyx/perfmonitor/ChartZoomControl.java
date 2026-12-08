@@ -49,8 +49,21 @@ final class ChartZoomControl {
                 title, minDp, maxDp, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
     }
 
-    static ImageView createButton(Context context, int accent, Listener listener) {
-        boolean material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
+    static View createButton(Context context, int accent, Listener listener) {
+        String style = AppUiStyle.selected(context);
+        if (AppUiStyle.MINIMAL.equals(style)) {
+            TextView text = new TextView(context);
+            text.setText("Zoom");
+            text.setTextSize(11);
+            text.setGravity(Gravity.CENTER);
+            text.setTextColor(Color.WHITE);
+            text.setContentDescription("Adjust zoom");
+            text.setFocusable(true);
+            text.setBackground(AppUiStyle.minimalAction(accent, false, dp(context, 6), dp(context, 1)));
+            text.setOnClickListener(v -> showPopup(context, v, accent, listener));
+            return text;
+        }
+        boolean material = AppUiStyle.MATERIAL.equals(style);
         ImageView button = new ImageView(context);
         button.setImageResource(R.drawable.ic_nav_settings);
         button.setImageTintList(ColorStateList.valueOf(Color.WHITE));
