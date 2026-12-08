@@ -179,6 +179,13 @@ final class WirelessAdbBackend {
         IO.execute(() -> {
             final Session next;
             synchronized (LOCK) {
+                // Offers may have waited behind a bootstrap or explicit Stop.
+                // Revalidate the original capability before attempting ATTACH.
+                WadbOfflineTicket currentTicket = WadbOfflineTicket.load(context);
+                if (SystemClock.elapsedRealtime() >= offer.expires || currentTicket == null
+                        || offer.ticket == null || currentTicket.pid != offer.helperPid
+                        || currentTicket.ticks != offer.ticket.ticks
+                        || !WadbOfflineTicket.matches(currentTicket.secret, offer.ticket.secret)) return;
                 if (session != null && session.ready) return;
                 if (session != null) {
                     // Bootstrap may have been queued just before the offer. Let its
@@ -221,6 +228,8 @@ final class WirelessAdbBackend {
         Context app = context.getApplicationContext();
         synchronized (LOCK) {
             if (!selectedForDisplay(app) || !usbEnabled(app) || session != null) return;
+            if (explicitRetry) RECOVERY.reset();
+            else if (!RECOVERY.due(SystemClock.elapsedRealtime())) return;
             if (WadbOfflineTicket.load(app) != null) return;
             // warm() is invoked on Activity resume, retry() by an explicit start/retry.
             // An unresolved retained capability always wins over automatic startup.
@@ -530,6 +539,9 @@ final class WirelessAdbBackend {
             T value;
             try {
                 value = read.get(channel);
+            } catch (ObsoleteFpsProbeException obsolete) {
+                // A foreground change is cancellation, not transport failure.
+                throw obsolete;
             } catch (WadbRequestPolicy.LocalRejection invalid) {
                 // Rejected before writing anything. The authenticated stream is intact.
                 android.util.Log.d("OnyxWadb", "Local request rejected: " + invalid.getMessage());
