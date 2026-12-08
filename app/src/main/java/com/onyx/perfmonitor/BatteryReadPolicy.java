@@ -43,6 +43,26 @@ final class BatteryReadPolicy {
         return candidateValue(path, path.endsWith("/uevent") ? files.whole(path) : files.firstLine(path), kind);
     }
 
+    /** Share a /uevent snapshot within one battery acquisition only. Never cache current across samples. */
+    static final class CandidateReader {
+        private final ProfiledMetricsReader.Files files;
+        private java.util.Map<String, String> snapshots;
+
+        CandidateReader(ProfiledMetricsReader.Files files) { this.files = files; }
+
+        String read(String path, int kind) {
+            if (!path.endsWith("/uevent")) return files.firstLine(path);
+            if (snapshots == null) snapshots = new java.util.HashMap<>();
+            String raw = snapshots.get(path);
+            if (raw == null) {
+                raw = files.whole(path);
+                if (raw == null) raw = "";
+                snapshots.put(path, raw);
+            }
+            return ueventValue(raw, kind);
+        }
+    }
+
     static boolean validCurrent(long raw) {
         return raw >= -20_000_000L && raw <= 20_000_000L;
     }
