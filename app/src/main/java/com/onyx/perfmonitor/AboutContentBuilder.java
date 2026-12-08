@@ -421,7 +421,7 @@ final class AboutContentBuilder {
 
         ip.rightMargin = activity.dp(8);
 
-        row.addView(icon, ip);
+        if (!activity.isMinimalUi()) row.addView(icon, ip);
 
 
         TextView t = activity.text(label, 13, true, Color.WHITE);
@@ -434,9 +434,13 @@ final class AboutContentBuilder {
 
                 new android.graphics.drawable.GradientDrawable();
 
-        bg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 24 : 12));
+        bg.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 12));
 
 
+        if (activity.isMinimalUi()) {
+            row.setBackground(AppUiStyle.minimalAction(activity.getAppAccentColor(), false, activity.dp(6), activity.dp(1)));
+            return row;
+        }
         if (filled) {
 
             Runnable style = () -> {
@@ -605,7 +609,7 @@ final class AboutContentBuilder {
 
         ip.rightMargin = activity.dp(5);
 
-        chip.addView(icon, ip);
+        if (!activity.isMinimalUi()) chip.addView(icon, ip);
 
 
         TextView text = activity.text(label, 11, true, Color.rgb(215, 224, 235));
