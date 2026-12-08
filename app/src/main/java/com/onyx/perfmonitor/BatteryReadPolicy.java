@@ -29,8 +29,12 @@ final class BatteryReadPolicy {
         if (raw == null) return "";
         String key = kind == 0 ? "POWER_SUPPLY_CURRENT_NOW="
                 : kind == 1 ? "POWER_SUPPLY_VOLTAGE_NOW=" : "POWER_SUPPLY_CAPACITY=";
-        for (String line : raw.split("\n")) {
-            if (line.startsWith(key)) return line.substring(key.length()).trim();
+        for (int start = 0; start < raw.length(); ) {
+            int end = raw.indexOf('\n', start);
+            if (end < 0) end = raw.length();
+            if (end - start >= key.length() && raw.startsWith(key, start))
+                return raw.substring(start + key.length(), end).trim();
+            start = end + 1;
         }
         return "";
     }
