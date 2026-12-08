@@ -156,6 +156,7 @@ public class FloatingFpsService extends Service {
         boolean wasSuspended = monitoringEngine.isScreenSuspended();
         screenInteractive = ScreenSamplingState.interactiveForDisplay(this,
                 OverlayMetricsStore.displayScope().id);
+        updateRenderEventGate();
         boolean suspended = !screenAllowsSampling();
         monitoringEngine.setScreenSuspended(suspended);
         if ((wasInteractive != screenInteractive || wasSuspended != suspended)
@@ -175,12 +176,13 @@ public class FloatingFpsService extends Service {
         if (!screenInteractive) {
             internetLatency.setActive(false);
             handler.removeCallbacks(updater);
+            nextGraphAt = 0;
             handler.removeCallbacks(prefRefresh);
             prefRefreshPending = false;
         } else if (!wasInteractive && attached) {
             if (wasSuspended) {
                 frameHistory.clear();
-                graphTick = 0;
+                nextGraphAt = 0;
                 if (frameTimeGraph != null) frameTimeGraph.invalidate();
                 if (customOverlayView != null) customOverlayView.invalidate();
             }
@@ -462,8 +464,21 @@ public class FloatingFpsService extends Service {
         isOverlayAttached = value;
         if (!value && changed) DisplayDiagnostics.detached();
         if (changed) {
-            if (value) OverlayProfileStore.setForegroundListener(foregroundRefreshListener);
-            else OverlayProfileStore.removeForegroundListener(foregroundRefreshListener);
+            if (value) {
+                OverlayProfileStore.setForegroundListener(foregroundRefreshListener);
+                OverlayMetricsStore.setOverlaySampleListener(overlaySampleListener);
+                if (monitoringEngine != null) monitoringEngine.setLiveFpsListener(overlaySampleListener);
+                internetLatency.setValueListener(overlaySampleListener);
+            } else {
+                OverlayProfileStore.removeForegroundListener(foregroundRefreshListener);
+                OverlayMetricsStore.removeOverlaySampleListener(overlaySampleListener);
+                if (monitoringEngine != null) monitoringEngine.setLiveFpsListener(null);
+                internetLatency.setValueListener(null);
+                handler.removeCallbacks(updater);
+                nextGraphAt = 0;
+                lastEventReadings = null;
+            }
+            updateRenderEventGate();
             OverlayTileService.requestSync(this);
             refreshNotification();
         }
@@ -517,27 +532,81 @@ public class FloatingFpsService extends Service {
         }
     }
 
-    // Visible cadence is unchanged. A confirmed hidden window needs only a
-    // bounded recovery heartbeat; foreground and preference events still refresh immediately.
+    // Sample/FPS/latency notifications carry no payload. Only the newest
+    // snapshot is read on the main thread, and render requests are capped.
+    private volatile boolean renderEventsEnabled;
+    private volatile long lastEventRenderAt;
+    private String[] lastEventReadings;
+    private String lastEventLatency;
+    private long nextGraphAt;
+
+    private final ForegroundRefreshCoalescer sampleRefresh = new ForegroundRefreshCoalescer(
+            task -> handler.postAtTime(task, OverlayRefreshPolicy.eventAt(
+                    android.os.SystemClock.uptimeMillis(), lastEventRenderAt)),
+            handler::removeCallbacks, this::renderPublishedValues);
+    private final Runnable overlaySampleListener = () -> {
+        if (renderEventsEnabled) sampleRefresh.request();
+    };
+
+    private boolean confirmedHiddenWindow() {
+        return profileWindowHidden && overlay != null && overlayRoot != null
+                && overlay.getVisibility() == View.INVISIBLE
+                && overlayRoot.getVisibility() == View.VISIBLE;
+    }
+
+    private void updateRenderEventGate() {
+        renderEventsEnabled = attached && !serviceDestroyed && screenInteractive
+                && !confirmedHiddenWindow();
+    }
+
+    private void renderPublishedValues() {
+        if (!renderEventsEnabled || !attached || serviceDestroyed || !screenInteractive) return;
+        lastEventRenderAt = android.os.SystemClock.uptimeMillis();
+        try {
+            String[] readings = readOverlayValues();
+            String latency = internetLatency.value();
+            if (readings == lastEventReadings && java.util.Objects.equals(latency, lastEventLatency)) return;
+            refreshOverlay(readings, false);
+            lastEventReadings = readings;
+            lastEventLatency = latency;
+        } catch (RuntimeException error) {
+            android.util.Log.w("OnyxOverlayVisibility", "Event rendering failed; fallback will retry", error);
+        }
+    }
+
+    // Safety refresh remains independent of publication. A confirmed hidden
+    // window skips sample-driven rendering, but recovery/profile events stay live.
     private void scheduleOverlayRefresh() {
         handler.removeCallbacks(updater);
         if (!attached || serviceDestroyed || !screenInteractive) return;
-        boolean hidden = profileWindowHidden && overlay != null && overlayRoot != null
-                && overlay.getVisibility() == View.INVISIBLE
-                && overlayRoot.getVisibility() == View.VISIBLE;
-        handler.postDelayed(updater, hidden ? 2000L : 500L);
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean hidden = confirmedHiddenWindow();
+        ForegroundProfileState.Snapshot foreground = OverlayProfileStore.foregroundSnapshot();
+        long age = android.os.SystemClock.elapsedRealtime() - foreground.timestamp;
+        boolean fresh = !foreground.pkg.isEmpty() && foreground.timestamp > 0 && age >= 0 && age <= 3000;
+        if (!hidden && graphEnabled && nextGraphAt == 0)
+            nextGraphAt = now + OverlayRefreshPolicy.GRAPH_MS;
+        handler.postAtTime(updater, OverlayRefreshPolicy.fallbackAt(now, hidden, fresh,
+                graphEnabled, nextGraphAt));
     }
 
-    // Regular tick: read live values and retain visibility recovery.
+    // Full safety refresh and time-based graph maintenance. Graph points do not
+    // depend on how many sample or FPS events happen to arrive.
     private final Runnable updater = new Runnable() {
-        @Override
-        public void run() {
+        @Override public void run() {
             if (!attached || serviceDestroyed || !screenInteractive) return;
+            long now = android.os.SystemClock.uptimeMillis();
             try {
                 P9Profile.Stamp renderStart = P9Profile.mark(profilingPrefs != null
                         && profilingPrefs.getBoolean(PerformanceTimings.PREF, false));
-                boolean addPoint = (++graphTick % 4 == 0);
-                refreshOverlay(readOverlayValues(), addPoint);
+                boolean addPoint = !confirmedHiddenWindow() && graphEnabled
+                        && nextGraphAt != 0 && now >= nextGraphAt;
+                if (addPoint) nextGraphAt = now + OverlayRefreshPolicy.GRAPH_MS;
+                String[] readings = readOverlayValues();
+                refreshOverlay(readings, addPoint);
+                lastEventRenderAt = now;
+                lastEventReadings = readings;
+                lastEventLatency = internetLatency.value();
                 if (renderStart != null)
                     runtimeProfile.record("overlay/" + (profileWindowHidden ? "hidden" : "visible")
                             + (addPoint ? "/graph-tick" : "/refresh"), renderStart, P9Profile.mark(true));
@@ -545,6 +614,7 @@ public class FloatingFpsService extends Service {
             } catch (RuntimeException error) {
                 android.util.Log.w("OnyxOverlayVisibility", "Overlay refresh failed; retrying", error);
             } finally {
+                updateRenderEventGate();
                 scheduleOverlayRefresh();
             }
         }
@@ -553,14 +623,14 @@ public class FloatingFpsService extends Service {
     // Instant refresh when a setting changes (no graph point added)
     private boolean prefRefreshPending = false;
 
-    private int graphTick = 0;
     private boolean graphEnabled;
 
     private boolean updateGraphEnabled(boolean enabled, boolean addPoint) {
         if (graphEnabled == enabled) return addPoint && enabled;
         graphEnabled = enabled;
         frameHistory.clear();
-        graphTick = 0;
+        nextGraphAt = enabled ? android.os.SystemClock.uptimeMillis() + OverlayRefreshPolicy.GRAPH_MS : 0;
+        scheduleOverlayRefresh();
         if (frameTimeGraph != null) frameTimeGraph.invalidate();
         if (customOverlayView != null) customOverlayView.invalidate();
         return false;
@@ -1622,6 +1692,7 @@ public class FloatingFpsService extends Service {
         syncInteractionWindow();
         // An event can reveal the overlay while a slow hidden tick is pending.
         // Restart visible cadence now rather than wait for that old deadline.
+        updateRenderEventGate();
         if (previousHidden != hidden) scheduleOverlayRefresh();
         return true;
     }
@@ -3245,6 +3316,10 @@ public class FloatingFpsService extends Service {
         setAttached(false);
         OverlayProfileStore.removeForegroundListener(foregroundRefreshListener);
         foregroundRefresh.close();
+        sampleRefresh.close();
+        OverlayMetricsStore.removeOverlaySampleListener(overlaySampleListener);
+        if (monitoringEngine != null) monitoringEngine.setLiveFpsListener(null);
+        internetLatency.setValueListener(null);
         OverlayTileService.requestSync(this);
         backgroundSamplingEnabled = false;
         OverlayMetricsStore.releaseServiceSampling(tickGeneration);

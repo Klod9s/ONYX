@@ -377,6 +377,20 @@ final class MonitoringEngine {
 
     // ---- Fast FPS loop (Shizuku and root) ----
     private volatile FpsDetector.Result latestFps = null;
+    // Optional service-owned invalidation; never perform rendering on the FPS worker.
+    private volatile Runnable liveFpsListener;
+
+    void setLiveFpsListener(Runnable listener) { liveFpsListener = listener; }
+
+    private void notifyLiveFpsChanged(FpsDetector.Result previous, FpsDetector.Result next) {
+        Runnable listener = liveFpsListener;
+        if (listener == null || previous == next) return;
+        if (previous != null && next != null
+                && Math.round(previous.fps) == Math.round(next.fps)
+                && Math.round(previous.averageFrameTimeMs * 10) == Math.round(next.averageFrameTimeMs * 10)
+                && java.util.Objects.equals(previous.source, next.source)) return;
+        try { listener.run(); } catch (RuntimeException ignored) { }
+    }
     private volatile long latestFpsAtMs = 0;
     private volatile String fpsPackage = "";
     private volatile long fpsPackageChangedAtMs = -1;
@@ -787,11 +801,15 @@ final class MonitoringEngine {
                                                     r.droppedGapCount);
                                         }
                                     }
+                                    FpsDetector.Result previous = latestFps;
                                     latestFps = r;
                                     latestFpsAtMs = now;
+                                    notifyLiveFpsChanged(previous, r);
                                 } else if (now - latestFpsAtMs > 1500) {
+                                    FpsDetector.Result previous = latestFps;
                                     latestFps = null;
                                     latestFpsAtMs = 0;
+                                    notifyLiveFpsChanged(previous, null);
                                 }
                             }
                         }

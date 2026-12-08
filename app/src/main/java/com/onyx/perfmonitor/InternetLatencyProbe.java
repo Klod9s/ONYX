@@ -27,6 +27,9 @@ final class InternetLatencyProbe implements AutoCloseable {
     private int loggedRoute = -1;
     private final ReadingState state = new ReadingState();
     private volatile String value = "-- ms";
+    private volatile Runnable valueListener;
+
+    void setValueListener(Runnable listener) { valueListener = listener; }
 
     /** Pure policy: no fabricated zero and at most two stale probe results. */
     static final class ReadingState {
@@ -115,7 +118,12 @@ final class InternetLatencyProbe implements AutoCloseable {
         synchronized (this) {
             if (!current(epoch)) return;
             route.accept(ms);
+            String previous = value;
             value = state.accept(ms);
+            Runnable listener = valueListener;
+            if (listener != null && !value.equals(previous)) {
+                try { listener.run(); } catch (RuntimeException ignored) { }
+            }
             int routeId = method * 2 + target;
             if (ms >= 0 && loggedRoute != routeId) {
                 loggedRoute = routeId;
