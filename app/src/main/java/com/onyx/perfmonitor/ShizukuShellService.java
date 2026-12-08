@@ -205,11 +205,11 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return sb.toString();
     }
 
-    private static String extraBatteryReading(String value, String[] paths, int kind) {
+    private static String extraBatteryReading(String value, String[] paths, int kind,
+                                              BatteryReadPolicy.CandidateReader battery) {
         for (String path : paths) {
             if (BatteryReadPolicy.complete(value, kind)) break;
-            String raw = path.endsWith("/uevent") ? readWhole(path) : readFirstLine(path);
-            value = BatteryReadPolicy.select(value, BatteryReadPolicy.candidateValue(path, raw, kind), kind);
+            value = BatteryReadPolicy.select(value, battery.read(path, kind), kind);
         }
         return value;
     }
@@ -224,7 +224,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private static String readWhole(String path) {
         try (FileInputStream in = new FileInputStream(path)) {
-            return sensorReader.get().read(in, false);
+            return "/proc/stat".equals(path) ? sensorReader.get().readCpuRows(in)
+                    : sensorReader.get().read(in, false);
         } catch (Exception e) {
             return "";
         }
@@ -299,9 +300,14 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                 vol = BatteryReadPolicy.select(vol, readFirstLine("/sys/class/power_supply/bms/voltage_now"), 1);
             if (needCap && !BatteryReadPolicy.complete(cap, 2))
                 cap = BatteryReadPolicy.select(cap, readFirstLine("/sys/class/power_supply/bms/capacity"), 2);
-            if (needCur) cur = extraBatteryReading(cur, BatteryReadPolicy.EXTRA_CURRENT, 0);
-            if (needVol) vol = extraBatteryReading(vol, BatteryReadPolicy.EXTRA_VOLTAGE, 1);
-            if (needCap) cap = extraBatteryReading(cap, BatteryReadPolicy.EXTRA_CAPACITY, 2);
+            if ((needCur && !BatteryReadPolicy.complete(cur, 0))
+                    || (needVol && !BatteryReadPolicy.complete(vol, 1))
+                    || (needCap && !BatteryReadPolicy.complete(cap, 2))) {
+                BatteryReadPolicy.CandidateReader battery = new BatteryReadPolicy.CandidateReader(PROFILE_FILES);
+                if (needCur) cur = extraBatteryReading(cur, BatteryReadPolicy.EXTRA_CURRENT, 0, battery);
+                if (needVol) vol = extraBatteryReading(vol, BatteryReadPolicy.EXTRA_VOLTAGE, 1, battery);
+                if (needCap) cap = extraBatteryReading(cap, BatteryReadPolicy.EXTRA_CAPACITY, 2, battery);
+            }
             sb.append(cur).append(' ').append(vol).append(' ').append(cap).append('\n');
         }
 

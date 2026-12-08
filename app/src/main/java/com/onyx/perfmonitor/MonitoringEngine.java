@@ -1,8 +1,6 @@
 package com.onyx.perfmonitor;
 
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.os.BatteryManager;
 import android.content.pm.PackageManager;
 import rikka.shizuku.Shizuku;
@@ -23,8 +21,7 @@ final class MonitoringEngine {
     private final android.content.SharedPreferences appSettings;
     private final HardwarePathProfileManager hardwareProfiles;
     private int profileGeneration = -1;
-    private HardwarePathProfile scriptProfile;
-    private String profiledScript = "";
+    private final ProfiledMetricsScript.Cache profiledScripts = new ProfiledMetricsScript.Cache();
     private final BatteryCurrent batteryCurrent;
     private volatile IOnyxUserService shizukuService;
     private volatile long shizukuServiceEpoch;
@@ -184,13 +181,16 @@ final class MonitoringEngine {
     private String cachedGpuFreqPath = "";
     private String cachedGpuLoadPath = "";
     private String cachedMaliPath = "";
-    // Thermal values change slowly; cache for 5s to skip parsing work every sample.
-    private double cachedCpuTempC = -1;
-    private double cachedGpuTempC = -1;
+    // Only the serialized sampler mutates these acquisition caches.
+    private double cachedCpuTempC = -1, cachedGpuTempC = -1, cachedSocTempC = -1;
+    private long thermalAttemptAt = -1, capacityAt = -1, legacyTempAt = -1, ramAt = -1;
+    private int cachedSysfsCapacity = -1, observedBatteryLevel = -1;
+    private double cachedLegacyTemp = -1, cachedRamPercent = -1, cachedRamGb = -1;
+    private int slowOwner = -1;
+    private boolean slowReadsEnabled;
+    private BatteryStateCache.State sampleBatteryState;
     private final SensorGlitchFilter socTempFilter = new SensorGlitchFilter();
-    // BatteryManager calls are Binder IPC; cache for 2s since battery state changes slowly.
-    private long cachedBatteryTemp = -1;
-    private long lastBatteryManagerReadMs = 0;
+    // Current-now remains a calibrated, independently timed property query.
     private static final long BATTERY_CACHE_MS = 2000;
     // BATTERY_PROPERTY_CURRENT_NOW cache. The converted mA value is cached, not
     // the raw one: BatteryCurrent.toMilliamps() learns the sign from every call,
@@ -211,9 +211,8 @@ final class MonitoringEngine {
     private final SensorGlitchFilter cpuTempFilter;
     private final SensorGlitchFilter gpuTempFilter;
     private HardwarePathProfile specProfile;
-    private MetricMask specMask;
-    private String specCached = "";
-    private MetricMask scriptMask;
+    private final java.util.LinkedHashMap<Integer, String> specVariants =
+            new java.util.LinkedHashMap<>(16, 0.75f, true);
     private static final ProfiledMetricsReader.Files NO_FILES = new ProfiledMetricsReader.Files() {
         @Override public String firstLine(String path) { return ""; }
         @Override public String whole(String path) { return ""; }
@@ -279,8 +278,7 @@ final class MonitoringEngine {
                 cpuTempFilter.reset();
                 gpuTempFilter.reset();
                 socTempFilter.reset();
-                lastThermalReadMs = 0;
-                cachedCpuTempC = cachedGpuTempC = -1;
+                clearSlowSysfs();
                 persistLearnedSentinels();
             }
         }
@@ -407,6 +405,7 @@ final class MonitoringEngine {
         eagerLastSampleMs = 0;
         setFpsDemandLocked(false, android.os.SystemClock.elapsedRealtime());
         if (suspended) {
+            BatteryStateCache.release(this);
             if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.suspend();
             latestFps = null;
             latestFpsAtMs = 0;
@@ -441,7 +440,8 @@ final class MonitoringEngine {
         lastHiddenRecoveryMs = -1;
         lastCoolingReading = null;
         lastCoolingReadMs = 0;
-        lastBatteryManagerReadMs = 0;
+        clearSlowSysfs();
+        ramAt = -1;
         currentCacheValid = false;
         batteryCurrent.resetUnitEvidence();
         lastCalibrationCounterMs = -1;
@@ -640,7 +640,7 @@ final class MonitoringEngine {
                                 if (timingEnabled) android.util.Log.d("OnyxFpsDemand",
                                         lastSamplingMode + " worker parked generation=" + generation);
                             }
-                            MonitoringEngine.this.wait(1000);
+                            MonitoringEngine.this.wait(FpsDemandState.parkedWaitMs(probeDemand, lease, now));
                             continue;
                         }
                         if (frameCaptureRequested) {
@@ -951,8 +951,7 @@ final class MonitoringEngine {
             }
             stopFpsLoop();
             resetBaselines();
-            lastThermalReadMs = 0;
-            cachedCpuTempC = cachedGpuTempC = -1;
+            clearSlowSysfs();
             socTempFilter.reset();
             // Publish the new mode before clearing so an in-flight old-mode
             // probe cannot repopulate the cache after invalidation.
@@ -1008,13 +1007,31 @@ final class MonitoringEngine {
             lastCoolingReading = null;
             lastCoolingReadMs = 0;
         }
-        if (mask.needsCpuTemp() != activeMask.needsCpuTemp()
-                || mask.needsGpuTemp() != activeMask.needsGpuTemp()
-                || mask.has(MetricMask.SOC_TEMP) != activeMask.has(MetricMask.SOC_TEMP)) {
-            lastThermalReadMs = 0;
-            cachedCpuTempC = cachedGpuTempC = -1;
+        boolean throttle = !recording && ownerGeneration != 0 && capabilityCheck == null;
+        if (slowOwner != ownerGeneration || slowReadsEnabled != throttle) {
+            slowOwner = ownerGeneration;
+            slowReadsEnabled = throttle;
+            clearSlowSysfs();
+            ramAt = -1;
         }
+        int changedBits = mask.bits ^ activeMask.bits;
+        if ((changedBits & SamplingCadence.TEMPERATURE_BITS) != 0) clearThermalCache();
+        if ((changedBits & SamplingCadence.CAPACITY_BITS) != 0) capacityAt = -1;
+        if ((changedBits & MetricMask.BATTERY_TEMP) != 0) legacyTempAt = -1;
+        if ((changedBits & MetricMask.RAM) != 0) ramAt = -1;
         activeMask = mask;
+        if (recording || mask.needsBatterySysfs() || mask.has(MetricMask.BATTERY_TEMP)) {
+            sampleBatteryState = BatteryStateCache.read(context, this, ownerGeneration,
+                    recording && (mask.needsBatteryCurrent() || mask.needsBatteryVoltage()),
+                    mask.needsBatteryCurrent() || mask.needsBatteryVoltage(),
+                    android.os.SystemClock.elapsedRealtime());
+            int observed = sampleBatteryState == null ? -1 : sampleBatteryState.level;
+            if (observed != observedBatteryLevel) capacityAt = -1;
+            observedBatteryLevel = observed;
+        } else {
+            sampleBatteryState = null;
+            if (ownerGeneration != 0) BatteryStateCache.release(this);
+        }
         updateFpsDemandForSample(baseMask, mask, profileLookupRequired,
                 resolvedPackage, observedPackage, mode, ownerGeneration, screen);
         eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
@@ -1032,7 +1049,10 @@ final class MonitoringEngine {
             frameCaptureActive = false;
         }
 
-        if (!screenSampling.accepts(screen)) return null;
+        if (!screenSampling.accepts(screen)) {
+            BatteryStateCache.release(this);
+            return null;
+        }
         Sample sample;
 
         if ("ROOT".equals(mode)) {
@@ -1101,6 +1121,7 @@ final class MonitoringEngine {
                 && android.os.Build.VERSION.SDK_INT >= 30
                 && wadb != null && wadbSampleToken != null && wadb.readyToken() == wadbSampleToken)
             capabilityCheck.accept(sample, mode);
+        if (screenSampling.snapshot().suspended) BatteryStateCache.release(this);
         return validScope ? sample : null;
     }
 
@@ -1220,27 +1241,59 @@ final class MonitoringEngine {
         }
     }
 
-    /** Profile spec limited to the active metrics; re-encoded only when either changes. */
+    /** Keep recurring read-mask variants so slow deadlines do not churn profile encodings. */
     private synchronized String specFor(HardwarePathProfile profile, MetricMask mask) {
-        if (profile != specProfile || !mask.equals(specMask)) {
-            specCached = ProfiledReadSpec.encode(profile, mask);
+        if (profile != specProfile) {
+            specVariants.clear();
+            profiledScripts.clear();
             specProfile = profile;
-            specMask = mask;
         }
-        return specCached;
+        String cached = specVariants.get(mask.bits);
+        if (cached == null) {
+            cached = ProfiledReadSpec.encode(profile, mask);
+            if (specVariants.size() >= 16) specVariants.remove(specVariants.keySet().iterator().next());
+            specVariants.put(mask.bits, cached);
+        }
+        return cached;
+    }
+
+    private void clearThermalCache() {
+        thermalAttemptAt = -1;
+        lastThermalReadMs = 0;
+        cachedCpuTempC = cachedGpuTempC = cachedSocTempC = -1;
+    }
+
+    private void clearSlowSysfs() {
+        clearThermalCache();
+        capacityAt = legacyTempAt = -1;
+        cachedSysfsCapacity = -1;
+        cachedLegacyTemp = -1;
     }
 
     private MetricMask sysfsReadMask(MetricMask mask) {
-        return mask.forCoolingRead(lastCoolingReading != null, lastCoolingReadMs,
-                android.os.SystemClock.elapsedRealtime(), COOLING_CACHE_MS);
+        long now = android.os.SystemClock.elapsedRealtime();
+        return SamplingCadence.readMask(mask, slowReadsEnabled, now,
+                thermalAttemptAt, capacityAt, legacyTempAt)
+                .forCoolingRead(lastCoolingReading != null, lastCoolingReadMs, now, COOLING_CACHE_MS);
     }
 
     /** Reply for "nothing to read": same format as a real one, no IPC and no file access. */
+    // Empty reply still has the full protocol markers. It is immutable and can
+    // be reused; do not construct a fresh profile or response for FPS-only ticks.
+    private static final String EMPTY_PROFILED_REPLY =
+            ProfiledMetricsReader.read(ProfiledReadSpec.parse(ProfiledReadSpec.EMPTY), NO_FILES, CpuTopology.MAX_CORES);
+
     private static String emptyProfiledReply() {
-        return ProfiledMetricsReader.read(ProfiledReadSpec.EMPTY, NO_FILES);
+        return EMPTY_PROFILED_REPLY;
     }
 
     private void readRamUsage(Sample sample) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (slowReadsEnabled && !SamplingCadence.due(now, ramAt, SamplingCadence.RAM_MS)) {
+            sample.ramUsagePercent = cachedRamPercent;
+            sample.ramUsedGb = cachedRamGb;
+            return;
+        }
         try {
             android.app.ActivityManager manager =
                     (android.app.ActivityManager) context.getSystemService(
@@ -1258,6 +1311,11 @@ final class MonitoringEngine {
             sample.ramUsagePercent = Math.max(0, Math.min(100, used * 100.0 / memoryInfo.totalMem));
             sample.ramUsedGb = used / (1024.0 * 1024 * 1024);
         } catch (RuntimeException ignored) { /* unavailable */ }
+        finally {
+            ramAt = android.os.SystemClock.elapsedRealtime();
+            cachedRamPercent = sample.ramUsagePercent;
+            cachedRamGb = sample.ramUsedGb;
+        }
     }
 
 
@@ -1491,7 +1549,6 @@ final class MonitoringEngine {
         RootShell helper = rootHelperShell;
         HardwarePathProfile profile = profileFor("ROOT");
         MetricMask readMask = sysfsReadMask(mask);
-        boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
         String profileSpec = profile != null ? specFor(profile, readMask) : null;
         boolean nothingToRead = profile != null
                 ? ProfiledReadSpec.EMPTY.equals(profileSpec)
@@ -1514,7 +1571,7 @@ final class MonitoringEngine {
             java.util.Arrays.fill(sample.cpuFreqMHz, -1);
             sample.gpuFreqMHz = -1;
             sample.gpuLoadPercent = -1;
-            applySysfsMetrics(freqOutput, sample, coolingSkipped);
+            applySysfsMetrics(freqOutput, sample, readMask);
         } catch (Exception e) {
             rootHelperFailed(helper, "parse error");
             return null;
@@ -1658,6 +1715,7 @@ final class MonitoringEngine {
     }
 
     void stopOwnedSampling() {
+        BatteryStateCache.release(this);
         shizukuGpuDiscovery.reset();
         releaseWirelessAdb();
         synchronized (this) {
@@ -1683,16 +1741,9 @@ final class MonitoringEngine {
 
         MetricMask mask = activeMask;
         MetricMask readMask = sysfsReadMask(mask);
-        boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
         String spec = specFor(profile, readMask);
-        if (scriptProfile != profile || !readMask.equals(scriptMask)) {
-            profiledScript = ProfiledMetricsScript.build(
-                    ProfiledReadSpec.parse(spec), CpuTopology.coreCount());
-            scriptProfile = profile;
-            scriptMask = readMask;
-        }
         String output = ProfiledReadSpec.EMPTY.equals(spec)
-                ? emptyProfiledReply() : rootCommand(profiledScript);
+                ? emptyProfiledReply() : rootCommand(profiledScripts.get(spec, CpuTopology.coreCount()));
         long tMetrics = android.os.SystemClock.elapsedRealtime();
         if (output == null || !output.contains("__END__")) return null;
 
@@ -1701,7 +1752,7 @@ final class MonitoringEngine {
             java.util.Arrays.fill(sample.cpuFreqMHz, -1);
             sample.gpuFreqMHz = -1;
             sample.gpuLoadPercent = -1;
-            applySysfsMetrics(output, sample, coolingSkipped);
+            applySysfsMetrics(output, sample, readMask);
         } catch (Exception e) {
             return null;
         }
@@ -1739,7 +1790,10 @@ final class MonitoringEngine {
             return sample;
         }
 
-        String output = readMetricsShellRoot(mask);
+        MetricMask readMask = sysfsReadMask(mask);
+        String output = readMask.needsRootShellMetrics() ? readMetricsShellRoot(readMask)
+                : "__TEMP__\n__BAT__\n__CPU__\n__CPU_FREQ__\n__GPU_FREQ_BLOCK__\n"
+                        + "__GPU_LOAD_BLOCK__\n__THERMAL_BLOCK__\n__COOLING_BLOCK__\n__MALI_BLOCK__\n__END__\n";
         long tMetrics = android.os.SystemClock.elapsedRealtime();
         if (output == null) return null;
 
@@ -1757,13 +1811,17 @@ final class MonitoringEngine {
             applyCachedRootFps(sample);
 
             if (mask.has(MetricMask.BATTERY_TEMP)) {
-                String tempRaw = between(output, "__TEMP__\n", "__BAT__").trim();
-                try {
-                    double rawTemp = Double.parseDouble(tempRaw);
-                    sample.temperatureC = rawTemp > 100 ? rawTemp / 10.0 : rawTemp;
-                } catch (Exception ignored) {
-                    sample.temperatureC = -1;
+                if (readMask.has(MetricMask.BATTERY_TEMP)) {
+                    String tempRaw = between(output, "__TEMP__\n", "__BAT__").trim();
+                    try {
+                        double rawTemp = Double.parseDouble(tempRaw);
+                        cachedLegacyTemp = Double.isFinite(rawTemp) ? (rawTemp > 100 ? rawTemp / 10.0 : rawTemp) : -1;
+                    } catch (Exception ignored) {
+                        cachedLegacyTemp = -1;
+                    }
+                    legacyTempAt = android.os.SystemClock.elapsedRealtime();
                 }
+                sample.temperatureC = cachedLegacyTemp;
             }
 
             java.util.Arrays.fill(sample.cpu, -1);
@@ -1776,12 +1834,9 @@ final class MonitoringEngine {
                 String bat = between(output, "__BAT__\n", "__CPU__").trim();
                 SysfsBatteryValues batteryValues = parseSysfsBatteryValues(bat);
 
-                Intent powerIntent = context.registerReceiver(
-                        null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-                boolean unplugged = powerIntent != null
-                        && powerIntent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) == 0;
-                int status = powerIntent != null
-                        ? powerIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) : -1;
+                BatteryStateCache.State state = sampleBatteryState;
+                boolean unplugged = state != null && state.unplugged;
+                int status = state != null ? state.status : -1;
 
                 sample.batteryUnplugged = unplugged;
                 sample.batteryStatus = status;
@@ -1803,7 +1858,11 @@ final class MonitoringEngine {
                         : -1;
                 setPowerWatts(sample, sample.currentMa, sample.voltage,
                         sample.currentValid && batteryValues.hasVoltage());
-                sample.battery = mask.needsBatteryLevel() ? batteryValues.batteryPercent : -1;
+                if (readMask.needsBatteryLevel()) {
+                    cachedSysfsCapacity = batteryValues.batteryPercent;
+                    capacityAt = android.os.SystemClock.elapsedRealtime();
+                }
+                sample.battery = mask.needsBatteryLevel() ? cachedSysfsCapacity : -1;
             }
 
             // Fill only requested battery metrics that sysfs missed.
@@ -1843,7 +1902,7 @@ final class MonitoringEngine {
             if (mask.needsCpuUsage()) {
                 String cpu = between(output, "__CPU__\n", "__CPU_FREQ__");
                 if (!cpu.isEmpty()) {
-                    sample.cpu = parseCpu(cpu);
+                    cpuUsageTracker.parseInto(cpu, sample.cpu);
                 }
             }
 
@@ -1881,11 +1940,10 @@ final class MonitoringEngine {
             }
 
             if (mask.needsThermalSysfs()) {
-                parseThermalTemperaturesCached(
-                        between(output, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
+                applyThermalReading(output, sample, readMask);
             }
             if (mask.needsCoolingSysfs()) {
-                applyCoolingReadingCached(
+                applyCoolingReadingCached(!readMask.needsCoolingSysfs() ? "__SKIP__" :
                         between(output, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
             }
 
@@ -1908,9 +1966,13 @@ final class MonitoringEngine {
      * Parses the marker-delimited reply of the in-process (Java) metrics reader
      * into {@code sample}. Shared by the Shizuku path and the root helper path.
      */
-    private void applySysfsMetrics(String freqOutput, Sample sample, boolean coolingSkipped) {
+    private void applySysfsMetrics(String freqOutput, Sample sample, MetricMask readMask) {
         MetricMask mask = activeMask;
 
+        if (readMask.needsBatteryLevel()) {
+            cachedSysfsCapacity = -1;
+            capacityAt = android.os.SystemClock.elapsedRealtime();
+        }
         if (mask.needsBatterySysfs()) {
             String batteryBlock = between(
                     freqOutput, "__BATTERY_BLOCK__\n", "__PROC_STAT__"
@@ -1934,8 +1996,9 @@ final class MonitoringEngine {
                 if (mask.needsBatteryVoltage() && batteryValues.hasVoltage()) {
                     sample.voltage = batteryValues.voltageMicrovolts / 1000000.0;
                 }
-                if (mask.needsBatteryLevel() && batteryValues.batteryPercent >= 0) {
-                    sample.battery = batteryValues.batteryPercent;
+                if (readMask.needsBatteryLevel()) {
+                    cachedSysfsCapacity = batteryValues.batteryPercent;
+                    capacityAt = android.os.SystemClock.elapsedRealtime();
                 }
                 setPowerWatts(sample, 
                         sample.currentMa, sample.voltage,
@@ -1943,12 +2006,16 @@ final class MonitoringEngine {
             }
         }
 
+        if (mask.needsBatteryLevel()) {
+            if (cachedSysfsCapacity >= 0) sample.battery = cachedSysfsCapacity;
+        }
+
         if (mask.needsCpuUsage()) {
             String cpuOutput = between(
                     freqOutput, "__PROC_STAT__\n", "__CPU_FREQ__"
             ).trim();
             if (!cpuOutput.isEmpty()) {
-                sample.cpu = parseCpu(cpuOutput);
+                cpuUsageTracker.parseInto(cpuOutput, sample.cpu);
             }
         }
 
@@ -1990,11 +2057,10 @@ final class MonitoringEngine {
         }
 
         if (mask.needsThermalSysfs()) {
-            parseThermalTemperaturesCached(
-                    between(freqOutput, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
+            applyThermalReading(freqOutput, sample, readMask);
         }
         if (mask.needsCoolingSysfs()) {
-            applyCoolingReadingCached(coolingSkipped ? "__SKIP__" :
+            applyCoolingReadingCached(!readMask.needsCoolingSysfs() ? "__SKIP__" :
                     between(freqOutput, "__COOLING_BLOCK__\n", "__MALI_BLOCK__"), sample);
         }
 
@@ -2236,7 +2302,6 @@ final class MonitoringEngine {
             MetricMask mask = activeMask;
             HardwarePathProfile profile = profileFor("WADB");
             MetricMask readMask = sysfsReadMask(mask);
-            boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
             final String oldFreq = cachedGpuFreqPath, oldLoad = cachedGpuLoadPath;
             final long now = android.os.SystemClock.elapsedRealtime();
             String raw;
@@ -2255,7 +2320,7 @@ final class MonitoringEngine {
                         : emptyProfiledReply();
             }
             if (raw != null && raw.contains("__END__")) {
-                applySysfsMetrics(raw, sample, coolingSkipped);
+                applySysfsMetrics(raw, sample, readMask);
                 if (profile == null) {
                     cachedGpuFreqPath = gpuFreqRecovery.afterRead(readMask.needsGpuFrequency(),
                             oldFreq, cachedGpuFreqPath, sample.gpuFreqMHz > 0);
@@ -2438,7 +2503,6 @@ final class MonitoringEngine {
                 MetricMask mask = activeMask;
                 HardwarePathProfile profile = profileFor("SHIZUKU");
                 MetricMask readMask = sysfsReadMask(mask);
-                boolean coolingSkipped = mask.needsCoolingSysfs() && !readMask.needsCoolingSysfs();
                 String shizukuSpec = profile != null ? specFor(profile, readMask) : null;
                 String oldFreq = cachedGpuFreqPath, oldLoad = cachedGpuLoadPath;
                 String freqOutput;
@@ -2498,9 +2562,10 @@ final class MonitoringEngine {
                 }
 
 
-                if (freqOutput != null) {
-                    applySysfsMetrics(freqOutput, sample, coolingSkipped);
-                    if (profile == null && freqOutput.contains("__END__")) {
+                // A truncated response must not advance the slow-read cache or CPU baseline.
+                if (freqOutput != null && freqOutput.contains("__END__")) {
+                    applySysfsMetrics(freqOutput, sample, readMask);
+                    if (profile == null) {
                         cachedGpuFreqPath = gpuFreqRecovery.afterRead(readMask.needsGpuFrequency(),
                                 oldFreq, cachedGpuFreqPath, sample.gpuFreqMHz > 0);
                         cachedGpuLoadPath = gpuLoadRecovery.afterRead(readMask.needsGpuUsage(),
@@ -2600,12 +2665,8 @@ final class MonitoringEngine {
                 java.util.Arrays.fill(sample.cpu, -1);
                 return sample;
             }
-            Intent batteryIntent = context.registerReceiver(
-                    null,
-                    new IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-            );
-
-            if (batteryIntent == null) return null;
+            BatteryStateCache.State state = sampleBatteryState;
+            if (state == null) return null;
 
             Sample sample = new Sample();
 
@@ -2616,18 +2677,8 @@ final class MonitoringEngine {
             sample.fpsSource = "none";
 
             long now = android.os.SystemClock.elapsedRealtime();
-            boolean useCache = (now - lastBatteryManagerReadMs < BATTERY_CACHE_MS);
-
             MetricMask mask = activeMask;
-            int temp = -1;
-            if (mask.has(MetricMask.BATTERY_TEMP)) {
-                if (useCache && cachedBatteryTemp >= 0) {
-                    temp = (int) cachedBatteryTemp;
-                } else {
-                    temp = batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
-                    cachedBatteryTemp = temp;
-                }
-            }
+            int temp = mask.has(MetricMask.BATTERY_TEMP) ? state.tempTenths : -1;
             sample.temperatureC = temp >= 0 ? temp / 10.0 : -1;
 
             // Explicitly initialize all arrays/metrics to -1
@@ -2636,22 +2687,12 @@ final class MonitoringEngine {
             sample.gpuFreqMHz = -1;
             sample.gpuLoadPercent = -1;
 
-            int level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-            int scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-            sample.battery = (level >= 0 && scale > 0) ? Math.round(level * 100f / scale) : -1;
-
-            int status = batteryIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            sample.battery = state.level;
+            int status = state.status;
             sample.batteryStatus = status;
-            sample.charging =
-                    status == BatteryManager.BATTERY_STATUS_CHARGING
-                            || status == BatteryManager.BATTERY_STATUS_FULL;
-
-            int voltage = batteryIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
-            sample.voltage = voltage >= 0 ? voltage / 1000.0 : -1;
-
-            if (!useCache) lastBatteryManagerReadMs = now;
-            sample.batteryUnplugged = batteryIntent.getIntExtra(
-                    BatteryManager.EXTRA_PLUGGED, -1) == 0;
+            sample.charging = state.charging();
+            sample.voltage = state.voltageMv >= 0 ? state.voltageMv / 1000.0 : -1;
+            sample.batteryUnplugged = state.unplugged;
             boolean unplugged = sample.batteryUnplugged;
 
             // Binder call: only when current or power is wanted, and at most once
@@ -3222,10 +3263,6 @@ final class MonitoringEngine {
     }
 
 
-    private double[] parseCpu(String raw) {
-        return cpuUsageTracker.parse(raw);
-    }
-
     static final class SysfsBatteryValues {
         final long currentMicroamps;
         final long voltageMicrovolts;
@@ -3420,25 +3457,40 @@ final class MonitoringEngine {
                 ? socFilter.pick(socZones, socValues) : SensorGlitchFilter.max(socValues);
     }
 
-    // Add the cached version (instance method, not static)
+    private void applyThermalReading(String output, Sample sample, MetricMask readMask) {
+        if (!readMask.needsThermalSysfs()) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (lastThermalReadMs > 0 && now - lastThermalReadMs >= THERMAL_CACHE_MS) return;
+            sample.cpuTemperatureC = cachedCpuTempC;
+            sample.gpuTemperatureC = cachedGpuTempC;
+            sample.socTemperatureC = cachedSocTempC;
+            return;
+        }
+        parseThermalTemperaturesCached(
+                between(output, "__THERMAL_BLOCK__\n", "__COOLING_BLOCK__"), sample);
+    }
+
+    // Reuse filtered values on intentional skips; never cast duplicate filter votes.
     void parseThermalTemperaturesCached(String raw, Sample sample) {
         long now = android.os.SystemClock.elapsedRealtime();
 
-        if ((raw == null || raw.trim().isEmpty()) &&
-                (now - lastThermalReadMs < THERMAL_CACHE_MS)) {
+        thermalAttemptAt = now;
+        if ((raw == null || raw.trim().isEmpty()) && lastThermalReadMs > 0
+                && now - lastThermalReadMs < THERMAL_CACHE_MS) {
             sample.cpuTemperatureC = cachedCpuTempC;
             sample.gpuTemperatureC = cachedGpuTempC;
+            sample.socTemperatureC = cachedSocTempC;
             return;
         }
 
         parseThermalTemperatures(raw, sample, cpuTempFilter, gpuTempFilter, socTempFilter);
         persistLearnedSentinels();
-
-        if (sample.cpuTemperatureC > 0 || sample.gpuTemperatureC > 0) {
-            cachedCpuTempC = sample.cpuTemperatureC > 0 ? sample.cpuTemperatureC : cachedCpuTempC;
-            cachedGpuTempC = sample.gpuTemperatureC > 0 ? sample.gpuTemperatureC : cachedGpuTempC;
+        cachedCpuTempC = sample.cpuTemperatureC;
+        cachedGpuTempC = sample.gpuTemperatureC;
+        cachedSocTempC = sample.socTemperatureC;
+        if (cachedCpuTempC > 0 || cachedGpuTempC > 0 || cachedSocTempC > 0)
             lastThermalReadMs = now;
-        }
+        else lastThermalReadMs = 0;
     }
 
     /**

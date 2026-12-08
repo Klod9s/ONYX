@@ -38,6 +38,7 @@ final class ProfiledReadSpec {
         final List<String> cpuTemp = new ArrayList<>();
         final List<String> gpuTemp = new ArrayList<>();
         final List<String> socTemp = new ArrayList<>();
+        final java.util.Set<String> repeatedThermalPaths = new java.util.HashSet<>();
         final List<String> batteryCurrent = new ArrayList<>();
         final List<String> batteryVoltage = new ArrayList<>();
         final List<String> batteryCapacity = new ArrayList<>();
@@ -55,13 +56,15 @@ final class ProfiledReadSpec {
 
     /** One validated, read-only spec per service instance; no sensor values cached. */
     static final class Cache {
-        private String key;
-        private Spec spec;
+        private final java.util.LinkedHashMap<String, Spec> variants =
+                new java.util.LinkedHashMap<>(16, 0.75f, true);
 
         synchronized Spec get(String raw) {
-            if (spec == null || !java.util.Objects.equals(key, raw)) {
+            Spec spec = variants.get(raw);
+            if (spec == null) {
                 spec = parse(raw);
-                key = raw;
+                if (variants.size() >= 16) variants.remove(variants.keySet().iterator().next());
+                variants.put(raw, spec);
             }
             return spec;
         }
@@ -189,6 +192,12 @@ final class ProfiledReadSpec {
         for (List<String> paths : spec.cpuFreq) {
             for (String path : paths) {
                 if (!seen.add(path)) spec.repeatedCpuFrequencyPaths.add(path);
+            }
+        }
+        seen.clear();
+        for (List<String> paths : java.util.Arrays.asList(spec.cpuTemp, spec.gpuTemp, spec.socTemp)) {
+            for (String path : paths) {
+                if (!seen.add(path)) spec.repeatedThermalPaths.add(path);
             }
         }
         return spec;

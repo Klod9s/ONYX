@@ -170,8 +170,8 @@ final class OverlaySessionRecorder {
         previousSampleTime = elapsed;
         previousBattery = sample.battery;
 
-        boolean batEnabled = SessionDataPreferences.metricEnabledForSettings(
-                context, SessionDataPreferences.BATTERY_LEVEL, SessionDataPreferences.BATTERY);
+        MetricMask collection = MetricMask.fromCollectionSettings(context);
+        boolean batEnabled = collection.has(MetricMask.BATTERY_LEVEL);
         boolean batValid = sample.battery >= 0 && sample.battery <= 100;
         boolean updateStart = batEnabled && batValid && cachedStartBattery < 0;
         boolean updateEnd = batEnabled && batValid && sample.battery != cachedEndBattery;
@@ -193,13 +193,15 @@ final class OverlaySessionRecorder {
                 File rows = new File(context.getFilesDir(), ROWS_FILE);
                 rowStream = new OutputStreamWriter(new FileOutputStream(rows, true), StandardCharsets.UTF_8);
             }
-            SessionDataPreferences.copyForSession(sample, context, sessionSample);
+            boolean pacing = collection.has(MetricMask.FRAME_PACING);
+            SessionDataPreferences.copyForSession(sample, collection, sessionSample, false);
             // Production samples carry their acquisition mode. The caller's
             // mode is only a compatibility fallback for an untagged sample.
             if (SessionAccessModes.normalize(sessionSample.accessMode).isEmpty())
                 sessionSample.accessMode = SessionAccessModes.normalize(mode);
-            accessModes.observe(sessionSample, SessionDataPreferences.framePacingEnabled(context));
-            appendRow(rowBuffer, sessionSample);
+            accessModes.observe(sessionSample, pacing);
+            appendRow(rowBuffer, sessionSample, pacing ? sample.frameIntervalsMs
+                    : java.util.Collections.emptyList());
             rowChars = writeBufferedRow(rowStream, rowBuffer, rowChars);
             if (++unflushedRows >= 10) {
                 rowStream.flush();
@@ -387,6 +389,10 @@ final class OverlaySessionRecorder {
     }
 
     static void appendRow(StringBuilder row, Sample s) {
+        appendRow(row, s, s.frameIntervalsMs);
+    }
+
+    static void appendRow(StringBuilder row, Sample s, java.util.List<Double> intervals) {
         row.setLength(0);
         SessionCsvFormatter.appendElapsed(row, s.timeMs);
         row.append(',').append(s.timeMs).append(',').append('"');
@@ -413,9 +419,9 @@ final class OverlaySessionRecorder {
         row.append(',');
         if (s.fpsSource != null) row.append(s.fpsSource);
         row.append(',').append('"');
-        for (int i = 0; i < s.frameIntervalsMs.size(); i++) {
+        for (int i = 0; i < intervals.size(); i++) {
             if (i > 0) row.append(';');
-            FastDecimal.append(row, s.frameIntervalsMs.get(i), 3);
+            FastDecimal.append(row, intervals.get(i), 3);
         }
         row.append('"').append(',');
         if (s.ramUsagePercent >= 0) {

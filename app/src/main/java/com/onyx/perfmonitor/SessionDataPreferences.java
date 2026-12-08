@@ -55,7 +55,7 @@ final class SessionDataPreferences {
         return metricEnabled(get(context), key, legacyCategory);
     }
 
-    private static boolean metricEnabled(SharedPreferences prefs, String key, String legacyCategory) {
+    static boolean metricEnabled(SharedPreferences prefs, String key, String legacyCategory) {
         return prefs.getBoolean(key, prefs.getBoolean(legacyCategory, true));
     }
 
@@ -68,15 +68,21 @@ final class SessionDataPreferences {
         return framePacingEnabled(get(context));
     }
 
-    private static boolean framePacingEnabled(SharedPreferences prefs) {
-        if (prefs.contains(FRAME_PACING)) {
-            return prefs.getBoolean(FRAME_PACING, true);
-        }
-        // Migrate the previous individual controls into one combined setting.
-        return metricEnabled(prefs, FRAME_AVERAGE, FPS)
-                || metricEnabled(prefs, FRAME_VARIATION, FPS)
-                || metricEnabled(prefs, FRAME_STUTTERS, FPS)
-                || metricEnabled(prefs, FRAME_INTERVALS, FPS);
+    static boolean framePacingEnabled(SharedPreferences prefs) {
+        if (prefs.contains(FRAME_PACING)) return prefs.getBoolean(FRAME_PACING, true);
+        return legacyFramePacing(prefs, prefs.getBoolean(FPS, true));
+    }
+
+    static boolean framePacingEnabled(SharedPreferences prefs, boolean legacyFps) {
+        if (prefs.contains(FRAME_PACING)) return prefs.getBoolean(FRAME_PACING, true);
+        return legacyFramePacing(prefs, legacyFps);
+    }
+
+    private static boolean legacyFramePacing(SharedPreferences prefs, boolean legacyFps) {
+        return prefs.getBoolean(FRAME_AVERAGE, legacyFps)
+                || prefs.getBoolean(FRAME_VARIATION, legacyFps)
+                || prefs.getBoolean(FRAME_STUTTERS, legacyFps)
+                || prefs.getBoolean(FRAME_INTERVALS, legacyFps);
     }
 
     static Sample forSession(Sample source, Context context) {
@@ -97,7 +103,14 @@ final class SessionDataPreferences {
 
     static void copyForSession(Sample source, SharedPreferences prefs,
                                boolean recordThermal, Sample s) {
+        copyForSession(source, MetricMask.fromCollectionSettings(prefs, recordThermal), s, true);
+    }
+
+    /** Synchronous row writers can read the original intervals without copying references.
+     * Retained app-session samples must always copy their intervals. */
+    static void copyForSession(Sample source, MetricMask collection, Sample s, boolean copyIntervals) {
         if (source == s) throw new IllegalArgumentException("Distinct samples required");
+        boolean recordThermal = collection.has(MetricMask.THERMAL);
         s.timeMs = source.timeMs;
         s.app = source.app;
         s.accessMode = source.accessMode;
@@ -107,43 +120,43 @@ final class SessionDataPreferences {
         s.coolingDeviceActive = recordThermal
                 ? source.coolingDeviceActive : ThermalCoolingReader.UNAVAILABLE;
 
-        boolean fpsEnabled = metricEnabled(prefs, FPS_VALUE, FPS);
+        boolean fpsEnabled = collection.has(MetricMask.FPS);
         s.fps = fpsEnabled ? source.fps : -1;
         s.fpsSource = fpsEnabled ? source.fpsSource : "";
 
-        boolean pacing = framePacingEnabled(prefs);
+        boolean pacing = collection.has(MetricMask.FRAME_PACING);
         s.averageFrameTimeMs = pacing ? source.averageFrameTimeMs : -1;
         s.frameTimeStdDevMs = pacing ? source.frameTimeStdDevMs : -1;
         s.stutterCount = pacing ? source.stutterCount : -1;
         s.frameRefreshPeriodMs = pacing ? source.frameRefreshPeriodMs : -1;
         s.droppedFrameGaps = pacing ? source.droppedFrameGaps : 0;
         s.frameIntervalsMs.clear();
-        if (pacing) {
+        if (pacing && copyIntervals) {
             for (int i = 0; i < source.frameIntervalsMs.size(); i++) {
                 s.frameIntervalsMs.add(source.frameIntervalsMs.get(i));
             }
         }
 
-        s.currentMa = metricEnabled(prefs, BATTERY_CURRENT, BATTERY) ? source.currentMa : -1;
-        s.voltage = metricEnabled(prefs, BATTERY_VOLTAGE, BATTERY) ? source.voltage : -1;
-        boolean powerEnabled = metricEnabled(prefs, BATTERY_POWER, BATTERY);
+        s.currentMa = collection.has(MetricMask.BATTERY_CURRENT) ? source.currentMa : -1;
+        s.voltage = collection.has(MetricMask.BATTERY_VOLTAGE) ? source.voltage : -1;
+        boolean powerEnabled = collection.has(MetricMask.BATTERY_POWER);
         s.power = powerEnabled ? source.power : -1;
         s.powerValid = powerEnabled && source.hasPower();
-        s.temperatureC = metricEnabled(prefs, BATTERY_TEMP, BATTERY) ? source.temperatureC : -1;
-        s.battery = metricEnabled(prefs, BATTERY_LEVEL, BATTERY) ? source.battery : -1;
-        s.secondsPerPercent = metricEnabled(prefs, BATTERY_DRAIN, BATTERY)
+        s.temperatureC = collection.has(MetricMask.BATTERY_TEMP) ? source.temperatureC : -1;
+        s.battery = collection.has(MetricMask.BATTERY_LEVEL) ? source.battery : -1;
+        s.secondsPerPercent = collection.has(MetricMask.BATTERY_DRAIN)
                 ? source.secondsPerPercent : -1;
 
-        s.cpu = copyCoreValues(source.cpu, s.cpu, metricEnabled(prefs, CPU_USAGE, CPU));
+        s.cpu = copyCoreValues(source.cpu, s.cpu, collection.has(MetricMask.CPU_USAGE));
         s.cpuFreqMHz = copyCoreValues(source.cpuFreqMHz, s.cpuFreqMHz,
-                metricEnabled(prefs, CPU_FREQUENCY, CPU));
-        s.cpuTemperatureC = metricEnabled(prefs, CPU_TEMP, CPU) ? source.cpuTemperatureC : -1;
-        s.gpuFreqMHz = metricEnabled(prefs, GPU_FREQUENCY, GPU) ? source.gpuFreqMHz : -1;
-        s.gpuLoadPercent = metricEnabled(prefs, GPU_USAGE, GPU) ? source.gpuLoadPercent : -1;
-        s.gpuTemperatureC = metricEnabled(prefs, GPU_TEMP, GPU) ? source.gpuTemperatureC : -1;
-        s.socTemperatureC = metricEnabled(prefs, SOC_TEMP, SOC_TEMP) ? source.socTemperatureC : -1;
+                collection.has(MetricMask.CPU_FREQUENCY));
+        s.cpuTemperatureC = collection.has(MetricMask.CPU_TEMP) ? source.cpuTemperatureC : -1;
+        s.gpuFreqMHz = collection.has(MetricMask.GPU_FREQUENCY) ? source.gpuFreqMHz : -1;
+        s.gpuLoadPercent = collection.has(MetricMask.GPU_USAGE) ? source.gpuLoadPercent : -1;
+        s.gpuTemperatureC = collection.has(MetricMask.GPU_TEMP) ? source.gpuTemperatureC : -1;
+        s.socTemperatureC = collection.has(MetricMask.SOC_TEMP) ? source.socTemperatureC : -1;
         s.socTemperatureEstimated = s.socTemperatureC > 0 && source.socTemperatureEstimated;
-        s.ramUsagePercent = metricEnabled(prefs, RAM_USAGE, RAM) ? source.ramUsagePercent : -1;
+        s.ramUsagePercent = collection.has(MetricMask.RAM) ? source.ramUsagePercent : -1;
     }
 
     private static double[] copyCoreValues(double[] source, double[] target, boolean enabled) {

@@ -172,10 +172,11 @@ final class SamplingController {
                                 }
                             }
 
-                            Sample sessionSample = SessionDataPreferences.forSession(
-                                    sample, activity);
+                            MetricMask collection = MetricMask.fromCollectionSettings(activity);
+                            Sample sessionSample = new Sample();
+                            SessionDataPreferences.copyForSession(sample, collection, sessionSample, true);
                             activity.sessionAccessModes.observe(sessionSample,
-                                    SessionDataPreferences.framePacingEnabled(activity));
+                                    collection.has(MetricMask.FRAME_PACING));
                             activity.samples.add(sessionSample);
                             SessionCsvFormatter.appendSample(activity.csv, sessionSample);
                         }

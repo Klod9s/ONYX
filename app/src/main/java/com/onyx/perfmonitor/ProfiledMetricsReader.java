@@ -32,9 +32,10 @@ final class ProfiledMetricsReader {
         out.append("__BATTERY_BLOCK__\n");
         if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
                 || !spec.batteryCapacity.isEmpty()) {
-            out.append(firstMatching(files, spec.batteryCurrent, 0)).append(' ')
-                    .append(firstMatching(files, spec.batteryVoltage, 1)).append(' ')
-                    .append(firstMatching(files, spec.batteryCapacity, 2)).append('\n');
+            BatteryReadPolicy.CandidateReader battery = new BatteryReadPolicy.CandidateReader(files);
+            out.append(firstMatching(battery, spec.batteryCurrent, 0)).append(' ')
+                    .append(firstMatching(battery, spec.batteryVoltage, 1)).append(' ')
+                    .append(firstMatching(battery, spec.batteryCapacity, 2)).append('\n');
         }
 
         out.append("__PROC_STAT__\n");
@@ -86,9 +87,11 @@ final class ProfiledMetricsReader {
         }
 
         out.append("__THERMAL_BLOCK__\n");
-        appendTemps(out, "CPU", spec.cpuTemp, files);
-        appendTemps(out, "GPU", spec.gpuTemp, files);
-        appendTemps(out, "SOC", spec.socTemp, files);
+        java.util.Map<String, String> sharedTemps = spec.repeatedThermalPaths.isEmpty()
+                ? null : new java.util.HashMap<>();
+        appendTemps(out, "CPU", spec.cpuTemp, files, spec.repeatedThermalPaths, sharedTemps);
+        appendTemps(out, "GPU", spec.gpuTemp, files, spec.repeatedThermalPaths, sharedTemps);
+        appendTemps(out, "SOC", spec.socTemp, files, spec.repeatedThermalPaths, sharedTemps);
 
         out.append("__COOLING_BLOCK__\n");
         for (ProfiledReadSpec.Cooling cooling : spec.cooling) {
@@ -120,18 +123,27 @@ final class ProfiledMetricsReader {
         return false;
     }
 
-    private static String firstMatching(Files files, List<String> paths, int kind) {
+    private static String firstMatching(BatteryReadPolicy.CandidateReader battery, List<String> paths, int kind) {
         String selected = "-";
         for (String path : paths) {
-            selected = BatteryReadPolicy.select(selected, BatteryReadPolicy.readCandidate(files, path, kind), kind);
+            selected = BatteryReadPolicy.select(selected, battery.read(path, kind), kind);
             if (BatteryReadPolicy.complete(selected, kind)) break;
         }
         return selected;
     }
 
-    private static void appendTemps(StringBuilder out, String kind, List<String> paths, Files files) {
+    private static void appendTemps(StringBuilder out, String kind, List<String> paths, Files files,
+                                    java.util.Set<String> repeated, java.util.Map<String, String> shared) {
         for (String path : paths) {
-            String v = files.firstLine(path);
+            String v;
+            if (shared != null && repeated.contains(path)) {
+                v = shared.get(path);
+                if (v == null) {
+                    v = files.firstLine(path);
+                    if (v == null) v = "";
+                    shared.put(path, v);
+                }
+            } else v = files.firstLine(path);
             if (integer(v, true)) {
                 out.append(kind).append(' ').append(v).append(' ').append(path).append('\n');
             }

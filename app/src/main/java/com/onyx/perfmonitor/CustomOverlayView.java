@@ -684,8 +684,14 @@ final class CustomOverlayView extends View {
     }
 
     void setReadings(String[] values, List<Float> frames, boolean graphChanged) {
-        boolean dirty = false;
-        if (layout != null) {
+        // The service supplies immutable render snapshots. The graph history has
+        // its own mutation flag and size; it may change with an identical snapshot.
+        boolean readingsChanged = readings != values;
+        int count = frames == null ? 0 : frames.size();
+        boolean dirty = layout != null && layout.elements[CustomOverlayLayout.GRAPH].enabled
+                && (graphChanged || historySize != count || history != frames);
+        historySize = count;
+        if (layout != null && readingsChanged) {
             for (int i = 0; i < CustomOverlayLayout.GRAPH; i++) {
                 if (!layout.elements[i].enabled) continue;
                 int index = displayReadingIndex(i);
@@ -718,15 +724,12 @@ final class CustomOverlayView extends View {
                     dirty |= !java.util.Objects.equals(readingAt(readings, index), readingAt(values, index));
                 }
             }
-            int count = frames == null ? 0 : frames.size();
-            dirty |= layout.elements[CustomOverlayLayout.GRAPH].enabled
-                    && (graphChanged || historySize != count);
-            historySize = count;
         }
         if (layout != null && layout.elements[CustomOverlayLayout.THERMAL_ICON].enabled) {
+            // Re-evaluate on layout changes too; same-array checks are cheap here.
             int nextLevel = 0;
             try {
-                nextLevel = ThermalStatusReader.overlayLevel(Integer.parseInt(values[6]));
+                nextLevel = ThermalStatusReader.overlayLevel(Integer.parseInt(readingAt(values, 6)));
             } catch (NumberFormatException | IndexOutOfBoundsException ignored) {}
             dirty |= nextLevel != thermalLevel;
             thermalLevel = nextLevel;
@@ -1192,7 +1195,7 @@ final class CustomOverlayView extends View {
                 e.x, e.y, e.width, e.height, range)) {
             float minY = bottom;
             for (int i = 0; i < n; i++) {
-                float ms = editor ? PREVIEW_GRAPH[i] : history.get(i);
+                float ms = editor ? PREVIEW_GRAPH[i] : GraphPathCache.valueAt(history, i);
                 graphX[i] = e.x + CustomOverlayGraphGeometry.graphX(i, e.width, capacity);
                 if (!GraphSegments.valid(ms)) {
                     graphY[i] = Float.NaN;
