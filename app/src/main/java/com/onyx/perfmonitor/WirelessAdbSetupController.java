@@ -131,6 +131,7 @@ final class WirelessAdbSetupController {
         boolean pending = WadbOfflineTicket.load(context) != null;
         android.widget.PopupMenu menu = new android.widget.PopupMenu(activity, more);
         if (enabled) menu.getMenu().add(0, 1, 0, "Retry helper connection");
+        if (!enabled && pending && knownPairing()) menu.getMenu().add(0, 5, 0, "Recover previous helper");
         if (!enabled && !pending && knownPairing()) {
             menu.getMenu().add(0, 2, 0, "Pair again");
             menu.getMenu().add(0, 3, 1, "Reset pairing");
@@ -151,6 +152,7 @@ final class WirelessAdbSetupController {
                 case 2: startNotificationPairing(); return true;
                 case 3: confirmReset(); return true;
                 case 4: openSettings(); return true;
+                case 5: startHelper(); return true;
                 default: return false;
             }
         });
@@ -197,12 +199,8 @@ final class WirelessAdbSetupController {
 
     private boolean ready() {
         if (destroyed || dialog == null || operation != null || nonce != null) return false;
-        if (WadbOfflineTicket.load(context) != null) {
-            message("Stop the previous helper before continuing.");
-            return false;
-        }
         if (prefs.getBoolean(WirelessAdbBackend.ENABLED, false)) {
-            message("Disconnect Wireless ADB before pairing again.");
+            message("Stop Wireless ADB first.");
             return false;
         }
         if (OverlayMetricsStore.displayScope().id >= 0) {
@@ -224,7 +222,7 @@ final class WirelessAdbSetupController {
     }
 
     private void startNotificationPairing() {
-        if (!ready()) return;
+        if (!ready() || currentAction() == WadbSetupAction.STOP) return;
         beginNotificationPairing();
     }
 
@@ -351,11 +349,15 @@ final class WirelessAdbSetupController {
                 .setMessage("ONYX needs USB debugging enabled to keep its shell helper alive after Wi-Fi is off. No cable is required. With your permission ONYX will enable USB debugging once using the authenticated connection. It remains enabled until you disable it. Only authorize computers you trust. ONYX will never automatically re-enable it.")
                 .setNegativeButton("Not now", null)
                 .setNeutralButton("Developer options", (d, w) -> openSettings())
-                .setPositiveButton("Enable", (d, w) -> { usbApproval = true; approved.run(); }), false);
+                .setPositiveButton("Enable", (d, w) -> {
+                    if (destroyed || dialog == null || operation != null || nonce != null) return;
+                    usbApproval = true;
+                    approved.run();
+                }), false);
     }
 
     private void startHelper() {
-        if (!ready() || currentAction() != WadbSetupAction.START) return;
+        if (!ready() || !knownPairing()) return;
         if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
             message("Enable Wireless debugging, then return and tap Start.");
             openSettings();
@@ -364,7 +366,7 @@ final class WirelessAdbSetupController {
         if (WirelessAdbBackend.usbEnabled(context)) {
             // The real offline bootstrap already verifies the authenticated shell.
             // Do not launch a temporary helper or make a second connection.
-            activate();
+            if (!activate()) completedAfterActivationFailure();
         } else {
             withUsbConsent(() -> run("Enabling USB debugging…", this::enableUsb, true));
         }
@@ -374,6 +376,7 @@ final class WirelessAdbSetupController {
         int last = prefs.getInt(PORT, -1);
         boolean consent = usbApproval;
         usbApproval = false;
+        if (WirelessAdbBackend.usbEnabled(context)) return "USB debugging enabled.";
         if (!consent) throw new java.io.IOException("USB debugging consent missing");
         try (WirelessAdbConnection connection = WirelessAdbConnection.discoverAndConnect(
                 context, last, cancelled, ignored -> {}, new WirelessAdbDiscoveryBudget())) {
@@ -388,7 +391,7 @@ final class WirelessAdbSetupController {
     private boolean activate() {
         if (destroyed || dialog == null || !activity.wirelessAdbAccessSelected()
                 || OverlayMetricsStore.displayScope().id >= 0
-                || currentAction() != WadbSetupAction.START
+                || WirelessAdbBackend.requested(context) || !knownPairing()
                 || !WirelessAdbBackend.usbEnabled(context)
                 || !WirelessAdbBackend.wirelessDebuggingEnabled(context)) return false;
         prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, true).apply();
