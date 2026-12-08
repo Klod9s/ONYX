@@ -505,12 +505,13 @@ final class MonitorPageBuilder {
                 activity.isMaterialUi() ? 0xff201e24 : 0xff141c26,
                 activity.dp(activity.isMaterialUi() ? 16 : 10));
         bg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
-        panel.setBackground(bg);
+        panel.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalSurface(activity.dp(6), activity.dp(1)) : bg);
         panel.setPadding(activity.dp(9), 0, activity.dp(9), 0);
         return panel;
     }
 
     private void overlayMetricIcon(SettingsToggle toggle, int resource) {
+        if (activity.isMinimalUi()) return;
         android.graphics.drawable.Drawable icon = activity.getDrawable(resource).mutate();
         icon.setBounds(0, 0, activity.dp(18), activity.dp(18));
         toggle.setCompoundDrawablesRelative(icon, null, null, null);
