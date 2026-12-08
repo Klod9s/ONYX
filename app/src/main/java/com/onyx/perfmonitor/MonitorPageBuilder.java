@@ -563,7 +563,7 @@ final class MonitorPageBuilder {
         if (material) connect.setTypeface(android.graphics.Typeface.create(
                 "sans-serif-medium", android.graphics.Typeface.NORMAL));
         Runnable label = () -> connect.setText(activity.wirelessAdbAccessSelected()
-                ? "CONNECT WADB" : "CONNECT SHIZUKU");
+                ? "WADB" : "CONNECT SHIZUKU");
         label.run();
         split.addView(connect, new LinearLayout.LayoutParams(0, -1, 1f));
 
