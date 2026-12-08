@@ -935,6 +935,7 @@ final class MonitoringEngine {
         if (capabilityCheck != null) mask = MetricMask.ALL;
         if (android.os.Build.VERSION.SDK_INT >= 30 && wadbSelected) {
             if (wadb == null) wadb = new WirelessAdbBackend(context);
+            wadb.setProfiling(diagnostic);
             if (wadb.ensure(ownerGeneration)) wadbSampleToken = wadb.readyToken();
             mode = wadbSampleToken != null ? "WADB" : "ANDROID";
             cachedMonitoringMode = mode;
@@ -2320,7 +2321,7 @@ final class MonitoringEngine {
             if (profile != null) {
                 String spec = specFor(profile, readMask);
                 raw = ProfiledReadSpec.EMPTY.equals(spec) ? emptyProfiledReply()
-                        : backend.read(token, channel -> channel.profiledMetrics(spec));
+                        : backend.profiledMetrics(token, spec);
             } else {
                 // Probe only a bounded known candidate per sample, then cache a valid path.
                 final String freqPath = gpuFreqRecovery.candidate(now, readMask.needsGpuFrequency(),
@@ -2328,7 +2329,7 @@ final class MonitoringEngine {
                 final String loadPath = gpuLoadRecovery.candidate(now, readMask.needsGpuUsage(),
                         oldLoad, WADB_LOAD_PATHS);
                 raw = readMask.needsSysfsMetrics()
-                        ? backend.read(token, channel -> channel.metrics(freqPath, loadPath, readMask.bits))
+                        ? backend.metrics(token, freqPath, loadPath, readMask.bits)
                         : emptyProfiledReply();
             }
             if (raw != null && raw.contains("__END__")) {
