@@ -76,11 +76,15 @@ final class WirelessAdbBackend {
                 android.provider.Settings.Global.ADB_ENABLED, 0) == 1; }
         catch (RuntimeException unavailable) { return false; }
     }
-    private static boolean bootstrapAvailable(Context context) {
+    static boolean wirelessDebuggingEnabled(Context context) {
         try {
-            return usbEnabled(context) && android.provider.Settings.Global.getInt(
+            return android.provider.Settings.Global.getInt(
                     context.getContentResolver(), "adb_wifi_enabled", 0) == 1;
         } catch (RuntimeException unavailable) { return false; }
+    }
+
+    private static boolean bootstrapAvailable(Context context) {
+        return usbEnabled(context) && wirelessDebuggingEnabled(context);
     }
     private static void observeUsbLocked(Context context) {
         if (usbObserver != null) return;
