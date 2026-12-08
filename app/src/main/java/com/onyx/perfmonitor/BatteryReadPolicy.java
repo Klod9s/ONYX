@@ -56,15 +56,32 @@ final class BatteryReadPolicy {
         CandidateReader(ProfiledMetricsReader.Files files) { this.files = files; }
 
         String read(String path, int kind) {
-            boolean uevent = path.endsWith("/uevent");
+            if (!path.endsWith("/uevent")) return files.firstLine(path);
             if (snapshots == null) snapshots = new java.util.HashMap<>();
             String raw = snapshots.get(path);
             if (raw == null) {
-                raw = uevent ? files.whole(path) : files.firstLine(path);
+                raw = files.whole(path);
                 if (raw == null) raw = "";
                 snapshots.put(path, raw);
             }
-            return uevent ? ueventValue(raw, kind) : raw;
+            return ueventValue(raw, kind);
+        }
+
+        String select(String previous, String path, int kind) {
+            if (complete(previous, kind)) return previous;
+            if (path.endsWith("/uevent"))
+                return BatteryReadPolicy.select(previous, read(path, kind), kind);
+            String raw = snapshots == null ? null : snapshots.get(path);
+            boolean cached = raw != null;
+            if (!cached) raw = files.firstLine(path);
+            String result = BatteryReadPolicy.select(previous, raw, kind);
+            // Successful scalar values finish this metric, so no map is
+            // allocated on the ordinary three-valid-node fast path.
+            if (!cached && !complete(result, kind)) {
+                if (snapshots == null) snapshots = new java.util.HashMap<>();
+                snapshots.put(path, raw == null ? "" : raw);
+            }
+            return result;
         }
     }
 
