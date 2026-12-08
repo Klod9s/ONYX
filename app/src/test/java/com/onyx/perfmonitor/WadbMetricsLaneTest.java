@@ -50,6 +50,54 @@ public class WadbMetricsLaneTest {
         }
     }
 
+    @Test public void lateSuccessfulReplyDrainsWithoutOpeningAnotherWorker() throws Exception {
+        ExecutorService caller = Executors.newSingleThreadExecutor();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try (WadbOfflineLane lane = new WadbOfflineLane("test-drain", true, () -> 0)) {
+            Future<String> pending = caller.submit(() -> lane.call("late", 50, () -> {
+                entered.countDown();
+                if (!release.await(3, TimeUnit.SECONDS)) throw new IOException("test release timeout");
+                return "late";
+            }));
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            // The first 50 ms deadline must have elapsed; the same call is
+            // allowed to finish during the additional one-second drain grace.
+            Thread.sleep(150);
+            assertFalse(pending.isDone());
+            release.countDown();
+            try {
+                pending.get(2, TimeUnit.SECONDS);
+                fail("Late reply must not be published");
+            } catch (ExecutionException expected) {
+                assertTrue(expected.getCause() instanceof WadbOfflineLane.SchedulingGap);
+                assertTrue(WadbRequestPolicy.retainAfterSchedulingGap(true, true, expected.getCause()));
+            }
+            assertEquals("fresh", lane.call("fresh", 2000, () -> "fresh"));
+        } finally {
+            release.countDown();
+            caller.shutdownNow();
+        }
+    }
+
+    @Test public void stillBlockedReplyIsNotRecoverable() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        try (WadbOfflineLane lane = new WadbOfflineLane("test-blocked", true, () -> 0)) {
+            try {
+                lane.call("blocked", 20, () -> {
+                    release.await(5, TimeUnit.SECONDS);
+                    return "unexpected";
+                });
+                fail("Expected bounded timeout");
+            } catch (IOException expected) {
+                assertFalse(expected instanceof WadbOfflineLane.SchedulingGap);
+                assertFalse(WadbRequestPolicy.retainAfterSchedulingGap(true, true, expected));
+            }
+        } finally {
+            release.countDown();
+        }
+    }
+
     @Test public void metricsLaneRetainsExistingSchedulingGapPolicy() throws Exception {
         // Constant fake time avoids Android logging in this JVM test.
         try (WadbOfflineLane lane = new WadbOfflineLane("test-metrics", true, () -> 0)) {
