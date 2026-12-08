@@ -202,26 +202,30 @@ final class SamplingController {
     private Sample lastMirroredSample;
     private String lastMirroredMode;
 
-    private final Runnable overlayMirror = new Runnable() {
-        @Override
-        public void run() {
-            if (!shouldMirrorOverlay()) return;
-            OverlayMetricsStore.SampleSnapshot snap =
-                    OverlayMetricsStore.readSampleSnapshot();
-            if (snap != null) {
-                if (!snap.mode.equals(lastMirroredMode)) {
-                    lastMirroredMode = snap.mode;
-                    activity.cachedMonitoringMode = snap.mode;
-                    activity.setMonitoringStatus(snap.mode, true);
-                }
-                if (snap.sample != lastMirroredSample) {
-                    lastMirroredSample = snap.sample;
-                    activity.render(snap.sample);
-                }
-            }
-            activity.handler.postDelayed(this, 500L);
+    private ForegroundRefreshCoalescer mirrorRefresh;
+    private Runnable mirrorListener;
+
+    private void renderOverlayMirror() {
+        if (!shouldMirrorOverlay()) return;
+        OverlayMetricsStore.SampleSnapshot snap = OverlayMetricsStore.readSampleSnapshot();
+        if (snap == null) return;
+        if (!snap.mode.equals(lastMirroredMode)) {
+            lastMirroredMode = snap.mode;
+            activity.cachedMonitoringMode = snap.mode;
+            activity.setMonitoringStatus(snap.mode, true);
         }
-    };
+        if (snap.sample != lastMirroredSample) {
+            lastMirroredSample = snap.sample;
+            activity.render(snap.sample);
+        }
+    }
+
+    private void stopMonitorMirror() {
+        if (mirrorListener != null) OverlayMetricsStore.removeSampleListener(mirrorListener);
+        if (mirrorRefresh != null) mirrorRefresh.close();
+        mirrorListener = null;
+        mirrorRefresh = null;
+    }
 
     private boolean shouldMirrorOverlay() {
         return screenInteractive && activity.isOverlaySession()
@@ -233,11 +237,16 @@ final class SamplingController {
         boolean visible = screenInteractive && activity.isAppForeground && activity.selectedTab == 0;
         OverlayMetricsStore.setMonitorVisible(visible);
         OverlayMetricsStore.setAppSamplingNeeded(isNeeded());
-        activity.handler.removeCallbacks(overlayMirror);
+        stopMonitorMirror();
         lastMirroredSample = null;
         lastMirroredMode = null;
         if (shouldMirrorOverlay()) {
-            overlayMirror.run();
+            mirrorRefresh = new ForegroundRefreshCoalescer(activity.handler::post,
+                    activity.handler::removeCallbacks, this::renderOverlayMirror);
+            mirrorListener = mirrorRefresh::request;
+            // Register before initial read so a concurrent publication cannot be missed.
+            OverlayMetricsStore.setSampleListener(mirrorListener);
+            renderOverlayMirror();
         }
     }
 
@@ -314,7 +323,7 @@ final class SamplingController {
 
     void stop() {
         activity.handler.removeCallbacks(sampler);
-        activity.handler.removeCallbacks(overlayMirror);
+        stopMonitorMirror();
         OverlayMetricsStore.setMonitorVisible(false);
         OverlayMetricsStore.setAppSamplingNeeded(false);
         activity.monitoringEngine.stopOwnedSampling();
