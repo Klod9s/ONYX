@@ -16,6 +16,19 @@ final class WadbRequestPolicy {
         LocalRejection(String message) { super(message); }
     }
 
+    /** Only a successfully drained reply may be dropped without retiring a live helper. */
+    static boolean retainAfterSchedulingGap(boolean ready, boolean offlineAlive, Throwable failure) {
+        return ready && offlineAlive && failure instanceof WadbOfflineLane.SchedulingGap;
+    }
+
+    /** Local Binder has its own bounded transaction lane and scheduling-gap grace.
+     * A consumer deadline cannot establish that the native transaction is stuck.
+     * Leave the retirement decision to that lane; retain the original stream rule.
+     */
+    static boolean retireOnConsumerDeadline(boolean offline, long startedAt, long now) {
+        return !offline && activeDeadlineExpired(startedAt, now);
+    }
+
     static boolean activeDeadlineExpired(long startedAt, long now) {
         return startedAt >= 0 && now >= startedAt && now - startedAt >= ACTIVE_MS;
     }
