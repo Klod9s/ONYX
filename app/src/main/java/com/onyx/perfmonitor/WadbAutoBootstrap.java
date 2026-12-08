@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
 
-/** Opt-in foreground bootstrap only. Never writes USB debugging or other settings. */
+/** Opt-in startup and active sampling recovery only. Never writes USB debugging or other settings. */
 @androidx.annotation.RequiresApi(30)
 final class WadbAutoBootstrap {
     static final String PERMISSION = "android.permission.WRITE_SECURE_SETTINGS";
@@ -40,7 +40,7 @@ final class WadbAutoBootstrap {
         return optedIn && permission && usb && !hasSession && !retainedTicket;
     }
 
-    // Backend checks session/ticket under its ownership lock before calling.
+    // Backend checks session and retained-ticket recovery grace under its ownership lock.
     static boolean enableWireless(Context c) {
         if (!enabled(c) || !granted(c) || !WirelessAdbBackend.usbEnabled(c)) return false;
         try {
