@@ -21,6 +21,7 @@ final class CardStyleManager {
     }
 
     GradientDrawable createCardBackground(int radiusDp) {
+        if (activity.isMinimalUi()) return AppUiStyle.minimalSurface(activity.dp(6), activity.dp(1));
         if (activity.isMaterialUi()) {
             return AppUiStyle.raisedSurface(activity.dp(radiusDp >= 14 ? 24 : radiusDp),
                     AppUiStyle.MUTED, false, activity.dp(1));
@@ -37,7 +38,8 @@ final class CardStyleManager {
     /** Frosted-glass background used on the Monitor page. */
     GlassStyle.GlassDrawable createGlassBackground(int radiusDp) {
         GlassStyle.GlassDrawable glass = new GlassStyle.GlassDrawable(
-                activity.dp(radiusDp), activity.dp(1), activity.getAppAccentColor());
+                activity.dp(activity.isMinimalUi() ? 6 : radiusDp), activity.dp(1), activity.getAppAccentColor());
+        if (activity.isMinimalUi()) return glass.minimal();
         if (activity.isMaterialUi()) return glass.material();
         glassBackgrounds.add(glass);
         return glass;
@@ -46,7 +48,8 @@ final class CardStyleManager {
     /** Plain dark button background (no glass effects). */
     GlassStyle.GlassDrawable createFlatBackground(int radiusDp) {
         GlassStyle.GlassDrawable d = new GlassStyle.GlassDrawable(
-                activity.dp(radiusDp), activity.dp(1), activity.getAppAccentColor()).flat();
+                activity.dp(activity.isMinimalUi() ? 6 : radiusDp), activity.dp(1), activity.getAppAccentColor()).flat();
+        if (activity.isMinimalUi()) return d.minimal();
         return activity.isMaterialUi() ? d.material() : d;
     }
 
