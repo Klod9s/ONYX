@@ -278,32 +278,32 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
             boolean needVol = mask.needsBatteryVoltage();
             boolean needCap = mask.needsBatteryLevel();
             String cur = "-", vol = "-", cap = "-";
+            BatteryReadPolicy.CandidateReader battery = new BatteryReadPolicy.CandidateReader(PROFILE_FILES);
             File[] supplies = new File("/sys/class/power_supply").listFiles();
             if (supplies != null) {
                 java.util.Arrays.sort(supplies);
                 for (File p : supplies) {
                     if (!"Battery".equals(readFirstLine(p.getPath() + "/type"))) continue;
                     if (needCur && !BatteryReadPolicy.complete(cur, 0))
-                        cur = BatteryReadPolicy.select(cur, readFirstLine(p.getPath() + "/current_now"), 0);
+                        cur = BatteryReadPolicy.select(cur, battery.read(p.getPath() + "/current_now", 0), 0);
                     if (needVol && !BatteryReadPolicy.complete(vol, 1))
-                        vol = BatteryReadPolicy.select(vol, readFirstLine(p.getPath() + "/voltage_now"), 1);
+                        vol = BatteryReadPolicy.select(vol, battery.read(p.getPath() + "/voltage_now", 1), 1);
                     if (needCap && !BatteryReadPolicy.complete(cap, 2))
-                        cap = BatteryReadPolicy.select(cap, readFirstLine(p.getPath() + "/capacity"), 2);
+                        cap = BatteryReadPolicy.select(cap, battery.read(p.getPath() + "/capacity", 2), 2);
                     if ((!needCur || BatteryReadPolicy.complete(cur, 0))
                             && (!needVol || BatteryReadPolicy.complete(vol, 1))
                             && (!needCap || BatteryReadPolicy.complete(cap, 2))) break;
                 }
             }
             if (needCur && !BatteryReadPolicy.complete(cur, 0))
-                cur = BatteryReadPolicy.select(cur, readFirstLine("/sys/class/power_supply/bms/current_now"), 0);
+                cur = BatteryReadPolicy.select(cur, battery.read("/sys/class/power_supply/bms/current_now", 0), 0);
             if (needVol && !BatteryReadPolicy.complete(vol, 1))
-                vol = BatteryReadPolicy.select(vol, readFirstLine("/sys/class/power_supply/bms/voltage_now"), 1);
+                vol = BatteryReadPolicy.select(vol, battery.read("/sys/class/power_supply/bms/voltage_now", 1), 1);
             if (needCap && !BatteryReadPolicy.complete(cap, 2))
-                cap = BatteryReadPolicy.select(cap, readFirstLine("/sys/class/power_supply/bms/capacity"), 2);
+                cap = BatteryReadPolicy.select(cap, battery.read("/sys/class/power_supply/bms/capacity", 2), 2);
             if ((needCur && !BatteryReadPolicy.complete(cur, 0))
                     || (needVol && !BatteryReadPolicy.complete(vol, 1))
                     || (needCap && !BatteryReadPolicy.complete(cap, 2))) {
-                BatteryReadPolicy.CandidateReader battery = new BatteryReadPolicy.CandidateReader(PROFILE_FILES);
                 if (needCur) cur = extraBatteryReading(cur, BatteryReadPolicy.EXTRA_CURRENT, 0, battery);
                 if (needVol) vol = extraBatteryReading(vol, BatteryReadPolicy.EXTRA_VOLTAGE, 1, battery);
                 if (needCap) cap = extraBatteryReading(cap, BatteryReadPolicy.EXTRA_CAPACITY, 2, battery);
