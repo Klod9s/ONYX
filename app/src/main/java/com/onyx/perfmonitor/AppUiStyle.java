@@ -11,6 +11,9 @@ final class AppUiStyle {
     static final String PREF = "app_ui_style";
     static final String ONYX = "onyx";
     static final String MATERIAL = "material3";
+    static final String MINIMAL = "minimal";
+    static final int MINIMAL_BG = 0xff101010, MINIMAL_SURFACE = 0xff191919,
+            MINIMAL_LINE = 0xff353535, MINIMAL_MUTED = 0xffb0b0b0;
     static final int BACKGROUND = 0xff141218;
     static final int SURFACE = 0xff211f26;
     static final int CONTAINER = 0xff2b2930;
@@ -20,7 +23,7 @@ final class AppUiStyle {
     private AppUiStyle() {}
 
     static String normalize(String value) {
-        return MATERIAL.equals(value) ? MATERIAL : ONYX;
+        return MINIMAL.equals(value) ? MINIMAL : MATERIAL.equals(value) ? MATERIAL : ONYX;
     }
 
     static String selected(Context context) {
@@ -29,7 +32,20 @@ final class AppUiStyle {
     }
 
     static String label(String value) {
-        return MATERIAL.equals(value) ? "Material 3" : "ONYX";
+        return MINIMAL.equals(value) ? "Minimal" : MATERIAL.equals(value) ? "Material 3" : "ONYX";
+    }
+
+    static GradientDrawable minimalSurface(float radius, int strokePx) {
+        GradientDrawable bg = solid(MINIMAL_SURFACE, radius);
+        bg.setStroke(strokePx, MINIMAL_LINE);
+        return bg;
+    }
+
+    static RippleDrawable minimalAction(int accent, boolean selected, float radius, int strokePx) {
+        GradientDrawable bg = solid(selected ? GlassStyle.mix(MINIMAL_BG, accent, .16f)
+                : MINIMAL_SURFACE, radius);
+        bg.setStroke(strokePx, selected ? accent : MINIMAL_LINE);
+        return new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null);
     }
 
     static GradientDrawable solid(int color, float radius) {
