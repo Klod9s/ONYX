@@ -188,6 +188,7 @@ final class WirelessAdbSetupController {
 
     private void retryHelper() {
         if (WadbOfflineTicket.load(context) != null && WirelessAdbBackend.usbEnabled(context)) {
+            WirelessAdbBackend.retry(context);
             activity.wakeSampler();
             message(WirelessAdbBackend.status(context));
             return;
