@@ -1279,8 +1279,13 @@ final class MonitoringEngine {
     }
 
     /** Reply for "nothing to read": same format as a real one, no IPC and no file access. */
+    // Empty reply still has the full protocol markers. It is immutable and can
+    // be reused; do not construct a fresh profile or response for FPS-only ticks.
+    private static final String EMPTY_PROFILED_REPLY =
+            ProfiledMetricsReader.read(ProfiledReadSpec.parse(ProfiledReadSpec.EMPTY), NO_FILES, CpuTopology.MAX_CORES);
+
     private static String emptyProfiledReply() {
-        return ProfiledMetricsReader.read(ProfiledReadSpec.EMPTY, NO_FILES);
+        return EMPTY_PROFILED_REPLY;
     }
 
     private void readRamUsage(Sample sample) {
@@ -1904,7 +1909,7 @@ final class MonitoringEngine {
             if (mask.needsCpuUsage()) {
                 String cpu = between(output, "__CPU__\n", "__CPU_FREQ__");
                 if (!cpu.isEmpty()) {
-                    sample.cpu = parseCpu(cpu);
+                    cpuUsageTracker.parseInto(cpu, sample.cpu);
                 }
             }
 
@@ -2017,7 +2022,7 @@ final class MonitoringEngine {
                     freqOutput, "__PROC_STAT__\n", "__CPU_FREQ__"
             ).trim();
             if (!cpuOutput.isEmpty()) {
-                sample.cpu = parseCpu(cpuOutput);
+                cpuUsageTracker.parseInto(cpuOutput, sample.cpu);
             }
         }
 
@@ -3263,10 +3268,6 @@ final class MonitoringEngine {
         }
     }
 
-
-    private double[] parseCpu(String raw) {
-        return cpuUsageTracker.parse(raw);
-    }
 
     static final class SysfsBatteryValues {
         final long currentMicroamps;
