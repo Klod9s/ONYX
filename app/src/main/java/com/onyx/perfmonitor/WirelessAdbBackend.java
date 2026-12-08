@@ -51,7 +51,6 @@ final class WirelessAdbBackend {
     private static Runnable taskCallback;
     private static long taskRenewedAt;
     private static long retainedWaitSince = -1;
-    private static final long REATTACH_GRACE_MS = 5000;
     private final Context context;
     private volatile boolean profiling;
     private final PerformanceTimings requestTimings = new PerformanceTimings();
@@ -270,7 +269,8 @@ final class WirelessAdbBackend {
                     if (retainedWaitSince < 0) retainedWaitSince = now;
                     // Give the retained process observer first chance to deliver
                     // its Binder. Only an active sampler may attempt recovery.
-                    if (owner == 0 || now - retainedWaitSince < REATTACH_GRACE_MS) return false;
+                    if (!WirelessAdbRecoveryPolicy.mayRecoverRetained(owner != 0, retainedWaitSince, now))
+                        return false;
                 } else retainedWaitSince = -1;
                 if (!RECOVERY.due(now)) return false;
                 if (!wirelessDebuggingEnabled(context)) {
