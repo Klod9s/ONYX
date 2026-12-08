@@ -57,16 +57,16 @@ final class BuilderDetailDialog {
 
     private BuilderDetailDialog(MainActivity activity, String title, boolean large, boolean guide) {
         this.activity = activity; this.large = large;
-        SURFACE = activity.isMaterialUi() ? AppUiStyle.SURFACE : 0xff19212d;
-        CARD = activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff202a38;
-        BORDER = activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658;
-        MUTED = activity.isMaterialUi() ? AppUiStyle.MUTED : 0xffa6b2c1;
+        SURFACE = activity.isMinimalUi() ? AppUiStyle.MINIMAL_BG : activity.isMaterialUi() ? AppUiStyle.SURFACE : 0xff19212d;
+        CARD = activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff202a38;
+        BORDER = activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658;
+        MUTED = activity.isMinimalUi() ? AppUiStyle.MINIMAL_MUTED : activity.isMaterialUi() ? AppUiStyle.MUTED : 0xffa6b2c1;
         accent = activity.getAppAccentColor();
         dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         shell = column();
         shell.setFocusableInTouchMode(true);
-        shell.setBackground(shape(SURFACE, activity.isMaterialUi() ? 0 : BORDER, activity.isMaterialUi() ? 28 : 18));
+        shell.setBackground(shape(SURFACE, activity.isMaterialUi() ? 0 : BORDER, activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 28 : 18));
         shell.setClipToOutline(true);
         header = column();
         header.setPadding(dp(16), dp(12), dp(16), dp(12));
@@ -78,7 +78,7 @@ final class BuilderDetailDialog {
             header.addView(handle, hp);
         }
         LinearLayout titleRow = row();
-        if (guide) {
+        if (guide && !activity.isMinimalUi()) {
             TextView info = text("ⓘ", 22, accent, true);
             titleRow.addView(info);
             info.setPadding(0, 0, dp(8), 0);
@@ -87,7 +87,7 @@ final class BuilderDetailDialog {
         TextView close = text("×", 25, MUTED, false);
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Close");
-        close.setBackground(ripple(activity.isMaterialUi() ? CARD : 0xff283343, 0, 20));
+        close.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(accent, false, dp(6), dp(1)) : ripple(activity.isMaterialUi() ? CARD : 0xff283343, 0, 20));
         titleRow.addView(close, new LinearLayout.LayoutParams(dp(36), dp(36)));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(titleRow);
@@ -107,7 +107,7 @@ final class BuilderDetailDialog {
         TextView action = text(guide ? "Close" : "Cancel", 14, Color.WHITE, true);
         action.setGravity(Gravity.CENTER);
         action.setPadding(dp(18), 0, dp(18), 0);
-        action.setBackground(activity.isMaterialUi() ? ripple(guide ? AppUiStyle.actionColor(accent) : CARD, 0, 24)
+        action.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(accent, false, dp(6), dp(1)) : activity.isMaterialUi() ? ripple(guide ? AppUiStyle.actionColor(accent) : CARD, 0, 24)
                 : ripple(guide ? accent : SURFACE, guide ? 0 : BORDER, 10));
         footer.addView(action, new LinearLayout.LayoutParams(-2, dp(40)));
         action.setOnClickListener(v -> dialog.dismiss());
@@ -287,19 +287,19 @@ final class BuilderDetailDialog {
 
     private void addGuideCard(Item item) {
         LinearLayout card = row();
-        int fill = item.swatch ? blend(item.color, CARD, .12f) : CARD;
-        card.setBackground(shape(fill, item.swatch ? blend(item.color, BORDER, .4f) : BORDER,
-                activity.isMaterialUi() ? 20 : 10));
+        int fill = !activity.isMinimalUi() && item.swatch ? blend(item.color, CARD, .12f) : CARD;
+        card.setBackground(shape(fill, !activity.isMinimalUi() && item.swatch ? blend(item.color, BORDER, .4f) : BORDER,
+                activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 20 : 10));
         card.setClipToOutline(true);
         View stripe = new View(activity);
         stripe.setBackgroundColor(item.color);
-        card.addView(stripe, new LinearLayout.LayoutParams(dp(4), -1));
+        if (!activity.isMinimalUi()) card.addView(stripe, new LinearLayout.LayoutParams(dp(4), -1));
         LinearLayout content = row();
         content.setPadding(dp(12), dp(12), dp(12), dp(12));
-        content.addView(badge(new Item(item.id, "", "", item.title, "", "",
+        if (!activity.isMinimalUi()) content.addView(badge(new Item(item.id, "", "", item.title, "", "",
                 item.icon, item.color, false)), new LinearLayout.LayoutParams(dp(30), dp(30)));
         LinearLayout copy = column();
-        copy.setPadding(dp(10), 0, 0, 0);
+        copy.setPadding(dp(activity.isMinimalUi() ? 0 : 10), 0, 0, 0);
         copy.addView(text(item.title, 14, Color.WHITE, true));
         TextView desc = text(item.description, 12, 0xffc9d3df, false);
         desc.setPadding(0, dp(4), 0, 0); copy.addView(desc);

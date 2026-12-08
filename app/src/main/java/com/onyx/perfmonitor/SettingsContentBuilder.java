@@ -471,11 +471,11 @@ final class SettingsContentBuilder {
 
         addGroup(content, "appearance", "APPEARANCE", true,
                 () -> {
-                    String accent = AppAppearanceSettingsBuilder.accentName(activity.getAppAccentColor());
+                    String accent = activity.isMinimalUi() ? "Monochrome" : AppAppearanceSettingsBuilder.accentName(activity.getAppAccentColor()) + " accent";
                     boolean anim = activity.getSharedPreferences(
                                     "app_settings", android.content.Context.MODE_PRIVATE)
                             .getBoolean("allow_animations", true);
-                    return AppUiStyle.label(AppUiStyle.selected(activity)) + " · " + accent + " accent · animations " + (anim ? "on" : "off");
+                    return AppUiStyle.label(AppUiStyle.selected(activity)) + " · " + accent + " · animations " + (anim ? "on" : "off");
                 },
                 appAppearanceCard, overlayAppearanceCard);
 
@@ -663,9 +663,7 @@ final class SettingsContentBuilder {
 
         ChevronView chevron = new ChevronView(
                 activity, activity.getResources().getDisplayMetrics().density);
-        TextView expand = activity.isMinimalUi() ? activity.text("Open", 12, false, AppUiStyle.MINIMAL_MUTED) : null;
-        if (expand != null) header.addView(expand);
-        else header.addView(chevron, new LinearLayout.LayoutParams(
+        header.addView(chevron, new LinearLayout.LayoutParams(
                 activity.dp(32), activity.dp(20)));
         group.addView(header, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -696,7 +694,7 @@ final class SettingsContentBuilder {
                             instanceof SettingsToggle;
                 }
                 View line = new View(activity);
-                line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
+                line.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, activity.dp(1)));
                 lp.setMargins(0, activity.dp(afterRow ? 0 : 12), 0, activity.dp(10));
@@ -716,8 +714,7 @@ final class SettingsContentBuilder {
         final boolean[] open = {sp.getBoolean(key, defaultOpen)};
         final Runnable refresh = () -> {
             body.setVisibility(open[0] ? View.VISIBLE : View.GONE);
-            if (expand != null) expand.setText(open[0] ? "Close" : "Open");
-            else chevron.setOpen(open[0]);
+            chevron.setOpen(open[0]);
             summaryView.setText(summary.get());
             summaryView.setVisibility(open[0] ? View.GONE : View.VISIBLE);
         };
@@ -753,7 +750,8 @@ final class SettingsContentBuilder {
             paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
             paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
             paint.setStrokeWidth(2f * density);
-            paint.setColor(context instanceof MainActivity && ((MainActivity) context).isMaterialUi()
+            paint.setColor(context instanceof MainActivity && ((MainActivity) context).isMinimalUi()
+                    ? AppUiStyle.MINIMAL_MUTED : context instanceof MainActivity && ((MainActivity) context).isMaterialUi()
                     ? AppUiStyle.MUTED : Color.rgb(145, 158, 175));
             setContentDescription("Expand or collapse");
         }

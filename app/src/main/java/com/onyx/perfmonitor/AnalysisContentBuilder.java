@@ -368,10 +368,10 @@ public class AnalysisContentBuilder {
     }
 
     private void addResidencySection(LinearLayout card, boolean isCpu, int accent) {
-        int muted = (material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
+        int muted = (minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
 
         View divider = new View(context);
-        divider.setBackgroundColor((material ? AppUiStyle.OUTLINE : Color.rgb(65, 82, 101)));
+        divider.setBackgroundColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(65, 82, 101)));
         LinearLayout.LayoutParams divParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
         divParams.topMargin = dp(8);
@@ -469,7 +469,7 @@ public class AnalysisContentBuilder {
             TextView empty = new TextView(context);
             empty.setText("No frequency samples recorded.");
             empty.setTextSize(sp(10));
-            empty.setTextColor((material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
+            empty.setTextColor((minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
             body.addView(empty);
             return;
         }
@@ -478,7 +478,7 @@ public class AnalysisContentBuilder {
 
     private void addResidencyBars(LinearLayout container,
                                   List<ResidencyEntry> entries, int barColor) {
-        int muted = (material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
+        int muted = (minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
         for (ResidencyEntry entry : entries) {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -576,7 +576,7 @@ public class AnalysisContentBuilder {
 
         int green = getAppAccentColor();
         int white = Color.WHITE;
-        int muted = (material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
+        int muted = (minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
 
         // HEADER
         if (showHeader) {
@@ -892,7 +892,7 @@ public class AnalysisContentBuilder {
                 intervalList.addView(intervalRow);
 
                 View separator = new View(context);
-                separator.setBackgroundColor((material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
+                separator.setBackgroundColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
                 intervalList.addView(separator,
                         new LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -918,7 +918,7 @@ public class AnalysisContentBuilder {
         drainCard.addView(intervalList);
 
         View totalSeparator = new View(context);
-        totalSeparator.setBackgroundColor((material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
+        totalSeparator.setBackgroundColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
         drainCard.addView(totalSeparator,
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
@@ -1013,7 +1013,7 @@ public class AnalysisContentBuilder {
     /** Small "i" button that opens a dark-themed info dialog (same look as FPS OVER TIME). */
     private android.widget.FrameLayout createInfoButton(
             String dialogTitle, String message, String description) {
-        int muted = (material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
+        int muted = (minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
 
         TextView infoIcon = new TextView(context);
         infoIcon.setText("i");
@@ -1091,7 +1091,7 @@ public class AnalysisContentBuilder {
         TextView key = new TextView(context);
         key.setText(label);
         key.setTextSize(sp(11));
-        key.setTextColor(material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
+        key.setTextColor(minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
         key.setPadding(0, dp(10), 0, 0);
         card.addView(key, new LinearLayout.LayoutParams(-1, -2));
         TextView text = new TextView(context);
@@ -1135,7 +1135,7 @@ public class AnalysisContentBuilder {
             double stability) {
 
         int white = Color.WHITE;
-        int muted = (material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
+        int muted = (minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
 
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -1341,7 +1341,7 @@ public class AnalysisContentBuilder {
 
             if (i % 3 != 2) {
                 View divider = new View(context);
-                divider.setBackgroundColor((material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
+                divider.setBackgroundColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
 
                 currentRow.addView(divider,
                         new LinearLayout.LayoutParams(dp(1), dp(82)));
@@ -1349,7 +1349,7 @@ public class AnalysisContentBuilder {
         }
 
         View horizontalDivider = new View(context);
-        horizontalDivider.setBackgroundColor((material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
+        horizontalDivider.setBackgroundColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
 
         LinearLayout.LayoutParams horizontalParams =
                 new LinearLayout.LayoutParams(
@@ -1359,7 +1359,7 @@ public class AnalysisContentBuilder {
 
         metricsContainer.addView(horizontalDivider, 1, horizontalParams);
         View secondHorizontalDivider = new View(context);
-        secondHorizontalDivider.setBackgroundColor((material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
+        secondHorizontalDivider.setBackgroundColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
         LinearLayout.LayoutParams secondDividerParams =
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
@@ -1388,7 +1388,7 @@ public class AnalysisContentBuilder {
 
         int headingColor = getAppAccentColor();
         int green = getAppAccentColor();
-        int muted = (material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
+        int muted = (minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
 
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -1454,9 +1454,9 @@ public class AnalysisContentBuilder {
 
         android.graphics.drawable.GradientDrawable chartBg =
                 new android.graphics.drawable.GradientDrawable();
-        chartBg.setColor(material ? AppUiStyle.SURFACE : Color.rgb(13, 18, 26));
-        if (!material) chartBg.setStroke(dp(1), Color.rgb(55, 70, 88));
-        chartBg.setCornerRadius(dp(material ? 16 : 9));
+        chartBg.setColor(minimal ? AppUiStyle.MINIMAL_BG : material ? AppUiStyle.SURFACE : Color.rgb(13, 18, 26));
+        if (!material) chartBg.setStroke(dp(1), minimal ? AppUiStyle.MINIMAL_LINE : Color.rgb(55, 70, 88));
+        chartBg.setCornerRadius(dp(minimal ? 6 : material ? 16 : 9));
         chart.setBackground(chartBg);
 
         LinearLayout.LayoutParams chartParams =
@@ -1621,7 +1621,7 @@ public class AnalysisContentBuilder {
                                 android.content.res.ColorStateList.valueOf(green));
                         bar.setProgressBackgroundTintList(
                                 android.content.res.ColorStateList.valueOf(
-                                        (material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81))));
+                                        (minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81))));
 
                         LinearLayout.LayoutParams barParams =
                                 new LinearLayout.LayoutParams(0, dp(7), 1f);
@@ -1857,7 +1857,7 @@ public class AnalysisContentBuilder {
 
                     if (i < statLabels.length - 1) {
                         View statDivider = new View(context);
-                        statDivider.setBackgroundColor((material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
+                        statDivider.setBackgroundColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
 
                         statsRow.addView(statDivider,
                                 new LinearLayout.LayoutParams(dp(1), dp(36)));
@@ -1874,7 +1874,7 @@ public class AnalysisContentBuilder {
                 || title.equals("CPU CORE FREQUENCY")) {
 
             View divider = new View(context);
-            divider.setBackgroundColor((material ? AppUiStyle.OUTLINE : Color.rgb(65, 82, 101)));
+            divider.setBackgroundColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(65, 82, 101)));
             card.addView(divider, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
 
@@ -2505,7 +2505,7 @@ public class AnalysisContentBuilder {
 
             paint.setStyle(Paint.Style.FILL);
             paint.setTextSize(9f * textScale * getResources().getDisplayMetrics().scaledDensity);
-            paint.setColor((material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
+            paint.setColor((minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
 
             float labelY = chartBottom + 29f;
             float startWidth = paint.measureText(startTimeStr);
@@ -2587,7 +2587,7 @@ public class AnalysisContentBuilder {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(3));
                 paint.setStrokeCap(Paint.Cap.ROUND);
-                paint.setColor((material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
+                paint.setColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
                 canvas.drawLine(chartLeft, trackY, chartRight, trackY, paint);
                 for (ThermalPeriod period : thermalPeriods) {
                     float left = chartLeft + (chartRight - chartLeft)
@@ -2819,7 +2819,7 @@ public class AnalysisContentBuilder {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(checked
                     ? Color.argb(70, Color.red(accent), Color.green(accent), Color.blue(accent))
-                    : (material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
+                    : (minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
             canvas.drawRoundRect(0, 0, w, h, r, r, paint);
 
             paint.setStyle(Paint.Style.STROKE);
@@ -2831,7 +2831,7 @@ public class AnalysisContentBuilder {
             float thumbR = r - 3.5f * stroke;
             float cx = checked ? w - r : r;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(checked ? accent : (material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
+            paint.setColor(checked ? accent : (minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
             canvas.drawCircle(cx, h / 2f, thumbR, paint);
         }
     }

@@ -578,7 +578,7 @@ final class MonitorPageBuilder {
         split.addView(connect, new LinearLayout.LayoutParams(0, -1, 1f));
 
         View divider = new View(activity);
-        divider.setBackgroundColor(material ? 0x55ffffff : 0x443e5065);
+        divider.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : material ? 0x55ffffff : 0x443e5065);
         split.addView(divider, new LinearLayout.LayoutParams(activity.dp(1), activity.dp(24)));
 
         if (activity.isMinimalUi()) {
@@ -622,14 +622,14 @@ final class MonitorPageBuilder {
         menu.setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6));
         boolean material = activity.isMaterialUi();
         android.graphics.drawable.GradientDrawable bg = AppUiStyle.solid(
-                material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
-                activity.dp(material ? 20 : 12));
-        if (!material) bg.setStroke(activity.dp(1), Color.rgb(47, 59, 78));
+                activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
+                activity.dp(activity.isMinimalUi() ? 6 : material ? 20 : 12));
+        if (!material) bg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : Color.rgb(47, 59, 78));
         menu.setBackground(bg);
         android.widget.PopupWindow popup = new android.widget.PopupWindow(menu,
                 activity.dp(208), -2, true);
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(activity.dp(8));
+        popup.setElevation(activity.dp(activity.isMinimalUi() ? 0 : 8));
         popup.setOutsideTouchable(true);
         for (boolean wireless : new boolean[]{false, true}) {
             boolean selected = activity.wirelessAdbAccessSelected() == wireless;
@@ -640,7 +640,7 @@ final class MonitorPageBuilder {
             row.setPadding(activity.dp(12), 0, activity.dp(12), 0);
             row.setMinHeight(activity.dp(48));
             row.setFocusable(true);
-            row.setBackground(AppUiStyle.actionRipple(
+            row.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity.getAppAccentColor(), selected, activity.dp(6), activity.dp(1)) : AppUiStyle.actionRipple(
                     selected ? AppUiStyle.accentContainer(activity.getAppAccentColor())
                             : Color.TRANSPARENT, activity.dp(12)));
             row.setOnClickListener(v -> {

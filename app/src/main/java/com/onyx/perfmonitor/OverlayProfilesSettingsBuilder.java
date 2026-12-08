@@ -44,7 +44,7 @@ final class OverlayProfilesSettingsBuilder {
 
     OverlayProfilesSettingsBuilder(MainActivity activity) {
         this.activity = activity;
-        MUTED = activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175);
+        MUTED = activity.isMinimalUi() ? AppUiStyle.MINIMAL_MUTED : activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175);
     }
 
     View build() {
@@ -90,6 +90,7 @@ final class OverlayProfilesSettingsBuilder {
 
     private Drawable actionBackground(boolean highlighted) {
         int accent = activity.getAppAccentColor();
+        if (activity.isMinimalUi()) return AppUiStyle.minimalAction(accent, highlighted, activity.dp(6), activity.dp(1));
         if (activity.isMaterialUi()) {
             int radius = highlighted ? 24 : 18;
             return new RippleDrawable(ColorStateList.valueOf(tint(40)),
@@ -611,7 +612,7 @@ final class OverlayProfilesSettingsBuilder {
         boolean material = activity.isMaterialUi();
         int accent = activity.getAppAccentColor();
         LinearLayout panel = column();
-        panel.setBackground(surface(material ? GlassStyle.mix(AppUiStyle.CONTAINER, accent, .035f)
+        panel.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalSurface(activity.dp(6), activity.dp(1)) : surface(material ? GlassStyle.mix(AppUiStyle.CONTAINER, accent, .035f)
                         : 0xff141c26,
                 material ? AppUiStyle.OUTLINE : 0xff374658, material ? 18 : 12));
         panel.setPadding(activity.dp(10), activity.dp(10), activity.dp(10), activity.dp(8));
@@ -623,7 +624,7 @@ final class OverlayProfilesSettingsBuilder {
         icon.setColorFilter(accent);
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(activity.dp(18), activity.dp(18));
         iconLp.setMarginEnd(activity.dp(8));
-        heading.addView(icon, iconLp);
+        if (!activity.isMinimalUi()) heading.addView(icon, iconLp);
         heading.addView(activity.text(title, 13, true, accent),
                 new LinearLayout.LayoutParams(0, -2, 1f));
         activity.add(panel, heading, 0, 6);
@@ -642,7 +643,7 @@ final class OverlayProfilesSettingsBuilder {
 
     private void divider(LinearLayout parent) {
         View line = new View(activity);
-        line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff2b3441);
+        line.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff2b3441);
         parent.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, activity.dp(1))));
     }
 
@@ -689,11 +690,12 @@ final class OverlayProfilesSettingsBuilder {
         }
         StateListDrawable bg = new StateListDrawable();
         boolean material = activity.isMaterialUi();
-        int radius = material ? 20 : 12;
-        bg.addState(states[0], surface(material ? AppUiStyle.accentContainer(accent)
+        boolean minimal = activity.isMinimalUi();
+        int radius = minimal ? 6 : material ? 20 : 12;
+        bg.addState(states[0], surface(minimal ? GlassStyle.mix(AppUiStyle.MINIMAL_BG, accent, .16f) : material ? AppUiStyle.accentContainer(accent)
                 : GlassStyle.mix(Color.rgb(25, 33, 45), accent, 0.25f), material ? 0 : accent, radius));
-        bg.addState(states[1], surface(material ? AppUiStyle.SURFACE : Color.rgb(25, 33, 45),
-                material ? 0 : Color.rgb(55, 70, 88), radius));
+        bg.addState(states[1], surface(minimal ? AppUiStyle.MINIMAL_SURFACE : material ? AppUiStyle.SURFACE : Color.rgb(25, 33, 45),
+                minimal ? AppUiStyle.MINIMAL_LINE : material ? 0 : Color.rgb(55, 70, 88), radius));
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(tint(40)),
                 bg, surface(Color.WHITE, Color.WHITE, radius)));
         return b;

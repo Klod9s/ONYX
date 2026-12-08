@@ -23,9 +23,9 @@ final class DialogStyleManager {
     void show(AlertDialog dialog, boolean destructive) {
         dialog.setOnShowListener(ignored -> {
             GradientDrawable background = new GradientDrawable();
-            background.setColor(activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
-            background.setCornerRadius(activity.dp(activity.isMaterialUi() ? 28 : 16));
-            if (!activity.isMaterialUi()) background.setStroke(activity.dp(1), Color.rgb(55, 70, 88));
+            background.setColor(activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
+            background.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 28 : 16));
+            if (!activity.isMaterialUi()) background.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : Color.rgb(55, 70, 88));
 
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setBackgroundDrawable(background);
@@ -59,7 +59,15 @@ final class DialogStyleManager {
             if (neutral != null) {
                 neutral.setTextColor(Color.rgb(145, 158, 175));
             }
-            if (activity.isMaterialUi()) {
+            if (activity.isMinimalUi()) {
+                for (Button button : new Button[]{positive, negative, neutral}) {
+                    if (button == null) continue;
+                    button.setAllCaps(false);
+                    button.setBackgroundTintList(null);
+                    button.setStateListAnimator(null);
+                    button.setBackground(AppUiStyle.minimalAction(accent, false, activity.dp(6), activity.dp(1)));
+                }
+            } else if (activity.isMaterialUi()) {
                 styleMaterialButton(positive, positiveColor, true);
                 styleMaterialButton(negative, AppUiStyle.MUTED, false);
                 styleMaterialButton(neutral, accent, false);

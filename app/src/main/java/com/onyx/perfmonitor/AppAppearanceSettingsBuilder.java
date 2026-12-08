@@ -44,7 +44,7 @@ final class AppAppearanceSettingsBuilder {
         activity.add(stylePanel, hint, 0, 10);
         LinearLayout choices = row();
         choices.setPadding(dp(3), dp(3), dp(3), dp(3));
-        choices.setBackground(AppUiStyle.solid(surface, dp(24)));
+        choices.setBackground(AppUiStyle.solid(surface, dp(activity.isMinimalUi() ? 6 : 24)));
         LinearLayout onyx = styleCard(AppUiStyle.ONYX);
         LinearLayout material = styleCard(AppUiStyle.MATERIAL);
         LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -70,6 +70,8 @@ final class AppAppearanceSettingsBuilder {
         minimal.setOnClickListener(v -> selectStyle(AppUiStyle.MINIMAL, refreshStyles));
         activity.appAccentRefreshers.add(refreshStyles);
         refreshStyles.run();
+
+        if (activity.isMinimalUi()) return body;
 
         LinearLayout accentPanel = panel();
         sectionHeading(accentPanel, "App accent color", R.drawable.ic_builder_palette);
@@ -112,36 +114,6 @@ final class AppAppearanceSettingsBuilder {
             swatches.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
         }
         activity.add(accentPanel, swatches, 0, 8);
-        LinearLayout custom = row();
-        custom.setMinimumHeight(dp(52));
-        custom.setPadding(dp(12), dp(8), dp(12), dp(8));
-        custom.setFocusable(true);
-        View preview = new View(activity);
-        custom.addView(preview, new LinearLayout.LayoutParams(dp(28), dp(28)));
-        LinearLayout copy = column();
-        copy.addView(activity.text("Custom color", 13, true, Color.WHITE));
-        TextView hex = activity.text("", 11, false, muted);
-        copy.addView(hex);
-        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, -2, 1f);
-        copyParams.setMarginStart(dp(10));
-        custom.addView(copy, copyParams);
-        TextView arrow = activity.text("›", 22, false, muted);
-        custom.addView(arrow);
-        Runnable refreshCustom = () -> {
-            int accent = activity.getAppAccentColor();
-            boolean selected = "Custom".equals(accentName(accent));
-            preview.setBackground(circle(accent));
-            hex.setText((selected ? "Selected · " : "Current · ")
-                    + String.format(java.util.Locale.US, "#%06X", accent & 0xffffff));
-            custom.setSelected(selected);
-            custom.setContentDescription("Custom accent color, " + hex.getText());
-            custom.setBackground(choiceBackground(selected));
-            arrow.setText(selected ? "✓" : "›");
-        };
-        activity.appAccentRefreshers.add(refreshCustom);
-        refreshCustom.run();
-        custom.setOnClickListener(v -> activity.showCustomAppColorPicker());
-        activity.add(accentPanel, custom, 0, 0);
         activity.add(body, accentPanel, 0, 0);
 
         return body;
@@ -185,7 +157,7 @@ final class AppAppearanceSettingsBuilder {
     private void updateStyle(LinearLayout card, boolean selected) {
         int accent = activity.getAppAccentColor();
         GradientDrawable bg = AppUiStyle.solid(
-                selected ? GlassStyle.mix(surface, accent, .16f) : surface, dp(21));
+                selected ? GlassStyle.mix(surface, accent, .16f) : surface, dp(activity.isMinimalUi() ? 6 : 21));
         if (selected) bg.setStroke(dp(1), accent);
         card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null));
         card.setSelected(selected);

@@ -7,6 +7,8 @@ public final class AppColors {
     private AppColors() {}
 
     public static int accent(Context context) {
+        if (AppUiStyle.MINIMAL.equals(context instanceof MainActivity
+                ? ((MainActivity) context).activeUiStyle() : AppUiStyle.selected(context))) return Color.WHITE;
         return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
                 .getInt("app_accent_color", Color.rgb(69, 168, 245));
     }

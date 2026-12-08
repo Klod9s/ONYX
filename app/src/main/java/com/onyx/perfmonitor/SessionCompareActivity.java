@@ -190,7 +190,7 @@ public class SessionCompareActivity extends Activity {
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         titleParams.rightMargin = ChartZoomControl.headerDp(this, 8);
-        header.addView(title, titleParams);
+        header.addView(minimal ? new View(this) : title, titleParams);
 
         View zoomBtn = ChartZoomControl.createButton(
                 this, accent, (percent, settled) -> {
@@ -242,7 +242,7 @@ public class SessionCompareActivity extends Activity {
                 pillBg.setStroke(dp(1), linked ? accent : Color.rgb(43, 52, 65));
             }
             dotBg.setColor(linked ? accent : Color.rgb(90, 102, 118));
-            linkLabel.setTextColor(linked ? Color.WHITE : (material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
+            linkLabel.setTextColor(linked ? Color.WHITE : (minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180)));
         };
         refreshLink.run();
 
@@ -342,7 +342,7 @@ public class SessionCompareActivity extends Activity {
                 + 0.587 * Color.green(accent)
                 + 0.114 * Color.blue(accent)) / 255.0;
         int activeTabText = accentLum > 0.6 ? Color.rgb(13, 18, 26) : Color.WHITE;
-        int idleTabText = material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180);
+        int idleTabText = minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180);
 
         Runnable applyMode = () -> {
             panes.setVisibility(statsMode ? View.GONE : View.VISIBLE);
