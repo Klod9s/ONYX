@@ -9,6 +9,61 @@ import org.junit.Test;
 
 public class OverlayMetricsStoreTest {
 
+    @Test public void mirrorCoalescesAcceptedSamplesAndStopsWithoutPolling() {
+        java.util.ArrayDeque<Runnable> queue = new java.util.ArrayDeque<>();
+        java.util.concurrent.atomic.AtomicReference<Sample> rendered =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        ForegroundRefreshCoalescer coalescer = new ForegroundRefreshCoalescer(
+                queue::offer, queue::remove, () -> {
+                    OverlayMetricsStore.SampleSnapshot snapshot = OverlayMetricsStore.readSampleSnapshot();
+                    if (snapshot != null) rendered.set(snapshot.sample);
+                });
+        Runnable listener = coalescer::request;
+        int old = OverlayMetricsStore.nextSampleGeneration();
+        int current = OverlayMetricsStore.nextSampleGeneration();
+        OverlayMetricsStore.setSampleListener(listener);
+        try {
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", old, 1L);
+            org.junit.Assert.assertTrue(queue.isEmpty());
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", current, 2L);
+            Sample latest = new Sample();
+            OverlayMetricsStore.publishSample(latest, "ROOT", current, 3L);
+            assertEquals(1, queue.size());
+            queue.remove().run();
+            assertSame(latest, rendered.get());
+            org.junit.Assert.assertTrue(queue.isEmpty());
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", current, 4L);
+            OverlayMetricsStore.removeSampleListener(listener);
+            coalescer.close();
+            org.junit.Assert.assertTrue(queue.isEmpty());
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", current, 5L);
+            org.junit.Assert.assertTrue(queue.isEmpty());
+        } finally {
+            OverlayMetricsStore.removeSampleListener(listener);
+            coalescer.close();
+            OverlayMetricsStore.nextSampleGeneration();
+        }
+    }
+
+    @Test public void oldMirrorCannotUnregisterReplacement() {
+        java.util.concurrent.atomic.AtomicInteger first = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger second = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable old = first::incrementAndGet;
+        Runnable replacement = second::incrementAndGet;
+        int gen = OverlayMetricsStore.nextSampleGeneration();
+        try {
+            OverlayMetricsStore.setSampleListener(old);
+            OverlayMetricsStore.setSampleListener(replacement);
+            OverlayMetricsStore.removeSampleListener(old);
+            OverlayMetricsStore.publishSample(new Sample(), "WADB", gen, 1L);
+            assertEquals(0, first.get());
+            assertEquals(1, second.get());
+        } finally {
+            OverlayMetricsStore.removeSampleListener(replacement);
+            OverlayMetricsStore.nextSampleGeneration();
+        }
+    }
+
     @Test
     public void oldGenerationCannotPublishAfterInvalidation() {
         int oldGen = OverlayMetricsStore.nextSampleGeneration();
