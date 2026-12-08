@@ -1932,8 +1932,7 @@ final class MonitoringEngine {
 
             if (mask.needsGpuFrequency()) {
                 String gpuFreqBlock = between(output, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__").trim();
-                String[] gpuFreqParts = gpuFreqBlock.split("\\s+");
-                String gpuFreqPath = gpuFreqParts.length >= 2 ? gpuFreqParts[1] : "";
+                String gpuFreqPath = gpuFrequencyPath(gpuFreqBlock);
                 sample.gpuFreqMHz = parseGpuFrequencyMHz(gpuFreqBlock, gpuFreqPath);
 
                 if (!gpuFreqPath.equals("none") && !gpuFreqPath.isEmpty()) {
@@ -1943,15 +1942,13 @@ final class MonitoringEngine {
 
             if (mask.needsGpuUsage()) {
                 String gpuLoadBlock = between(output, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__").trim();
-                String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
+                GpuLoadReading selectedGpuLoad = selectGpuLoad(gpuLoadBlock);
                 sample.gpuLoadPercent = -1;
 
-                if (!selectedGpuLoad.isEmpty()) {
-                    String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
-                    String gpuLoadPath = gpuLoadParts[gpuLoadParts.length - 1];
-                    String validatedPath = validateSysfsPath(gpuLoadPath);
+                if (selectedGpuLoad != null) {
+                    String validatedPath = validateSysfsPath(selectedGpuLoad.path);
                     if (!validatedPath.isEmpty()) {
-                        sample.gpuLoadPercent = parseGpuLoadPercent(selectedGpuLoad);
+                        sample.gpuLoadPercent = selectedGpuLoad.percent;
                         cachedGpuLoadPath = validatedPath;
                         gpuLoadEverFound = true;
                     }
@@ -2047,9 +2044,7 @@ final class MonitoringEngine {
             String gpuFreqBlock = between(
                     freqOutput, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__"
             ).trim();
-            String[] gpuFreqParts = gpuFreqBlock.split("\\s+");
-            String gpuFreqPath = gpuFreqParts.length >= 2
-                    ? gpuFreqParts[1] : "";
+            String gpuFreqPath = gpuFrequencyPath(gpuFreqBlock);
             sample.gpuFreqMHz = parseGpuFrequencyMHz(
                     gpuFreqBlock, gpuFreqPath);
             if (!gpuFreqPath.equals("none") && !gpuFreqPath.isEmpty()) {
@@ -2060,16 +2055,14 @@ final class MonitoringEngine {
         if (mask.needsGpuUsage()) {
             String gpuLoadBlock = between(
                     freqOutput, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__").trim();
-            String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
+            GpuLoadReading selectedGpuLoad = selectGpuLoad(gpuLoadBlock);
 
             sample.gpuLoadPercent = -1;
 
-            if (!selectedGpuLoad.isEmpty()) {
-                String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
-                String gpuLoadPath = gpuLoadParts[gpuLoadParts.length - 1];
-                String validatedPath = validateSysfsPath(gpuLoadPath);
+            if (selectedGpuLoad != null) {
+                String validatedPath = validateSysfsPath(selectedGpuLoad.path);
                 if (!validatedPath.isEmpty()) {
-                    sample.gpuLoadPercent = parseGpuLoadPercent(selectedGpuLoad);
+                    sample.gpuLoadPercent = selectedGpuLoad.percent;
                     cachedGpuLoadPath = validatedPath;
                 }
             }
@@ -2479,17 +2472,14 @@ final class MonitoringEngine {
         if (reply == null || !reply.contains("__END__")) return;
         if (mask.needsGpuFrequency() && cachedGpuFreqPath.isEmpty()) {
             String block = between(reply, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__").trim();
-            String[] parts = block.split("\\s+");
-            if (parts.length >= 2 && parseGpuFrequencyMHz(block, parts[1]) > 0)
-                cachedGpuFreqPath = validateSysfsPath(parts[1]);
+            String path = gpuFrequencyPath(block);
+            if (!path.isEmpty() && parseGpuFrequencyMHz(block, path) > 0)
+                cachedGpuFreqPath = validateSysfsPath(path);
         }
         if (mask.needsGpuUsage() && cachedGpuLoadPath.isEmpty()) {
-            String candidate = firstValidGpuLoadCandidate(
+            GpuLoadReading candidate = selectGpuLoad(
                     between(reply, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__"));
-            if (!candidate.isEmpty()) {
-                String[] parts = candidate.split("\\s+");
-                cachedGpuLoadPath = validateSysfsPath(parts[parts.length - 1]);
-            }
+            if (candidate != null) cachedGpuLoadPath = validateSysfsPath(candidate.path);
         }
         if (cachedMaliPath.isEmpty())
             cachedMaliPath = validateSysfsPath(
@@ -3544,6 +3534,11 @@ final class MonitoringEngine {
         return value;
     }
 
+    private static String gpuFrequencyPath(String raw) {
+        MetricTokens tokens = new MetricTokens(raw);
+        return tokens.advance() && tokens.advance() ? tokens.value() : "";
+    }
+
     static double parseGpuFrequencyMHz(String raw, String sourcePath) {
         if (raw == null) return -1;
         String value = raw.trim();
@@ -3556,9 +3551,10 @@ final class MonitoringEngine {
 
     static double parseGpuLoadPercent(String raw) {
         if (raw == null || raw.trim().isEmpty()) return -1;
+        return parseGpuLoadTokens(raw.trim().split("\\s+"));
+    }
 
-        String[] parts = raw.trim().split("\\s+");
-
+    private static double parseGpuLoadTokens(String[] parts) {
         try {
             if (parts.length == 3 && "%".equals(parts[1])) {
                 // Direct percentage followed by a separate percent symbol and source path.
@@ -3606,37 +3602,37 @@ final class MonitoringEngine {
         return -1;
     }
 
-    static String firstValidGpuLoadCandidate(String raw) {
-        if (raw == null || raw.trim().isEmpty()) {
-            return "";
+    static final class GpuLoadReading {
+        final String raw, path;
+        final double percent;
+        GpuLoadReading(String raw, String path, double percent) {
+            this.raw = raw;
+            this.path = path;
+            this.percent = percent;
         }
+    }
 
-        for (String line : raw.split("\\R")) {
+    private static final java.util.regex.Pattern GPU_LOAD_LINES = java.util.regex.Pattern.compile("\\R");
+    private static final java.util.regex.Pattern GPU_LOAD_TOKENS = java.util.regex.Pattern.compile("\\s+");
+
+    static GpuLoadReading selectGpuLoad(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        for (String line : GPU_LOAD_LINES.split(raw)) {
             String candidate = line.trim();
-
-            if (candidate.isEmpty()) {
-                continue;
-            }
-
-            String[] parts = candidate.split("\\s+");
-
-            // A candidate must contain its reading and its sysfs source path.
-            if (parts.length < 2) {
-                continue;
-            }
-
+            if (candidate.isEmpty()) continue;
+            String[] parts = GPU_LOAD_TOKENS.split(candidate);
+            if (parts.length < 2) continue;
             String path = parts[parts.length - 1];
-
-            if (!path.startsWith("/sys/")) {
-                continue;
-            }
-
-            if (parseGpuLoadPercent(candidate) >= 0) {
-                return candidate;
-            }
+            if (!path.startsWith("/sys/")) continue;
+            double percent = parseGpuLoadTokens(parts);
+            if (percent >= 0) return new GpuLoadReading(candidate, path, percent);
         }
+        return null;
+    }
 
-        return "";
+    static String firstValidGpuLoadCandidate(String raw) {
+        GpuLoadReading selected = selectGpuLoad(raw);
+        return selected == null ? "" : selected.raw;
     }
 
     private static final java.util.regex.Pattern SYSFS_PATH_PATTERN =
