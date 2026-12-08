@@ -17,6 +17,7 @@ final class MonitorPageBuilder {
 
     void build(LinearLayout page) {
         final boolean material = activity.isMaterialUi();
+        final boolean minimal = activity.isMinimalUi();
         // HEADER
         
                 LinearLayout statusPill = new LinearLayout(activity);
@@ -34,7 +35,7 @@ final class MonitorPageBuilder {
                 activity.statusDot.setBackground(activity.statusDotBg);
                 LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(activity.dp(7), activity.dp(7));
                 dotParams.rightMargin = activity.dp(8);
-                statusPill.addView(activity.statusDot, dotParams);
+                if (!minimal) statusPill.addView(activity.statusDot, dotParams);
         
                 activity.status = activity.text("CHECKING…", material ? 11 : 10, true,
                         material ? AppUiStyle.MUTED : Color.rgb(205, 214, 225));
@@ -59,15 +60,21 @@ final class MonitorPageBuilder {
                     buildMaterialFps(page);
                 } else {
                     LinearLayout monitorHeader = activity.tabHeader(R.drawable.ic_nav_monitor, "MONITOR");
+                    if (minimal) {
+                        activity.status.setTextSize(10);
+                        activity.status.setMaxWidth(activity.dp(150));
+                        activity.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        statusPill.setBackground(null);
+                    }
                     monitorHeader.addView(statusPill);
                     activity.add(page, monitorHeader, 0, 12);
                 }
         
                 Button shizukuButton = new Button(activity);
-                shizukuButton.setText("CONNECT SHIZUKU");
+                shizukuButton.setText(minimal ? "Shizuku" : "CONNECT SHIZUKU");
                 shizukuButton.setTextSize(12);
                 shizukuButton.setAllCaps(false);
-                shizukuButton.setTextColor(Color.WHITE);
+                shizukuButton.setTextColor(AppUiStyle.foreground(activity));
         
                 shizukuButton.setBackground(activity.flatBg(14));
                 shizukuButton.setOnClickListener(v -> {
@@ -77,12 +84,12 @@ final class MonitorPageBuilder {
         
         // SESSION CONTROLS
                 activity.startButton = new Button(activity);
-                activity.startButton.setText("START SESSION");
+                activity.startButton.setText(minimal ? "Record" : "START SESSION");
                 activity.startButton.setTextSize(13);
                 activity.startButton.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
                 activity.startButton.setLetterSpacing(0.04f);
                 activity.startButton.setAllCaps(false);
-                activity.startButton.setTextColor(Color.WHITE);
+                activity.startButton.setTextColor(AppUiStyle.foreground(activity));
         
                 int appAccentColor = activity.getAppAccentColor();
                 activity.startButton.setBackground(activity.sessionButtonBackground(false));
@@ -94,7 +101,7 @@ final class MonitorPageBuilder {
                 activity.overlayButton = new Button(activity);
                 activity.overlayButton.setTextSize(12);
                 activity.overlayButton.setAllCaps(false);
-                activity.overlayButton.setTextColor(Color.WHITE);
+                activity.overlayButton.setTextColor(AppUiStyle.foreground(activity));
                 activity.overlayButton.setBackground(activity.flatBg(14));
                 activity.overlayButton.setElevation(0f);
                 activity.overlayButton.setStateListAnimator(null);
@@ -134,14 +141,14 @@ final class MonitorPageBuilder {
                 rightParams.leftMargin = activity.dp(4);
                 buttonRow.addView(activity.overlayButton, rightParams);
 
-                activity.add(page, buttonRow, 0, 18);
+                activity.add(page, buttonRow, 0, minimal ? 10 : 18);
 
                 // OVERLAY SETTINGS (this card is shown in the Settings tab)
                 LinearLayout overlaySettings = new LinearLayout(activity);
                 overlaySettings.setOrientation(LinearLayout.VERTICAL);
                 overlaySettings.setBackground(activity.cardBg(16));
                 overlaySettings.setPadding(activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(12));
-                overlaySettings.setElevation(activity.dp(4));
+                overlaySettings.setElevation(minimal ? 0 : activity.dp(4));
         
                 activity.add(overlaySettings, activity.section("FLOATING OVERLAY SETTINGS"), 0, 8);
                 overlaySection(overlaySettings, "Interaction & position");
@@ -182,6 +189,10 @@ final class MonitorPageBuilder {
                 Runnable refreshReset = () -> {
                     int accent = activity.getAppAccentColor();
                     resetPosition.setTextColor(accent);
+                     if (activity.isMinimalUi()) {
+                         resetPosition.setBackground(AppUiStyle.minimalAction(activity, accent, false, activity.dp(6), activity.dp(1)));
+                         return;
+                     }
                     android.graphics.drawable.GradientDrawable bg = AppUiStyle.solid(
                             activity.isMaterialUi() ? AppUiStyle.accentContainer(accent)
                                     : GlassStyle.mix(0xff19212d, accent, .12f),
@@ -310,7 +321,7 @@ final class MonitorPageBuilder {
                 activity.add(overlaySettings, layoutRows, 0, 8);
         
                 android.widget.TextView opacityLabel = new android.widget.TextView(activity);
-                opacityLabel.setTextColor(Color.WHITE);
+                opacityLabel.setTextColor(AppUiStyle.foreground(activity));
                 opacityLabel.setTextSize(13);
         
                 android.widget.SeekBar opacitySlider =
@@ -382,7 +393,7 @@ final class MonitorPageBuilder {
                 activity.overlaySettingsCard = overlaySettings;
         
                 TextView scaleLabel = new TextView(activity);
-                scaleLabel.setTextColor(android.graphics.Color.WHITE);
+                scaleLabel.setTextColor(AppUiStyle.foreground(activity));
         
                 android.widget.SeekBar scaleSlider =
                         new android.widget.SeekBar(activity);
@@ -434,7 +445,9 @@ final class MonitorPageBuilder {
                 activity.add(sizeRows, scaleSlider, 0, 2);
         
                 // LIVE READINGS
-                if (material) {
+                if (minimal) {
+                    buildMinimalReadings(page);
+                } else if (material) {
                     buildMaterialReadings(page);
                 } else {
                 activity.add(page, activity.section("LIVE READINGS"), 0, 8);
@@ -471,7 +484,7 @@ final class MonitorPageBuilder {
                 }
 
                 // SESSION SUMMARY
-                activity.add(page, material ? activity.text("Session summary", 18, true, Color.WHITE)
+                activity.add(page, minimal ? activity.section("Summary") : material ? activity.text("Session summary", 18, true, Color.WHITE)
                         : activity.section("SESSION SUMMARY"), 0, 8);
         
                 LinearLayout summaryCard = new LinearLayout(activity);
@@ -496,12 +509,13 @@ final class MonitorPageBuilder {
                 activity.isMaterialUi() ? 0xff201e24 : 0xff141c26,
                 activity.dp(activity.isMaterialUi() ? 16 : 10));
         bg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
-        panel.setBackground(bg);
+        panel.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalSurface(activity, activity.dp(6), activity.dp(1)) : bg);
         panel.setPadding(activity.dp(9), 0, activity.dp(9), 0);
         return panel;
     }
 
     private void overlayMetricIcon(SettingsToggle toggle, int resource) {
+        if (activity.isMinimalUi()) return;
         android.graphics.drawable.Drawable icon = activity.getDrawable(resource).mutate();
         icon.setBounds(0, 0, activity.dp(18), activity.dp(18));
         toggle.setCompoundDrawablesRelative(icon, null, null, null);
@@ -527,7 +541,7 @@ final class MonitorPageBuilder {
 
     private void overlayDivider(LinearLayout parent, int top, int bottom) {
         View line = new View(activity);
-        line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff2b3441);
+        line.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff2b3441);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, activity.dp(1));
         lp.topMargin = activity.dp(top);
         lp.bottomMargin = activity.dp(bottom);
@@ -540,7 +554,7 @@ final class MonitorPageBuilder {
         LinearLayout split = new LinearLayout(activity);
         split.setOrientation(LinearLayout.HORIZONTAL);
         split.setGravity(Gravity.CENTER_VERTICAL);
-        int radius = activity.dp(material ? 26 : 14);
+        int radius = activity.dp(activity.isMinimalUi() ? 6 : material ? 26 : 14);
         Runnable refresh = () -> split.setBackground(material
                 ? AppUiStyle.monitorAction(activity.getAppAccentColor(), false, radius, activity.dp(1))
                 : activity.flatBg(14));
@@ -563,14 +577,24 @@ final class MonitorPageBuilder {
         if (material) connect.setTypeface(android.graphics.Typeface.create(
                 "sans-serif-medium", android.graphics.Typeface.NORMAL));
         Runnable label = () -> connect.setText(activity.wirelessAdbAccessSelected()
-                ? "WADB" : "CONNECT SHIZUKU");
+                ? "WADB" : activity.isMinimalUi() ? "Shizuku" : "CONNECT SHIZUKU");
         label.run();
         split.addView(connect, new LinearLayout.LayoutParams(0, -1, 1f));
 
         View divider = new View(activity);
-        divider.setBackgroundColor(material ? 0x55ffffff : 0x443e5065);
+        divider.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : material ? 0x55ffffff : 0x443e5065);
         split.addView(divider, new LinearLayout.LayoutParams(activity.dp(1), activity.dp(24)));
 
+        if (activity.isMinimalUi()) {
+            TextView picker = activity.text("Mode", 11, true, Color.WHITE);
+            picker.setGravity(Gravity.CENTER);
+            picker.setBackground(splitRipple(radius, false));
+            picker.setFocusable(true);
+            picker.setContentDescription("Choose access method");
+            picker.setOnClickListener(v -> showAccessPicker(picker, label));
+            split.addView(picker, new LinearLayout.LayoutParams(activity.dp(48), -1));
+            return split;
+        }
         android.widget.ImageButton picker = new android.widget.ImageButton(activity);
         picker.setContentDescription("Choose access method");
         picker.setImageResource(R.drawable.ic_access_method_picker);
@@ -602,14 +626,14 @@ final class MonitorPageBuilder {
         menu.setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6));
         boolean material = activity.isMaterialUi();
         android.graphics.drawable.GradientDrawable bg = AppUiStyle.solid(
-                material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
-                activity.dp(material ? 20 : 12));
-        if (!material) bg.setStroke(activity.dp(1), Color.rgb(47, 59, 78));
+                activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
+                activity.dp(activity.isMinimalUi() ? 6 : material ? 20 : 12));
+        if (!material) bg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : Color.rgb(47, 59, 78));
         menu.setBackground(bg);
         android.widget.PopupWindow popup = new android.widget.PopupWindow(menu,
                 activity.dp(208), -2, true);
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(activity.dp(8));
+        popup.setElevation(activity.dp(activity.isMinimalUi() ? 0 : 8));
         popup.setOutsideTouchable(true);
         for (boolean wireless : new boolean[]{false, true}) {
             boolean selected = activity.wirelessAdbAccessSelected() == wireless;
@@ -620,7 +644,12 @@ final class MonitorPageBuilder {
             row.setPadding(activity.dp(12), 0, activity.dp(12), 0);
             row.setMinHeight(activity.dp(48));
             row.setFocusable(true);
-            row.setBackground(AppUiStyle.actionRipple(
+            if (activity.isMinimalUi() && wireless) {
+                View separator = new View(activity);
+                separator.setBackgroundColor(AppUiStyle.minimalLine(activity));
+                menu.addView(separator, new LinearLayout.LayoutParams(-1, activity.dp(1)));
+            }
+            row.setBackground(activity.isMinimalUi() ? AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(0)) : AppUiStyle.actionRipple(
                     selected ? AppUiStyle.accentContainer(activity.getAppAccentColor())
                             : Color.TRANSPARENT, activity.dp(12)));
             row.setOnClickListener(v -> {
@@ -701,6 +730,61 @@ final class MonitorPageBuilder {
     private void addMaterialRow(LinearLayout page, LinearLayout row) {
         activity.add(page, row, 0, 10);
         equalHeight(row);
+    }
+
+    /** Flat text rows reuse the exact same metric views and renderer. */
+    private void buildMinimalReadings(LinearLayout page) {
+        activity.add(page, activity.section("Live"), 0, 4);
+        activity.fps = minimalReading(page, "FPS", true);
+        activity.power = minimalReading(page, "Power", false);
+        activity.setPowerStateView(addStateBadge(activity.power));
+        activity.cpuTile = minimalReading(page, "CPU", false);
+        activity.gpuTile = minimalReading(page, "GPU", false);
+        activity.socTemperature = minimalReading(page, "SoC", false);
+        activity.socTemperature.setContentDescription("SoC temperature; ~ indicates estimated CPU/GPU hotspot");
+        activity.current = minimalReading(page, "Current", false);
+        activity.voltage = minimalReading(page, "Voltage", false);
+        activity.battery = minimalReading(page, "Battery", false);
+        activity.temperature = minimalReading(page, "Temp", false);
+    }
+
+    private TextView minimalReading(LinearLayout page, String label, boolean fps) {
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(0, activity.dp(8), 0, activity.dp(8));
+        LinearLayout heading = materialRow();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = activity.text(label, 12, true, AppUiStyle.minimalMuted(activity));
+        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(heading);
+        TextView value = activity.text("—", fps ? 36 : 22, true,
+                fps ? activity.getAppAccentColor() : Color.WHITE);
+        value.setFontFeatureSettings("tnum");
+        GlassStyle.TileTag tag = new GlassStyle.TileTag();
+        tag.label = title;
+        value.setTag(tag);
+        if (fps) {
+            activity.appAccentTextViews.add(value);
+            LinearLayout row = materialRow();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
+            GlassStyle.FrameGraphView graph = new GlassStyle.FrameGraphView(activity);
+            row.addView(graph, new LinearLayout.LayoutParams(0, activity.dp(40), 1f));
+            tag.graph = graph;
+            card.addView(row);
+        } else if ("Power".equals(label)) {
+            // Keep the power value directly under its header for the state label.
+            card.addView(value);
+        } else {
+            value.setTextSize(18);
+            value.setGravity(Gravity.END);
+            heading.addView(value, new LinearLayout.LayoutParams(-2, -2));
+        }
+        activity.add(page, card, 0, 0);
+        View line = new View(activity);
+        line.setBackgroundColor(AppUiStyle.minimalLine(activity));
+        page.addView(line, new LinearLayout.LayoutParams(-1, activity.dp(1)));
+        return value;
     }
 
     private void buildMaterialReadings(LinearLayout page) {

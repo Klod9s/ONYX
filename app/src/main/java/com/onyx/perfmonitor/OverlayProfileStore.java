@@ -50,6 +50,7 @@ final class OverlayProfileStore {
             "overlay_accent_color", "overlay_text_color", "overlay_background_color"};
     static final int[] INT_DEFAULTS = {0, 85, 100, 0xff45a8f5, 0xffffffff, 0xff141920};
     private static final Map<String, Cached> CACHE = new ConcurrentHashMap<>();
+    private static volatile Config globalConfig;
 
     private static final class Cached {
         final String raw;
@@ -155,7 +156,7 @@ final class OverlayProfileStore {
         FOREGROUND.publish(pkg, isProfileForeground(pkg), SystemClock.elapsedRealtime());
     }
 
-    static void clearCache() { CACHE.clear(); }
+    static void clearCache() { CACHE.clear(); globalConfig = null; }
 
     static void clearForeground() {
         clearForeground(SystemClock.elapsedRealtime());
@@ -184,8 +185,12 @@ final class OverlayProfileStore {
     }
 
     static Config global(Context context) {
-        return new Config(context.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE),
-                null, false, "");
+        SharedPreferences defaults = context.getSharedPreferences("overlay_settings", Context.MODE_PRIVATE);
+        Config cached = globalConfig;
+        if (cached != null && cached.defaults == defaults) return cached;
+        Config next = new Config(defaults, null, false, "");
+        globalConfig = next;
+        return next;
     }
 
     static Config resolve(Context context, String pkg) {

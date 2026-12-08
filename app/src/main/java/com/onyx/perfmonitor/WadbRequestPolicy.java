@@ -11,6 +11,17 @@ final class WadbRequestPolicy {
 
     private WadbRequestPolicy() {}
 
+    // Routing only, NOT authorization: callers still validate the full command.
+    // No foreground/event, FPS, scan or control operation enters this lane.
+    static boolean isMetricsCommand(String command) {
+        return command != null && (command.startsWith("M\t") || command.startsWith("P\t"));
+    }
+
+    static boolean separateMetricsLane(boolean metrics, boolean supported) {
+        return metrics && supported;
+    }
+
+
     /** Only throw before sending any bytes for the rejected request. */
     static final class LocalRejection extends IOException {
         LocalRejection(String message) { super(message); }

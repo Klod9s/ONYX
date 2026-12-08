@@ -47,7 +47,8 @@ final class BatteryReadPolicy {
         return candidateValue(path, path.endsWith("/uevent") ? files.whole(path) : files.firstLine(path), kind);
     }
 
-    /** Share a /uevent snapshot within one battery acquisition only. Never cache current across samples. */
+    /** Share exact node snapshots only within one acquisition. A zero or
+     * unavailable candidate still permits every distinct fallback path. */
     static final class CandidateReader {
         private final ProfiledMetricsReader.Files files;
         private java.util.Map<String, String> snapshots;
@@ -64,6 +65,23 @@ final class BatteryReadPolicy {
                 snapshots.put(path, raw);
             }
             return ueventValue(raw, kind);
+        }
+
+        String select(String previous, String path, int kind) {
+            if (complete(previous, kind)) return previous;
+            if (path.endsWith("/uevent"))
+                return BatteryReadPolicy.select(previous, read(path, kind), kind);
+            String raw = snapshots == null ? null : snapshots.get(path);
+            boolean cached = raw != null;
+            if (!cached) raw = files.firstLine(path);
+            String result = BatteryReadPolicy.select(previous, raw, kind);
+            // Successful scalar values finish this metric, so no map is
+            // allocated on the ordinary three-valid-node fast path.
+            if (!cached && !complete(result, kind)) {
+                if (snapshots == null) snapshots = new java.util.HashMap<>();
+                snapshots.put(path, raw == null ? "" : raw);
+            }
+            return result;
         }
     }
 

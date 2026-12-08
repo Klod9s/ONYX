@@ -29,6 +29,14 @@ final class ExperimentalLatencyTransport {
     private static final int EXACT_SPARSE_MEDIUM = EXACT_SPARSE_REQUIRED + 3;
     private static final int EXACT_SPARSE_HIGH = EXACT_SPARSE_REQUIRED + 6;
     private int sparseAuditAgreements;
+    private boolean recordingRead;
+    private long recordingEpoch = Long.MIN_VALUE;
+    void setRecordingEpoch(long epoch) {
+        if (recordingEpoch != epoch) {
+            recordingEpoch = epoch;
+            clearSparseConfidence();
+        }
+    }
     private final java.util.LinkedHashMap<String, ExactSparseProof> exactSparseProofs =
             new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
 
@@ -153,6 +161,11 @@ final class ExperimentalLatencyTransport {
 
     String read(boolean enabled, boolean allowSessionSparse, String layer, Read direct, Read legacy)
             throws Exception {
+        boolean recording = !allowSessionSparse;
+        if (recordingRead != recording) {
+            recordingRead = recording;
+            clearSparseConfidence();
+        }
         if (!enabled) {
             if (handoff != null) handoff.clear();
             if (enabledLast) clearVerification();
@@ -165,7 +178,9 @@ final class ExperimentalLatencyTransport {
         if (!allowSessionSparse) exactSparseProofs.clear();
         long now = clock.getAsLong();
         if (!layer.equals(currentLayer)) switchLayer(layer, now);
-        if (now < retryAt) return readLegacy(legacy);
+        if (now < retryAt) {
+            return readLegacy(legacy);
+        }
         if (failures >= MAX_FAILURES) failures = 0;
 
         String raw;
@@ -175,7 +190,9 @@ final class ExperimentalLatencyTransport {
             exactSparseProofs.remove(layer);
             throw interrupted;
         }
-        catch (ObsoleteFpsProbeException obsolete) { throw obsolete; }
+        catch (ObsoleteFpsProbeException obsolete) {
+            throw obsolete;
+        }
         catch (Exception | LinkageError error) { raw = ERROR_PREFIX + error.getClass().getSimpleName(); }
         if (Thread.currentThread().isInterrupted()) {
             exactSparseProofs.remove(layer);
@@ -200,7 +217,8 @@ final class ExperimentalLatencyTransport {
         long emptyHeader = !directFrames && directError == null
                 && (hadSessionProof || allowSessionSparse)
                 ? zeroPresentationHeader(raw, candidate) : -1;
-        // Keep the pre-existing one-second parsed-shape reuse unchanged.
+        // Sparse shortcuts are live-only. A recording cannot infer missing
+        // presentation timestamps from earlier empty replies.
         ExactSparseProof exact = exactSparseProofs.get(layer);
         if (exact != null && (hadSessionProof || !exact.matches(checkedAt, emptyHeader))) {
             exactSparseProofs.remove(layer);
@@ -239,7 +257,8 @@ final class ExperimentalLatencyTransport {
         boolean auditDue = allowSessionSparse && hadSessionProof && emptyHeader >= 0;
         boolean exactAuditDue = allowSessionSparse && !hadSessionProof && emptyHeader >= 0
                 && exact != null && exact.agreements >= EXACT_SPARSE_REQUIRED;
-        if (!auditDue && !exactAuditDue && !directFrames && directError == null && sparse != null
+        if (allowSessionSparse && !auditDue && !exactAuditDue
+                && !directFrames && directError == null && sparse != null
                 && sparseShape(raw, candidate) && sparse.matches(now, candidate)) {
             count(FpsProbeStats.Event.SPARSE_REUSE);
             return raw;
@@ -334,7 +353,7 @@ final class ExperimentalLatencyTransport {
             else count(FpsProbeStats.Event.VERIFY_MISMATCH);
             // Only reuse a sparse response when both independent reads agreed
             // on the exact parsed shape. No FPS or historical dump is cached.
-            if (directError == null && sparseShape(raw, candidate)
+            if (allowSessionSparse && directError == null && sparseShape(raw, candidate)
                     && sparseShape(baseline, reference)
                     && new SparseProof(now, candidate).matches(now, reference)) {
                 sparseProofs.put(layer, new SparseProof(now, candidate));

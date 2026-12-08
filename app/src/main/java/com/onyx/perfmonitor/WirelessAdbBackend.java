@@ -28,7 +28,20 @@ final class WirelessAdbBackend {
         t.setDaemon(true);
         return t;
     });
-    static { IO.setRemoveOnCancelPolicy(true); }
+    // Hardware sampling is independent only when the authenticated helper
+    // advertised the separate Binder lane. Keep the existing serial IO for
+    // control, foreground, FPS and compatibility stream requests.
+    private static final ScheduledThreadPoolExecutor METRICS_IO = new ScheduledThreadPoolExecutor(1, r -> {
+        Thread t = new Thread(r, "OnyxWadbMetricsTransport");
+        t.setDaemon(true);
+        return t;
+    });
+    static {
+        IO.setRemoveOnCancelPolicy(true);
+        METRICS_IO.setRemoveOnCancelPolicy(true);
+        METRICS_IO.setKeepAliveTime(15, TimeUnit.SECONDS);
+        METRICS_IO.allowCoreThreadTimeOut(true);
+    }
     private static final WirelessAdbOwnership OWNERS = new WirelessAdbOwnership();
     private static Session session;
     private static android.database.ContentObserver usbObserver;
@@ -37,7 +50,17 @@ final class WirelessAdbBackend {
     private static WirelessAdbOwnership.Ticket taskOwner;
     private static Runnable taskCallback;
     private static long taskRenewedAt;
+    private static long retainedWaitSince = -1;
     private final Context context;
+    private volatile boolean profiling;
+    private final PerformanceTimings requestTimings = new PerformanceTimings();
+
+    void setProfiling(boolean enabled) {
+        if (profiling != enabled) {
+            requestTimings.clear();
+            profiling = enabled;
+        }
+    }
 
     WirelessAdbBackend(Context context) { this.context = context.getApplicationContext(); }
 
@@ -47,7 +70,9 @@ final class WirelessAdbBackend {
     }
 
     static boolean selectedForDisplay(Context context) {
-        return requested(context) && OverlayMetricsStore.displayScope().id < 0;
+        return requested(context) && OverlayMetricsStore.displayScope().id < 0
+                && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getBoolean("access_picker_wadb", true);
     }
 
     private static final class Session {
@@ -60,7 +85,7 @@ final class WirelessAdbBackend {
         WirelessAdbConnection connection;
         WirelessAdbHelperChannel channel;
         Session(Context context) { this.context = context; }
-        boolean stopped() { return cancelled.get() || !selectedForDisplay(context); }
+        boolean stopped() { return cancelled.get() || !requested(context); }
         void cleanup() {
             try { if (channel != null) channel.close(); }
             finally {
@@ -86,6 +111,18 @@ final class WirelessAdbBackend {
     private static boolean bootstrapAvailable(Context context) {
         return usbEnabled(context) && wirelessDebuggingEnabled(context);
     }
+
+    // Immediate foreground startup path. Active sampling recovery below waits
+    // for a retained offer before attempting the opt-in setting write.
+    static boolean enableWirelessForStart(Context context) {
+        synchronized (LOCK) {
+            if (wirelessDebuggingEnabled(context)) return true;
+            if (!WadbAutoBootstrap.mayEnable(WadbAutoBootstrap.enabled(context),
+                    WadbAutoBootstrap.granted(context), usbEnabled(context),
+                    session != null, WadbOfflineTicket.load(context) != null)) return false;
+            return WadbAutoBootstrap.enableWireless(context);
+        }
+    }
     private static void observeUsbLocked(Context context) {
         if (usbObserver != null) return;
         usbObserver = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
@@ -102,6 +139,7 @@ final class WirelessAdbBackend {
         synchronized (LOCK) {
             if (session != null) retireLocked(session, "USB debugging disabled");
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, false).apply();
+            retainedWaitSince = -1;
             RECOVERY.reset();
         }
     }
@@ -127,10 +165,11 @@ final class WirelessAdbBackend {
     static String status(Context context) {
         synchronized (LOCK) {
             if (session != null && session.ready && session.channel != null)
-                return "Offline helper ready · PID " + session.channel.helperPid();
+                return (OWNERS.current() == null ? "Offline helper idle · PID " : "Offline helper ready · PID ")
+                        + session.channel.helperPid();
             if (session != null) return "Starting offline helper… keep Wi-Fi on";
             if (WadbOfflineTicket.load(context) != null && usbEnabled(context))
-                return "Waiting for retained helper · reopen ONYX or reconnect with Wireless debugging";
+                return "Reconnecting to existing helper…";
             return usbEnabled(context) ? "Helper unavailable · enable Wireless debugging and reconnect"
                     : "USB debugging disabled · enable it explicitly to reconnect";
         }
@@ -140,6 +179,13 @@ final class WirelessAdbBackend {
         IO.execute(() -> {
             final Session next;
             synchronized (LOCK) {
+                // Offers may have waited behind a bootstrap or explicit Stop.
+                // Revalidate the original capability before attempting ATTACH.
+                WadbOfflineTicket currentTicket = WadbOfflineTicket.load(context);
+                if (SystemClock.elapsedRealtime() >= offer.expires || currentTicket == null
+                        || offer.ticket == null || currentTicket.pid != offer.helperPid
+                        || currentTicket.ticks != offer.ticket.ticks
+                        || !WadbOfflineTicket.matches(currentTicket.secret, offer.ticket.secret)) return;
                 if (session != null && session.ready) return;
                 if (session != null) {
                     // Bootstrap may have been queued just before the offer. Let its
@@ -165,6 +211,7 @@ final class WirelessAdbBackend {
                     }
                     next.ready = true;
                     next.readySince = SystemClock.elapsedRealtime();
+                    retainedWaitSince = -1;
                     RECOVERY.reset();
                     android.util.Log.i("OnyxWadb", "Retained helper ready without ADB pid=" + next.channel.helperPid());
                     idleLocked(next);
@@ -180,8 +227,13 @@ final class WirelessAdbBackend {
     private static void warm(Context context, boolean explicitRetry) {
         Context app = context.getApplicationContext();
         synchronized (LOCK) {
-            if (!selectedForDisplay(app) || !bootstrapAvailable(app) || session != null) return;
-            if (!explicitRetry && WadbOfflineTicket.load(app) != null) return;
+            if (!selectedForDisplay(app) || !usbEnabled(app) || session != null) return;
+            if (explicitRetry) RECOVERY.reset();
+            else if (!RECOVERY.due(SystemClock.elapsedRealtime())) return;
+            if (WadbOfflineTicket.load(app) != null) return;
+            // warm() is invoked on Activity resume, retry() by an explicit start/retry.
+            // An unresolved retained capability always wins over automatic startup.
+            if (!wirelessDebuggingEnabled(app) && !enableWirelessForStart(app)) return;
             observeUsbLocked(app);
             Session next = new Session(app);
             session = next;
@@ -205,7 +257,8 @@ final class WirelessAdbBackend {
 
     private static boolean accepts(WirelessAdbOwnership.Ticket ticket) {
         return OWNERS.accepts(ticket, WirelessAdbBackend::validGeneration)
-                && session != null && ticket.transport == session && session.ready && !session.stopped();
+                && session != null && ticket.transport == session && session.ready && !session.stopped()
+                && selectedForDisplay(session.context);
     }
 
     boolean ensure(int owner) {
@@ -219,8 +272,26 @@ final class WirelessAdbBackend {
             if (owner == 0 && active != null && active.generation != 0
                     && validGeneration(active.generation)) return false;
             if (session == null) {
-                if (WadbOfflineTicket.load(context) != null || !bootstrapAvailable(context)
-                        || !RECOVERY.due(SystemClock.elapsedRealtime())) return false;
+                long now = SystemClock.elapsedRealtime();
+                boolean retained = WadbOfflineTicket.load(context) != null;
+                if (retained) {
+                    if (retainedWaitSince < 0) retainedWaitSince = now;
+                    // Give the retained process observer first chance to deliver
+                    // its Binder. Only an active sampler may attempt recovery.
+                    if (!WirelessAdbRecoveryPolicy.mayRecoverRetained(owner != 0, retainedWaitSince, now))
+                        return false;
+                } else retainedWaitSince = -1;
+                if (!RECOVERY.due(now)) return false;
+                if (!wirelessDebuggingEnabled(context)) {
+                    // No background diagnostic can turn on debugging. A real
+                    // app/overlay sampling lease is an opted-in startup demand.
+                    // With a ticket, the authenticated shell will verify the
+                    // previous PID/start time before any replacement launch.
+                    if (owner == 0 || !WadbAutoBootstrap.enableWireless(context)) {
+                        RECOVERY.failed(now, -1);
+                        return false;
+                    }
+                }
                 Session next = new Session(context);
                 session = next;
                 IO.execute(() -> connect(next));
@@ -252,6 +323,17 @@ final class WirelessAdbBackend {
             next.connection = WirelessAdbConnection.discoverAndConnect(next.context, port,
                     next::stopped, ignored -> {}, new WirelessAdbDiscoveryBudget());
             int verifiedPort = next.connection.port();
+            // Optional permission is attempted only after explicit consent and
+            // authenticated local ADB. A rejected grant does not prevent monitoring.
+            try {
+                next.connection.grantAutoBootstrap(next.context, next::stopped);
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception | LinkageError denied) {
+                android.util.Log.w("OnyxWadb", "Optional startup permission unavailable: "
+                        + denied.getClass().getSimpleName());
+            }
+            if (next.stopped()) throw new InterruptedException();
             next.channel = next.connection.openOfflineHelper(next.context, next::stopped);
             next.connection = null; // bootstrap closed its TLS transport
             next.channel.onDeath(() -> fail(next, new android.os.DeadObjectException()));
@@ -262,6 +344,7 @@ final class WirelessAdbBackend {
                         .putInt(PORT, verifiedPort).apply();
                 next.ready = true;
                 next.readySince = SystemClock.elapsedRealtime();
+                retainedWaitSince = -1;
                 WirelessAdbOwnership.Ticket owner = OWNERS.current();
                 android.util.Log.i("OnyxWadb", "Live transport ready owner="
                         + (owner == null ? "idle" : owner.generation)
@@ -409,6 +492,19 @@ final class WirelessAdbBackend {
     }
 
     <T> T read(Object token, java.util.function.BooleanSupplier current, Read<T> read) throws Exception {
+        return readOn(token, current, read, false);
+    }
+
+    String profiledMetrics(Object token, String spec) throws Exception {
+        return readOn(token, () -> true, channel -> channel.profiledMetrics(spec), true);
+    }
+
+    String metrics(Object token, String freq, String load, int bits) throws Exception {
+        return readOn(token, () -> true, channel -> channel.metrics(freq, load, bits), true);
+    }
+
+    private <T> T readOn(Object token, java.util.function.BooleanSupplier current,
+                         Read<T> read, boolean metrics) throws Exception {
         ObsoleteFpsProbeException.requireCurrent(current);
         if (Thread.currentThread().isInterrupted())
             throw new InterruptedException("WADB consumer interrupted");
@@ -416,22 +512,36 @@ final class WirelessAdbBackend {
             throw new IOException("WADB sampling owner unavailable");
         WirelessAdbOwnership.Ticket ticket = (WirelessAdbOwnership.Ticket) token;
         final Session transport;
+        final WirelessAdbHelperChannel channel;
+        final boolean separate;
         synchronized (LOCK) {
             if (ticket.client != this || !accepts(ticket))
                 throw new IOException("WADB sampling owner retired");
             transport = session;
+            channel = transport.channel;
+            separate = WadbRequestPolicy.separateMetricsLane(metrics,
+                    channel != null && channel.supportsMetricsLane());
         }
+        final boolean measure = profiling;
+        final String stage = metrics ? (separate ? "metrics" : "metrics-serial") : "control-fps";
+        final long submitted = measure ? SystemClock.elapsedRealtimeNanos() : 0;
         AtomicLong startedAt = new AtomicLong(-1);
-        Future<T> task = IO.submit(() -> {
+        Future<T> task = (separate ? METRICS_IO : IO).submit(() -> {
             // Skip obsolete queued work before entering the protocol failure path.
             ObsoleteFpsProbeException.requireCurrent(current);
             synchronized (LOCK) {
                 if (!accepts(ticket)) throw new IOException("WADB queued owner retired");
                 startedAt.set(SystemClock.elapsedRealtime());
             }
+            final long startedNs = measure ? SystemClock.elapsedRealtimeNanos() : 0;
+            if (measure && profiling)
+                requestTimings.record("OnyxWadbPerf", stage + "/queue", startedNs - submitted);
             T value;
             try {
-                value = read.get(transport.channel);
+                value = read.get(channel);
+            } catch (ObsoleteFpsProbeException obsolete) {
+                // A foreground change is cancellation, not transport failure.
+                throw obsolete;
             } catch (WadbRequestPolicy.LocalRejection invalid) {
                 // Rejected before writing anything. The authenticated stream is intact.
                 android.util.Log.d("OnyxWadb", "Local request rejected: " + invalid.getMessage());
@@ -443,6 +553,9 @@ final class WirelessAdbBackend {
                 throw failure;
             } finally {
                 startedAt.set(-1);
+                if (measure && profiling)
+                    requestTimings.record("OnyxWadbPerf", stage + "/service",
+                            SystemClock.elapsedRealtimeNanos() - startedNs);
             }
             synchronized (LOCK) {
                 if (!accepts(ticket)) throw new IOException("WADB reply owner retired");
@@ -484,7 +597,8 @@ final class WirelessAdbBackend {
         }
     }
 
-    // Called on the transport worker; cleanup is always performed on this lane.
+    // May be called by either request worker or Binder death callback.
+    // Cleanup remains on the original control/transport lane.
     private static void fail(Session current, Throwable failure) {
         synchronized (LOCK) {
             if (session != current || current.cancelled.get()) return; // retirement already queued cleanup
@@ -554,6 +668,7 @@ final class WirelessAdbBackend {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, false).commit();
         disableLive();
         IO.execute(() -> {
+            WadbOfflineClient.retryPreviousStop();
             boolean confirmed = WadbOfflineTicket.load(app) == null && !WadbOfflineClient.shutdownUnconfirmed();
             synchronized (LOCK) { confirmed = confirmed && session == null; }
             final boolean result = confirmed;
@@ -564,6 +679,7 @@ final class WirelessAdbBackend {
     static void disableLive() {
         synchronized (LOCK) {
             if (session != null) retireLocked(session, "disabled by user");
+            retainedWaitSince = -1;
             RECOVERY.reset();
         }
     }

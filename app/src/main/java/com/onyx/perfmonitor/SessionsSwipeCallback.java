@@ -89,7 +89,8 @@ private final int RED = Color.rgb(240, 104, 122);
     public void onChildDraw(Canvas c, RecyclerView rv, RecyclerView.ViewHolder vh,
                             float dX, float dY, int actionState, boolean active) {
         View item = vh.itemView;
-        int radius = activity.dp(activity.isMaterialUi() ? 24 : 14);
+        boolean minimal = activity.isMinimalUi();
+        int radius = activity.dp(minimal ? 6 : activity.isMaterialUi() ? 24 : 14);
 
         if (dX > 0) {
             // ---- swipe right: red delete strip ----
@@ -146,14 +147,15 @@ private final int RED = Color.rgb(240, 104, 122);
             }
 
             // dark base so the strip is clearly visible, then the colour on top
-            fill.setColor(activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
+            if (minimal) color = "B".equals(letter) ? Color.BLACK : Color.WHITE;
+            fill.setColor(minimal ? ("B".equals(letter) ? Color.WHITE : Color.BLACK) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
             // As with delete, draw the complete background behind the card.
             c.drawRoundRect(item.getLeft(), item.getTop(),
                     item.getRight(), item.getBottom(), radius, radius, fill);
-            fill.setColor(Color.argb(90,
-                    Color.red(color), Color.green(color), Color.blue(color)));
-            c.drawRoundRect(item.getLeft(), item.getTop(),
-                    item.getRight(), item.getBottom(), radius, radius, fill);
+            if (!minimal) {
+                fill.setColor(Color.argb(90, Color.red(color), Color.green(color), Color.blue(color)));
+                c.drawRoundRect(item.getLeft(), item.getTop(), item.getRight(), item.getBottom(), radius, radius, fill);
+            }
 
             c.save();
             c.clipRect(item.getRight() + dX, item.getTop(),

@@ -55,6 +55,7 @@ final class AppBackup {
         JSONObject j = new JSONObject(), ui = new JSONObject();
         ui.put("app_accent_color", app(c).getInt("app_accent_color", 0xff45a8f5));
         ui.put(AppUiStyle.PREF, AppUiStyle.selected(c));
+        ui.put(AppUiStyle.MINIMAL_LIGHT, AppUiStyle.lightSelected(c));
         for (String key : APP_BOOL) ui.put(key, app(c).getBoolean(key, true));
         j.put("app", ui);
         j.put("overlay", profile(OverlayProfileStore.global(c)));
@@ -282,6 +283,7 @@ final class AppBackup {
         if (m.has("appearance")) {
             JSONObject a = m.getJSONObject("appearance"), ui = a.getJSONObject("app");
             ui.getInt("app_accent_color"); for (String key : APP_BOOL) ui.getBoolean(key);
+            if (ui.has(AppUiStyle.MINIMAL_LIGHT)) ui.getBoolean(AppUiStyle.MINIMAL_LIGHT);
             if (ui.has(AppUiStyle.PREF)) {
                 String style = ui.getString(AppUiStyle.PREF);
                 if (!style.equals(AppUiStyle.normalize(style))) throw new IOException("Invalid app UI style");
@@ -414,6 +416,7 @@ final class AppBackup {
             JSONObject a = m.getJSONObject("appearance"), ui = a.getJSONObject("app");
             ae.putInt("app_accent_color", ui.getInt("app_accent_color"));
             if (ui.has(AppUiStyle.PREF)) ae.putString(AppUiStyle.PREF, ui.getString(AppUiStyle.PREF));
+            if (ui.has(AppUiStyle.MINIMAL_LIGHT)) ae.putBoolean(AppUiStyle.MINIMAL_LIGHT, ui.getBoolean(AppUiStyle.MINIMAL_LIGHT));
             for (String key : APP_BOOL) ae.putBoolean(key, ui.getBoolean(key));
             if (a.has(OverlayInteractionPolicy.FULL_OPACITY))
                 oe.putBoolean(OverlayInteractionPolicy.FULL_OPACITY, a.getBoolean(OverlayInteractionPolicy.FULL_OPACITY));

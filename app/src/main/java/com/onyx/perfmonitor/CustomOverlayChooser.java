@@ -37,7 +37,7 @@ final class CustomOverlayChooser {
     CustomOverlayChooser(MainActivity activity, Runnable saved) {
         this.activity = activity;
         this.saved = saved;
-        MUTED = activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff919eaf;
+        MUTED = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff919eaf;
     }
 
     void show() {
@@ -145,7 +145,7 @@ final class CustomOverlayChooser {
         CustomOverlayLayout model = layout(style);
         LinearLayout card = column();
         card.setPadding(dp(10), dp(8), dp(10), dp(8));
-        card.setBackground(activity.isMaterialUi() ? surface(AppUiStyle.SURFACE, 0, 20)
+        card.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalSurface(activity, dp(6), dp(1)) : activity.isMaterialUi() ? surface(AppUiStyle.SURFACE, 0, 20)
                 : surface(0xff17212c, 0xff374658, 12));
         LinearLayout line = new LinearLayout(activity);
         line.setGravity(Gravity.CENTER_VERTICAL);
@@ -173,7 +173,7 @@ final class CustomOverlayChooser {
         }
         card.addView(line);
         CustomOverlayView preview = new CustomOverlayView(activity);
-        preview.setBackground(surface(0xff0d121a, 0, 8));
+        preview.setBackground(surface(activity.isMinimalUi() ? 0xff222222 : 0xff0d121a, 0, activity.isMinimalUi() ? 6 : 8));
         preview.setOverlayFont(OverlayFonts.resolve(activity,
                 activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT)));
         previews.add(new PreviewEntry(preview, model));
@@ -251,7 +251,7 @@ final class CustomOverlayChooser {
         content.setPadding(dp(16), dp(8), dp(16), dp(8));
         CustomOverlayLayout model = imported.layout;
         CustomOverlayView preview = new CustomOverlayView(activity);
-        preview.setBackground(surface(0xff0d121a, 0, 8));
+        preview.setBackground(surface(activity.isMinimalUi() ? 0xff222222 : 0xff0d121a, 0, activity.isMinimalUi() ? 6 : 8));
         preview.setOverlayFont(imported.previewFont);
         preview.configure(model, model.accentColor, model.textColor, model.backgroundColor());
         preview.edit(false, false, -1, null);
@@ -349,7 +349,7 @@ final class CustomOverlayChooser {
         TextView button = activity.text(title, 12, true, color);
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(8), 0, dp(8), 0);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),
+        button.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity, activity.getAppAccentColor(), false, dp(6), dp(1)) : new RippleDrawable(ColorStateList.valueOf(0x22ffffff),
                 activity.isMaterialUi() ? surface(color == activity.getAppAccentColor()
                         ? AppUiStyle.accentContainer(color) : AppUiStyle.CONTAINER, 0, 20)
                         : surface(0xff17212c, 0xff465464, 8), null));

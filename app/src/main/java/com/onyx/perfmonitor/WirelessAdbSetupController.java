@@ -73,13 +73,18 @@ final class WirelessAdbSetupController {
         actions.clear();
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(activity.dp(20), activity.dp(8), activity.dp(20), activity.dp(12));
+        content.setPadding(activity.dp(20), activity.dp(8), activity.dp(20), activity.dp(20));
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
         label(content, "Pair once, then start. Keep USB debugging enabled for offline monitoring. Wi-Fi and Wireless debugging can be turned off once the helper is ready.", 13, false);
         status = label(content, currentStatus(), 13, true);
         status.setTextColor(activity.getAppAccentColor());
         LinearLayout controls = new LinearLayout(activity);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.setClipChildren(false);
+        controls.setClipToPadding(false);
+        controls.setPadding(0, 0, 0, activity.dp(4));
         content.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         primary = action(controls, "", this::primaryAction);
         LinearLayout.LayoutParams primaryParams = new LinearLayout.LayoutParams(0, activity.dp(48), 1f);
@@ -94,8 +99,12 @@ final class WirelessAdbSetupController {
         more.setTextSize(22);
         cancel = action(content, "Cancel operation", this::cancel);
         actions.remove(cancel);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        scroll.setClipToPadding(false);
+        scroll.setFillViewport(false);
+        scroll.addView(content, new android.widget.ScrollView.LayoutParams(-1, -2));
         dialog = activity.darkDialogBuilder().setTitle("Wireless ADB")
-                .setView(content).setNegativeButton("Close", null).create();
+                .setView(scroll).setNegativeButton("Close", null).create();
         dialog.setOnDismissListener(d -> {
             cancel();
             dialog = null;
@@ -122,7 +131,7 @@ final class WirelessAdbSetupController {
     private String currentStatus() {
         if (WirelessAdbBackend.requested(context)) return WirelessAdbBackend.status(context);
         switch (currentAction()) {
-            case STOP: return "Previous helper shutdown not confirmed";
+            case STOP: return "Stopping helper…";
             case START: return "Paired · ready to start";
             default: return "Not paired";
         }
@@ -147,23 +156,26 @@ final class WirelessAdbSetupController {
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6));
         android.graphics.drawable.GradientDrawable background = AppUiStyle.solid(
-                material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
-                activity.dp(material ? 20 : 12));
-        if (!material) background.setStroke(activity.dp(1), Color.rgb(47, 59, 78));
+                activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
+                activity.dp(activity.isMinimalUi() ? 6 : material ? 20 : 12));
+        if (!material) background.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : Color.rgb(47, 59, 78));
         menu.setBackground(background);
         android.widget.PopupWindow popup = new android.widget.PopupWindow(menu,
                 activity.dp(248), -2, true);
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(activity.dp(8));
+        popup.setElevation(activity.dp(activity.isMinimalUi() ? 0 : 8));
         popup.setOutsideTouchable(true);
-        if (enabled) addMenuAction(menu, popup, "Retry helper connection", this::retryHelper);
-        if (!enabled && pending && knownPairing())
-            addMenuAction(menu, popup, "Recover previous helper", this::startHelper);
+        if (enabled) addMenuAction(menu, popup, "Retry connection", this::retryHelper);
         if (!enabled && !pending) {
             if (knownPairing()) addMenuAction(menu, popup, "Pair again", this::startNotificationPairing);
             addMenuAction(menu, popup, "Reset pairing", this::confirmReset);
         }
-        addMenuAction(menu, popup, "Developer options", this::openSettings);
+        if (knownPairing()) {
+            addMenuAction(menu, popup, WadbAutoBootstrap.enabled(context)
+                    ? "Turn off auto-start" : "Turn on auto-start",
+                    this::toggleAutoBootstrap);
+        }
+        addMenuAction(menu, popup, "Open Developer options", this::openSettings);
         popup.showAsDropDown(more, 0, activity.dp(4), Gravity.END);
     }
 
@@ -174,7 +186,7 @@ final class WirelessAdbSetupController {
         row.setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8));
         row.setMinHeight(activity.dp(48));
         row.setFocusable(true);
-        row.setBackground(AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(12)));
+        row.setBackground(AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(activity.isMinimalUi() ? 6 : 12)));
         row.setOnClickListener(v -> {
             popup.dismiss();
             if (!destroyed && dialog != null && dialog.isShowing() && operation == null
@@ -184,7 +196,13 @@ final class WirelessAdbSetupController {
     }
 
     private void retryHelper() {
-        if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
+        if (WadbOfflineTicket.load(context) != null && WirelessAdbBackend.usbEnabled(context)) {
+            WirelessAdbBackend.retry(context);
+            activity.wakeSampler();
+            message(WirelessAdbBackend.status(context));
+            return;
+        }
+        if (!WirelessAdbBackend.enableWirelessForStart(context)) {
             message("Enable Wireless debugging to retry, then return to ONYX.");
             openSettings();
         } else {
@@ -198,7 +216,7 @@ final class WirelessAdbSetupController {
         WirelessAdbBackend.stopHelper(context, confirmed -> {
             if (destroyed) return;
             Toast.makeText(activity, confirmed ? "Offline helper stopped. Pairing retained."
-                    : "Stop requested; helper death not confirmed. Disable USB debugging to stop it if needed.",
+                    : "Monitoring stopped. Helper cleanup is still pending.",
                     Toast.LENGTH_LONG).show();
         });
         activity.wakeSampler();
@@ -216,12 +234,15 @@ final class WirelessAdbSetupController {
         Button button = new Button(activity);
         button.setText(title);
         button.setAllCaps(false);
-        button.setTextColor(Color.WHITE);
+        button.setTextColor(AppUiStyle.foreground(activity));
         button.setTextSize(13);
         button.setGravity(Gravity.CENTER);
         button.setBackgroundTintList(null);
         button.setStateListAnimator(null);
-        button.setBackground(activity.isMaterialUi()
+        button.setElevation(0f);
+        button.setMinHeight(activity.dp(48));
+        button.setMinimumHeight(activity.dp(48));
+        button.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity, activity.getAppAccentColor(), false, activity.dp(6), activity.dp(1)) : activity.isMaterialUi()
                 ? AppUiStyle.monitorAction(activity.getAppAccentColor(), false, activity.dp(24), activity.dp(1))
                 : activity.flatBg(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, activity.dp(48));
@@ -283,7 +304,8 @@ final class WirelessAdbSetupController {
     }
 
     private void startNotificationPairing() {
-        if (currentAction() == WadbSetupAction.STOP || !ready(this::startNotificationPairing)) return;
+        if (currentAction() == WadbSetupAction.STOP || WadbOfflineTicket.load(context) != null
+                || !ready(this::startNotificationPairing)) return;
         beginNotificationPairing();
     }
 
@@ -371,7 +393,7 @@ final class WirelessAdbSetupController {
 
     private void confirmReset() {
         if (destroyed || dialog == null || operation != null || nonce != null
-                || currentAction() == WadbSetupAction.STOP) return;
+                || currentAction() == WadbSetupAction.STOP || WadbOfflineTicket.load(context) != null) return;
         activity.showDarkDialog(activity.darkDialogBuilder()
                 .setTitle("Reset Wireless ADB pairing?")
                 .setMessage("This deletes ONYX's local Wireless ADB credentials and saved port. "
@@ -383,8 +405,8 @@ final class WirelessAdbSetupController {
     }
 
     private void resetPairing() {
-        if (currentAction() == WadbSetupAction.STOP) {
-            message("Stop Wireless ADB first.");
+        if (currentAction() == WadbSetupAction.STOP || WadbOfflineTicket.load(context) != null) {
+            message("Stop Wireless ADB before resetting pairing.");
             return;
         }
         WirelessAdbBackend.disableLive();
@@ -395,6 +417,7 @@ final class WirelessAdbSetupController {
             if (!prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, false)
                     .remove(PORT).remove(PAIRED).commit())
                 throw new java.io.IOException("Cannot clear pairing preferences");
+            WadbAutoBootstrap.choose(context, false);
             WirelessAdbIdentity.reset(context);
             android.util.Log.i(TAG, "Pairing identity reset completed");
             return "Pairing reset. Forget the old ONYX device in Android settings, then pair again.";
@@ -415,9 +438,51 @@ final class WirelessAdbSetupController {
                 }), false);
     }
 
+    private boolean setupStillOpen() {
+        return !destroyed && dialog != null && dialog.isShowing()
+                && operation == null && nonce == null && permissionContinuation == null;
+    }
+
+    private void toggleAutoBootstrap() {
+        if (WadbAutoBootstrap.enabled(context)) {
+            WadbAutoBootstrap.choose(context, false);
+            message("Automatic startup disabled. Wireless debugging will not be enabled by ONYX.");
+            return;
+        }
+        offerAutoBootstrap(() -> {
+            if (WadbAutoBootstrap.enabled(context))
+                message(WadbAutoBootstrap.granted(context) ? "Automatic startup enabled."
+                        : "Automatic startup enabled. Start once with Wireless debugging on to grant the optional permission.");
+        });
+    }
+
+    private void offerAutoBootstrap(Runnable continuation) {
+        activity.showDarkDialog(activity.darkDialogBuilder()
+                .setTitle("Automatic Wireless debugging startup?")
+                .setMessage("Optional: allow ONYX to request Android's WRITE_SECURE_SETTINGS development permission through your already paired ADB connection. This is a broad system-settings permission; ONYX will use it only to turn on Wireless debugging when you start or retry WADB, or resume active app/overlay monitoring with WADB enabled. ONYX first waits for any retained helper to reconnect. USB debugging must already be on. If Android blocks the permission or setting, enable Wireless debugging manually. You can disable automatic startup from the three-dot menu.")
+                .setNegativeButton("Not now", (d, w) -> {
+                    if (!setupStillOpen()) return;
+                    WadbAutoBootstrap.choose(context, false);
+                    continuation.run();
+                })
+                .setPositiveButton("Enable", (d, w) -> {
+                    if (!setupStillOpen()) return;
+                    WadbAutoBootstrap.choose(context, true);
+                    continuation.run();
+                }), false);
+    }
+
     private void startHelper() {
         if (!knownPairing() || !ready(this::startHelper)) return;
-        if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
+        if (!WadbAutoBootstrap.choiceMade(context)) {
+            offerAutoBootstrap(this::startHelper);
+            return;
+        }
+        if (WadbOfflineTicket.load(context) != null && WirelessAdbBackend.usbEnabled(context)) {
+            if (!activate()) completedAfterActivationFailure();
+            return;
+        }
+        if (!WirelessAdbBackend.enableWirelessForStart(context)) {
             message("Enable Wireless debugging, then return and tap Start.");
             openSettings();
             return;
@@ -452,7 +517,8 @@ final class WirelessAdbSetupController {
                 || OverlayMetricsStore.displayScope().id >= 0
                 || WirelessAdbBackend.requested(context) || !knownPairing()
                 || !WirelessAdbBackend.usbEnabled(context)
-                || !WirelessAdbBackend.wirelessDebuggingEnabled(context)) return false;
+                || (!WirelessAdbBackend.wirelessDebuggingEnabled(context)
+                    && WadbOfflineTicket.load(context) == null)) return false;
         prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, true).apply();
         WirelessAdbBackend.retry(context);
         activity.wakeSampler();

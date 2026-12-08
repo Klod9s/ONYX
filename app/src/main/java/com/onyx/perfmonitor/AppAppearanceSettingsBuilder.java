@@ -24,9 +24,9 @@ final class AppAppearanceSettingsBuilder {
         this.activity = activity;
         prefs = activity.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
         boolean material = activity.isMaterialUi();
-        muted = material ? AppUiStyle.MUTED : 0xff9baec2;
-        surface = material ? 0xff1e1c23 : 0xff19212d;
-        outline = material ? 0xff39353f : 0xff374658;
+        muted = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : material ? AppUiStyle.MUTED : 0xff9baec2;
+        surface = activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : material ? 0xff1e1c23 : 0xff19212d;
+        outline = activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : material ? 0xff39353f : 0xff374658;
     }
 
     static String accentName(int color) {
@@ -44,28 +44,58 @@ final class AppAppearanceSettingsBuilder {
         activity.add(stylePanel, hint, 0, 10);
         LinearLayout choices = row();
         choices.setPadding(dp(3), dp(3), dp(3), dp(3));
-        choices.setBackground(AppUiStyle.solid(surface, dp(24)));
+        choices.setBackground(AppUiStyle.solid(surface, dp(activity.isMinimalUi() ? 6 : 24)));
         LinearLayout onyx = styleCard(AppUiStyle.ONYX);
         LinearLayout material = styleCard(AppUiStyle.MATERIAL);
         LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(0, -2, 1f);
         first.setMarginEnd(dp(3));
         choices.addView(onyx, first);
         choices.addView(material, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout minimal = styleCard(AppUiStyle.MINIMAL);
+        choices.addView(minimal, new LinearLayout.LayoutParams(0, -2, 1f));
         activity.add(stylePanel, choices, 0, 0);
         activity.add(body, stylePanel, 0, 10);
         Runnable refreshStyles = () -> {
             String selected = AppUiStyle.selected(activity);
             updateStyle(onyx, AppUiStyle.ONYX.equals(selected));
             updateStyle(material, AppUiStyle.MATERIAL.equals(selected));
-            boolean pending = AppUiStyle.MATERIAL.equals(selected) != activity.isMaterialUi();
+            updateStyle(minimal, AppUiStyle.MINIMAL.equals(selected));
+            boolean pending = !selected.equals(activity.activeUiStyle());
             hint.setText(pending
                     ? "Style saved. Reopen ONYX after finishing any recording to apply."
                     : "Changes app appearance only.");
         };
         onyx.setOnClickListener(v -> selectStyle(AppUiStyle.ONYX, refreshStyles));
         material.setOnClickListener(v -> selectStyle(AppUiStyle.MATERIAL, refreshStyles));
+        minimal.setOnClickListener(v -> selectStyle(AppUiStyle.MINIMAL, refreshStyles));
         activity.appAccentRefreshers.add(refreshStyles);
         refreshStyles.run();
+
+        if (activity.isMinimalUi()) {
+            LinearLayout themePanel = panel();
+            sectionHeading(themePanel, "Theme", R.drawable.ic_builder_palette);
+            LinearLayout themes = row();
+            LinearLayout dark = styleCard(AppUiStyle.MINIMAL);
+            LinearLayout light = styleCard(AppUiStyle.MINIMAL);
+            ((TextView) dark.getChildAt(0)).setText("Dark mode");
+            ((TextView) light.getChildAt(0)).setText("Light mode");
+            dark.setContentDescription("Dark mode"); light.setContentDescription("Light mode");
+            themes.addView(dark, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout.LayoutParams lightParams = new LinearLayout.LayoutParams(0, -2, 1f);
+            lightParams.setMarginStart(dp(6)); themes.addView(light, lightParams);
+            activity.add(themePanel, themes, 0, 6);
+            TextView modeHint = activity.text("", 12, false, muted);
+            activity.add(themePanel, modeHint, 0, 0);
+            Runnable refreshTheme = () -> {
+                boolean lightSelected = AppUiStyle.lightSelected(activity);
+                updateStyle(dark, !lightSelected); updateStyle(light, lightSelected);
+                modeHint.setText(lightSelected != activity.isMinimalLightUi() ? "Theme saved. Reopen ONYX after finishing any recording to apply." : "Monochrome app appearance. Overlay colors are unchanged.");
+            };
+            dark.setOnClickListener(v -> { prefs.edit().putBoolean(AppUiStyle.MINIMAL_LIGHT, false).apply(); refreshTheme.run(); });
+            light.setOnClickListener(v -> { prefs.edit().putBoolean(AppUiStyle.MINIMAL_LIGHT, true).apply(); refreshTheme.run(); });
+            refreshTheme.run(); activity.add(body, themePanel, 0, 0);
+            return body;
+        }
 
         LinearLayout accentPanel = panel();
         sectionHeading(accentPanel, "App accent color", R.drawable.ic_builder_palette);
@@ -108,36 +138,6 @@ final class AppAppearanceSettingsBuilder {
             swatches.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
         }
         activity.add(accentPanel, swatches, 0, 8);
-        LinearLayout custom = row();
-        custom.setMinimumHeight(dp(52));
-        custom.setPadding(dp(12), dp(8), dp(12), dp(8));
-        custom.setFocusable(true);
-        View preview = new View(activity);
-        custom.addView(preview, new LinearLayout.LayoutParams(dp(28), dp(28)));
-        LinearLayout copy = column();
-        copy.addView(activity.text("Custom color", 13, true, Color.WHITE));
-        TextView hex = activity.text("", 11, false, muted);
-        copy.addView(hex);
-        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, -2, 1f);
-        copyParams.setMarginStart(dp(10));
-        custom.addView(copy, copyParams);
-        TextView arrow = activity.text("›", 22, false, muted);
-        custom.addView(arrow);
-        Runnable refreshCustom = () -> {
-            int accent = activity.getAppAccentColor();
-            boolean selected = "Custom".equals(accentName(accent));
-            preview.setBackground(circle(accent));
-            hex.setText((selected ? "Selected · " : "Current · ")
-                    + String.format(java.util.Locale.US, "#%06X", accent & 0xffffff));
-            custom.setSelected(selected);
-            custom.setContentDescription("Custom accent color, " + hex.getText());
-            custom.setBackground(choiceBackground(selected));
-            arrow.setText(selected ? "✓" : "›");
-        };
-        activity.appAccentRefreshers.add(refreshCustom);
-        refreshCustom.run();
-        custom.setOnClickListener(v -> activity.showCustomAppColorPicker());
-        activity.add(accentPanel, custom, 0, 0);
         activity.add(body, accentPanel, 0, 0);
 
         return body;
@@ -181,7 +181,7 @@ final class AppAppearanceSettingsBuilder {
     private void updateStyle(LinearLayout card, boolean selected) {
         int accent = activity.getAppAccentColor();
         GradientDrawable bg = AppUiStyle.solid(
-                selected ? GlassStyle.mix(surface, accent, .16f) : surface, dp(21));
+                selected ? GlassStyle.mix(surface, accent, .16f) : surface, dp(activity.isMinimalUi() ? 6 : 21));
         if (selected) bg.setStroke(dp(1), accent);
         card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null));
         card.setSelected(selected);
@@ -191,14 +191,6 @@ final class AppAppearanceSettingsBuilder {
     private void selectStyle(String style, Runnable refresh) {
         prefs.edit().putString(AppUiStyle.PREF, style).apply();
         refresh.run();
-    }
-
-    private RippleDrawable choiceBackground(boolean selected) {
-        int accent = activity.getAppAccentColor();
-        GradientDrawable bg = AppUiStyle.solid(
-                selected ? GlassStyle.mix(surface, accent, .13f) : surface, dp(16));
-        bg.setStroke(dp(1), selected ? accent : outline);
-        return new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null);
     }
 
     private GradientDrawable circle(int color) {
@@ -220,7 +212,7 @@ final class AppAppearanceSettingsBuilder {
         GradientDrawable bg = AppUiStyle.solid(activity.isMaterialUi() ? 0xff201e24 : 0xff141c26,
                 dp(activity.isMaterialUi() ? 18 : 12));
         bg.setStroke(dp(1), outline);
-        panel.setBackground(bg);
+        panel.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalSurface(activity, dp(6), dp(1)) : bg);
         panel.setPadding(dp(12), dp(12), dp(12), dp(12));
         return panel;
     }
@@ -232,10 +224,10 @@ final class AppAppearanceSettingsBuilder {
         Runnable refresh = () -> image.setColorFilter(activity.getAppAccentColor());
         activity.appAccentRefreshers.add(refresh);
         refresh.run();
-        heading.addView(image, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        if (!activity.isMinimalUi()) heading.addView(image, new LinearLayout.LayoutParams(dp(20), dp(20)));
         TextView title = activity.text(label, 14, true, Color.WHITE);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1f);
-        params.setMarginStart(dp(9));
+        params.setMarginStart(dp(activity.isMinimalUi() ? 0 : 9));
         heading.addView(title, params);
         return heading;
     }

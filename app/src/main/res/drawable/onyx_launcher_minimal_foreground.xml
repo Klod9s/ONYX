@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Keep the diagonal and inverse glyph in a single layer so launcher motion cannot separate them. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M0,0 H108 V108 H0 Z"/>
+    <path android:fillColor="#FF101010" android:pathData="M108,0 V108 H0 Z"/>
+    <group android:translateX="0" android:translateY="0">
+        <group android:pivotX="54" android:pivotY="54" android:scaleX="0.75" android:scaleY="0.75">
+            <path android:fillColor="#FF101010" android:pathData="M24,32 L58,54 L24,76 L40,54 Z M53,36 L78,36 L84,42 L79,66 L71,72 L45,72 L42,68 L51,62 L68,62 L72,46 L52,46 L45,42 Z"/>
+        </group>
+        <group>
+            <clip-path android:pathData="M108,0 V108 H0 Z"/>
+            <group android:pivotX="54" android:pivotY="54" android:scaleX="0.75" android:scaleY="0.75">
+                <path android:fillColor="#FFFFFFFF" android:pathData="M24,32 L58,54 L24,76 L40,54 Z M53,36 L78,36 L84,42 L79,66 L71,72 L45,72 L42,68 L51,62 L68,62 L72,46 L52,46 L45,42 Z"/>
+            </group>
+        </group>
+    </group>
+</vector>

@@ -178,7 +178,7 @@ final class OverlayColorRowBuilder {
             int accent = activity.getAppAccentColor();
             int idle = activity.isMaterialUi() && appearance ? 0xff39353f : Color.rgb(55, 65, 80);
             if (appearance) {
-                int base = activity.isMaterialUi() ? 0xff1e1c23 : 0xff19212d;
+                int base = activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? 0xff1e1c23 : 0xff19212d;
                 onyxBg.setColor(customSelected ? base : GlassStyle.mix(base, accent, .13f));
                 customBg.setColor(customSelected ? GlassStyle.mix(base, accent, .13f) : base);
             }
@@ -235,7 +235,7 @@ final class OverlayColorRowBuilder {
             dot.setStroke(activity.dp(1), 0x44ffffff);
             swatch.setBackground(dot);
             value.setText(color == defaultColor ? "ONYX" : "Custom");
-            int base = activity.isMaterialUi() ? 0xff211f26 : 0xff19212d;
+            int base = activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? 0xff211f26 : 0xff19212d;
             android.graphics.drawable.GradientDrawable bg =
                     AppUiStyle.solid(GlassStyle.mix(base, accent, .10f), activity.dp(18));
             bg.setStroke(activity.dp(1), accent);
@@ -269,7 +269,7 @@ final class OverlayColorRowBuilder {
         boolean material = activity.isMaterialUi();
         int accent = activity.getAppAccentColor();
         android.graphics.drawable.GradientDrawable background = AppUiStyle.solid(
-                material ? AppUiStyle.CONTAINER : 0xff293440, activity.dp(material ? 24 : 16));
+                activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : material ? AppUiStyle.CONTAINER : 0xff293440, activity.dp(activity.isMinimalUi() ? 6 : material ? 24 : 16));
         background.setStroke(activity.dp(1), material ? AppUiStyle.OUTLINE : accent);
 
         android.graphics.Rect frame = new android.graphics.Rect();

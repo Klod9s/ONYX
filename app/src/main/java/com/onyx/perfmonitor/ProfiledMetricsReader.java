@@ -126,7 +126,7 @@ final class ProfiledMetricsReader {
     private static String firstMatching(BatteryReadPolicy.CandidateReader battery, List<String> paths, int kind) {
         String selected = "-";
         for (String path : paths) {
-            selected = BatteryReadPolicy.select(selected, battery.read(path, kind), kind);
+            selected = battery.select(selected, path, kind);
             if (BatteryReadPolicy.complete(selected, kind)) break;
         }
         return selected;

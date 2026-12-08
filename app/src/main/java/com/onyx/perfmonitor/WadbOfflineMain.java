@@ -24,6 +24,7 @@ public final class WadbOfflineMain {
             READ = IDENTITY + 2, EVENTS = IDENTITY + 3, STOP = IDENTITY + 4, SCAN = IDENTITY + 5, ATTACH = IDENTITY + 6,
             SIGNAL = IBinder.FIRST_CALL_TRANSACTION;
     static final int MAX_CHARS = 400 * 1024;
+    private static final WadbUsbDiagnostics USB = new WadbUsbDiagnostics();
 
     public static void main(String[] args) {
         int result = 1;
@@ -74,10 +75,10 @@ public final class WadbOfflineMain {
             Object observer = null;
             Object usbObserver = null;
             final Runnable revokeUsb = () -> {
-                usbRevoked.set(true);
+                if (!usbRevoked.compareAndSet(false, true)) return;
                 capability.set(null);
-                stop.countDown();
                 Log.i(TAG, "USB debugging revoked or unavailable; shell helper stopping");
+                stop.countDown();
             };
             try {
                 usbObserver = WadbProcessObserver.observeUsb(() -> {
@@ -87,8 +88,15 @@ public final class WadbOfflineMain {
                 Log.w(TAG, "USB observer unavailable: " + WadbProcessObserver.describe(unavailable)
                         + "; using read-only revocation watchdog");
             }
-            final boolean usbVerified = usbEnabled();
-            if (!usbVerified) Log.w(TAG, "USB debugging verification failed");
+            final boolean initialUsb = usbEnabled();
+            final boolean adbCallback = initialUsb && USB.registerCallback(revokeUsb);
+            // Close the startup registration window with a fresh real setting
+            // read; neither callback registration nor an enable event authorizes.
+            final boolean usbVerified = initialUsb && usbEnabled() && !usbRevoked.get();
+            if (!usbVerified) {
+                revokeUsb.run();
+                return;
+            }
             try {
                 if (usbVerified && WadbProcessObserver.validInstall(uid, apk)) {
                     observer = WadbProcessObserver.register(uid, foregroundPid -> {
@@ -133,8 +141,10 @@ public final class WadbOfflineMain {
             final boolean persistentSupported = observer != null && usbVerified;
             final boolean usbEventDriven = usbObserver != null;
             Log.i(TAG, "Independent lifetime supported=" + persistentSupported
-                    + " usbObserver=" + usbEventDriven + " processObserver=" + (observer != null)
-                    + " usbWatchdog=" + (persistentSupported && !usbEventDriven));
+                    + " usbObserver=" + usbEventDriven + " adbCallback=" + adbCallback
+                    + " processObserver=" + (observer != null)
+                    + " usbWatchdog=" + (persistentSupported && !usbEventDriven)
+                    + " detachedWatchdog=" + persistentSupported);
             if (persistentSupported) {
                 // A denied observer never grants access: the already-authorized shell
                 // reads the real setting. Fail closed on 0 or an unavailable read.
@@ -143,7 +153,8 @@ public final class WadbOfflineMain {
                     try {
                         while (!stop.await(10, TimeUnit.SECONDS)) {
                             boolean detached = ownerPid.get() == 0;
-                            if ((!usbEventDriven || detached) && !usbEnabled()) {
+                            if (WadbUsbRevocationPolicy.needsPeriodicRead(usbEventDriven, detached)
+                                    && !usbEnabled()) {
                                 revokeUsb.run();
                                 return;
                             }
@@ -178,6 +189,7 @@ public final class WadbOfflineMain {
                 }
             };
             try (WadbOfflineLane commands = new WadbOfflineLane("OnyxWadbShellRead");
+                 WadbOfflineLane metrics = new WadbOfflineLane("OnyxWadbShellMetrics");
                  WadbOfflineLane scans = new WadbOfflineLane("OnyxWadbShellScan")) {
                 Binder helper = new Binder() {
                     @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
@@ -211,6 +223,8 @@ public final class WadbOfflineMain {
                             if (data.dataAvail() != 0) throw new SecurityException("Invalid identity request");
                             reply.writeNoException(); reply.writeInt(Process.myUid()); reply.writeInt(Process.myPid());
                             reply.writeLong(HelperProcessIdentity.readStartTime(Process.myPid()));
+                            // Optional trailing capability. Older clients ignore it.
+                            reply.writeInt(1);
                         } else if (code == RETAIN) {
                             String secret = data.readString();
                             if (data.dataAvail() != 0 || secret == null || !secret.matches("[0-9a-f]{64}"))
@@ -257,7 +271,12 @@ public final class WadbOfflineMain {
                                             }
                                         }
                                     };
-                                    String value = scan ? scans.call("scan", 10000, work) : commands.call("read", 4400, work);
+                                    // Only already-validated M/P reads can run independently.
+                                    // Owner accounting and revocation apply to both lanes.
+                                    String value = scan ? scans.call("scan", 10000, work)
+                                            : WadbRequestPolicy.isMetricsCommand(request)
+                                                ? metrics.call("metrics", 4400, work)
+                                                : commands.call("read", 4400, work);
                                     if (value == null) value = "";
                                     if (value.length() > MAX_CHARS)
                                         value = ExperimentalLatencyTransport.ERROR_PREFIX + "reply too large";
@@ -272,6 +291,8 @@ public final class WadbOfflineMain {
                     }
                 };
                 endpoint.set(helper);
+                if (usbRevoked.get() || stop.getCount() == 0)
+                    throw new SecurityException("USB revoked before delivery");
                 IBinder owner = deliver(WadbOfflineProvider.AUTHORITY, args[0], uid / 100000, helper, false);
                 synchronized (ownerLock) {
                     owner.linkToDeath(() -> ownerDied.accept(owner), 0);
@@ -365,7 +386,7 @@ public final class WadbOfflineMain {
     }
 
     private static boolean usbEnabled() {
-        return "1".equals(ShizukuShellService.run(new String[]{"settings", "get", "global", "adb_enabled"}, 2, 64).trim());
+        return USB.enabled();
     }
 
     /** Framework provider acquisition; reflect only the platform interface in the shell process. */

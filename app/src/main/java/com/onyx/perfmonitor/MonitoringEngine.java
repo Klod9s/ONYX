@@ -88,6 +88,9 @@ final class MonitoringEngine {
     private volatile long lastRegularForegroundCheckMs = 0;
     private volatile boolean timingEnabled;
     private final PerformanceTimings timings = new PerformanceTimings();
+    private final P9Profile sampleProfile = new P9Profile();
+
+    boolean profilingEnabled() { return timingEnabled; }
 
     private long perfStart() {
         return timingEnabled ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
@@ -728,11 +731,15 @@ final class MonitoringEngine {
                                 fpsDetector.resetAfterIdle();
                             previousProbeDemand = probeDemand;
                             long fpsStart = perfStart();
+                            boolean profileCapture = frameCaptureActive;
                             FpsProbeStats probeStats = loopShell.probeStats();
                             if (probeStats != null) probeStats.begin(timingEnabled);
                             try { r = fpsDetector.detect(loopShell, pkg); }
                             finally {
                                 perfEnd("OnyxFpsPerf", loopMode + "/detect", fpsStart);
+                                if (fpsStart != 0)
+                                    perfEnd("OnyxFpsPerf", loopMode + "/detect/"
+                                            + (profileCapture ? "capture" : "live"), fpsStart);
                                 if (probeStats != null) {
                                     String report = probeStats.end();
                                     if (report != null) android.util.Log.d("OnyxFpsProbes",
@@ -910,8 +917,10 @@ final class MonitoringEngine {
                 .getBoolean(PerformanceTimings.PREF, false);
         if (timingEnabled != diagnostic) {
             timings.clear();
+            sampleProfile.clear();
             timingEnabled = diagnostic;
         }
+        P9Profile.Stamp profileStart = P9Profile.mark(diagnostic);
         final OverlayMetricsStore.DisplayScope sampleScope = OverlayMetricsStore.displayScope();
         syncForegroundScope(sampleScope);
         if (mask == null) mask = MetricMask.ALL;
@@ -926,6 +935,7 @@ final class MonitoringEngine {
         if (capabilityCheck != null) mask = MetricMask.ALL;
         if (android.os.Build.VERSION.SDK_INT >= 30 && wadbSelected) {
             if (wadb == null) wadb = new WirelessAdbBackend(context);
+            wadb.setProfiling(diagnostic);
             if (wadb.ensure(ownerGeneration)) wadbSampleToken = wadb.readyToken();
             mode = wadbSampleToken != null ? "WADB" : "ANDROID";
             cachedMonitoringMode = mode;
@@ -1054,6 +1064,7 @@ final class MonitoringEngine {
             return null;
         }
         Sample sample;
+        P9Profile.Stamp profilePrepared = P9Profile.mark(diagnostic);
 
         if ("ROOT".equals(mode)) {
             sample = null;
@@ -1083,6 +1094,7 @@ final class MonitoringEngine {
             sample = readAndroidSample(recording);
         }
 
+        P9Profile.Stamp profileRead = P9Profile.mark(diagnostic);
         if (sample != null && screenSampling.accepts(screen)
                 && sampleScope == OverlayMetricsStore.displayScope()
                 && (ownerGeneration == 0 || OverlayMetricsStore.isCurrentGeneration(ownerGeneration))) {
@@ -1122,6 +1134,14 @@ final class MonitoringEngine {
                 && wadb != null && wadbSampleToken != null && wadb.readyToken() == wadbSampleToken)
             capabilityCheck.accept(sample, mode);
         if (screenSampling.snapshot().suspended) BatteryStateCache.release(this);
+        if (profileStart != null && timingEnabled && validScope && sample != null) {
+            P9Profile.Stamp profileEnd = P9Profile.mark(true);
+            String stage = mode + (recording ? "/record/" : "/live/");
+            sampleProfile.record(stage + "prepare", profileStart, profilePrepared);
+            sampleProfile.record(stage + "read", profilePrepared, profileRead);
+            sampleProfile.record(stage + "finish", profileRead, profileEnd);
+            sampleProfile.record(stage + "sample", profileStart, profileEnd);
+        }
         return validScope ? sample : null;
     }
 
@@ -1913,8 +1933,7 @@ final class MonitoringEngine {
 
             if (mask.needsGpuFrequency()) {
                 String gpuFreqBlock = between(output, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__").trim();
-                String[] gpuFreqParts = gpuFreqBlock.split("\\s+");
-                String gpuFreqPath = gpuFreqParts.length >= 2 ? gpuFreqParts[1] : "";
+                String gpuFreqPath = gpuFrequencyPath(gpuFreqBlock);
                 sample.gpuFreqMHz = parseGpuFrequencyMHz(gpuFreqBlock, gpuFreqPath);
 
                 if (!gpuFreqPath.equals("none") && !gpuFreqPath.isEmpty()) {
@@ -1924,15 +1943,13 @@ final class MonitoringEngine {
 
             if (mask.needsGpuUsage()) {
                 String gpuLoadBlock = between(output, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__").trim();
-                String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
+                GpuLoadReading selectedGpuLoad = selectGpuLoad(gpuLoadBlock);
                 sample.gpuLoadPercent = -1;
 
-                if (!selectedGpuLoad.isEmpty()) {
-                    String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
-                    String gpuLoadPath = gpuLoadParts[gpuLoadParts.length - 1];
-                    String validatedPath = validateSysfsPath(gpuLoadPath);
+                if (selectedGpuLoad != null) {
+                    String validatedPath = validateSysfsPath(selectedGpuLoad.path);
                     if (!validatedPath.isEmpty()) {
-                        sample.gpuLoadPercent = parseGpuLoadPercent(selectedGpuLoad);
+                        sample.gpuLoadPercent = selectedGpuLoad.percent;
                         cachedGpuLoadPath = validatedPath;
                         gpuLoadEverFound = true;
                     }
@@ -2028,9 +2045,7 @@ final class MonitoringEngine {
             String gpuFreqBlock = between(
                     freqOutput, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__"
             ).trim();
-            String[] gpuFreqParts = gpuFreqBlock.split("\\s+");
-            String gpuFreqPath = gpuFreqParts.length >= 2
-                    ? gpuFreqParts[1] : "";
+            String gpuFreqPath = gpuFrequencyPath(gpuFreqBlock);
             sample.gpuFreqMHz = parseGpuFrequencyMHz(
                     gpuFreqBlock, gpuFreqPath);
             if (!gpuFreqPath.equals("none") && !gpuFreqPath.isEmpty()) {
@@ -2041,16 +2056,14 @@ final class MonitoringEngine {
         if (mask.needsGpuUsage()) {
             String gpuLoadBlock = between(
                     freqOutput, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__").trim();
-            String selectedGpuLoad = firstValidGpuLoadCandidate(gpuLoadBlock);
+            GpuLoadReading selectedGpuLoad = selectGpuLoad(gpuLoadBlock);
 
             sample.gpuLoadPercent = -1;
 
-            if (!selectedGpuLoad.isEmpty()) {
-                String[] gpuLoadParts = selectedGpuLoad.split("\\s+");
-                String gpuLoadPath = gpuLoadParts[gpuLoadParts.length - 1];
-                String validatedPath = validateSysfsPath(gpuLoadPath);
+            if (selectedGpuLoad != null) {
+                String validatedPath = validateSysfsPath(selectedGpuLoad.path);
                 if (!validatedPath.isEmpty()) {
-                    sample.gpuLoadPercent = parseGpuLoadPercent(selectedGpuLoad);
+                    sample.gpuLoadPercent = selectedGpuLoad.percent;
                     cachedGpuLoadPath = validatedPath;
                 }
             }
@@ -2308,7 +2321,7 @@ final class MonitoringEngine {
             if (profile != null) {
                 String spec = specFor(profile, readMask);
                 raw = ProfiledReadSpec.EMPTY.equals(spec) ? emptyProfiledReply()
-                        : backend.read(token, channel -> channel.profiledMetrics(spec));
+                        : backend.profiledMetrics(token, spec);
             } else {
                 // Probe only a bounded known candidate per sample, then cache a valid path.
                 final String freqPath = gpuFreqRecovery.candidate(now, readMask.needsGpuFrequency(),
@@ -2316,7 +2329,7 @@ final class MonitoringEngine {
                 final String loadPath = gpuLoadRecovery.candidate(now, readMask.needsGpuUsage(),
                         oldLoad, WADB_LOAD_PATHS);
                 raw = readMask.needsSysfsMetrics()
-                        ? backend.read(token, channel -> channel.metrics(freqPath, loadPath, readMask.bits))
+                        ? backend.metrics(token, freqPath, loadPath, readMask.bits)
                         : emptyProfiledReply();
             }
             if (raw != null && raw.contains("__END__")) {
@@ -2423,10 +2436,13 @@ final class MonitoringEngine {
                 return legacy;
             }
             @Override public String surfaceFlingerLatency(String layer) throws Exception {
+                latency.setRecordingEpoch(frameCaptureEpoch);
                 String raw = latency.read(directBinderFpsEnabled(),
                         !frameCaptureActive && !frameCaptureRequested, layer,
-                        () -> readCurrent(c -> c.latency(layer)),
-                        () -> readCurrent(c -> c.legacyLatency(layer)));
+                        () -> timedRead("OnyxFpsPerf", "WADB/binder-latency",
+                                () -> readCurrent(c -> c.latency(layer))),
+                        () -> timedRead("OnyxFpsPerf", "WADB/dumpsys-latency",
+                                () -> readCurrent(c -> c.legacyLatency(layer))));
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (timingEnabled && (lastLatencyLog < 0 || now - lastLatencyLog >= 3000)) {
                     lastLatencyLog = now;
@@ -2457,17 +2473,14 @@ final class MonitoringEngine {
         if (reply == null || !reply.contains("__END__")) return;
         if (mask.needsGpuFrequency() && cachedGpuFreqPath.isEmpty()) {
             String block = between(reply, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__").trim();
-            String[] parts = block.split("\\s+");
-            if (parts.length >= 2 && parseGpuFrequencyMHz(block, parts[1]) > 0)
-                cachedGpuFreqPath = validateSysfsPath(parts[1]);
+            String path = gpuFrequencyPath(block);
+            if (!path.isEmpty() && parseGpuFrequencyMHz(block, path) > 0)
+                cachedGpuFreqPath = validateSysfsPath(path);
         }
         if (mask.needsGpuUsage() && cachedGpuLoadPath.isEmpty()) {
-            String candidate = firstValidGpuLoadCandidate(
+            GpuLoadReading candidate = selectGpuLoad(
                     between(reply, "__GPU_LOAD_BLOCK__\n", "__THERMAL_BLOCK__"));
-            if (!candidate.isEmpty()) {
-                String[] parts = candidate.split("\\s+");
-                cachedGpuLoadPath = validateSysfsPath(parts[parts.length - 1]);
-            }
+            if (candidate != null) cachedGpuLoadPath = validateSysfsPath(candidate.path);
         }
         if (cachedMaliPath.isEmpty())
             cachedMaliPath = validateSysfsPath(
@@ -3295,26 +3308,26 @@ final class MonitoringEngine {
             return new SysfsBatteryValues(current, voltage, percent);
         }
 
-        String[] values = raw.trim().split("\\s+");
-        if (values.length > 0 && !"-".equals(values[0])) {
+        MetricTokens tokens = new MetricTokens(raw);
+        if (tokens.advance() && !tokens.is("-")) {
             try {
-                long parsed = Long.parseLong(values[0]);
+                long parsed = Long.parseLong(tokens.value());
                 if (BatteryReadPolicy.validCurrent(parsed)) current = parsed;
             } catch (NumberFormatException ignored) {
                 // Keep only the current unavailable.
             }
         }
-        if (values.length > 1 && !"-".equals(values[1])) {
+        if (tokens.advance() && !tokens.is("-")) {
             try {
-                long parsed = Long.parseLong(values[1]);
+                long parsed = Long.parseLong(tokens.value());
                 voltage = BatteryReadPolicy.normalizeVoltage(parsed);
             } catch (NumberFormatException ignored) {
                 // Keep only the voltage unavailable.
             }
         }
-        if (values.length > 2 && !"-".equals(values[2])) {
+        if (tokens.advance() && !tokens.is("-")) {
             try {
-                int parsed = Integer.parseInt(values[2]);
+                int parsed = Integer.parseInt(tokens.value());
                 if (parsed >= 0 && parsed <= 100) percent = parsed;
             } catch (NumberFormatException ignored) {
                 // Keep only the battery percentage unavailable.
@@ -3503,32 +3516,28 @@ final class MonitoringEngine {
         java.util.Arrays.fill(destination, -1);
         if (raw == null || raw.trim().isEmpty()) return;
 
-        String[] values = raw.trim().split("\\s+");
-        for (int i = 0; i < destination.length && i < values.length; i++) {
-            try {
-                double khz = Double.parseDouble(values[i]);
-                if (Double.isFinite(khz) && khz > 0) {
-                    destination[i] = khz / 1000.0;
-                }
-            } catch (NumberFormatException ignored) {
-                // Keep this core unavailable; preserve later core indices.
-            }
+        MetricTokens tokens = new MetricTokens(raw);
+        for (int i = 0; i < destination.length && tokens.advance(); i++) {
+            double khz = tokens.number();
+            if (Double.isFinite(khz) && khz > 0) destination[i] = khz / 1000.0;
         }
     }
 
     static double parseGpuFrequencyMHz(String raw) {
         if (raw == null || raw.trim().isEmpty()) return -1;
 
-        String[] parts = raw.trim().split("\\s+");
-        try {
-            double value = Double.parseDouble(parts[0]);
-            if (!Double.isFinite(value) || value <= 0) return -1;
-            if (value > 100000) return value / 1000000.0;
-            if (value > 100) return value / 1000.0;
-            return value;
-        } catch (NumberFormatException ignored) {
-            return -1;
-        }
+        MetricTokens tokens = new MetricTokens(raw);
+        if (!tokens.advance()) return -1;
+        double value = tokens.number();
+        if (!Double.isFinite(value) || value <= 0) return -1;
+        if (value > 100000) return value / 1000000.0;
+        if (value > 100) return value / 1000.0;
+        return value;
+    }
+
+    private static String gpuFrequencyPath(String raw) {
+        MetricTokens tokens = new MetricTokens(raw);
+        return tokens.advance() && tokens.advance() ? tokens.value() : "";
     }
 
     static double parseGpuFrequencyMHz(String raw, String sourcePath) {
@@ -3543,9 +3552,10 @@ final class MonitoringEngine {
 
     static double parseGpuLoadPercent(String raw) {
         if (raw == null || raw.trim().isEmpty()) return -1;
+        return parseGpuLoadTokens(raw.trim().split("\\s+"));
+    }
 
-        String[] parts = raw.trim().split("\\s+");
-
+    private static double parseGpuLoadTokens(String[] parts) {
         try {
             if (parts.length == 3 && "%".equals(parts[1])) {
                 // Direct percentage followed by a separate percent symbol and source path.
@@ -3593,43 +3603,46 @@ final class MonitoringEngine {
         return -1;
     }
 
-    static String firstValidGpuLoadCandidate(String raw) {
-        if (raw == null || raw.trim().isEmpty()) {
-            return "";
+    static final class GpuLoadReading {
+        final String raw, path;
+        final double percent;
+        GpuLoadReading(String raw, String path, double percent) {
+            this.raw = raw;
+            this.path = path;
+            this.percent = percent;
         }
-
-        for (String line : raw.split("\\R")) {
-            String candidate = line.trim();
-
-            if (candidate.isEmpty()) {
-                continue;
-            }
-
-            String[] parts = candidate.split("\\s+");
-
-            // A candidate must contain its reading and its sysfs source path.
-            if (parts.length < 2) {
-                continue;
-            }
-
-            String path = parts[parts.length - 1];
-
-            if (!path.startsWith("/sys/")) {
-                continue;
-            }
-
-            if (parseGpuLoadPercent(candidate) >= 0) {
-                return candidate;
-            }
-        }
-
-        return "";
     }
+
+    private static final java.util.regex.Pattern GPU_LOAD_LINES = java.util.regex.Pattern.compile("\\R");
+    private static final java.util.regex.Pattern GPU_LOAD_TOKENS = java.util.regex.Pattern.compile("\\s+");
+
+    static GpuLoadReading selectGpuLoad(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        for (String line : GPU_LOAD_LINES.split(raw)) {
+            String candidate = line.trim();
+            if (candidate.isEmpty()) continue;
+            String[] parts = GPU_LOAD_TOKENS.split(candidate);
+            if (parts.length < 2) continue;
+            String path = parts[parts.length - 1];
+            if (!path.startsWith("/sys/")) continue;
+            double percent = parseGpuLoadTokens(parts);
+            if (percent >= 0) return new GpuLoadReading(candidate, path, percent);
+        }
+        return null;
+    }
+
+    static String firstValidGpuLoadCandidate(String raw) {
+        GpuLoadReading selected = selectGpuLoad(raw);
+        return selected == null ? "" : selected.raw;
+    }
+
+    private static final java.util.regex.Pattern SYSFS_PATH_PATTERN =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_./,-]+");
 
     private static String validateSysfsPath(String path) {
         if (path == null || path.isEmpty() ||
                 (!path.startsWith("/sys/") && !GpuFrequency.allowedProc(path)) ||
-                !path.matches("[A-Za-z0-9_./,-]+") ||
+                !SYSFS_PATH_PATTERN.matcher(path).matches() ||
                 path.contains("..")) {
             return "";
         }
@@ -3832,6 +3845,7 @@ final class MonitoringEngine {
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
                 RootShell helper = rootHelperShell;
                 transport.setConnection(helper);
+                transport.setRecordingEpoch(frameCaptureEpoch);
                 return transport.read(directBinderFpsEnabled() && rootHelperReady && helper != null,
                         !frameCaptureActive && !frameCaptureRequested, layerName, () -> timedRead("OnyxFpsPerf", "ROOT/binder-latency",
                                 () -> SurfaceFlingerBinderDump.safeLayer(layerName)
@@ -3938,6 +3952,7 @@ final class MonitoringEngine {
                 return directBinderFpsEnabled();
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
+                transport.setRecordingEpoch(frameCaptureEpoch);
                 return transport.read(directBinderFpsEnabled(),
                         !frameCaptureActive && !frameCaptureRequested, layerName,
                         () -> timedRead("OnyxFpsPerf", "SHIZUKU/binder-latency",

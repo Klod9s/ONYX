@@ -21,6 +21,9 @@ final class WadbOfflineClient implements AutoCloseable {
     private boolean attached;
     private final IBinder remote, owner;
     private final WadbOfflineLane lane = new WadbOfflineLane("OnyxWadbBinder", true);
+    private final WadbOfflineLane metricsLane = new WadbOfflineLane("OnyxWadbMetricsBinder", true);
+    private volatile boolean separateMetrics;
+    boolean supportsMetricsLane() { return separateMetrics; }
     private final WadbOfflineLane scans = new WadbOfflineLane("OnyxWadbScanBinder");
     private final CountDownLatch dead = new CountDownLatch(1);
     private volatile Runnable deathCallback, taskCallback;
@@ -43,10 +46,38 @@ final class WadbOfflineClient implements AutoCloseable {
 
     static synchronized boolean shutdownUnconfirmed() { return unconfirmed != null && unconfirmed.alive(); }
 
-    static synchronized void checkPrevious() throws IOException {
-        if (unconfirmed != null && unconfirmed.alive())
-            throw new IOException("Previous offline helper shutdown unconfirmed");
-        unconfirmed = null;
+    private final java.util.concurrent.atomic.AtomicBoolean stopRetried =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    // One bounded retry against the original authenticated Binder, not an
+    // arbitrary PID. Never spawn repeated workers behind a blocked STOP.
+    static void retryPreviousStop() {
+        WadbOfflineClient previous;
+        synchronized (WadbOfflineClient.class) { previous = unconfirmed; }
+        if (previous == null) return;
+        if (previous.alive() && previous.stopRetried.compareAndSet(false, true)) {
+            try (WadbOfflineLane cleanup = new WadbOfflineLane("OnyxWadbStopRetry")) {
+                cleanup.call("STOP retry", 1000, () ->
+                        previous.transact(WadbOfflineMain.STOP, null, null, p -> null));
+                if (previous.alive()) previous.dead.await(2, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (Exception failure) {
+                Log.w("OnyxWadb", "Bounded stop retry: " + failure.getClass().getSimpleName());
+            }
+        }
+        synchronized (WadbOfflineClient.class) {
+            if (unconfirmed == previous && !previous.alive()) unconfirmed = null;
+        }
+    }
+
+    static void checkPrevious() throws IOException {
+        retryPreviousStop();
+        synchronized (WadbOfflineClient.class) {
+            if (unconfirmed != null && unconfirmed.alive())
+                throw new IOException("Existing helper still exiting");
+            unconfirmed = null;
+        }
     }
 
     WadbOfflineClient(android.content.Context context, WadbOfflineProvider.Pending pending) throws Exception {
@@ -70,12 +101,13 @@ final class WadbOfflineClient implements AutoCloseable {
                     ticks = reply.readLong();
                     if (ticks < 0 || (ticket != null && ticks != ticket.ticks))
                         throw new SecurityException("Helper process start time mismatch");
+                    separateMetrics = reply.dataAvail() >= 4 && reply.readInt() == 1;
                     return null;
                 });
                 return null;
             });
         } catch (Exception failure) {
-            if (attached) close(); else { lane.close(); scans.close(); }
+            if (attached) close(); else { lane.close(); metricsLane.close(); scans.close(); }
             throw failure;
         }
     }
@@ -123,7 +155,9 @@ final class WadbOfflineClient implements AutoCloseable {
     String read(String command) throws Exception {
         if (closed || !alive()) throw new IOException("Offline helper unavailable");
         if (!WadbOfflineMain.valid(command)) throw new WadbRequestPolicy.LocalRejection("Unsupported offline command");
-        return lane.call("Binder read", WadbRequestPolicy.REPLY_MS, () ->
+        WadbOfflineLane selected = WadbRequestPolicy.separateMetricsLane(
+                WadbRequestPolicy.isMetricsCommand(command), separateMetrics) ? metricsLane : lane;
+        return selected.call("Binder read", WadbRequestPolicy.REPLY_MS, () ->
                 transact(WadbOfflineMain.READ, command, null, p -> {
                     String text = p.readString();
                     if (text == null || text.length() > WadbOfflineMain.MAX_CHARS)
@@ -152,6 +186,7 @@ final class WadbOfflineClient implements AutoCloseable {
         closed = true;
         taskCallback = null;
         lane.close();
+        metricsLane.close();
         scans.close();
         boolean interrupted = Thread.interrupted();
         try {

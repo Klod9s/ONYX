@@ -21,7 +21,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     private final byte[] buffer = new byte[4096];
     private final ByteArrayOutputStream line = new ByteArrayOutputStream();
     private int offset, length;
-    private boolean closed;
+    private volatile boolean closed;
     private long requestId;
     private boolean foregroundEvents;
     private long eventRetryAt;
@@ -133,6 +133,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         this.cancelled = cancelled;
     }
     boolean offline() { return offline != null; }
+    boolean supportsMetricsLane() { return offline != null && offline.supportsMetricsLane(); }
     int helperPid() { return offline == null ? -1 : offline.pid; }
     boolean offlineAlive() { return offline != null && offline.alive(); }
     String offlineScan(String command) throws Exception {
@@ -171,14 +172,14 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     String metrics(String freq, String load, int bits) throws Exception {
         if (!validPath(freq) || !validPath(load)) throw new WadbRequestPolicy.LocalRejection("Invalid metric path");
         // Never run recursive GPU discovery on the shared telemetry stream.
-        return request("M\t" + freq + "\t" + load + "\t\t0\t" + (bits & MetricMask.ALL_BITS), null);
+        return metricRequest("M\t" + freq + "\t" + load + "\t\t0\t" + (bits & MetricMask.ALL_BITS));
     }
 
     String profiledMetrics(String spec) throws Exception {
         if (spec == null || spec.indexOf('\n') >= 0 || spec.indexOf('\r') >= 0
                 || spec.indexOf('\t') >= 0 || spec.length() > 400000)
             throw new WadbRequestPolicy.LocalRejection("Invalid hardware profile");
-        return request("P\t" + spec, null);
+        return metricRequest("P\t" + spec);
     }
 
     String probeRead(String path) throws Exception {
@@ -245,6 +246,15 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         byte[] bytes = (command + "\n").getBytes(StandardCharsets.UTF_8);
         stream.write(bytes, 0, bytes.length);
         stream.flush();
+    }
+
+    private String metricRequest(String command) throws Exception {
+        if (!supportsMetricsLane()) return request(command, null);
+        // The only off-owner request path. M/P construction and validation
+        // happen above; no stream framing or event state is touched here.
+        if (closed) throw new IOException("Wireless ADB helper closed");
+        checkCancelled();
+        return offline.read(command);
     }
 
     private String request(String command, String prefix) throws Exception {

@@ -101,13 +101,18 @@ public class MainActivity extends Activity {
     final ArrayList<String> recoveryFiles = new ArrayList<>();
     private LinearLayout bottomNavigation;
     int selectedTab = 0;
-    private boolean materialUi;
+    private boolean materialUi, minimalUi, minimalLightUi;
+    boolean isMinimalLightUi() { return minimalLightUi; }
+    private String activeUiStyle;
+    boolean isMinimalUi() { return minimalUi; }
+    String activeUiStyle() { return activeUiStyle; }
 
     boolean isMaterialUi() { return materialUi; }
 
-    int pageColor() { return materialUi ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26); }
+    int pageColor() { return minimalUi ? AppUiStyle.minimalBg(this) : materialUi ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26); }
 
     android.graphics.drawable.Drawable sessionButtonBackground(boolean recording) {
+        if (minimalUi) return AppUiStyle.minimalAction(this, recording ? 0xfff16b75 : getAppAccentColor(), true, dp(6), dp(1));
         if (materialUi) {
             return AppUiStyle.monitorAction(recording ? 0xfff16b75
                     : getAppAccentColor(), true, dp(28), dp(1));
@@ -151,15 +156,11 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT < 30) return;
         android.content.SharedPreferences prefs =
                 getSharedPreferences(WirelessAdbBackend.PREFS, MODE_PRIVATE);
-        boolean disable = !wireless && WirelessAdbBackend.requested(this);
-        android.content.SharedPreferences.Editor editor =
-                prefs.edit().putBoolean("access_picker_wadb", wireless);
-        if (disable) editor.putBoolean(WirelessAdbBackend.ENABLED, false);
-        editor.apply();
-        if (disable) {
-            WirelessAdbBackend.disableLive();
-            wakeSampler();
-        }
+        // Selecting another telemetry source suspends sampling, not the
+        // already-authorized helper. Only Stop disables its lifetime.
+        prefs.edit().putBoolean("access_picker_wadb", wireless).apply();
+        if (wireless && WirelessAdbBackend.requested(this)) WirelessAdbBackend.warm(this);
+        wakeSampler();
     }
     void showWirelessAdbSetup() {
         if (android.os.Build.VERSION.SDK_INT < 30) return;
@@ -393,14 +394,18 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        materialUi = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(this));
+        activeUiStyle = AppUiStyle.selected(this);
+        materialUi = AppUiStyle.MATERIAL.equals(activeUiStyle);
+        minimalUi = AppUiStyle.MINIMAL.equals(activeUiStyle);
+        minimalLightUi = minimalUi && AppUiStyle.lightSelected(this);
+        AppUiStyle.applySystemBars(this);
         shizukuController = new ShizukuController(this);
         sessionDeleteController = new SessionDeleteController(this);
         overlayMetricsStore = new OverlayMetricsStore(this);
         monitoringEngine = new MonitoringEngine(getApplicationContext());
         shizukuController.registerListeners();
         buildUi();
-        setAnimationsEnabled(getSharedPreferences("app_settings", MODE_PRIVATE)
+        setAnimationsEnabled(!minimalUi && getSharedPreferences("app_settings", MODE_PRIVATE)
                 .getBoolean("allow_animations", true));
 
         android.content.SharedPreferences sessionState =
@@ -453,21 +458,23 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(pageColor());
 
-        brand = materialUi ? null : new OnyxLogoView(this);
+        brand = materialUi || minimalUi ? null : new OnyxLogoView(this);
 
         pageContainer = new android.widget.FrameLayout(this);
 
         bottomNavigation = new LinearLayout(this);
         bottomNavigation.setOrientation(LinearLayout.HORIZONTAL);
         bottomNavigation.setGravity(Gravity.CENTER_VERTICAL);
-        bottomNavigation.setBackgroundColor(materialUi ? AppUiStyle.SURFACE : Color.rgb(19, 26, 36));
+        bottomNavigation.setBackgroundColor(minimalUi ? AppUiStyle.minimalBg(this) : materialUi ? AppUiStyle.SURFACE : Color.rgb(19, 26, 36));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER);
         header.setPadding(0, dp(8), 0, dp(8));
 
 // slightly lighter at the top (matches the bottom nav), fading into the page color
-        if (materialUi) {
+        if (minimalUi) {
+            header.setBackgroundColor(pageColor());
+        } else if (materialUi) {
             header.setBackgroundColor(AppUiStyle.BACKGROUND);
         } else {
             header.setBackground(new android.graphics.drawable.GradientDrawable(
@@ -476,9 +483,16 @@ public class MainActivity extends Activity {
         }
 
 // soft shadow over the content below it
-        header.setElevation(materialUi ? 0f : dp(6));
+        header.setElevation(materialUi || minimalUi ? 0f : dp(6));
 
-        if (materialUi) {
+        if (minimalUi) {
+            android.widget.ImageView wordmark = new android.widget.ImageView(this);
+            wordmark.setImageResource(R.drawable.ic_onyx_minimal_wordmark);
+            wordmark.setImageTintList(android.content.res.ColorStateList.valueOf(AppUiStyle.foreground(this)));
+            wordmark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            wordmark.setContentDescription("ONYX");
+            header.addView(wordmark, new LinearLayout.LayoutParams(dp(104), dp(32)));
+        } else if (materialUi) {
             materialBrand = new MaterialOnyxLogoView(this);
             Runnable refreshWordmark = () -> materialBrand.refreshAccentColor(getAppAccentColor());
             refreshWordmark.run();
@@ -515,7 +529,7 @@ public class MainActivity extends Activity {
 
         root.addView(bottomNavigation, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(materialUi ? 80 : 64)
+                dp(minimalUi ? 52 : materialUi ? 80 : 64)
         ));
 
         setContentView(root);
@@ -527,7 +541,7 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(18), dp(8), dp(18), dp(28));
-        if (materialUi) scroll.setBackgroundColor(pageColor());
+        if (materialUi || minimalUi) scroll.setBackgroundColor(pageColor());
         else scroll.setBackground(GlassStyle.pageBackground(this));
         scroll.addView(page);
 
@@ -568,6 +582,11 @@ public class MainActivity extends Activity {
     }
 
     void updateHeaderLine() {
+        if (minimalUi) {
+            if (headerLine != null) headerLine.setBackgroundColor(AppUiStyle.minimalLine(this));
+            if (navDivider != null) navDivider.setBackgroundColor(AppUiStyle.minimalLine(this));
+            return;
+        }
         if (materialUi) {
             if (headerLine != null) headerLine.setBackgroundColor(AppUiStyle.OUTLINE);
             if (navDivider != null) navDivider.setBackgroundColor(AppUiStyle.OUTLINE);
@@ -737,8 +756,16 @@ public class MainActivity extends Activity {
     void refreshNavigationAppearance() {
         int accent = getAppAccentColor();
         for (int i = 0; i < navLabels.length; i++) {
-            if (navLabels[i] == null || navIcons[i] == null || navIndicators[i] == null) continue;
+            if (navLabels[i] == null || navIndicators[i] == null) continue;
             boolean selected = i == selectedTab;
+            if (minimalUi) {
+                navLabels[i].setTextColor(selected ? accent : AppUiStyle.minimalMuted(this));
+                navIndicators[i].setBackgroundColor(selected ? accent : Color.TRANSPARENT);
+                if (navLabels[i].getParent() instanceof View)
+                    ((View) navLabels[i].getParent()).setSelected(selected);
+                continue;
+            }
+            if (navIcons[i] == null) continue;
             if (materialUi) {
                 if (navIndicators[i].getParent() instanceof View) {
                     ((View) navIndicators[i].getParent()).setSelected(selected);
@@ -767,7 +794,7 @@ public class MainActivity extends Activity {
         icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(22), dp(22));
         ip.rightMargin = dp(10);
-        header.addView(icon, ip);
+        if (!minimalUi) header.addView(icon, ip);
 
         TextView title = text(titleText, materialUi ? 24 : 20, true, Color.WHITE);
         title.setSingleLine(true);
@@ -817,13 +844,6 @@ public class MainActivity extends Activity {
         cardStyleManager.refreshStrokes();
     }
 
-    void showCustomAppColorPicker() {
-        showCustomColorPicker("Custom App Color", getAppAccentColor(), color -> {
-            getSharedPreferences("app_settings", MODE_PRIVATE)
-                    .edit().putInt("app_accent_color", color).apply();
-            updateAppAccentColor();
-        });
-    }
 
 
     SharedPreferences getPrefs() {
@@ -920,7 +940,7 @@ public class MainActivity extends Activity {
     android.app.AlertDialog.Builder darkDialogBuilder() {
         return new android.app.AlertDialog.Builder(
                 this,
-                android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK);
+                minimalLightUi ? android.app.AlertDialog.THEME_DEVICE_DEFAULT_LIGHT : android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK);
     }
 
     void showDarkDialog(android.app.AlertDialog.Builder builder,
@@ -943,9 +963,9 @@ public class MainActivity extends Activity {
 
     TextView section(String value) {
         TextView heading = text(value, 13, true, getAppAccentColor());
-        heading.setCompoundDrawablesRelativeWithIntrinsicBounds(
+        if (!minimalUi) heading.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 R.drawable.ic_section_mark, 0, 0, 0);
-        heading.setCompoundDrawablePadding(dp(8));
+        heading.setCompoundDrawablePadding(dp(minimalUi ? 0 : 8));
         heading.setCompoundDrawableTintList(
                 android.content.res.ColorStateList.valueOf(getAppAccentColor()));
         appAccentTextViews.add(heading);
@@ -964,7 +984,7 @@ public class MainActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
-        view.setTextColor(color);
+        view.setTextColor(AppUiStyle.textColor(this, color));
 
         if (bold) {
             if (materialUi) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -1027,6 +1047,7 @@ public class MainActivity extends Activity {
     }
 
     void setAnimationsEnabled(boolean enabled) {
+        enabled = enabled && !minimalUi;
         if (brand != null) {
             brand.setAnimationsEnabled(enabled);
             if (enabled && isAppForeground) brand.startShine();
@@ -1342,9 +1363,9 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
-        bg.setColor(materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
-        bg.setCornerRadius(dp(materialUi ? 20 : 12));
-        if (!materialUi) bg.setStroke(dp(1), Color.rgb(47, 59, 78));
+        bg.setColor(minimalUi ? AppUiStyle.minimalBg(this) : materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
+        bg.setCornerRadius(dp(minimalUi ? 6 : materialUi ? 20 : 12));
+        if (!materialUi) bg.setStroke(dp(1), minimalUi ? AppUiStyle.minimalLine(this) : Color.rgb(47, 59, 78));
         menu.setBackground(bg);
 
         final android.widget.PopupWindow popup =
@@ -1352,7 +1373,7 @@ public class MainActivity extends Activity {
                         LinearLayout.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(
                 new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(dp(8));
+        popup.setElevation(dp(minimalUi ? 0 : 8));
 
         menu.addView(menuRow("Export CSV", Color.WHITE, () -> {
             popup.dismiss();
@@ -1409,7 +1430,12 @@ public class MainActivity extends Activity {
         if (pinBanner == null) return;
 
         int accent = getAppAccentColor();
-        if (materialUi) {
+        if (minimalUi) {
+            pinBannerBg.setColor(AppUiStyle.minimalSurfaceColor(this));
+            pinBannerBg.setStroke(dp(1), AppUiStyle.minimalLine(this));
+            pinBannerText.setTextColor(accent);
+            pinBannerCancel.setTextColor(accent);
+        } else if (materialUi) {
             pinBannerBg.setColor(AppUiStyle.accentContainer(accent));
             pinBannerBg.setStroke(0, Color.TRANSPARENT);
             pinBannerText.setTextColor(Color.WHITE);
@@ -1448,9 +1474,9 @@ public class MainActivity extends Activity {
 
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
-        bg.setColor(materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
-        bg.setCornerRadius(dp(materialUi ? 20 : 12));
-        if (!materialUi) bg.setStroke(dp(1), Color.rgb(47, 59, 78));
+        bg.setColor(minimalUi ? AppUiStyle.minimalBg(this) : materialUi ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59));
+        bg.setCornerRadius(dp(minimalUi ? 6 : materialUi ? 20 : 12));
+        if (!materialUi) bg.setStroke(dp(1), minimalUi ? AppUiStyle.minimalLine(this) : Color.rgb(47, 59, 78));
         menu.setBackground(bg);
 
         final android.widget.PopupWindow popup =
@@ -1458,7 +1484,7 @@ public class MainActivity extends Activity {
                         LinearLayout.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(
                 new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(dp(8));
+        popup.setElevation(dp(minimalUi ? 0 : 8));
 
         // Temporary: goes away when swipe-to-compare arrives
         menu.addView(menuRow("Export all", Color.WHITE, () -> {

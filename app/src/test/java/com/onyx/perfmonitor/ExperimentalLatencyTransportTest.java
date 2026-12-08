@@ -188,6 +188,41 @@ public class ExperimentalLatencyTransportTest {
         assertEquals(B, t.read(true, "header-only", () -> "0\n", () -> B));
     }
 
+    @Test public void recordingNeverSkipsLegacyAfterRepeatedIdleReplies() throws Exception {
+        long[] now = {1000};
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+        java.util.concurrent.atomic.AtomicInteger comparisons = new java.util.concurrent.atomic.AtomicInteger();
+        for (int i = 0; i < 12; i++) {
+            assertEquals(IDLE, t.read(true, false, "launcher", () -> IDLE,
+                    () -> { comparisons.incrementAndGet(); return IDLE; }));
+            now[0] += 500;
+        }
+        assertEquals(12, comparisons.get());
+        // A previously idle layer may start producing frames in dumpsys
+        // before the direct transport sees them.
+        assertEquals(B, t.read(true, false, "launcher", () -> IDLE, () -> B));
+    }
+
+    @Test public void recordingChecksLegacyForSinglePresentationAndMalformedReplies() throws Exception {
+        for (String raw : new String[]{IDLE, "8333333\n0 100 0\n",
+                "8333333\ninvalid\n", "8333333\n", "0\n0 0 0\n"}) {
+            long[] now = {1000};
+            ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> now[0]);
+            for (int i = 0; i < 5; i++) {
+                t.read(true, false, "launcher", () -> raw, () -> raw);
+                now[0] += 250;
+            }
+            assertEquals(B, t.read(true, false, "launcher", () -> raw, () -> B));
+        }
+    }
+
+    @Test public void verifiedPopulatedRecordingStillUsesDirectTransport() throws Exception {
+        ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
+        assertEquals(B, t.read(true, false, "game", () -> A, () -> B));
+        assertEquals(A, t.read(true, false, "game", () -> A,
+                () -> { throw new AssertionError("unnecessary legacy comparison"); }));
+    }
+
     @Test public void sparseShortcutDoesNotApplyDuringFrameCaptureOrAfterReconnect() throws Exception {
         ExperimentalLatencyTransport t = new ExperimentalLatencyTransport(s -> {}, () -> 1000);
         t.setConnection(new Object());

@@ -57,28 +57,28 @@ final class BuilderDetailDialog {
 
     private BuilderDetailDialog(MainActivity activity, String title, boolean large, boolean guide) {
         this.activity = activity; this.large = large;
-        SURFACE = activity.isMaterialUi() ? AppUiStyle.SURFACE : 0xff19212d;
-        CARD = activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff202a38;
-        BORDER = activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658;
-        MUTED = activity.isMaterialUi() ? AppUiStyle.MUTED : 0xffa6b2c1;
+        SURFACE = activity.isMinimalUi() ? AppUiStyle.minimalBg(activity) : activity.isMaterialUi() ? AppUiStyle.SURFACE : 0xff19212d;
+        CARD = activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff202a38;
+        BORDER = activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658;
+        MUTED = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : activity.isMaterialUi() ? AppUiStyle.MUTED : 0xffa6b2c1;
         accent = activity.getAppAccentColor();
         dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         shell = column();
         shell.setFocusableInTouchMode(true);
-        shell.setBackground(shape(SURFACE, activity.isMaterialUi() ? 0 : BORDER, activity.isMaterialUi() ? 28 : 18));
+        shell.setBackground(shape(SURFACE, activity.isMaterialUi() ? 0 : BORDER, activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 28 : 18));
         shell.setClipToOutline(true);
         header = column();
         header.setPadding(dp(16), dp(12), dp(16), dp(12));
         if (!guide && large) {
             View handle = new View(activity);
-            handle.setBackground(shape(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff4b5969, 0, 4));
+            handle.setBackground(shape(activity.isMinimalUi() ? BORDER : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff4b5969, 0, 4));
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(32), dp(4));
             hp.gravity = Gravity.CENTER_HORIZONTAL; hp.bottomMargin = dp(10);
             header.addView(handle, hp);
         }
         LinearLayout titleRow = row();
-        if (guide) {
+        if (guide && !activity.isMinimalUi()) {
             TextView info = text("ⓘ", 22, accent, true);
             titleRow.addView(info);
             info.setPadding(0, 0, dp(8), 0);
@@ -87,7 +87,7 @@ final class BuilderDetailDialog {
         TextView close = text("×", 25, MUTED, false);
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Close");
-        close.setBackground(ripple(activity.isMaterialUi() ? CARD : 0xff283343, 0, 20));
+        close.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity, accent, false, dp(6), dp(1)) : ripple(activity.isMaterialUi() ? CARD : 0xff283343, 0, 20));
         titleRow.addView(close, new LinearLayout.LayoutParams(dp(36), dp(36)));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(titleRow);
@@ -107,7 +107,7 @@ final class BuilderDetailDialog {
         TextView action = text(guide ? "Close" : "Cancel", 14, Color.WHITE, true);
         action.setGravity(Gravity.CENTER);
         action.setPadding(dp(18), 0, dp(18), 0);
-        action.setBackground(activity.isMaterialUi() ? ripple(guide ? AppUiStyle.actionColor(accent) : CARD, 0, 24)
+        action.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity, accent, false, dp(6), dp(1)) : activity.isMaterialUi() ? ripple(guide ? AppUiStyle.actionColor(accent) : CARD, 0, 24)
                 : ripple(guide ? accent : SURFACE, guide ? 0 : BORDER, 10));
         footer.addView(action, new LinearLayout.LayoutParams(-2, dp(40)));
         action.setOnClickListener(v -> dialog.dismiss());
@@ -169,9 +169,9 @@ final class BuilderDetailDialog {
         search.setTextSize(14);
         search.setHint("Search elements…");
         search.setContentDescription("Search choices");
-        search.setHintTextColor(MUTED); search.setTextColor(Color.WHITE);
+        search.setHintTextColor(MUTED); search.setTextColor(AppUiStyle.foreground(activity));
         search.setPadding(dp(12), 0, dp(12), 0);
-        search.setBackground(shape(CARD, BORDER, activity.isMaterialUi() ? 22 : 10));
+        search.setBackground(shape(CARD, BORDER, activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 22 : 10));
         android.graphics.drawable.Drawable icon = activity.getDrawable(R.drawable.ic_builder_search);
         if (icon != null) {
             icon = icon.mutate(); icon.setTint(MUTED); icon.setBounds(0, 0, dp(18), dp(18));
@@ -213,8 +213,8 @@ final class BuilderDetailDialog {
     private void refreshChips() {
         for (TextView chip : chips) {
             boolean active = filter.contentEquals(chip.getText());
-            chip.setTextColor(active ? Color.WHITE : MUTED);
-            chip.setBackground(activity.isMaterialUi() ? ripple(active ? AppUiStyle.accentContainer(accent) : CARD, 0, 18)
+            chip.setTextColor(active ? AppUiStyle.foreground(activity) : MUTED);
+            chip.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity, accent, active, dp(6), dp(1)) : activity.isMaterialUi() ? ripple(active ? AppUiStyle.accentContainer(accent) : CARD, 0, 18)
                     : ripple(active ? blend(accent, SURFACE, .25f) : SURFACE,
                     active ? accent : BORDER, 18));
             chip.setSelected(active);
@@ -236,7 +236,7 @@ final class BuilderDetailDialog {
                 heading.setPadding(0, dp(4), 0, dp(8)); body.addView(heading);
             }
             LinearLayout card = column();
-            card.setBackground(shape(CARD, 0, activity.isMaterialUi() ? 20 : 12));
+            card.setBackground(shape(CARD, 0, activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 20 : 12));
             card.setClipToOutline(true);
             for (Item item : group.getValue()) {
                 if (card.getChildCount() > 0) divider(card);
@@ -244,7 +244,7 @@ final class BuilderDetailDialog {
                 line.setMinimumHeight(dp(50));
                 line.setPadding(dp(12), dp(9), dp(12), dp(9));
                 line.setBackground(ripple(Color.TRANSPARENT, 0, 0));
-                line.addView(badge(item), new LinearLayout.LayoutParams(dp(30), dp(30)));
+                if (!activity.isMinimalUi() || item.swatch || item.icon != 0) line.addView(badge(item), new LinearLayout.LayoutParams(dp(30), dp(30)));
                 LinearLayout copy = column();
                 copy.setPadding(dp(11), 0, dp(6), 0);
                 copy.addView(text(item.title, 14, Color.WHITE, true));
@@ -287,19 +287,19 @@ final class BuilderDetailDialog {
 
     private void addGuideCard(Item item) {
         LinearLayout card = row();
-        int fill = item.swatch ? blend(item.color, CARD, .12f) : CARD;
-        card.setBackground(shape(fill, item.swatch ? blend(item.color, BORDER, .4f) : BORDER,
-                activity.isMaterialUi() ? 20 : 10));
+        int fill = !activity.isMinimalUi() && item.swatch ? blend(item.color, CARD, .12f) : CARD;
+        card.setBackground(shape(fill, !activity.isMinimalUi() && item.swatch ? blend(item.color, BORDER, .4f) : BORDER,
+                activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 20 : 10));
         card.setClipToOutline(true);
         View stripe = new View(activity);
         stripe.setBackgroundColor(item.color);
-        card.addView(stripe, new LinearLayout.LayoutParams(dp(4), -1));
+        if (!activity.isMinimalUi()) card.addView(stripe, new LinearLayout.LayoutParams(dp(4), -1));
         LinearLayout content = row();
         content.setPadding(dp(12), dp(12), dp(12), dp(12));
-        content.addView(badge(new Item(item.id, "", "", item.title, "", "",
+        if (!activity.isMinimalUi()) content.addView(badge(new Item(item.id, "", "", item.title, "", "",
                 item.icon, item.color, false)), new LinearLayout.LayoutParams(dp(30), dp(30)));
         LinearLayout copy = column();
-        copy.setPadding(dp(10), 0, 0, 0);
+        copy.setPadding(dp(activity.isMinimalUi() ? 0 : 10), 0, 0, 0);
         copy.addView(text(item.title, 14, Color.WHITE, true));
         TextView desc = text(item.description, 12, 0xffc9d3df, false);
         desc.setPadding(0, dp(4), 0, 0); copy.addView(desc);
@@ -311,12 +311,12 @@ final class BuilderDetailDialog {
 
     private View badge(Item item) {
         FrameLayout box = new FrameLayout(activity);
-        box.setBackground(shape(item.swatch ? item.color : blend(item.color, CARD, .20f),
-                item.swatch ? BORDER : 0, 18));
+        box.setBackground(shape(item.swatch ? item.color : activity.isMinimalUi() ? CARD : blend(item.color, CARD, .20f),
+                item.swatch || activity.isMinimalUi() ? BORDER : 0, activity.isMinimalUi() ? 6 : 18));
         if (item.icon != 0) {
             ImageView icon = new ImageView(activity);
             icon.setImageResource(item.icon);
-            icon.setColorFilter(item.color);
+            icon.setColorFilter(activity.isMinimalUi() && !item.swatch ? AppUiStyle.foreground(activity) : item.color);
             box.addView(icon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         }
         return box;
@@ -330,7 +330,7 @@ final class BuilderDetailDialog {
         LinearLayout l = new LinearLayout(activity); l.setGravity(Gravity.CENTER_VERTICAL); return l;
     }
     private TextView text(String s, int sp, int color, boolean bold) {
-        TextView v = new TextView(activity); v.setText(s); v.setTextSize(sp); v.setTextColor(color);
+        TextView v = new TextView(activity); v.setText(s); v.setTextSize(sp); v.setTextColor(AppUiStyle.textColor(activity, color));
         if (bold) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return v;
     }
@@ -343,7 +343,7 @@ final class BuilderDetailDialog {
         if (stroke != 0) d.setStroke(dp(1), stroke); return d;
     }
     private RippleDrawable ripple(int color, int stroke, int radius) {
-        return new RippleDrawable(ColorStateList.valueOf(0x22ffffff), shape(color, stroke, radius),
+        return new RippleDrawable(ColorStateList.valueOf(activity.isMinimalLightUi() ? 0x18000000 : 0x22ffffff), shape(color, stroke, radius),
                 shape(Color.WHITE, 0, radius));
     }
     private static int blend(int foreground, int background, float fraction) {

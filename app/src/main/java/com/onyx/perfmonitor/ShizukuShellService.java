@@ -209,7 +209,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                                               BatteryReadPolicy.CandidateReader battery) {
         for (String path : paths) {
             if (BatteryReadPolicy.complete(value, kind)) break;
-            value = BatteryReadPolicy.select(value, battery.read(path, kind), kind);
+            value = battery.select(value, path, kind);
         }
         return value;
     }
@@ -236,28 +236,14 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return ProfiledMetricsReader.positiveInteger(v);
     }
 
-    /** Fallback for cores whose own cpufreq directory is missing: find the policy that covers them. */
-    private static String policyFreq(int core) {
-        File[] policies = new File("/sys/devices/system/cpu/cpufreq").listFiles();
-        if (policies == null) return "";
-        java.util.Arrays.sort(policies);
-        for (File p : policies) {
-            if (!p.getName().startsWith("policy")) continue;
-            String related = readFirstLine(p.getPath() + "/related_cpus");
-            boolean covers = false;
-            for (String tok : related.trim().split("[\\s,]+")) {
-                try {
-                    if (Integer.parseInt(tok) == core) { covers = true; break; }
-                } catch (NumberFormatException ignored) {
-                }
-            }
-            if (!covers) continue;
-            String v = readFirstLine(p.getPath() + "/scaling_cur_freq");
-            if (usableFreq(v)) return v;
-            v = readFirstLine(p.getPath() + "/cpuinfo_cur_freq");
-            if (usableFreq(v)) return v;
+    private static String[] cpuPolicyPaths() {
+        File[] files = new File("/sys/devices/system/cpu/cpufreq").listFiles();
+        if (files == null) return new String[0];
+        java.util.ArrayList<String> paths = new java.util.ArrayList<>();
+        for (File p : files) {
+            if (p.getName().startsWith("policy")) paths.add(p.getPath());
         }
-        return "";
+        return paths.toArray(new String[0]);
     }
 
     /** Same marker format as the shell script. Returns null if a requested GPU node can't be read. */
@@ -278,32 +264,32 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
             boolean needVol = mask.needsBatteryVoltage();
             boolean needCap = mask.needsBatteryLevel();
             String cur = "-", vol = "-", cap = "-";
+            BatteryReadPolicy.CandidateReader battery = new BatteryReadPolicy.CandidateReader(PROFILE_FILES);
             File[] supplies = new File("/sys/class/power_supply").listFiles();
             if (supplies != null) {
                 java.util.Arrays.sort(supplies);
                 for (File p : supplies) {
                     if (!"Battery".equals(readFirstLine(p.getPath() + "/type"))) continue;
                     if (needCur && !BatteryReadPolicy.complete(cur, 0))
-                        cur = BatteryReadPolicy.select(cur, readFirstLine(p.getPath() + "/current_now"), 0);
+                        cur = battery.select(cur, p.getPath() + "/current_now", 0);
                     if (needVol && !BatteryReadPolicy.complete(vol, 1))
-                        vol = BatteryReadPolicy.select(vol, readFirstLine(p.getPath() + "/voltage_now"), 1);
+                        vol = battery.select(vol, p.getPath() + "/voltage_now", 1);
                     if (needCap && !BatteryReadPolicy.complete(cap, 2))
-                        cap = BatteryReadPolicy.select(cap, readFirstLine(p.getPath() + "/capacity"), 2);
+                        cap = battery.select(cap, p.getPath() + "/capacity", 2);
                     if ((!needCur || BatteryReadPolicy.complete(cur, 0))
                             && (!needVol || BatteryReadPolicy.complete(vol, 1))
                             && (!needCap || BatteryReadPolicy.complete(cap, 2))) break;
                 }
             }
             if (needCur && !BatteryReadPolicy.complete(cur, 0))
-                cur = BatteryReadPolicy.select(cur, readFirstLine("/sys/class/power_supply/bms/current_now"), 0);
+                cur = battery.select(cur, "/sys/class/power_supply/bms/current_now", 0);
             if (needVol && !BatteryReadPolicy.complete(vol, 1))
-                vol = BatteryReadPolicy.select(vol, readFirstLine("/sys/class/power_supply/bms/voltage_now"), 1);
+                vol = battery.select(vol, "/sys/class/power_supply/bms/voltage_now", 1);
             if (needCap && !BatteryReadPolicy.complete(cap, 2))
-                cap = BatteryReadPolicy.select(cap, readFirstLine("/sys/class/power_supply/bms/capacity"), 2);
+                cap = battery.select(cap, "/sys/class/power_supply/bms/capacity", 2);
             if ((needCur && !BatteryReadPolicy.complete(cur, 0))
                     || (needVol && !BatteryReadPolicy.complete(vol, 1))
                     || (needCap && !BatteryReadPolicy.complete(cap, 2))) {
-                BatteryReadPolicy.CandidateReader battery = new BatteryReadPolicy.CandidateReader(PROFILE_FILES);
                 if (needCur) cur = extraBatteryReading(cur, BatteryReadPolicy.EXTRA_CURRENT, 0, battery);
                 if (needVol) vol = extraBatteryReading(vol, BatteryReadPolicy.EXTRA_VOLTAGE, 1, battery);
                 if (needCap) cap = extraBatteryReading(cap, BatteryReadPolicy.EXTRA_CAPACITY, 2, battery);
@@ -322,11 +308,16 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         // CPU frequencies: scaling, then cpuinfo, then the covering policy.
         sb.append("__CPU_FREQ__\n");
         if (mask.needsCpuFrequency()) {
+            CpuPolicyRead fallback = null;
             for (int i = 0, cores = CpuTopology.coreCount(); i < cores; i++) {
                 String base = "/sys/devices/system/cpu/cpu" + i + "/cpufreq/";
                 String v = readFirstLine(base + "scaling_cur_freq");
                 if (!usableFreq(v)) v = readFirstLine(base + "cpuinfo_cur_freq");
-                if (!usableFreq(v)) v = policyFreq(i);
+                if (!usableFreq(v)) {
+                    if (fallback == null) fallback = new CpuPolicyRead(
+                            ShizukuShellService::cpuPolicyPaths, ShizukuShellService::readFirstLine);
+                    v = fallback.frequency(i);
+                }
                 sb.append(usableFreq(v) ? v : "-1").append('\n');
             }
         }

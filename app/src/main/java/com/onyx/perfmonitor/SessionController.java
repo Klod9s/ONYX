@@ -83,8 +83,8 @@ final class SessionController {
         lastRecording = recording;
 
         if (activity.startButton == null) return;
-        activity.startButton.setText(recording
-                ? "STOP SESSION" : "START SESSION");
+        activity.startButton.setText(activity.isMinimalUi() ? (recording ? "Stop" : "Record")
+                : recording ? "STOP SESSION" : "START SESSION");
 
         activity.startButton.setBackground(activity.sessionButtonBackground(recording));
     }

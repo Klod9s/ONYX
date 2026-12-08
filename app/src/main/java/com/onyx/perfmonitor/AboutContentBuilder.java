@@ -82,7 +82,7 @@ final class AboutContentBuilder {
         android.graphics.drawable.GradientDrawable pillBg =
                 new android.graphics.drawable.GradientDrawable();
         pillBg.setCornerRadius(activity.dp(50));
-        pillBg.setColor(activity.isMaterialUi() ? AppUiStyle.accentContainer(activity.getAppAccentColor()) : Color.rgb(27, 38, 54));
+        pillBg.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.accentContainer(activity.getAppAccentColor()) : Color.rgb(27, 38, 54));
         if (!activity.isMaterialUi()) pillBg.setStroke(activity.dp(1), activity.getAppAccentColor());
         versionPill.setBackground(pillBg);
         activity.appAccentTextViews.add(versionPill);
@@ -229,7 +229,7 @@ final class AboutContentBuilder {
 
         View metricsDivider = new View(activity);
 
-        metricsDivider.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
+        metricsDivider.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
 
         metricsCard.addView(metricsDivider, new LinearLayout.LayoutParams(
 
@@ -284,7 +284,7 @@ final class AboutContentBuilder {
 
         View divider = new View(activity);
 
-        divider.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
+        divider.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
 
         creditsCard.addView(divider, new LinearLayout.LayoutParams(
 
@@ -379,7 +379,8 @@ final class AboutContentBuilder {
 
                 new android.graphics.drawable.GradientDrawable();
 
-        bg.setColor((activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(27, 38, 54)));
+        bg.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(27, 38, 54));
+        if (activity.isMinimalUi()) bg.setStroke(activity.dp(1), AppUiStyle.minimalLine(activity));
 
         bg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 16 : 10));
 
@@ -421,7 +422,7 @@ final class AboutContentBuilder {
 
         ip.rightMargin = activity.dp(8);
 
-        row.addView(icon, ip);
+        if (!activity.isMinimalUi()) row.addView(icon, ip);
 
 
         TextView t = activity.text(label, 13, true, Color.WHITE);
@@ -434,9 +435,13 @@ final class AboutContentBuilder {
 
                 new android.graphics.drawable.GradientDrawable();
 
-        bg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 24 : 12));
+        bg.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 12));
 
 
+        if (activity.isMinimalUi()) {
+            row.setBackground(AppUiStyle.minimalAction(activity, activity.getAppAccentColor(), false, activity.dp(6), activity.dp(1)));
+            return row;
+        }
         if (filled) {
 
             Runnable style = () -> {
@@ -584,11 +589,12 @@ final class AboutContentBuilder {
 
                 new android.graphics.drawable.GradientDrawable();
 
-        bg.setColor((activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(27, 38, 54)));
+        bg.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(27, 38, 54));
+        if (activity.isMinimalUi()) bg.setStroke(activity.dp(1), AppUiStyle.minimalLine(activity));
 
         bg.setCornerRadius(activity.dp(8));
 
-        bg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(55, 70, 88));
+        bg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(55, 70, 88));
 
         chip.setBackground(bg);
 
@@ -605,7 +611,7 @@ final class AboutContentBuilder {
 
         ip.rightMargin = activity.dp(5);
 
-        chip.addView(icon, ip);
+        if (!activity.isMinimalUi()) chip.addView(icon, ip);
 
 
         TextView text = activity.text(label, 11, true, Color.rgb(215, 224, 235));

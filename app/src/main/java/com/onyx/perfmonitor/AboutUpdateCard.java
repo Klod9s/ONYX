@@ -46,7 +46,7 @@ final class AboutUpdateCard {
         icon.setImageResource(R.drawable.ic_update_download);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(activity.dp(22), activity.dp(22));
         ip.rightMargin = activity.dp(10);
-        header.addView(icon, ip);
+        if (!activity.isMinimalUi()) header.addView(icon, ip);
         LinearLayout copy = column();
         heading = activity.text("App updates", 15, true, Color.WHITE);
         status = activity.text("", 12, false, activity.isMaterialUi() ? AppUiStyle.MUTED : MUTED);
@@ -72,7 +72,7 @@ final class AboutUpdateCard {
 
         notesBox = column();
         View divider = new View(activity);
-        divider.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
+        divider.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
         notesBox.addView(divider, new LinearLayout.LayoutParams(-1, activity.dp(1)));
         LinearLayout.LayoutParams notesTitleParams = new LinearLayout.LayoutParams(-1, -2);
         notesTitleParams.topMargin = activity.dp(12);
@@ -103,7 +103,7 @@ final class AboutUpdateCard {
 
         auto = new SettingsToggle(activity);
         auto.setText("Automatically check for updates");
-        auto.setTextColor(Color.WHITE);
+        auto.setTextColor(AppUiStyle.foreground(activity));
         auto.setTextSize(13);
         auto.setChecked(prefs.getBoolean(AUTO, true));
         activity.add(card, auto, 0, 2);
@@ -158,11 +158,16 @@ final class AboutUpdateCard {
 
     private void buttonStyle(TextView v, boolean primary) {
         int accent = activity.getAppAccentColor();
+        if (activity.isMinimalUi()) {
+            v.setBackground(AppUiStyle.minimalAction(activity, accent, false, activity.dp(6), activity.dp(1)));
+            v.setTextColor(accent);
+            return;
+        }
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(activity.dp(22));
         int fill = activity.isMaterialUi() ? AppUiStyle.actionColor(accent) : accent;
         bg.setColor(primary ? fill : Color.TRANSPARENT);
-        if (!primary) bg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
+        if (!primary) bg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
         v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), bg, null));
         v.setTextColor(primary && androidx.core.graphics.ColorUtils.calculateLuminance(fill) > .5
                 ? 0xff0d121a : Color.WHITE);

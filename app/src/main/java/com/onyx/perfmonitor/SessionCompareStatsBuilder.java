@@ -30,7 +30,7 @@ final class SessionCompareStatsBuilder {
     private static final int POLARITY_NEUTRAL = 0;
 
     private final Context context;
-    private final boolean material;
+    private final boolean material, minimal;
     private final SessionData a;
     private final SessionData b;
     private final SessionCompareSummary statsA, statsB;
@@ -42,6 +42,7 @@ final class SessionCompareStatsBuilder {
                                int colorA, int colorB) {
         this.context = context;
         this.material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
+        this.minimal = AppUiStyle.MINIMAL.equals(AppUiStyle.selected(context));
         this.a = a;
         this.b = b;
         this.statsA = statsA;
@@ -170,7 +171,7 @@ final class SessionCompareStatsBuilder {
         LinearLayout card = createCardShell();
         card.addView(buildLegendRow("A", colorA, a));
         View sep = new View(context);
-        sep.setBackgroundColor(material ? AppUiStyle.OUTLINE : DIVIDER);
+        sep.setBackgroundColor(minimal ? AppUiStyle.minimalLine(context) : material ? AppUiStyle.OUTLINE : DIVIDER);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
         sp.setMargins(0, dp(8), 0, dp(8));
@@ -188,9 +189,13 @@ final class SessionCompareStatsBuilder {
         badge.setGravity(Gravity.CENTER);
         badge.setPadding(dp(7), dp(2), dp(7), dp(2));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
+        int badgeColor = minimal ? ("A".equals(tag) ? Color.BLACK : Color.WHITE) : color;
+        bg.setColor(badgeColor);
+        if (minimal) bg.setStroke(dp(1), AppUiStyle.minimalLine(context));
         bg.setCornerRadius(dp(material ? 12 : 6));
         badge.setBackground(bg);
+        if (minimal) badge.setTextColor("A".equals(tag) ? Color.WHITE : Color.BLACK);
+        else badge.setTextColor(isLight(color) ? Color.rgb(13, 18, 26) : Color.WHITE);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -209,10 +214,11 @@ final class SessionCompareStatsBuilder {
     private LinearLayout createSectionCard(String title) {
         LinearLayout card = createCardShell();
 
-        String displayTitle = material && "FRAME PACING".equals(title) ? "Frame pacing"
-                : material && "THERMAL & BATTERY".equals(title) ? "Thermal & battery" : title;
-        TextView heading = makeText(displayTitle, material ? 14 : 11, true, material ? Color.WHITE : colorA);
-        heading.setLetterSpacing(material ? 0f : 0.06f);
+        String displayTitle = (material || minimal) && "FRAME PACING".equals(title) ? "Frame pacing"
+                : (material || minimal) && "THERMAL & BATTERY".equals(title) ? "Thermal & battery"
+                : minimal && "PERFORMANCE EFFICIENCY".equals(title) ? "Performance efficiency" : title;
+        TextView heading = makeText(displayTitle, material || minimal ? 14 : 11, true, material || minimal ? Color.WHITE : colorA);
+        heading.setLetterSpacing(material || minimal ? 0f : 0.06f);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -243,7 +249,7 @@ final class SessionCompareStatsBuilder {
                 new int[]{Color.rgb(22, 32, 48), Color.rgb(15, 22, 34)});
         bg.setCornerRadius(dp(14));
         bg.setStroke(dp(1), Color.rgb(43, 52, 65));
-        card.setBackground(material ? AppUiStyle.solid(AppUiStyle.CONTAINER, dp(24)) : bg);
+        card.setBackground(minimal ? AppUiStyle.minimalSurface(context, dp(6), dp(1)) : material ? AppUiStyle.solid(AppUiStyle.CONTAINER, dp(24)) : bg);
         return card;
     }
 
@@ -276,7 +282,7 @@ final class SessionCompareStatsBuilder {
     private void appendRow(LinearLayout card, String label, String textA, String textB,
                            String deltaText, int deltaColor) {
         View divider = new View(context);
-        divider.setBackgroundColor(material ? AppUiStyle.OUTLINE : DIVIDER);
+        divider.setBackgroundColor(minimal ? AppUiStyle.minimalLine(context) : material ? AppUiStyle.OUTLINE : DIVIDER);
         card.addView(divider, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
@@ -351,7 +357,7 @@ final class SessionCompareStatsBuilder {
         TextView tv = new TextView(context);
         tv.setText(text);
         tv.setTextSize(sizeSp);
-        tv.setTextColor(material && (color == MUTED || color == NEUTRAL) ? AppUiStyle.MUTED : color);
+        tv.setTextColor(minimal && (color == MUTED || color == NEUTRAL) ? AppUiStyle.minimalMuted(context) : material && (color == MUTED || color == NEUTRAL) ? AppUiStyle.MUTED : AppUiStyle.textColor(context, color));
         if (bold) tv.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return tv;
     }

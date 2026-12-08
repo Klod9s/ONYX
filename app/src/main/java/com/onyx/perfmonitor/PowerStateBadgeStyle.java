@@ -29,7 +29,8 @@ final class PowerStateBadgeStyle {
             state.background.setShape(GradientDrawable.RECTANGLE);
             state.background.setCornerRadius(dp(badge, 6));
             badge.setTag(state);
-            badge.setBackground(state.background);
+            if (!(badge.getContext() instanceof MainActivity) || !((MainActivity) badge.getContext()).isMinimalUi())
+                badge.setBackground(state.background);
         }
 
         state.charging = charging;

@@ -134,9 +134,9 @@ final class OverlayController {
         else lastActivityDisplay = -1;
 
         if (activity.overlayButton != null) {
-            activity.overlayButton.setText(getPrefs().getBoolean("overlay_enabled", false)
-                    ? "TURN OFF OVERLAY"
-                    : "TURN ON OVERLAY");
+            boolean on = getPrefs().getBoolean("overlay_enabled", false);
+            activity.overlayButton.setText(activity.isMinimalUi() ? (on ? "Overlay off" : "Overlay on")
+                    : on ? "TURN OFF OVERLAY" : "TURN ON OVERLAY");
         }
     }
 
@@ -148,7 +148,7 @@ final class OverlayController {
             if (!FloatingFpsService.requestHide(activity)) return;
 
             if (activity.overlayButton != null) {
-                activity.overlayButton.setText("TURN ON OVERLAY");
+                activity.overlayButton.setText(activity.isMinimalUi() ? "Overlay on" : "TURN ON OVERLAY");
             }
             Toast.makeText(activity, "Floating overlay disabled",
                     Toast.LENGTH_SHORT).show();
@@ -176,7 +176,7 @@ final class OverlayController {
             activity.startService(serviceIntent);
         }
         if (activity.overlayButton != null) {
-            activity.overlayButton.setText("TURN OFF OVERLAY");
+            activity.overlayButton.setText(activity.isMinimalUi() ? "Overlay off" : "TURN OFF OVERLAY");
         }
         lastActivityDisplay = serviceIntent.getIntExtra(OverlayDisplayTarget.EXTRA_DISPLAY_ID, 0);
         // Overlay just turned on: let the right engine (app or service) feed it.

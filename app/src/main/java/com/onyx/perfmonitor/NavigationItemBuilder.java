@@ -19,6 +19,28 @@ final class NavigationItemBuilder {
             item.setPadding(activity.dp(2), activity.dp(activity.isMaterialUi() ? 8 : 4),
                     activity.dp(2), activity.dp(activity.isMaterialUi() ? 8 : 4));
     
+            if (activity.isMinimalUi()) {
+                TextView text = activity.text(label, 12, true, android.graphics.Color.WHITE);
+                text.setGravity(Gravity.CENTER);
+                text.setSingleLine(true);
+                item.addView(text, new LinearLayout.LayoutParams(-1, -2));
+                View indicator = new View(activity);
+                LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(activity.dp(28), activity.dp(2));
+                line.topMargin = activity.dp(4);
+                item.addView(indicator, line);
+                if (tab == 1) {
+                    TextView notice = activity.text("Recover", 9, false, 0xffffbe50);
+                    notice.setVisibility(View.GONE);
+                    item.addView(notice);
+                    activity.sessionsNavBadge = notice;
+                }
+                activity.registerNavigationViews(tab, null, text, indicator);
+                item.setContentDescription(label);
+                item.setFocusable(true);
+                item.setOnClickListener(v -> activity.showTab(tab));
+                bottomNavigation.addView(item, new LinearLayout.LayoutParams(0, -1, 1f));
+                return;
+            }
             android.widget.ImageView icon = new android.widget.ImageView(activity);
     
             int[] iconResources = {

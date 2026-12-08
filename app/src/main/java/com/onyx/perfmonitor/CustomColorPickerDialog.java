@@ -56,7 +56,7 @@ final class CustomColorPickerDialog {
 
         TextView brightnessLabel = new TextView(activity);
         brightnessLabel.setText("BRIGHTNESS");
-        brightnessLabel.setTextColor(Color.WHITE);
+        brightnessLabel.setTextColor(AppUiStyle.foreground(activity));
         brightnessLabel.setTextSize(12);
         brightnessLabel.setPadding(0, activity.dp(8), 0, activity.dp(2));
         layout.addView(brightnessLabel);
@@ -73,7 +73,7 @@ final class CustomColorPickerDialog {
 
         TextView hexLabel = new TextView(activity);
         hexLabel.setText("HEX COLOR");
-        hexLabel.setTextColor(Color.WHITE);
+        hexLabel.setTextColor(AppUiStyle.foreground(activity));
         hexLabel.setTextSize(12);
         hexLabel.setPadding(0, activity.dp(12), 0, activity.dp(4));
         layout.addView(hexLabel);
@@ -85,9 +85,14 @@ final class CustomColorPickerDialog {
         hexInput.setInputType(
                 android.text.InputType.TYPE_CLASS_TEXT
                         | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        hexInput.setTextColor(Color.WHITE);
+        hexInput.setTextColor(AppUiStyle.foreground(activity));
         hexInput.setHintTextColor(Color.rgb(115, 130, 148));
-        if (activity.isMaterialUi()) {
+        if (activity.isMinimalUi()) {
+            hexInput.setBackgroundTintList(null);
+            hexInput.setBackground(AppUiStyle.minimalSurface(activity, activity.dp(6), activity.dp(1)));
+            hexInput.setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10));
+            hexInput.setHintTextColor(AppUiStyle.minimalMuted(activity));
+        } else if (activity.isMaterialUi()) {
             hexInput.setBackgroundTintList(null);
             android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
             android.graphics.drawable.GradientDrawable focused = AppUiStyle.solid(AppUiStyle.SURFACE, activity.dp(20));

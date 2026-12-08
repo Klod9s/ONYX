@@ -67,9 +67,9 @@ final class SettingsContentBuilder {
 
         android.graphics.drawable.GradientDrawable terminalBg =
                 new android.graphics.drawable.GradientDrawable();
-        terminalBg.setColor(activity.isMaterialUi() ? AppUiStyle.BACKGROUND : Color.rgb(8, 11, 15));
+        terminalBg.setColor(activity.isMinimalUi() ? AppUiStyle.minimalBg(activity) : activity.isMaterialUi() ? AppUiStyle.BACKGROUND : Color.rgb(8, 11, 15));
         terminalBg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 18 : 10));
-        terminalBg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(38, 46, 58));
+        terminalBg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(38, 46, 58));
         checkResults.setBackground(terminalBg);
         checkResults.setVisibility(View.GONE);
 
@@ -255,7 +255,7 @@ final class SettingsContentBuilder {
         activity.add(compatibilityCard, compatibilityHeader, 0, 8);
         SettingsToggle binderFps = new SettingsToggle(activity);
         binderFps.setText("Direct Binder FPS transport");
-        binderFps.setTextColor(Color.WHITE);
+        binderFps.setTextColor(AppUiStyle.foreground(activity));
         binderFps.setTextSize(12);
         binderFps.setGravity(Gravity.CENTER_VERTICAL);
         activity.styleToggle(binderFps);
@@ -268,7 +268,7 @@ final class SettingsContentBuilder {
 
         SettingsToggle binderForeground = new SettingsToggle(activity);
         binderForeground.setText("Direct Binder foreground lookup");
-        binderForeground.setTextColor(Color.WHITE);
+        binderForeground.setTextColor(AppUiStyle.foreground(activity));
         binderForeground.setTextSize(12);
         binderForeground.setGravity(Gravity.CENTER_VERTICAL);
         activity.styleToggle(binderForeground);
@@ -281,7 +281,7 @@ final class SettingsContentBuilder {
 
         SettingsToggle structuredForeground = new SettingsToggle(activity);
         structuredForeground.setText("Structured foreground lookup");
-        structuredForeground.setTextColor(Color.WHITE);
+        structuredForeground.setTextColor(AppUiStyle.foreground(activity));
         structuredForeground.setTextSize(12);
         structuredForeground.setGravity(Gravity.CENTER_VERTICAL);
         activity.styleToggle(structuredForeground);
@@ -294,7 +294,7 @@ final class SettingsContentBuilder {
 
         SettingsToggle taskListener = new SettingsToggle(activity);
         taskListener.setText("Task change listener");
-        taskListener.setTextColor(Color.WHITE);
+        taskListener.setTextColor(AppUiStyle.foreground(activity));
         taskListener.setTextSize(12);
         taskListener.setGravity(Gravity.CENTER_VERTICAL);
         activity.styleToggle(taskListener);
@@ -307,7 +307,7 @@ final class SettingsContentBuilder {
 
         SettingsToggle eagerForeground = new SettingsToggle(activity);
         eagerForeground.setText("Eager foreground refresh");
-        eagerForeground.setTextColor(Color.WHITE);
+        eagerForeground.setTextColor(AppUiStyle.foreground(activity));
         eagerForeground.setTextSize(12);
         eagerForeground.setGravity(Gravity.CENTER_VERTICAL);
         activity.styleToggle(eagerForeground);
@@ -320,7 +320,7 @@ final class SettingsContentBuilder {
 
         SettingsToggle performanceTiming = new SettingsToggle(activity);
         performanceTiming.setText("Performance timing logs (diagnostics)");
-        performanceTiming.setTextColor(Color.WHITE);
+        performanceTiming.setTextColor(AppUiStyle.foreground(activity));
         performanceTiming.setTextSize(12);
         performanceTiming.setGravity(Gravity.CENTER_VERTICAL);
         activity.styleToggle(performanceTiming);
@@ -366,9 +366,11 @@ final class SettingsContentBuilder {
         activity.add(overlayAppearanceCard, palettePanel, 0, 10);
 
         // App motion remains available even when using a custom overlay.
-        LinearLayout motionPanel = appearance.panel();
-        motionPanel.addView(appearance.buildMotionRow());
-        activity.add(overlayAppearanceCard, motionPanel, 0, 0);
+        if (!activity.isMinimalUi()) {
+            LinearLayout motionPanel = appearance.panel();
+            motionPanel.addView(appearance.buildMotionRow());
+            activity.add(overlayAppearanceCard, motionPanel, 0, 0);
+        }
 
         // ANALYSIS DISPLAY OPTIONS
         LinearLayout analysisDisplayCard = appearance.panel();
@@ -382,7 +384,7 @@ final class SettingsContentBuilder {
         SettingsToggle showThermalThrottling =
                 new SettingsToggle(activity);
         showThermalThrottling.setText("Show thermal throttling");
-        showThermalThrottling.setTextColor(Color.WHITE);
+        showThermalThrottling.setTextColor(AppUiStyle.foreground(activity));
         showThermalThrottling.setTextSize(12);
         showThermalThrottling.setGravity(Gravity.CENTER_VERTICAL);
         activity.styleToggle(showThermalThrottling);
@@ -471,11 +473,11 @@ final class SettingsContentBuilder {
 
         addGroup(content, "appearance", "APPEARANCE", true,
                 () -> {
-                    String accent = AppAppearanceSettingsBuilder.accentName(activity.getAppAccentColor());
+                    String accent = activity.isMinimalUi() ? (AppUiStyle.lightSelected(activity) ? "Light mode" : "Dark mode") : AppAppearanceSettingsBuilder.accentName(activity.getAppAccentColor()) + " accent";
                     boolean anim = activity.getSharedPreferences(
                                     "app_settings", android.content.Context.MODE_PRIVATE)
                             .getBoolean("allow_animations", true);
-                    return AppUiStyle.label(AppUiStyle.selected(activity)) + " · " + accent + " accent · animations " + (anim ? "on" : "off");
+                    return AppUiStyle.label(AppUiStyle.selected(activity)) + " · " + accent + (activity.isMinimalUi() ? "" : " · animations " + (anim ? "on" : "off"));
                 },
                 appAppearanceCard, overlayAppearanceCard);
 
@@ -555,7 +557,7 @@ final class SettingsContentBuilder {
     private void addAnalysisVisibility(LinearLayout parent, String label, String key) {
         SettingsToggle box = new SettingsToggle(activity);
         box.setText(label);
-        box.setTextColor(Color.WHITE);
+        box.setTextColor(AppUiStyle.foreground(activity));
         box.setTextSize(12);
         box.setGravity(Gravity.CENTER_VERTICAL);
         activity.styleToggle(box);
@@ -630,7 +632,7 @@ final class SettingsContentBuilder {
 
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
-        if (activity.isMaterialUi() || "overlay".equals(id)) {
+        if (!activity.isMinimalUi() && (activity.isMaterialUi() || "overlay".equals(id))) {
             android.widget.ImageView icon = new android.widget.ImageView(activity);
             icon.setImageResource(groupIcon(id));
             icon.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(8));
@@ -694,7 +696,7 @@ final class SettingsContentBuilder {
                             instanceof SettingsToggle;
                 }
                 View line = new View(activity);
-                line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
+                line.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(43, 52, 65));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, activity.dp(1)));
                 lp.setMargins(0, activity.dp(afterRow ? 0 : 12), 0, activity.dp(10));
@@ -718,7 +720,7 @@ final class SettingsContentBuilder {
             summaryView.setText(summary.get());
             summaryView.setVisibility(open[0] ? View.GONE : View.VISIBLE);
         };
-        if (activity.isMaterialUi()) {
+        if (activity.isMaterialUi() || activity.isMinimalUi()) {
             header.setFocusable(true);
             android.graphics.drawable.GradientDrawable mask = AppUiStyle.solid(Color.WHITE, activity.dp(16));
             header.setBackground(new android.graphics.drawable.RippleDrawable(
@@ -750,7 +752,8 @@ final class SettingsContentBuilder {
             paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
             paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
             paint.setStrokeWidth(2f * density);
-            paint.setColor(context instanceof MainActivity && ((MainActivity) context).isMaterialUi()
+            paint.setColor(context instanceof MainActivity && ((MainActivity) context).isMinimalUi()
+                    ? AppUiStyle.minimalMuted(context) : context instanceof MainActivity && ((MainActivity) context).isMaterialUi()
                     ? AppUiStyle.MUTED : Color.rgb(145, 158, 175));
             setContentDescription("Expand or collapse");
         }
@@ -794,7 +797,7 @@ final class SettingsContentBuilder {
 
             icon = new android.widget.ImageView(activity);
             icon.setImageResource(iconRes);
-            addView(icon, new LayoutParams(activity.dp(18), activity.dp(18)));
+            if (!activity.isMinimalUi()) addView(icon, new LayoutParams(activity.dp(18), activity.dp(18)));
 
             label = new TextView(activity);
             label.setText(text);
@@ -804,7 +807,7 @@ final class SettingsContentBuilder {
             label.setSingleLine(true);
             LayoutParams lp = new LayoutParams(
                     LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            lp.setMarginStart(activity.dp(8));
+            lp.setMarginStart(activity.dp(activity.isMinimalUi() ? 0 : 8));
             addView(label, lp);
 
             activity.appAccentRefreshers.add(this::refreshAccent);
@@ -813,6 +816,11 @@ final class SettingsContentBuilder {
 
         private void refreshAccent() {
             int accent = activity.getAppAccentColor();
+            if (activity.isMinimalUi()) {
+                setBackground(AppUiStyle.minimalAction(activity, accent, false, activity.dp(6), activity.dp(1)));
+                label.setTextColor(AppUiStyle.foreground(activity));
+                return;
+            }
 
             android.graphics.drawable.GradientDrawable bg =
                     new android.graphics.drawable.GradientDrawable();
@@ -848,7 +856,7 @@ final class SettingsContentBuilder {
 
     private View rowDivider() {
         View line = new View(activity);
-        line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(35, 44, 56));
+        line.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(35, 44, 56));
         return line;
     }
 
@@ -978,12 +986,12 @@ final class SettingsContentBuilder {
                 dialog.getWindow().setBackgroundDrawable(
                         activity.cardBg(16));
                 TextView messageView = dialog.findViewById(android.R.id.message);
-                if (messageView != null) messageView.setTextColor(Color.WHITE);
+                if (messageView != null) messageView.setTextColor(AppUiStyle.foreground(activity));
                 int titleId = activity.getResources().getIdentifier(
                         "alertTitle", "id", "android");
                 TextView titleView = titleId != 0
                         ? dialog.findViewById(titleId) : null;
-                if (titleView != null) titleView.setTextColor(Color.WHITE);
+                if (titleView != null) titleView.setTextColor(AppUiStyle.foreground(activity));
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                         .setTextColor(activity.getAppAccentColor());
             });
@@ -1018,7 +1026,7 @@ final class SettingsContentBuilder {
             LinearLayout parent, String title, String key, String legacyCategory) {
         SettingsToggle option = new SettingsToggle(activity);
         option.setText(title);
-        option.setTextColor(Color.WHITE);
+        option.setTextColor(AppUiStyle.foreground(activity));
         option.setTextSize(12);
         option.setGravity(Gravity.CENTER_VERTICAL);
         activity.styleToggle(option); // recolours live when the accent changes
@@ -1055,7 +1063,8 @@ final class SettingsContentBuilder {
                         + "and only runs when you start it.",
                 false);
 
-        scanStatus = scanNote("", Color.rgb(210, 220, 232));
+        scanStatus = scanNote("", activity.isMinimalLightUi()
+                ? Color.rgb(75, 75, 75) : Color.rgb(210, 220, 232));
         activity.add(card, scanStatus, 0, 10);
 
         scanButton = new ActionButton(activity, R.drawable.ic_sensor_prune, "Test & Prune Sensor Paths");
