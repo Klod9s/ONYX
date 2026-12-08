@@ -4,7 +4,7 @@
 
 **Monitor. Customize. Record. Compare.**
 
-A lightweight, free and open-source performance monitor and benchmarking toolkit for Android.
+A free, open-source performance monitor and benchmarking tool for Android, built with accuracy, efficiency and customization in mind.
 
 [![Latest release](https://img.shields.io/github/v/release/Klod9s/ONYX?label=Latest%20release&style=for-the-badge&color=536dfe)](https://github.com/Klod9s/ONYX/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#getting-started)
@@ -17,11 +17,11 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 [![AI-Assisted](https://img.shields.io/badge/Development-AI--Assisted-536dfe?style=flat-square)](#development--ai-transparency)
 [![Downloads](https://img.shields.io/github/downloads/Klod9s/ONYX/total?style=flat-square&label=Downloads)](https://github.com/Klod9s/ONYX/releases)
 
-**No ads · No paywalls · No user tracking**
+**No ads · No subscriptions · No paywalls · No user tracking**
 
 [**Download APK**](https://github.com/Klod9s/ONYX/releases/latest) · [All releases](https://github.com/Klod9s/ONYX/releases) · [Report an issue](https://github.com/Klod9s/ONYX/issues)
 
-[Highlights](#highlights) · [Screenshots](#screenshots) · [Overlay Builder](#overlay-builder) · [Multi-display](#multi-display-support) · [Performance](#performance-by-design) · [Getting started](#getting-started) · [Documentation](#documentation)
+[Highlights](#highlights) · [Screenshots](#screenshots) · [Overlay Builder](#overlay-builder) · [Analysis](#more-than-just-fps) · [Wireless ADB](#offline-wireless-adb) · [Samsung DeX](#multi-display-support) · [Performance](#performance-by-design) · [Getting started](#getting-started) · [Documentation](#documentation)
 
 </div>
 
@@ -29,29 +29,29 @@ A lightweight, free and open-source performance monitor and benchmarking toolkit
 
 ## Highlights
 
-| | Capability | What you can do |
-| :--: | :-- | :-- |
-| ⚡ | **Live telemetry** | Track FPS, frametime, CPU/GPU utilization and clocks, CPU/GPU/SoC temperatures, RAM, battery power and current. |
-| 🔌 | **Three access methods** | ROOT, Shizuku or built-in Wireless ADB with offline monitoring (Android 11+, phone display). |
-| 🎨 | **Custom overlays** | Design your own layout with per-core CPU metrics, internet latency, images, frames, fonts, icons and synchronized element transforms. |
-| ✨ | **Three app styles** | Original ONYX, Material 3 or Minimal with monochrome Light and Dark themes. Overlay appearance remains independent. |
-| 🖥️ | **Multi-display** | Choose a phone or external display, migrate the overlay live and monitor the foreground app on the selected display. Samsung DeX FPS verified on Galaxy S25 Ultra. |
-| 🎮 | **Per-app profiles** | Automatically switch styles, visibility, interaction modes, lock state and screen position. |
-| ⏺️ | **Session recording** | Capture performance while playing; export CSV recordings and recover interrupted sessions. |
-| 📊 | **Analysis & comparison** | Inspect frame pacing, 1% lows, frequency residency and estimated FPS/W, mJ/frame and energy use. Compare two sessions. |
-| 🛠️ | **Hardware diagnostics** | Discover sensor paths and generate diagnostic reports for missing or incorrect readings. |
-| 📦 | **Portable customization** | Share layouts, import fonts and back up preferences, profiles and recordings. |
+| Feature | What you can do |
+| :-- | :-- |
+| ⚡ **Live monitoring** | See FPS, frame times, CPU/GPU usage, temperatures, RAM and battery power in real time. |
+| 🔌 **Offline Wireless ADB** | Monitor without root, Shizuku or a continuous Wi-Fi connection. Root and Shizuku are also supported. |
+| 🖥️ **Samsung DeX** | Monitor games on supported external displays. Verified on the Galaxy S25 Ultra with Shizuku. |
+| 🎨 **Overlay Builder** | Design your own overlay from scratch with custom metrics, fonts, images, icons and layouts. |
+| 📊 **Detailed analysis** | Understand FPS stability, jank, hitches, frame pacing, frequency residency and power efficiency. |
+| ⏺️ **Recording & comparison** | Record gameplay performance, explore interactive charts, compare sessions and export results. |
+| 🎮 **Per-app profiles** | Automatically change overlay layouts, position and visibility for different apps. |
+| ✨ **Three UI styles** | Choose Original ONYX, Material 3 or Minimal with Light and Dark modes. |
+| 🛠️ **Hardware diagnostics** | Find supported sensors, troubleshoot missing readings and reduce unnecessary sensor reads. |
+| 📦 **Backup & sharing** | Back up your settings and recordings or share custom overlay layouts. |
 
-> [!NOTE]
-> The feature overview reflects the current source. Check the release notes for availability in your installed version. Wireless ADB requires Android 11+ and live WADB monitoring is limited to the phone display. Samsung DeX FPS is verified with Shizuku; external-display compatibility depends on device and access method.
+Available readings depend on your device and access method. See the [documentation](#documentation) for details.
+
 
 ## Screenshots
 
-Choose **Original ONYX**, **Material 3** or **Minimal** under Settings → Appearance. Minimal offers independent Light and Dark palettes, flat cards, monochrome navigation and a redesigned Overlay Builder. All three styles offer the same core monitoring features; the floating overlay is configured independently.
+Choose Original ONYX, Material 3 or Minimal in **Settings → Appearance**. All three styles offer the same monitoring features, and your floating overlay can look completely different from the app.
 
 ### Custom overlay in gameplay
 
-Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a personalized overlay with an imported dragon frame and tinted orange background.
+A custom overlay showing live performance during gameplay.
 
 [![Custom ONYX overlay displaying 120 FPS during Mobile Legends gameplay](screenshots/gameplay-custom-overlay.jpg)](screenshots/gameplay-custom-overlay.jpg)
 
@@ -70,7 +70,7 @@ Live FPS, frametime history, temperatures, RAM and CPU/GPU telemetry in a person
 
 ### Minimal — Dark & Light
 
-A distraction-free interface with monochrome surfaces, compact controls and clear telemetry. Choose Dark or Light independently of the overlay's own colors.
+A clean, monochrome interface with Light and Dark modes.
 
 <div align="center">
 <table>
@@ -107,7 +107,7 @@ A distraction-free interface with monochrome surfaces, compact controls and clea
 
 ### Offline WADB
 
-Pair once, start the local helper, and turn off Wi-Fi and Wireless debugging after it is ready. USB debugging must remain enabled; no cable is required.
+Keep monitoring even with Wi-Fi off. See the [Wireless ADB guide](#offline-wireless-adb) below.
 
 <div align="center"><a href="screenshots/wadb-offline.jpg"><img src="screenshots/wadb-offline.jpg" alt="ONYX offline WADB monitoring" width="250"></a></div>
 
@@ -244,7 +244,19 @@ Pair once, start the local helper, and turn off Wi-Fi and Wireless debugging aft
 
 ## Overlay Builder
 
-Go beyond preset FPS counters. Create up to five custom layouts and choose exactly what appears on your screen.
+Build an overlay that looks and works the way you want, from a simple FPS counter to a complete hardware monitoring panel.
+
+- Freely position, resize and style individual metrics.
+- Add custom fonts, images, frames, icons, labels and separators.
+- Crop and resize images, or erase parts of a background.
+- Show individual CPU core readings, a frame-time graph, battery current and internet latency.
+- Move and scale multiple elements together, with grid guides, snapping, zoom, undo and redo.
+- Save up to five custom layouts, share them as `.onyx` files and assign different layouts to different apps.
+
+Open **Settings → Floating Overlay → Open Overlay Builder** to get started.
+
+<details>
+<summary><b>Advanced Overlay Builder controls</b></summary>
 
 | Element & canvas controls | Image & appearance tools |
 | :-- | :-- |
@@ -265,27 +277,59 @@ Open **Settings → Floating Overlay → Open Overlay Builder** to get started.
 
 **Battery current:** Add the independent Battery current element under **Add element → Metrics**. It displays signed current in mA (negative when discharging, positive when charging), supports custom styling, and reuses existing calibrated battery readings without an extra polling loop. Unavailable readings display `-- mA`.
 
+</details>
+
+
+## More than just FPS
+
+Record a gaming session and see how your device performed, where it struggled and how much power it used.
+
+| Category | Available information |
+| :-- | :-- |
+| **FPS & smoothness** | Average FPS, 1% frame lows, worst 1% lows, FPS stability, average frame time, frame-time variation, hitches, jank, big jank and capture gaps. |
+| **Hardware** | Individual CPU core usage and clock speeds, GPU usage and clock speeds, CPU/GPU/SoC temperatures and RAM usage. |
+| **Power & efficiency** | Battery level, current, voltage, power, temperature, estimated energy use, FPS per watt and energy per frame. |
+| **Advanced analysis** | CPU/GPU frequency residency, thermal-throttling indicators, recording metadata and FPS source information. |
+
+- Inspect individual readings using interactive charts.
+- Compare two sessions in **Charts Mode** or **Stats Mode**.
+- Export recordings as CSV and session analysis as PNG.
+
+Frame-pacing statistics require individual frame timestamps. Some hardware readings may not be available on every device. Power efficiency estimates describe whole-device battery discharge, not CPU or GPU power alone.
+
+See [Session recording, analysis & metric definitions](#documentation) for the exact calculations and measurement limitations.
+
+
 ## Multi-display support
 
-ONYX can attach its floating performance overlay to a secondary display, including compatible Android desktop environments such as Samsung DeX.
+ONYX can monitor games on external displays, including Samsung DeX.
 
-- **Automatic (follow ONYX):** choose the display where ONYX is opened; the overlay can migrate as the active target changes.
-- **Manual selection:** choose Phone display or an available external display.
-- Live overlay migration, display-aware density and geometry, and independent external display positions.
-- Display-scoped foreground app and FPS detection, including per-app profiles and auto-hide.
-- Session recording can continue through display transitions; disconnection triggers fallback to the phone display.
-- Live external-display monitoring is available with ROOT or Shizuku. Wireless ADB currently supports live monitoring on the default phone display only.
+- Select a display automatically or manually.
+- Move the overlay between displays and keep separate overlay positions.
+- Record performance while switching displays.
 
-Open **Settings → Floating Overlay → Overlay display** to choose a target display.
+Samsung DeX FPS monitoring has been confirmed on the **Galaxy S25 Ultra (Android 17, Shizuku)**. External-display monitoring requires Root or Shizuku; live Wireless ADB monitoring is currently limited to the phone display.
 
-> [!IMPORTANT]
-> Development-device regression testing passed with ROOT and Shizuku, including scrcpy virtual displays. Samsung DeX FPS monitoring is confirmed on a **Galaxy S25 Ultra (Android 17, Shizuku)** with a 1920 × 1080, 60 Hz external display. Both direct Binder and legacy latency queries returned valid, advancing presentation timestamps from the game's verified external-display BLAST layer; the scoped frame counter also advanced. This confirms frame-level data retrieval, not every recording, migration or device scenario. Wired and wireless DeX behavior may vary by device and Android/One UI version.
->
-> If FPS is unavailable or incorrect, use **Settings → Advanced → Diagnostics → FPS Diagnostics** to generate a display-specific report while the affected game is focused. Review the report before attaching it to a [GitHub issue](https://github.com/Klod9s/ONYX/issues), together with your device model, Android/One UI version, access method and wired/wireless DeX setup.
+Open **Settings → Floating Overlay → Overlay display** to choose a display.
+
+<details>
+<summary><b>DeX test details and troubleshooting</b></summary>
+
+Development-device regression testing passed with ROOT and Shizuku, including scrcpy virtual displays. Samsung DeX FPS monitoring is confirmed on a **Galaxy S25 Ultra (Android 17, Shizuku)** with a 1920 × 1080, 60 Hz external display. Both direct Binder and legacy latency queries returned valid, advancing presentation timestamps from the game's verified external-display BLAST layer; the scoped frame counter also advanced. This confirms frame-level data retrieval, not every recording, migration or device scenario. Wired and wireless DeX behavior may vary by device and Android/One UI version.
+
+If FPS is unavailable or incorrect, use **Settings → Advanced → Diagnostics → FPS Diagnostics** to generate a display-specific report while the affected game is focused. Review the report before attaching it to a [GitHub issue](https://github.com/Klod9s/ONYX/issues), together with your device model, Android/One UI version, access method and wired/wireless DeX setup.
+
+</details>
+
 
 ## Performance by design
 
-ONYX is designed to minimize the cost of measuring performance, including when custom overlays and session recording are active.
+A performance monitor should have as little impact as possible on the performance it measures.
+
+ONYX collects only the readings it needs, avoids repeated sensor reads, reduces unnecessary screen updates and pauses sampling when the screen is off. It uses several FPS detection methods to improve compatibility and reports unavailable readings instead of substituting the screen's refresh rate for game FPS.
+
+<details>
+<summary><b>Technical optimizations</b></summary>
 
 | Layer | Optimization |
 | :-- | :-- |
@@ -297,50 +341,61 @@ ONYX is designed to minimize the cost of measuring performance, including when c
 
 <sub>Available optimizations depend on Android version, privileges and device compatibility. Numerical power and CPU overhead comparisons require controlled, reproducible tests.</sub>
 
+</details>
+
+
 ## Getting started
 
-| Requirement | Details |
+**Requirements:** Android 8.0 or newer (Android 14+ recommended), one supported access method and permission to display over other apps. Wireless ADB requires Android 11+. Notifications are recommended for recording and overlay controls.
+
+1. Install the APK from [GitHub Releases](https://github.com/Klod9s/ONYX/releases/latest).
+2. Choose Root, Shizuku or Wireless ADB.
+3. Grant the required permissions and turn on the overlay.
+4. Customize your overlay. You can also add the **ONYX Overlay** Quick Settings tile.
+
+| Access method | Setup |
 | :-- | :-- |
-| Android | Android 8.0 (API 26) or newer; Android 14+ recommended |
-| Privileged access | Shizuku, ROOT, or Wireless ADB (Android 11+) |
-| Floating overlay | Display-over-other-apps permission |
-| Notifications | Recommended for lock/unlock and recording controls |
+| **Root** | Select Root and grant access in your root manager. |
+| **Shizuku** | Install and start [Shizuku](https://shizuku.rikka.app/), then connect ONYX and authorize it. |
+| **Wireless ADB** | Follow the guide below. No root or Shizuku required. |
 
-1. Download the APK from [GitHub Releases](https://github.com/Klod9s/ONYX/releases/latest) and install it.
-2. Choose your access method below.
-3. Turn on the floating overlay and grant the requested overlay permission.
-4. Optionally add the **ONYX Overlay** tile to Android Quick Settings.
+<details>
+<summary><b>Device compatibility and background restrictions</b></summary>
 
-| Shizuku (non-root supported) | ROOT |
-| :-- | :-- |
-| Install and start [Shizuku](https://shizuku.rikka.app/). | Open ONYX on your rooted device. |
-| Open ONYX, tap **Connect Shizuku** and authorize access. | Grant root access when prompted by your root manager. |
+**MediaTek / Shizuku compatibility:** On affected MediaTek (MTK) devices running Android 16, Shizuku 13.6.0 may fail to expose certain hardware metrics. This is a Shizuku/device compatibility issue rather than an ONYX-specific monitoring issue. If affected, try Shizuku 13.5.4, restart the Shizuku service, and reconnect ONYX. Alternatively, try ONYX's built-in Wireless ADB access.
 
-> [!TIP]
-> **MediaTek / Shizuku compatibility:** On affected MediaTek (MTK) devices running Android 16, Shizuku 13.6.0 may fail to expose certain hardware metrics. This is a Shizuku/device compatibility issue rather than an ONYX-specific monitoring issue. If affected, try Shizuku 13.5.4, restart the Shizuku service, and reconnect ONYX. Alternatively, try ONYX's built-in Wireless ADB access.
->
-> On devices with aggressive background management, unrestricted battery usage may improve monitoring reliability.
+On devices with aggressive background management, unrestricted battery usage may improve monitoring reliability.
 
-### Offline Wireless ADB (no root or Shizuku required)
+</details>
 
-Use ONYX's built-in Wireless ADB access on Android 11 or newer. Wireless ADB initializes a detached, authenticated local Binder helper that continues live monitoring after Wi-Fi and Wireless debugging are turned off. **USB debugging must remain enabled; no cable is required.**
+### Offline Wireless ADB
 
-1. Enable Developer options and turn on **Wireless debugging** in Android settings while connected to Wi-Fi.
-2. On ONYX's Monitor tab, select the built-in Wireless ADB access method, then open **WADB**.
-3. Tap **Pair** and allow ONYX notifications if prompted.
-4. In Android's Wireless debugging settings, choose **Pair device with pairing code**. Keep that screen open and enter the six-digit code in ONYX's pairing notification.
-5. ONYX discovers the local pairing endpoint and verifies the connection. Enable **USB debugging** manually or explicitly approve ONYX's one-time request to enable it. Only authorize computers you trust; ONYX never automatically re-enables USB debugging.
-6. After pairing, tap **Start**. Keep Wi-Fi and Wireless debugging on until the offline helper is ready. Once ready, you can turn both off and continue FPS, frametime, hardware monitoring and recording.
-7. Tap **Stop** to end the helper while retaining pairing. Tap **Start** to reuse saved credentials when needed; **Pair again** and **Reset pairing** are in the advanced (⋯) menu.
+Pair once, start the helper, then turn off Wi-Fi and Wireless debugging if you want. **USB debugging must stay enabled. No cable or computer is required.**
+
+1. Enable Developer options and Wireless debugging while connected to Wi-Fi.
+2. Select WADB on the Monitor tab and tap **Pair**.
+3. Open Android's **Pair device with pairing code** screen and enter the code in ONYX's pairing notification.
+4. Enable USB debugging manually or approve ONYX's request.
+5. Tap **Start** and wait until the helper is ready before turning off Wi-Fi or Wireless debugging.
+6. Tap **Stop** to end the helper, or disable USB debugging. Pairing is saved for next time.
+
+Optional auto-start can turn on Wireless debugging when needed. It requires your permission and does not automatically re-enable USB debugging.
+
+<details>
+<summary><b>Advanced WADB setup, permissions and recovery</b></summary>
 
 **Optional automatic startup:** Enable auto-start in the advanced (⋯) menu to let ONYX turn on Wireless debugging when starting or recovering active WADB monitoring. This requires explicit consent and the optional broad Android `WRITE_SECURE_SETTINGS` development permission, granted via the paired connection. USB debugging must already be enabled. ONYX never automatically re-enables USB debugging. Disable auto-start from the same menu or use manual startup if Android blocks the setting.
 
 Wireless ADB uses Android's local encrypted ADB connection for setup, then closes the transport after verifying the local shell-UID Binder helper. The helper can remain idle between monitoring sessions and access-mode changes and, on compatible devices, reattach when ONYX or the overlay is restarted. It stops on explicit shutdown or detected USB debugging revocation; reboot, force-stop, process restrictions or OEM background policies may require a fresh connection. If persistent reattachment is unsupported, ONYX falls back to an owner-bound helper. Pairing credentials are stored locally; use **Reset pairing** after stopping the helper to remove ONYX's saved identity and connection information. Grant local-network access if Android requests it. If discovery fails, check Wi-Fi and Wireless debugging, then retry pairing.
 
-> [!IMPORTANT]
 > Keep USB debugging enabled during use. To revoke access, stop the helper or disable USB debugging in Android settings. Authenticated USB debugging disable callbacks provide prompt shutdown where available; a read-only watchdog remains the fallback. OEM suspension can delay detection. Persistence and offline behavior may vary by device.
 >
 > Wireless ADB is optional and currently limited to live monitoring on the default phone display. Use ROOT or Shizuku for live external-display monitoring. Available metrics depend on the device and shell permissions.
+
+</details>
+
+<details>
+<summary><b>Overlay interaction and recording controls</b></summary>
 
 ### Choose how your overlay interacts
 
@@ -351,6 +406,9 @@ Wireless ADB uses Android's local encrypted ADB connection for setup, then close
 | **Full opacity** | Entire overlay receives touches at full window opacity; locking and independent touch areas are unavailable. |
 
 You can start or stop recording independently of the lock state using the ongoing notification. Android may limit the opacity of non-touchable overlay windows.
+
+</details>
+
 
 ## Tested devices
 
@@ -366,6 +424,8 @@ ONYX has been tested on the following devices and environments:
 - **Motorola Moto G75**
 
 ## Documentation
+
+Expand any section for full feature descriptions, metric formulas, compatibility information and technical details.
 
 Expand a section for detailed features, setup and measurement methodology.
 
@@ -812,6 +872,10 @@ AI tools, including ChatGPT and Gemini, assist with code implementation, debuggi
 AI assistance does not replace testing, accountability, or community feedback. The source code is publicly available for inspection, review, and contributions.
 
 AI is used during development; ONYX does not require an AI service for its monitoring features.
+
+## Feedback & contributions
+
+Found a bug or have a suggestion? [Open an issue](https://github.com/Klod9s/ONYX/issues). For monitoring problems, include your device model, Android version, access method and relevant diagnostics. Review diagnostic reports before sharing them.
 
 ## License
 
