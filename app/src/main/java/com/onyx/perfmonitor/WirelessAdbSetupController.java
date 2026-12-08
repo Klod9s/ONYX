@@ -138,37 +138,60 @@ final class WirelessAdbSetupController {
     }
 
     private void showMore() {
-        if (more == null || operation != null || nonce != null || destroyed) return;
+        if (more == null || operation != null || nonce != null
+                || permissionContinuation != null || destroyed) return;
         boolean enabled = WirelessAdbBackend.requested(context);
         boolean pending = WadbOfflineTicket.load(context) != null;
-        android.widget.PopupMenu menu = new android.widget.PopupMenu(activity, more);
-        if (enabled) menu.getMenu().add(0, 1, 0, "Retry helper connection");
-        if (!enabled && pending && knownPairing()) menu.getMenu().add(0, 5, 0, "Recover previous helper");
+        boolean material = activity.isMaterialUi();
+        LinearLayout menu = new LinearLayout(activity);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6));
+        android.graphics.drawable.GradientDrawable background = AppUiStyle.solid(
+                material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
+                activity.dp(material ? 20 : 12));
+        if (!material) background.setStroke(activity.dp(1), Color.rgb(47, 59, 78));
+        menu.setBackground(background);
+        android.widget.PopupWindow popup = new android.widget.PopupWindow(menu,
+                activity.dp(248), -2, true);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(activity.dp(8));
+        popup.setOutsideTouchable(true);
+        if (enabled) addMenuAction(menu, popup, "Retry helper connection", this::retryHelper);
+        if (!enabled && pending && knownPairing())
+            addMenuAction(menu, popup, "Recover previous helper", this::startHelper);
         if (!enabled && !pending) {
-            if (knownPairing()) menu.getMenu().add(0, 2, 0, "Pair again");
-            menu.getMenu().add(0, 3, 1, "Reset pairing");
+            if (knownPairing()) addMenuAction(menu, popup, "Pair again", this::startNotificationPairing);
+            addMenuAction(menu, popup, "Reset pairing", this::confirmReset);
         }
-        menu.getMenu().add(0, 4, 2, "Developer options");
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1:
-                    if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
-                        message("Enable Wireless debugging to retry, then return to ONYX.");
-                        openSettings();
-                    } else {
-                        WirelessAdbBackend.retry(context);
-                        activity.wakeSampler();
-                        message(WirelessAdbBackend.status(context));
-                    }
-                    return true;
-                case 2: startNotificationPairing(); return true;
-                case 3: confirmReset(); return true;
-                case 4: openSettings(); return true;
-                case 5: startHelper(); return true;
-                default: return false;
-            }
+        addMenuAction(menu, popup, "Developer options", this::openSettings);
+        popup.showAsDropDown(more, 0, activity.dp(4), Gravity.END);
+    }
+
+    private void addMenuAction(LinearLayout menu, android.widget.PopupWindow popup,
+                               String title, Runnable click) {
+        TextView row = activity.text(title, 14, false, Color.WHITE);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8));
+        row.setMinHeight(activity.dp(48));
+        row.setFocusable(true);
+        row.setBackground(AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(12)));
+        row.setOnClickListener(v -> {
+            popup.dismiss();
+            if (!destroyed && dialog != null && dialog.isShowing() && operation == null
+                    && nonce == null && permissionContinuation == null) click.run();
         });
-        menu.show();
+        menu.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void retryHelper() {
+        if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
+            message("Enable Wireless debugging to retry, then return to ONYX.");
+            openSettings();
+        } else {
+            WirelessAdbBackend.retry(context);
+            activity.wakeSampler();
+            message(WirelessAdbBackend.status(context));
+        }
     }
 
     private void stopHelper() {
