@@ -147,14 +147,14 @@ final class WirelessAdbSetupController {
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6));
         android.graphics.drawable.GradientDrawable background = AppUiStyle.solid(
-                material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
-                activity.dp(material ? 20 : 12));
-        if (!material) background.setStroke(activity.dp(1), Color.rgb(47, 59, 78));
+                activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
+                activity.dp(activity.isMinimalUi() ? 6 : material ? 20 : 12));
+        if (!material) background.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : Color.rgb(47, 59, 78));
         menu.setBackground(background);
         android.widget.PopupWindow popup = new android.widget.PopupWindow(menu,
                 activity.dp(248), -2, true);
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(activity.dp(8));
+        popup.setElevation(activity.dp(activity.isMinimalUi() ? 0 : 8));
         popup.setOutsideTouchable(true);
         if (enabled) addMenuAction(menu, popup, "Retry connection", this::retryHelper);
         if (!enabled && !pending) {
@@ -177,7 +177,7 @@ final class WirelessAdbSetupController {
         row.setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8));
         row.setMinHeight(activity.dp(48));
         row.setFocusable(true);
-        row.setBackground(AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(12)));
+        row.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity.getAppAccentColor(), false, activity.dp(6), activity.dp(1)) : AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(12)));
         row.setOnClickListener(v -> {
             popup.dismiss();
             if (!destroyed && dialog != null && dialog.isShowing() && operation == null

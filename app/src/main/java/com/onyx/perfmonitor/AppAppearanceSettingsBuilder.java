@@ -169,14 +169,6 @@ final class AppAppearanceSettingsBuilder {
         refresh.run();
     }
 
-    private RippleDrawable choiceBackground(boolean selected) {
-        int accent = activity.getAppAccentColor();
-        GradientDrawable bg = AppUiStyle.solid(
-                selected ? GlassStyle.mix(surface, accent, .13f) : surface, dp(16));
-        bg.setStroke(dp(1), selected ? accent : outline);
-        return new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null);
-    }
-
     private GradientDrawable circle(int color) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);

@@ -839,13 +839,6 @@ public class MainActivity extends Activity {
         cardStyleManager.refreshStrokes();
     }
 
-    void showCustomAppColorPicker() {
-        showCustomColorPicker("Custom App Color", getAppAccentColor(), color -> {
-            getSharedPreferences("app_settings", MODE_PRIVATE)
-                    .edit().putInt("app_accent_color", color).apply();
-            updateAppAccentColor();
-        });
-    }
 
 
     SharedPreferences getPrefs() {

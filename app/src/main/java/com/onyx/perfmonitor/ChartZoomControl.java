@@ -83,6 +83,7 @@ final class ChartZoomControl {
     }
 
     private static void showPopup(Context context, View anchor, int accent, Listener listener) {
+        boolean minimal = AppUiStyle.MINIMAL.equals(AppUiStyle.selected(context));
         boolean material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
         int popupWidth = dp(context, 220);
 
@@ -94,7 +95,7 @@ final class ChartZoomControl {
         cardBg.setColor(Color.rgb(21, 29, 41));
         cardBg.setCornerRadius(dp(context, 10));
         cardBg.setStroke(dp(context, 1), Color.rgb(65, 82, 101));
-        card.setBackground(material ? AppUiStyle.solid(AppUiStyle.CONTAINER, dp(context, 24)) : cardBg);
+        card.setBackground(minimal ? AppUiStyle.minimalSurface(dp(context, 6), dp(context, 1)) : material ? AppUiStyle.solid(AppUiStyle.CONTAINER, dp(context, 24)) : cardBg);
         card.setElevation(dp(context, 8));
 
         LinearLayout topRow = new LinearLayout(context);
@@ -102,11 +103,11 @@ final class ChartZoomControl {
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(context);
-        title.setText(material ? "Zoom" : "ZOOM");
+        title.setText(material || minimal ? "Zoom" : "ZOOM");
         title.setTextSize(10);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setLetterSpacing(material ? 0f : 0.08f);
-        title.setTextColor(material ? AppUiStyle.MUTED : Color.rgb(160, 176, 196));
+        title.setTextColor(minimal ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : Color.rgb(160, 176, 196));
         topRow.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -129,7 +130,7 @@ final class ChartZoomControl {
         slider.setProgressTintList(ColorStateList.valueOf(accent));
         slider.setThumbTintList(ColorStateList.valueOf(accent));
         slider.setProgressBackgroundTintList(
-                ColorStateList.valueOf(material ? AppUiStyle.OUTLINE : Color.rgb(55, 70, 88)));
+                ColorStateList.valueOf(minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(55, 70, 88)));
 
         LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

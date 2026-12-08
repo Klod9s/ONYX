@@ -220,12 +220,13 @@ final class OverlayProfilesSettingsBuilder {
         input.setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10));
         StateListDrawable states = new StateListDrawable();
         boolean material = activity.isMaterialUi();
-        int fill = material ? AppUiStyle.SURFACE : Color.rgb(20, 29, 41);
-        int radius = material ? 22 : 10;
+        boolean minimal = activity.isMinimalUi();
+        int fill = minimal ? AppUiStyle.MINIMAL_SURFACE : material ? AppUiStyle.SURFACE : Color.rgb(20, 29, 41);
+        int radius = minimal ? 6 : material ? 22 : 10;
         states.addState(new int[]{android.R.attr.state_focused},
                 surface(fill, activity.getAppAccentColor(), radius));
         states.addState(new int[]{}, surface(fill,
-                material ? AppUiStyle.OUTLINE : Color.rgb(55, 70, 88), radius));
+                minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(55, 70, 88), radius));
         input.setBackground(states);
     }
 
@@ -575,7 +576,7 @@ final class OverlayProfilesSettingsBuilder {
         footer.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
         TextView cancel = footerAction("Cancel", MUTED, false);
         footer.addView(cancel, new LinearLayout.LayoutParams(-2, activity.dp(40)));
-        int saveText = activity.isMaterialUi() ? Color.WHITE : androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .45
+        int saveText = activity.isMinimalUi() || activity.isMaterialUi() ? Color.WHITE : androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .45
                 ? 0xff10151e : Color.WHITE;
         TextView save = footerAction("Save", saveText, true);
         LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(-2, activity.dp(40));
@@ -653,7 +654,7 @@ final class OverlayProfilesSettingsBuilder {
         view.setPadding(activity.dp(12), 0, activity.dp(12), 0);
         view.setFocusable(true);
         int accent = activity.getAppAccentColor();
-        view.setBackground(new RippleDrawable(ColorStateList.valueOf(tint(40)),
+        view.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(accent, filled, activity.dp(6), activity.dp(1)) : new RippleDrawable(ColorStateList.valueOf(tint(40)),
                 filled ? (activity.isMaterialUi() ? surface(AppUiStyle.actionColor(accent), 0, 24)
                         : surface(accent, accent, 24)) : null, surface(Color.WHITE, Color.WHITE, 24)));
         return view;

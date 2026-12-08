@@ -9,8 +9,12 @@ public final class AppColors {
     public static int accent(Context context) {
         if (AppUiStyle.MINIMAL.equals(context instanceof MainActivity
                 ? ((MainActivity) context).activeUiStyle() : AppUiStyle.selected(context))) return Color.WHITE;
-        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        int stored = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
                 .getInt("app_accent_color", Color.rgb(69, 168, 245));
+        switch (stored) {
+            case 0xff45a8f5: case 0xff65d6a5: case 0xffa78bfa: case 0xfff16b75: return stored;
+            default: return 0xff45a8f5;
+        }
     }
 
     /** B's colour: accent hue rotated by 240 degrees, kept vivid. */

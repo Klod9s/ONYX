@@ -1950,7 +1950,7 @@ public class AnalysisContentBuilder {
 
         private final List<List<Double>> series;
         private final List<Double> times;
-        private final boolean material;
+        private final boolean material, minimal;
         private final int accent;
         private final boolean wholeNumberYAxis;
         private final List<Double> thermalStatus;
@@ -2037,6 +2037,7 @@ public class AnalysisContentBuilder {
                   String unit) {
             super(context);
             this.material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
+            this.minimal = AppUiStyle.MINIMAL.equals(AppUiStyle.selected(context));
             this.series = series;
             this.times = times;
             this.accent = accent;
@@ -2249,7 +2250,7 @@ public class AnalysisContentBuilder {
                 if (!started) continue;
                 cachedLinePaths[s] = path;
 
-                if (series.size() == 1) {
+                if (!minimal && series.size() == 1) {
                     Path fill = new Path(path);
                     fill.lineTo(lastX, chartBottom);
                     fill.lineTo(firstX, chartBottom);
@@ -2465,7 +2466,7 @@ public class AnalysisContentBuilder {
 
         private void drawStaticChart(Canvas canvas) {
             paint.setStrokeWidth(1.2f);
-            paint.setColor((material ? AppUiStyle.OUTLINE : Color.rgb(65, 78, 94)));
+            paint.setColor((minimal ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : Color.rgb(65, 78, 94)));
             paint.setStyle(Paint.Style.STROKE);
 
             for (int i = 0; i <= 4; i++) {
@@ -2494,7 +2495,7 @@ public class AnalysisContentBuilder {
                 paint.setShader(null);
             }
 
-            paint.setStrokeWidth(3f);
+            paint.setStrokeWidth(minimal ? 2f : 3f);
             paint.setStyle(Paint.Style.STROKE);
             for (int s = 0; s < cachedLinePaths.length; s++) {
                 Path path = cachedLinePaths[s];
@@ -2672,7 +2673,7 @@ public class AnalysisContentBuilder {
 
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(1.2f));
-                paint.setColor((material ? AppUiStyle.SURFACE : Color.rgb(13, 18, 26)));
+                paint.setColor((minimal ? AppUiStyle.MINIMAL_BG : material ? AppUiStyle.SURFACE : Color.rgb(13, 18, 26)));
                 canvas.drawCircle(scrubX, y, dotR, paint);
             }
 
@@ -2702,7 +2703,7 @@ public class AnalysisContentBuilder {
                 float boxTop = chartTop + dp(4);
                 scrubRect.set(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH);
 
-                paint.setColor(Color.argb(235, 22, 31, 44));
+                paint.setColor(minimal ? AppUiStyle.MINIMAL_SURFACE : Color.argb(235, 22, 31, 44));
                 canvas.drawRoundRect(scrubRect, dp(6), dp(6), paint);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(1));
@@ -2753,7 +2754,7 @@ public class AnalysisContentBuilder {
                 float boxTop = chartTop + dp(4);
                 scrubRect.set(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH);
 
-                paint.setColor(Color.argb(235, 22, 31, 44));
+                paint.setColor(minimal ? AppUiStyle.MINIMAL_SURFACE : Color.argb(235, 22, 31, 44));
                 canvas.drawRoundRect(scrubRect, dp(6), dp(6), paint);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(1));
@@ -2784,13 +2785,14 @@ public class AnalysisContentBuilder {
 
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int accent;
-        private final boolean material;
+        private final boolean material, minimal;
         private boolean checked;
         private OnChange listener;
 
         MiniSwitch(Context context, int accent) {
             super(context);
             this.material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
+            this.minimal = AppUiStyle.MINIMAL.equals(AppUiStyle.selected(context));
             this.accent = accent;
         }
 
