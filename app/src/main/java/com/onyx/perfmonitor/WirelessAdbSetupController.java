@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 /**
- * Notification pairing and automatic verification before enabling live access.
+ * Pair once, explicitly start or stop the authenticated offline helper.
  * One worker owns each setup connection until its cleanup finishes.
  */
 @RequiresApi(30)
@@ -45,7 +45,8 @@ final class WirelessAdbSetupController {
     private final ArrayList<Button> actions = new ArrayList<>();
     private AlertDialog dialog;
     private TextView status;
-    private Button connect;
+    private Button primary;
+    private Button more;
     private Button cancel;
     private AtomicBoolean operation;
     private String nonce;
@@ -71,29 +72,14 @@ final class WirelessAdbSetupController {
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(activity.dp(20), activity.dp(8), activity.dp(20), activity.dp(12));
-        boolean enabled = prefs.getBoolean(WirelessAdbBackend.ENABLED, false);
-        boolean known = prefs.getBoolean(PAIRED, false) || prefs.contains(PORT);
-        label(content, enabled
-                ? "Keep USB debugging enabled. The helper can stay idle when ONYX closes; use Stop helper to terminate it. Wi-Fi and Wireless debugging can be off once ready."
-                : "Pair once using Android's six-digit code. Wireless debugging is only needed to start the offline helper; USB debugging must remain enabled.",
-                13, false);
-        boolean pendingHelper = WadbOfflineTicket.load(context) != null;
-        status = label(content, enabled ? WirelessAdbBackend.status(context)
-                : pendingHelper ? "Previous helper shutdown not confirmed"
-                : known ? "Ready to connect" : "Pair your device to get started", 13, true);
+        label(content, "Pair once, then start. Keep USB debugging enabled for offline monitoring. Wi-Fi and Wireless debugging can be turned off once the helper is ready.", 13, false);
+        status = label(content, currentStatus(), 13, true);
         status.setTextColor(activity.getAppAccentColor());
-        if (enabled) {
-            action(content, "Refresh / reconnect", () -> { WirelessAdbBackend.retry(context); message(WirelessAdbBackend.status(context)); });
-            action(content, "Open developer options", this::openSettings);
-            action(content, "Stop helper", this::stopHelper);
-        } else {
-            if (pendingHelper) action(content, "Stop helper", this::stopHelper);
-            action(content, known ? "Pair again" : "Pair device", this::startNotificationPairing);
-            connect = action(content, "Connect", this::connectVerified);
-            connect.setVisibility(known ? android.view.View.VISIBLE : android.view.View.GONE);
-            action(content, "Open developer options", this::openSettings);
-            action(content, "Reset pairing", this::confirmReset);
-        }
+        primary = action(content, "", this::primaryAction);
+        more = action(content, "⋯", this::showMore);
+        more.setContentDescription("Wireless ADB advanced actions");
+        more.setLayoutParams(new LinearLayout.LayoutParams(activity.dp(48), activity.dp(40)));
+        more.setTextSize(22);
         cancel = action(content, "Cancel operation", this::cancel);
         actions.remove(cancel);
         dialog = activity.darkDialogBuilder().setTitle("Wireless ADB")
@@ -102,13 +88,73 @@ final class WirelessAdbSetupController {
             cancel();
             dialog = null;
             status = null;
-            connect = null;
+            primary = null;
+            more = null;
             cancel = null;
             actions.clear();
         });
         new DialogStyleManager(activity).show(dialog, false);
         refresh();
-        // Stop helper must remain stopped until the user explicitly taps Connect.
+        // Stop must remain stopped until the user explicitly taps Start.
+    }
+
+    private boolean knownPairing() {
+        return prefs.getBoolean(PAIRED, false) || prefs.contains(PORT);
+    }
+
+    private WadbSetupAction currentAction() {
+        return WadbSetupAction.resolve(WirelessAdbBackend.requested(context),
+                WadbOfflineTicket.load(context) != null, knownPairing());
+    }
+
+    private String currentStatus() {
+        if (WirelessAdbBackend.requested(context)) return WirelessAdbBackend.status(context);
+        switch (currentAction()) {
+            case STOP: return "Previous helper shutdown not confirmed";
+            case START: return "Paired · ready to start";
+            default: return "Not paired";
+        }
+    }
+
+    private void primaryAction() {
+        if (destroyed || operation != null || nonce != null) return;
+        switch (currentAction()) {
+            case STOP: stopHelper(); break;
+            case START: startHelper(); break;
+            case PAIR: startNotificationPairing(); break;
+        }
+    }
+
+    private void showMore() {
+        if (more == null || operation != null || nonce != null || destroyed) return;
+        boolean enabled = WirelessAdbBackend.requested(context);
+        boolean pending = WadbOfflineTicket.load(context) != null;
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(activity, more);
+        if (enabled) menu.getMenu().add(0, 1, 0, "Retry helper connection");
+        if (!enabled && !pending && knownPairing()) {
+            menu.getMenu().add(0, 2, 0, "Pair again");
+            menu.getMenu().add(0, 3, 1, "Reset pairing");
+        }
+        menu.getMenu().add(0, 4, 2, "Developer options");
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1:
+                    if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
+                        message("Enable Wireless debugging to retry, then return to ONYX.");
+                        openSettings();
+                    } else {
+                        WirelessAdbBackend.retry(context);
+                        activity.wakeSampler();
+                        message(WirelessAdbBackend.status(context));
+                    }
+                    return true;
+                case 2: startNotificationPairing(); return true;
+                case 3: confirmReset(); return true;
+                case 4: openSettings(); return true;
+                default: return false;
+            }
+        });
+        menu.show();
     }
 
     private void stopHelper() {
@@ -151,6 +197,10 @@ final class WirelessAdbSetupController {
 
     private boolean ready() {
         if (destroyed || dialog == null || operation != null || nonce != null) return false;
+        if (WadbOfflineTicket.load(context) != null) {
+            message("Stop the previous helper before continuing.");
+            return false;
+        }
         if (prefs.getBoolean(WirelessAdbBackend.ENABLED, false)) {
             message("Disconnect Wireless ADB before pairing again.");
             return false;
@@ -175,7 +225,7 @@ final class WirelessAdbSetupController {
 
     private void startNotificationPairing() {
         if (!ready()) return;
-        withUsbConsent(this::beginNotificationPairing);
+        beginNotificationPairing();
     }
 
     private void beginNotificationPairing() {
@@ -247,8 +297,8 @@ final class WirelessAdbSetupController {
             });
             if (cancelled.getAsBoolean()) throw new InterruptedException();
             prefs.edit().putBoolean(PAIRED, true).apply();
-            return verify(cancelled);
-        }, true);
+            return "Paired successfully. Tap Start when ready.";
+        }, false);
     }
 
     private void endPairing(String message) {
@@ -264,7 +314,7 @@ final class WirelessAdbSetupController {
 
     private void confirmReset() {
         if (destroyed || dialog == null || operation != null || nonce != null
-                || prefs.getBoolean(WirelessAdbBackend.ENABLED, false)) return;
+                || currentAction() == WadbSetupAction.STOP) return;
         activity.showDarkDialog(activity.darkDialogBuilder()
                 .setTitle("Reset Wireless ADB pairing?")
                 .setMessage("This deletes ONYX's local Wireless ADB credentials and saved port. "
@@ -276,8 +326,8 @@ final class WirelessAdbSetupController {
     }
 
     private void resetPairing() {
-        if (prefs.getBoolean(WirelessAdbBackend.ENABLED, false)) {
-            message("Disconnect Wireless ADB first.");
+        if (currentAction() == WadbSetupAction.STOP) {
+            message("Stop Wireless ADB first.");
             return;
         }
         WirelessAdbBackend.disableLive();
@@ -304,30 +354,49 @@ final class WirelessAdbSetupController {
                 .setPositiveButton("Enable", (d, w) -> { usbApproval = true; approved.run(); }), false);
     }
 
-    private void connectVerified() {
-        if (!ready()) return;
-        withUsbConsent(() -> run("Connecting to Wireless ADB...", this::verify, true));
+    private void startHelper() {
+        if (!ready() || currentAction() != WadbSetupAction.START) return;
+        if (!WirelessAdbBackend.wirelessDebuggingEnabled(context)) {
+            message("Enable Wireless debugging, then return and tap Start.");
+            openSettings();
+            return;
+        }
+        if (WirelessAdbBackend.usbEnabled(context)) {
+            // The real offline bootstrap already verifies the authenticated shell.
+            // Do not launch a temporary helper or make a second connection.
+            activate();
+        } else {
+            withUsbConsent(() -> run("Enabling USB debugging…", this::enableUsb, true));
+        }
     }
 
-    private String verify(BooleanSupplier cancelled) throws Exception {
+    private String enableUsb(BooleanSupplier cancelled) throws Exception {
         int last = prefs.getInt(PORT, -1);
-        int verified;
         boolean consent = usbApproval;
         usbApproval = false;
+        if (!consent) throw new java.io.IOException("USB debugging consent missing");
         try (WirelessAdbConnection connection = WirelessAdbConnection.discoverAndConnect(
-                     context, last, cancelled, ignored -> {}, new WirelessAdbDiscoveryBudget())) {
-            if (!WirelessAdbBackend.usbEnabled(context)) {
-                if (!consent) throw new java.io.IOException("USB debugging not enabled");
+                context, last, cancelled, ignored -> {}, new WirelessAdbDiscoveryBudget())) {
+            if (!WirelessAdbBackend.usbEnabled(context))
                 connection.enableUsbDebugging(cancelled);
-            }
-            try (WirelessAdbHelperChannel helper = connection.openHelper(context, cancelled)) {
-                verified = connection.port();
-                if (cancelled.getAsBoolean()) throw new InterruptedException();
-            }
+            if (cancelled.getAsBoolean()) throw new InterruptedException();
+            prefs.edit().putInt(PORT, connection.port()).apply();
         }
-        if (cancelled.getAsBoolean()) throw new InterruptedException();
-        prefs.edit().putInt(PORT, verified).putBoolean(PAIRED, true).apply();
-        return "Wireless ADB verified.";
+        return "USB debugging enabled.";
+    }
+
+    private boolean activate() {
+        if (destroyed || dialog == null || !activity.wirelessAdbAccessSelected()
+                || OverlayMetricsStore.displayScope().id >= 0
+                || currentAction() != WadbSetupAction.START
+                || !WirelessAdbBackend.usbEnabled(context)
+                || !WirelessAdbBackend.wirelessDebuggingEnabled(context)) return false;
+        prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, true).apply();
+        WirelessAdbBackend.retry(context);
+        activity.wakeSampler();
+        dialog.dismiss();
+        Toast.makeText(activity, "Starting offline helper. Keep Wi-Fi on until WADB is ready.", Toast.LENGTH_LONG).show();
+        return true;
     }
 
     private interface Work { String perform(BooleanSupplier cancelled) throws Exception; }
@@ -359,7 +428,7 @@ final class WirelessAdbSetupController {
                 // Do not log exception messages or stack traces that might include pairing input.
                 result = reset
                         ? "Could not fully reset pairing. Keep Wireless ADB disconnected and retry Reset pairing."
-                        : "Could not connect. Make sure Wireless debugging is on, then tap Connect or Pair again. If pairing repeatedly fails, use Reset pairing.";
+                        : "Setup failed. Make sure Wireless debugging is on, then try again. Pair again or reset pairing from the advanced menu if necessary.";
             }
             String completed = result;
             final boolean verified = success;
@@ -369,13 +438,9 @@ final class WirelessAdbSetupController {
                 operation = null;
                 resetting = false;
                 if (destroyed) return;
-                if (!token.get() && verified && activateOnSuccess && dialog != null
-                        && activity.wirelessAdbAccessSelected() && OverlayMetricsStore.displayScope().id < 0) {
-                    prefs.edit().putBoolean(WirelessAdbBackend.ENABLED, true).apply();
-                    WirelessAdbBackend.retry(context);
-                    activity.wakeSampler();
-                    dialog.dismiss();
-                    Toast.makeText(activity, "Starting offline helper. Keep Wi-Fi on until WADB is ready.", Toast.LENGTH_LONG).show();
+                if (!token.get() && verified && activateOnSuccess) {
+                    if (activate()) return;
+                    completedAfterActivationFailure();
                     return;
                 }
                 message(token.get() ? "Cancelled. Pairing identity retained." : completed);
@@ -387,6 +452,11 @@ final class WirelessAdbSetupController {
                 }
             });
         });
+    }
+
+    private void completedAfterActivationFailure() {
+        message("Start not completed. Check debugging settings and access selection, then tap Start.");
+        refresh();
     }
 
     private void cancel() {
@@ -405,9 +475,11 @@ final class WirelessAdbSetupController {
     private void refresh() {
         boolean idle = operation == null && nonce == null && !destroyed;
         for (Button button : actions) button.setEnabled(idle);
-        if (connect != null) connect.setVisibility(
-                prefs.getBoolean(PAIRED, false) || prefs.contains(PORT)
-                        ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (primary != null) {
+            primary.setText(currentAction().label);
+            primary.setVisibility(idle ? android.view.View.VISIBLE : android.view.View.GONE);
+        }
+        if (more != null) more.setVisibility(idle ? android.view.View.VISIBLE : android.view.View.GONE);
         if (cancel != null) {
             cancel.setVisibility(!resetting && (operation != null || nonce != null)
                     ? android.view.View.VISIBLE : android.view.View.GONE);
