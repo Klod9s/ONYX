@@ -40,4 +40,25 @@ final class SensorTextReader {
         }
         return firstLine ? result.trim() : result;
     }
+
+    /** /proc/stat places CPU rows first. Skip interrupt/context-switch totals.
+     * Keep the original whole-file behavior if the CPU block exceeds the scratch buffer. */
+    String readCpuRows(InputStream in) throws IOException {
+        int used = 0, row = 0;
+        while (used < buffer.length) {
+            int n = in.read(buffer, used, buffer.length - used);
+            if (n <= 0) break;
+            used += n;
+            while (row + 3 <= used) {
+                if (buffer[row] != 'c' || buffer[row + 1] != 'p' || buffer[row + 2] != 'u')
+                    return new String(buffer, 0, row, StandardCharsets.UTF_8);
+                int end = row + 3;
+                while (end < used && buffer[end] != '\n') end++;
+                if (end == used) break;
+                row = end + 1;
+            }
+        }
+        String prefix = new String(buffer, 0, used, StandardCharsets.UTF_8);
+        return used == buffer.length ? prefix + read(in, false) : prefix;
+    }
 }
