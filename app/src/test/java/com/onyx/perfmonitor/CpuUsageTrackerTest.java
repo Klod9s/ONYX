@@ -87,4 +87,30 @@ public class CpuUsageTrackerTest {
         double[] loads = tracker.parse("cpu1 150 0 70 0 80\ncpu10 1100 0 0 0 0");
         assertEquals(70.0, loads[1], 0.0001);
     }
+    @Test public void mixedWhitespaceAndAggregateDoNotAffectPerCoreRows() {
+        CpuUsageTracker tracker = new CpuUsageTracker();
+        double[] destination = new double[CpuTopology.MAX_CORES];
+        tracker.parseInto("cpu 1000 0 500 1000\ncpu0\t100  0 50 100\r\ncpu1 200 0 50 100", destination);
+        tracker.parseInto("cpu 9999 0 500 1000\ncpu0\t150 0 70 130\r\ncpu1 220 0 80 150", destination);
+        assertEquals(70.0, destination[0], 0.0001);
+        assertEquals(50.0, destination[1], 0.0001);
+    }
+
+    @Test public void malformedOrOverflowingCountersRequireNewBaseline() {
+        CpuUsageTracker tracker = new CpuUsageTracker();
+        double[] destination = new double[CpuTopology.MAX_CORES];
+        tracker.parseInto("cpu0 100 0 50 100", destination);
+        tracker.parseInto("cpu0 9223372036854775808 0 50 100", destination);
+        assertEquals(-1, destination[0], 0);
+        tracker.parseInto("cpu0 150 0 70 130", destination);
+        assertEquals(-1, destination[0], 0);
+        tracker.parseInto("cpu0 200 0 90 160", destination);
+        assertEquals(70, destination[0], 0.0001);
+    }
+
+    @Test public void guestFieldsAreIgnoredEvenIfMalformed() {
+        CpuUsageTracker tracker = new CpuUsageTracker();
+        tracker.parse("cpu0 100 0 50 100 0 0 0 0 bad");
+        assertEquals(70, tracker.parse("cpu0 150 0 70 130 0 0 0 0 bad")[0], 0.0001);
+    }
 }
