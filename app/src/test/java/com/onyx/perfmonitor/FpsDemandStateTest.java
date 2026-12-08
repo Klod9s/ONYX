@@ -48,4 +48,15 @@ public class FpsDemandStateTest {
         assertTrue(new MetricMask(MetricMask.FRAME_PACING).or(MetricMask.NONE).needsFrameData());
         assertFalse(new MetricMask(MetricMask.CPU_USAGE).or(MetricMask.NONE).needsFrameData());
     }
+    @Test public void parkedWaitUsesEarlierLeaseOrRetentionDeadline() {
+        FpsDemandState state = new FpsDemandState();
+        state.update(true, 100);
+        state.update(false, 200);
+        FpsDemandState.Snapshot parked = state.snapshot();
+        assertEquals(3001L, FpsDemandState.parkedWaitMs(parked, 200, 200));
+        assertEquals(2001L, FpsDemandState.parkedWaitMs(parked, 200, 1200));
+        assertEquals(1L, FpsDemandState.parkedWaitMs(parked, 200, 3200));
+        assertEquals(200L, FpsDemandState.parkedWaitMs(parked, 15000, 15000));
+        assertTrue(FpsDemandState.expired(parked, 15000, 15200));
+    }
 }
