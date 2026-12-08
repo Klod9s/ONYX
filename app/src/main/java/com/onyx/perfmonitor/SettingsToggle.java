@@ -15,7 +15,7 @@ final class SettingsToggle extends Switch {
     SettingsToggle(MainActivity activity) {
         super(activity);
         this.activity = activity;
-        setTextColor(Color.WHITE);
+        setTextColor(AppUiStyle.foreground(activity));
         setTextSize(13);
         setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         setShowText(false);
@@ -42,12 +42,12 @@ final class SettingsToggle extends Switch {
     void refreshAccent() {
         int accent = activity.getAppAccentColor();
         boolean material = activity.isMaterialUi();
-        int neutral = activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : material ? AppUiStyle.OUTLINE : 0xff374658;
-        int muted = activity.isMinimalUi() ? AppUiStyle.MINIMAL_MUTED : material ? AppUiStyle.MUTED : 0xff9baec2;
+        int neutral = activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : material ? AppUiStyle.OUTLINE : 0xff374658;
+        int muted = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : material ? AppUiStyle.MUTED : 0xff9baec2;
         int[][] states = {{android.R.attr.state_checked}, {}};
         setThumbTintList(new ColorStateList(states, new int[]{accent, muted}));
         setTrackTintList(new ColorStateList(states, new int[]{
-                GlassStyle.mix(activity.isMinimalUi() ? AppUiStyle.MINIMAL_BG : material ? AppUiStyle.BACKGROUND : 0xff19212d, accent, .48f),
+                GlassStyle.mix(activity.isMinimalUi() ? AppUiStyle.minimalBg(activity) : material ? AppUiStyle.BACKGROUND : 0xff19212d, accent, .48f),
                 neutral}));
     }
 }

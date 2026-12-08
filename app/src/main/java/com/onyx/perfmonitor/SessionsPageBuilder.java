@@ -112,8 +112,8 @@ final class SessionsPageBuilder {
 
         activity.add(page, sessionsHeader, 0, material || activity.isMinimalUi() ? 8 : 12);
         if (activity.isMinimalUi()) {
-            activity.sessionsCount.setTextColor(AppUiStyle.MINIMAL_MUTED);
-            activity.add(page, activity.text("Tap to open · Swipe for actions", 11, false, AppUiStyle.MINIMAL_MUTED), 0, 4);
+            activity.sessionsCount.setTextColor(AppUiStyle.minimalMuted(activity));
+            activity.add(page, activity.text("Tap to open · Swipe for actions", 11, false, AppUiStyle.minimalMuted(activity)), 0, 4);
             countPill.removeView(activity.sessionsCount);
             activity.add(page, activity.sessionsCount, 0, 8);
         }

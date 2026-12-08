@@ -23,9 +23,9 @@ final class DialogStyleManager {
     void show(AlertDialog dialog, boolean destructive) {
         dialog.setOnShowListener(ignored -> {
             GradientDrawable background = new GradientDrawable();
-            background.setColor(activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
+            background.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
             background.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 28 : 16));
-            if (!activity.isMaterialUi()) background.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : Color.rgb(55, 70, 88));
+            if (!activity.isMaterialUi()) background.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : Color.rgb(55, 70, 88));
 
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setBackgroundDrawable(background);
@@ -35,13 +35,13 @@ final class DialogStyleManager {
                     .getIdentifier("alertTitle", "id", "android");
             TextView title = dialog.findViewById(titleId);
             if (title != null) {
-                title.setTextColor(Color.WHITE);
+                title.setTextColor(AppUiStyle.foreground(activity));
                 if (activity.isMaterialUi()) title.setTextSize(22);
             }
 
             TextView message = dialog.findViewById(android.R.id.message);
             if (message != null) {
-                message.setTextColor(Color.rgb(210, 220, 232));
+                message.setTextColor(AppUiStyle.textColor(activity, Color.rgb(210, 220, 232)));
             }
 
             int accent = activity.getAppAccentColor();
@@ -67,7 +67,7 @@ final class DialogStyleManager {
                     button.setStateListAnimator(null);
                     button.setBackground(AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(6)));
                     button.setElevation(0f);
-                    button.setTextColor(button == positive && destructive ? positiveColor : accent);
+                    button.setTextColor(button == positive && destructive ? AppUiStyle.textColor(activity, positiveColor) : accent);
                 }
             } else if (activity.isMaterialUi()) {
                 styleMaterialButton(positive, positiveColor, true);

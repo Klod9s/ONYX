@@ -74,7 +74,7 @@ final class MonitorPageBuilder {
                 shizukuButton.setText(minimal ? "Shizuku" : "CONNECT SHIZUKU");
                 shizukuButton.setTextSize(12);
                 shizukuButton.setAllCaps(false);
-                shizukuButton.setTextColor(Color.WHITE);
+                shizukuButton.setTextColor(AppUiStyle.foreground(activity));
         
                 shizukuButton.setBackground(activity.flatBg(14));
                 shizukuButton.setOnClickListener(v -> {
@@ -89,7 +89,7 @@ final class MonitorPageBuilder {
                 activity.startButton.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
                 activity.startButton.setLetterSpacing(0.04f);
                 activity.startButton.setAllCaps(false);
-                activity.startButton.setTextColor(Color.WHITE);
+                activity.startButton.setTextColor(AppUiStyle.foreground(activity));
         
                 int appAccentColor = activity.getAppAccentColor();
                 activity.startButton.setBackground(activity.sessionButtonBackground(false));
@@ -101,7 +101,7 @@ final class MonitorPageBuilder {
                 activity.overlayButton = new Button(activity);
                 activity.overlayButton.setTextSize(12);
                 activity.overlayButton.setAllCaps(false);
-                activity.overlayButton.setTextColor(Color.WHITE);
+                activity.overlayButton.setTextColor(AppUiStyle.foreground(activity));
                 activity.overlayButton.setBackground(activity.flatBg(14));
                 activity.overlayButton.setElevation(0f);
                 activity.overlayButton.setStateListAnimator(null);
@@ -189,6 +189,10 @@ final class MonitorPageBuilder {
                 Runnable refreshReset = () -> {
                     int accent = activity.getAppAccentColor();
                     resetPosition.setTextColor(accent);
+                     if (activity.isMinimalUi()) {
+                         resetPosition.setBackground(AppUiStyle.minimalAction(activity, accent, false, activity.dp(6), activity.dp(1)));
+                         return;
+                     }
                     android.graphics.drawable.GradientDrawable bg = AppUiStyle.solid(
                             activity.isMaterialUi() ? AppUiStyle.accentContainer(accent)
                                     : GlassStyle.mix(0xff19212d, accent, .12f),
@@ -317,7 +321,7 @@ final class MonitorPageBuilder {
                 activity.add(overlaySettings, layoutRows, 0, 8);
         
                 android.widget.TextView opacityLabel = new android.widget.TextView(activity);
-                opacityLabel.setTextColor(Color.WHITE);
+                opacityLabel.setTextColor(AppUiStyle.foreground(activity));
                 opacityLabel.setTextSize(13);
         
                 android.widget.SeekBar opacitySlider =
@@ -389,7 +393,7 @@ final class MonitorPageBuilder {
                 activity.overlaySettingsCard = overlaySettings;
         
                 TextView scaleLabel = new TextView(activity);
-                scaleLabel.setTextColor(android.graphics.Color.WHITE);
+                scaleLabel.setTextColor(AppUiStyle.foreground(activity));
         
                 android.widget.SeekBar scaleSlider =
                         new android.widget.SeekBar(activity);
@@ -505,7 +509,7 @@ final class MonitorPageBuilder {
                 activity.isMaterialUi() ? 0xff201e24 : 0xff141c26,
                 activity.dp(activity.isMaterialUi() ? 16 : 10));
         bg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
-        panel.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalSurface(activity.dp(6), activity.dp(1)) : bg);
+        panel.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalSurface(activity, activity.dp(6), activity.dp(1)) : bg);
         panel.setPadding(activity.dp(9), 0, activity.dp(9), 0);
         return panel;
     }
@@ -537,7 +541,7 @@ final class MonitorPageBuilder {
 
     private void overlayDivider(LinearLayout parent, int top, int bottom) {
         View line = new View(activity);
-        line.setBackgroundColor(activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff2b3441);
+        line.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff2b3441);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, activity.dp(1));
         lp.topMargin = activity.dp(top);
         lp.bottomMargin = activity.dp(bottom);
@@ -578,7 +582,7 @@ final class MonitorPageBuilder {
         split.addView(connect, new LinearLayout.LayoutParams(0, -1, 1f));
 
         View divider = new View(activity);
-        divider.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : material ? 0x55ffffff : 0x443e5065);
+        divider.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : material ? 0x55ffffff : 0x443e5065);
         split.addView(divider, new LinearLayout.LayoutParams(activity.dp(1), activity.dp(24)));
 
         if (activity.isMinimalUi()) {
@@ -622,9 +626,9 @@ final class MonitorPageBuilder {
         menu.setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6));
         boolean material = activity.isMaterialUi();
         android.graphics.drawable.GradientDrawable bg = AppUiStyle.solid(
-                activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
+                activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : material ? AppUiStyle.CONTAINER : Color.rgb(35, 44, 59),
                 activity.dp(activity.isMinimalUi() ? 6 : material ? 20 : 12));
-        if (!material) bg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : Color.rgb(47, 59, 78));
+        if (!material) bg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : Color.rgb(47, 59, 78));
         menu.setBackground(bg);
         android.widget.PopupWindow popup = new android.widget.PopupWindow(menu,
                 activity.dp(208), -2, true);
@@ -642,7 +646,7 @@ final class MonitorPageBuilder {
             row.setFocusable(true);
             if (activity.isMinimalUi() && wireless) {
                 View separator = new View(activity);
-                separator.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
+                separator.setBackgroundColor(AppUiStyle.minimalLine(activity));
                 menu.addView(separator, new LinearLayout.LayoutParams(-1, activity.dp(1)));
             }
             row.setBackground(activity.isMinimalUi() ? AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(0)) : AppUiStyle.actionRipple(
@@ -750,7 +754,7 @@ final class MonitorPageBuilder {
         card.setPadding(0, activity.dp(8), 0, activity.dp(8));
         LinearLayout heading = materialRow();
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = activity.text(label, 12, true, AppUiStyle.MINIMAL_MUTED);
+        TextView title = activity.text(label, 12, true, AppUiStyle.minimalMuted(activity));
         heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
         card.addView(heading);
         TextView value = activity.text("—", fps ? 36 : 22, true,
@@ -778,7 +782,7 @@ final class MonitorPageBuilder {
         }
         activity.add(page, card, 0, 0);
         View line = new View(activity);
-        line.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
+        line.setBackgroundColor(AppUiStyle.minimalLine(activity));
         page.addView(line, new LinearLayout.LayoutParams(-1, activity.dp(1)));
         return value;
     }

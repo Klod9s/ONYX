@@ -41,9 +41,9 @@ final class OverlayFontPicker {
         button.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_overlay_dropdown, 0);
         button.setCompoundDrawableTintList(ColorStateList.valueOf(0xff919eaf));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d);
+        bg.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d);
         bg.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 12));
-        if (!activity.isMaterialUi()) bg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : 0xff374658);
+        if (!activity.isMaterialUi()) bg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : 0xff374658);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null));
         button.setPadding(activity.dp(10), 0, activity.dp(10), 0);
         Runnable refresh = () -> {

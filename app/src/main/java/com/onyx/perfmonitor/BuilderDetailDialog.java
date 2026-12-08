@@ -57,10 +57,10 @@ final class BuilderDetailDialog {
 
     private BuilderDetailDialog(MainActivity activity, String title, boolean large, boolean guide) {
         this.activity = activity; this.large = large;
-        SURFACE = activity.isMinimalUi() ? AppUiStyle.MINIMAL_BG : activity.isMaterialUi() ? AppUiStyle.SURFACE : 0xff19212d;
-        CARD = activity.isMinimalUi() ? AppUiStyle.MINIMAL_SURFACE : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff202a38;
-        BORDER = activity.isMinimalUi() ? AppUiStyle.MINIMAL_LINE : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658;
-        MUTED = activity.isMinimalUi() ? AppUiStyle.MINIMAL_MUTED : activity.isMaterialUi() ? AppUiStyle.MUTED : 0xffa6b2c1;
+        SURFACE = activity.isMinimalUi() ? AppUiStyle.minimalBg(activity) : activity.isMaterialUi() ? AppUiStyle.SURFACE : 0xff19212d;
+        CARD = activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff202a38;
+        BORDER = activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658;
+        MUTED = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : activity.isMaterialUi() ? AppUiStyle.MUTED : 0xffa6b2c1;
         accent = activity.getAppAccentColor();
         dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -87,7 +87,7 @@ final class BuilderDetailDialog {
         TextView close = text("×", 25, MUTED, false);
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Close");
-        close.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(accent, false, dp(6), dp(1)) : ripple(activity.isMaterialUi() ? CARD : 0xff283343, 0, 20));
+        close.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity, accent, false, dp(6), dp(1)) : ripple(activity.isMaterialUi() ? CARD : 0xff283343, 0, 20));
         titleRow.addView(close, new LinearLayout.LayoutParams(dp(36), dp(36)));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(titleRow);
@@ -107,7 +107,7 @@ final class BuilderDetailDialog {
         TextView action = text(guide ? "Close" : "Cancel", 14, Color.WHITE, true);
         action.setGravity(Gravity.CENTER);
         action.setPadding(dp(18), 0, dp(18), 0);
-        action.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(accent, false, dp(6), dp(1)) : activity.isMaterialUi() ? ripple(guide ? AppUiStyle.actionColor(accent) : CARD, 0, 24)
+        action.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity, accent, false, dp(6), dp(1)) : activity.isMaterialUi() ? ripple(guide ? AppUiStyle.actionColor(accent) : CARD, 0, 24)
                 : ripple(guide ? accent : SURFACE, guide ? 0 : BORDER, 10));
         footer.addView(action, new LinearLayout.LayoutParams(-2, dp(40)));
         action.setOnClickListener(v -> dialog.dismiss());
@@ -169,7 +169,7 @@ final class BuilderDetailDialog {
         search.setTextSize(14);
         search.setHint("Search elements…");
         search.setContentDescription("Search choices");
-        search.setHintTextColor(MUTED); search.setTextColor(Color.WHITE);
+        search.setHintTextColor(MUTED); search.setTextColor(AppUiStyle.foreground(activity));
         search.setPadding(dp(12), 0, dp(12), 0);
         search.setBackground(shape(CARD, BORDER, activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 22 : 10));
         android.graphics.drawable.Drawable icon = activity.getDrawable(R.drawable.ic_builder_search);
@@ -213,8 +213,8 @@ final class BuilderDetailDialog {
     private void refreshChips() {
         for (TextView chip : chips) {
             boolean active = filter.contentEquals(chip.getText());
-            chip.setTextColor(active ? Color.WHITE : MUTED);
-            chip.setBackground(activity.isMaterialUi() ? ripple(active ? AppUiStyle.accentContainer(accent) : CARD, 0, 18)
+            chip.setTextColor(active ? AppUiStyle.foreground(activity) : MUTED);
+            chip.setBackground(activity.isMinimalUi() ? AppUiStyle.minimalAction(activity, accent, active, dp(6), dp(1)) : activity.isMaterialUi() ? ripple(active ? AppUiStyle.accentContainer(accent) : CARD, 0, 18)
                     : ripple(active ? blend(accent, SURFACE, .25f) : SURFACE,
                     active ? accent : BORDER, 18));
             chip.setSelected(active);
@@ -330,7 +330,7 @@ final class BuilderDetailDialog {
         LinearLayout l = new LinearLayout(activity); l.setGravity(Gravity.CENTER_VERTICAL); return l;
     }
     private TextView text(String s, int sp, int color, boolean bold) {
-        TextView v = new TextView(activity); v.setText(s); v.setTextSize(sp); v.setTextColor(color);
+        TextView v = new TextView(activity); v.setText(s); v.setTextSize(sp); v.setTextColor(AppUiStyle.textColor(activity, color));
         if (bold) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return v;
     }
