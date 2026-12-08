@@ -642,7 +642,7 @@ final class MonitoringEngine {
                                 if (timingEnabled) android.util.Log.d("OnyxFpsDemand",
                                         lastSamplingMode + " worker parked generation=" + generation);
                             }
-                            MonitoringEngine.this.wait(1000);
+                            MonitoringEngine.this.wait(FpsDemandState.parkedWaitMs(probeDemand, lease, now));
                             continue;
                         }
                         if (frameCaptureRequested) {
