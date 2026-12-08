@@ -32,9 +32,10 @@ final class ProfiledMetricsReader {
         out.append("__BATTERY_BLOCK__\n");
         if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
                 || !spec.batteryCapacity.isEmpty()) {
-            out.append(firstMatching(files, spec.batteryCurrent, 0)).append(' ')
-                    .append(firstMatching(files, spec.batteryVoltage, 1)).append(' ')
-                    .append(firstMatching(files, spec.batteryCapacity, 2)).append('\n');
+            BatteryReadPolicy.CandidateReader battery = new BatteryReadPolicy.CandidateReader(files);
+            out.append(firstMatching(battery, spec.batteryCurrent, 0)).append(' ')
+                    .append(firstMatching(battery, spec.batteryVoltage, 1)).append(' ')
+                    .append(firstMatching(battery, spec.batteryCapacity, 2)).append('\n');
         }
 
         out.append("__PROC_STAT__\n");
@@ -120,10 +121,10 @@ final class ProfiledMetricsReader {
         return false;
     }
 
-    private static String firstMatching(Files files, List<String> paths, int kind) {
+    private static String firstMatching(BatteryReadPolicy.CandidateReader battery, List<String> paths, int kind) {
         String selected = "-";
         for (String path : paths) {
-            selected = BatteryReadPolicy.select(selected, BatteryReadPolicy.readCandidate(files, path, kind), kind);
+            selected = BatteryReadPolicy.select(selected, battery.read(path, kind), kind);
             if (BatteryReadPolicy.complete(selected, kind)) break;
         }
         return selected;
