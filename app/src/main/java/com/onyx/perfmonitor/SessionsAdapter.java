@@ -423,6 +423,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             h.date.setTextColor(pinned ? Color.WHITE : AppUiStyle.foreground(context));
             h.stats.setTextColor(pinned ? 0xffd0d0d0 : AppUiStyle.minimalMuted(context));
             h.device.setTextColor(pinned ? 0xffb0b0b0 : AppUiStyle.minimalMuted(context));
+            h.imported.setTextColor(pinned ? 0xffb0b0b0 : AppUiStyle.minimalMuted(context));
         }
         h.menu.setVisibility(pinned ? View.GONE : View.VISIBLE);
 

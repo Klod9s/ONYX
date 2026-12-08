@@ -640,7 +640,7 @@ public class AnalysisContentBuilder {
             importedLine.setText("IMPORTED  \u00B7  " + d.originalName);
             importedLine.setTextSize(sp(11));
             importedLine.setTypeface(null, android.graphics.Typeface.BOLD);
-            importedLine.setTextColor(Color.rgb(255, 190, 80));
+            importedLine.setTextColor(AppUiStyle.textColor(context, Color.rgb(255, 190, 80)));
             importedLine.setPadding(0, dp(4), 0, 0);
             infoCard.addView(importedLine);
         }
@@ -668,7 +668,7 @@ public class AnalysisContentBuilder {
                     : d.frameCaptureGapCount + " FRAME CAPTURE GAPS \u00B7 some frame intervals were missed");
             gapBadge.setTextSize(sp(10));
             gapBadge.setTypeface(null, android.graphics.Typeface.BOLD);
-            gapBadge.setTextColor(Color.rgb(252, 211, 77));
+            gapBadge.setTextColor(AppUiStyle.textColor(context, Color.rgb(252, 211, 77)));
             gapBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
 
             android.graphics.drawable.GradientDrawable gapBg =
@@ -1047,9 +1047,9 @@ public class AnalysisContentBuilder {
             dialog.setOnShowListener(ignored -> {
                 android.graphics.drawable.GradientDrawable background =
                         new android.graphics.drawable.GradientDrawable();
-                background.setColor(material ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
-                background.setCornerRadius(dp(material ? 28 : 16));
-                if (!material) background.setStroke(dp(1), Color.rgb(55, 70, 88));
+                background.setColor(minimal ? AppUiStyle.minimalSurfaceColor(context) : material ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
+                background.setCornerRadius(dp(minimal ? 6 : material ? 28 : 16));
+                if (!material) background.setStroke(dp(1), minimal ? AppUiStyle.minimalLine(context) : Color.rgb(55, 70, 88));
                 if (dialog.getWindow() != null) {
                     dialog.getWindow().setBackgroundDrawable(background);
                 }
@@ -1565,9 +1565,9 @@ public class AnalysisContentBuilder {
 
                     android.graphics.drawable.GradientDrawable coreBg =
                             new android.graphics.drawable.GradientDrawable();
-                    coreBg.setColor(material ? AppUiStyle.SURFACE : Color.rgb(31, 42, 56));
+                    coreBg.setColor(minimal ? AppUiStyle.minimalSurfaceColor(context) : material ? AppUiStyle.SURFACE : Color.rgb(31, 42, 56));
                     coreBg.setCornerRadius(dp(8));
-                    if (!material) coreBg.setStroke(dp(1), Color.rgb(55, 70, 88));
+                    if (!material) coreBg.setStroke(dp(1), minimal ? AppUiStyle.minimalLine(context) : Color.rgb(55, 70, 88));
 
                     coreCard.setBackground(coreBg);
                     coreCard.setElevation(minimal ? 0 : dp(2));

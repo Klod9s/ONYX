@@ -189,10 +189,13 @@ final class SessionCompareStatsBuilder {
         badge.setGravity(Gravity.CENTER);
         badge.setPadding(dp(7), dp(2), dp(7), dp(2));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
+        int badgeColor = minimal ? ("A".equals(tag) ? Color.BLACK : Color.WHITE) : color;
+        bg.setColor(badgeColor);
+        if (minimal) bg.setStroke(dp(1), AppUiStyle.minimalLine(context));
         bg.setCornerRadius(dp(material ? 12 : 6));
         badge.setBackground(bg);
-        badge.setTextColor(isLight(color) ? Color.BLACK : Color.WHITE);
+        if (minimal) badge.setTextColor("A".equals(tag) ? Color.WHITE : Color.BLACK);
+        else badge.setTextColor(isLight(color) ? Color.rgb(13, 18, 26) : Color.WHITE);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);

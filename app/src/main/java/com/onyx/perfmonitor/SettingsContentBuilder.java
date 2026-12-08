@@ -69,7 +69,7 @@ final class SettingsContentBuilder {
                 new android.graphics.drawable.GradientDrawable();
         terminalBg.setColor(activity.isMinimalUi() ? AppUiStyle.minimalBg(activity) : activity.isMaterialUi() ? AppUiStyle.BACKGROUND : Color.rgb(8, 11, 15));
         terminalBg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 18 : 10));
-        terminalBg.setStroke(activity.dp(1), activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(38, 46, 58));
+        terminalBg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : activity.isMaterialUi() ? AppUiStyle.OUTLINE : Color.rgb(38, 46, 58));
         checkResults.setBackground(terminalBg);
         checkResults.setVisibility(View.GONE);
 

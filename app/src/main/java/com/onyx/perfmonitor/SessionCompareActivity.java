@@ -427,7 +427,11 @@ public class SessionCompareActivity extends Activity {
         chip.setPadding(dp(7), dp(2), dp(7), dp(2));
         android.graphics.drawable.GradientDrawable chipBg =
                 new android.graphics.drawable.GradientDrawable();
-        chipBg.setColor(color);
+        chipBg.setColor(minimal ? ("A".equals(tag) ? Color.BLACK : Color.WHITE) : color);
+        if (minimal) {
+            chipBg.setStroke(dp(1), AppUiStyle.minimalLine(this));
+            chip.setTextColor("A".equals(tag) ? Color.WHITE : Color.BLACK);
+        }
         chipBg.setCornerRadius(dp(material ? 12 : 6));
         chip.setBackground(chipBg);
         LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
