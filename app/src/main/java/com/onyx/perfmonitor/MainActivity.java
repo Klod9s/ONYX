@@ -101,13 +101,17 @@ public class MainActivity extends Activity {
     final ArrayList<String> recoveryFiles = new ArrayList<>();
     private LinearLayout bottomNavigation;
     int selectedTab = 0;
-    private boolean materialUi;
+    private boolean materialUi, minimalUi;
+    private String activeUiStyle;
+    boolean isMinimalUi() { return minimalUi; }
+    String activeUiStyle() { return activeUiStyle; }
 
     boolean isMaterialUi() { return materialUi; }
 
-    int pageColor() { return materialUi ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26); }
+    int pageColor() { return minimalUi ? AppUiStyle.MINIMAL_BG : materialUi ? AppUiStyle.BACKGROUND : Color.rgb(13, 18, 26); }
 
     android.graphics.drawable.Drawable sessionButtonBackground(boolean recording) {
+        if (minimalUi) return AppUiStyle.minimalAction(recording ? 0xfff16b75 : getAppAccentColor(), true, dp(6), dp(1));
         if (materialUi) {
             return AppUiStyle.monitorAction(recording ? 0xfff16b75
                     : getAppAccentColor(), true, dp(28), dp(1));
@@ -389,7 +393,9 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        materialUi = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(this));
+        activeUiStyle = AppUiStyle.selected(this);
+        materialUi = AppUiStyle.MATERIAL.equals(activeUiStyle);
+        minimalUi = AppUiStyle.MINIMAL.equals(activeUiStyle);
         shizukuController = new ShizukuController(this);
         sessionDeleteController = new SessionDeleteController(this);
         overlayMetricsStore = new OverlayMetricsStore(this);
@@ -449,21 +455,23 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(pageColor());
 
-        brand = materialUi ? null : new OnyxLogoView(this);
+        brand = materialUi || minimalUi ? null : new OnyxLogoView(this);
 
         pageContainer = new android.widget.FrameLayout(this);
 
         bottomNavigation = new LinearLayout(this);
         bottomNavigation.setOrientation(LinearLayout.HORIZONTAL);
         bottomNavigation.setGravity(Gravity.CENTER_VERTICAL);
-        bottomNavigation.setBackgroundColor(materialUi ? AppUiStyle.SURFACE : Color.rgb(19, 26, 36));
+        bottomNavigation.setBackgroundColor(minimalUi ? AppUiStyle.MINIMAL_BG : materialUi ? AppUiStyle.SURFACE : Color.rgb(19, 26, 36));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER);
         header.setPadding(0, dp(8), 0, dp(8));
 
 // slightly lighter at the top (matches the bottom nav), fading into the page color
-        if (materialUi) {
+        if (minimalUi) {
+            header.setBackgroundColor(pageColor());
+        } else if (materialUi) {
             header.setBackgroundColor(AppUiStyle.BACKGROUND);
         } else {
             header.setBackground(new android.graphics.drawable.GradientDrawable(
@@ -472,9 +480,14 @@ public class MainActivity extends Activity {
         }
 
 // soft shadow over the content below it
-        header.setElevation(materialUi ? 0f : dp(6));
+        header.setElevation(materialUi || minimalUi ? 0f : dp(6));
 
-        if (materialUi) {
+        if (minimalUi) {
+            TextView wordmark = text("ONYX", 20, true, Color.WHITE);
+            wordmark.setLetterSpacing(.12f);
+            wordmark.setGravity(Gravity.CENTER);
+            header.addView(wordmark, new LinearLayout.LayoutParams(-1, dp(32)));
+        } else if (materialUi) {
             materialBrand = new MaterialOnyxLogoView(this);
             Runnable refreshWordmark = () -> materialBrand.refreshAccentColor(getAppAccentColor());
             refreshWordmark.run();
@@ -511,7 +524,7 @@ public class MainActivity extends Activity {
 
         root.addView(bottomNavigation, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(materialUi ? 80 : 64)
+                dp(minimalUi ? 52 : materialUi ? 80 : 64)
         ));
 
         setContentView(root);
@@ -523,7 +536,7 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(18), dp(8), dp(18), dp(28));
-        if (materialUi) scroll.setBackgroundColor(pageColor());
+        if (materialUi || minimalUi) scroll.setBackgroundColor(pageColor());
         else scroll.setBackground(GlassStyle.pageBackground(this));
         scroll.addView(page);
 
@@ -564,6 +577,11 @@ public class MainActivity extends Activity {
     }
 
     void updateHeaderLine() {
+        if (minimalUi) {
+            if (headerLine != null) headerLine.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
+            if (navDivider != null) navDivider.setBackgroundColor(AppUiStyle.MINIMAL_LINE);
+            return;
+        }
         if (materialUi) {
             if (headerLine != null) headerLine.setBackgroundColor(AppUiStyle.OUTLINE);
             if (navDivider != null) navDivider.setBackgroundColor(AppUiStyle.OUTLINE);
@@ -733,8 +751,16 @@ public class MainActivity extends Activity {
     void refreshNavigationAppearance() {
         int accent = getAppAccentColor();
         for (int i = 0; i < navLabels.length; i++) {
-            if (navLabels[i] == null || navIcons[i] == null || navIndicators[i] == null) continue;
+            if (navLabels[i] == null || navIndicators[i] == null) continue;
             boolean selected = i == selectedTab;
+            if (minimalUi) {
+                navLabels[i].setTextColor(selected ? accent : AppUiStyle.MINIMAL_MUTED);
+                navIndicators[i].setBackgroundColor(selected ? accent : Color.TRANSPARENT);
+                if (navLabels[i].getParent() instanceof View)
+                    ((View) navLabels[i].getParent()).setSelected(selected);
+                continue;
+            }
+            if (navIcons[i] == null) continue;
             if (materialUi) {
                 if (navIndicators[i].getParent() instanceof View) {
                     ((View) navIndicators[i].getParent()).setSelected(selected);
@@ -763,7 +789,7 @@ public class MainActivity extends Activity {
         icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(22), dp(22));
         ip.rightMargin = dp(10);
-        header.addView(icon, ip);
+        if (!minimalUi) header.addView(icon, ip);
 
         TextView title = text(titleText, materialUi ? 24 : 20, true, Color.WHITE);
         title.setSingleLine(true);
@@ -939,9 +965,9 @@ public class MainActivity extends Activity {
 
     TextView section(String value) {
         TextView heading = text(value, 13, true, getAppAccentColor());
-        heading.setCompoundDrawablesRelativeWithIntrinsicBounds(
+        if (!minimalUi) heading.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 R.drawable.ic_section_mark, 0, 0, 0);
-        heading.setCompoundDrawablePadding(dp(8));
+        heading.setCompoundDrawablePadding(dp(minimalUi ? 0 : 8));
         heading.setCompoundDrawableTintList(
                 android.content.res.ColorStateList.valueOf(getAppAccentColor()));
         appAccentTextViews.add(heading);
