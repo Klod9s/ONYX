@@ -94,13 +94,14 @@ final class GlassStyle {
         private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint area = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final boolean materialUi;
+        private final boolean materialUi, minimalUi;
         private final Path linePath = new Path();
         private final Path areaPath = new Path();
 
         FrameGraphView(android.content.Context c) {
             super(c);
             materialUi = c instanceof MainActivity && ((MainActivity) c).isMaterialUi();
+            minimalUi = c instanceof MainActivity && ((MainActivity) c).isMinimalUi();
             float d = c.getResources().getDisplayMetrics().density;
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeWidth((materialUi ? 2f : 1.4f) * d);
@@ -149,7 +150,7 @@ final class GlassStyle {
                         Color.green(accent), Color.blue(accent)));
                 float x = w - pad;
                 float y = h * 0.48f;
-                canvas.drawCircle(x, y, 2.2f * getResources().getDisplayMetrics().density, halo);
+                if (!minimalUi) canvas.drawCircle(x, y, 2.2f * getResources().getDisplayMetrics().density, halo);
                 canvas.drawCircle(x, y, 1.2f * getResources().getDisplayMetrics().density, line);
                 return;
             }
@@ -185,6 +186,11 @@ final class GlassStyle {
                     materialUi ? GraphSegments.CUBIC : GraphSegments.STRAIGHT);
 
             int accent = AppColors.accent(getContext());
+            if (minimalUi) {
+                line.setColor(accent);
+                canvas.drawPath(linePath, line);
+                return;
+            }
             int r = Color.red(accent), g = Color.green(accent), b = Color.blue(accent);
             area.setShader(new LinearGradient(0, minY, 0, h,
                     Color.argb(materialUi ? 80 : 120, r, g, b), Color.argb(0, r, g, b), Shader.TileMode.CLAMP));
@@ -469,6 +475,13 @@ final class GlassStyle {
 
         private boolean flat = false;
         private boolean material = false;
+        private boolean minimal = false;
+
+        GlassDrawable minimal() {
+            minimal = true;
+            rebuild();
+            return this;
+        }
 
         GlassDrawable material() {
             material = true;
@@ -502,6 +515,14 @@ final class GlassStyle {
             float w = getBounds().width();
             float h = getBounds().height();
 
+            if (minimal) {
+                fill.setShader(null);
+                fill.setColor(AppUiStyle.MINIMAL_SURFACE);
+                stroke.setShader(null);
+                stroke.setColor(AppUiStyle.MINIMAL_LINE);
+                glow.setShader(null);
+                return;
+            }
             if (material) {
                 fill.setShader(null);
                 fill.setColor(AppUiStyle.CONTAINER);
@@ -559,7 +580,7 @@ final class GlassStyle {
             if (rect.isEmpty()) return;
             float r = r();
             canvas.drawRoundRect(rect, r, r, fill);
-            if (!flat && !material) {
+            if (!flat && !material && !minimal) {
                 canvas.drawRoundRect(rect, r, r, glow);
             }
             if (!material || flat) canvas.drawRoundRect(strokeRect, r, r, stroke);
