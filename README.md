@@ -247,45 +247,7 @@ ONYX is designed to minimize the cost of measuring performance, including when c
 | **Recording** | Reuse sample and CSV buffers, batch writes and recover complete records after interrupted saves. |
 | **Lifecycle** | Persistent privileged helpers, bounded retries, lazy preview loading and screen-off sampling suspension. |
 
-<sub>Available optimizations depend on Android version, privileges and device compatibility.</sub>
-
-### Measured monitoring overhead — P8.6
-
-**Only 8 mA additional average device current in a 30-minute screen-on ROOT overlay + recording test, with the frametime graph enabled.**
-
-The following maintainer measurements were taken on the same development phone using battery charge-counter differences, rather than instantaneous current readings.
-
-| 30-minute confirmation | Start (mAh) | End (mAh) | Consumed (mAh) | Average current | Difference from baseline |
-| :-- | --: | --: | --: | --: | --: |
-| ROOT overlay + recording | 6671 | 6595 | 76 | 152 mA | +8 mA (+5.56%) |
-| ONYX disabled (baseline) | 6586 | 6514 | 72 | 144 mA | — |
-
-```text
-Average whole-device current (30 minutes)
-
-Baseline                  ████████████████████████████████████    144 mA
-ROOT + overlay + record   ████████████████████████████████████▓▓  152 mA
-                          █ Baseline reference   ▓ Difference
-```
-
-<details>
-<summary><b>10-minute screening results, methodology & limitations</b></summary>
-
-| Test | Start (mAh) | End (mAh) | Consumed (mAh) | Average current | Difference from baseline |
-| :-- | --: | --: | --: | --: | --: |
-| ONYX disabled (baseline) | 6832 | 6807 | 25 | 150 mA | — |
-| Shizuku overlay | 6799 | 6775 | 24 | 144 mA | -6 mA |
-| Shizuku overlay + recording | 6774 | 6751 | 23 | 138 mA | -12 mA |
-| ROOT overlay | 6741 | 6716 | 25 | 150 mA | 0 mA |
-| ROOT overlay + recording | 6716 | 6691 | 25 | 150 mA | 0 mA |
-
-**Method:** Screen-on charge-counter tests, with the frametime graph enabled for the overlay runs. The initial 10-minute series began near 99% battery; the 30-minute confirmation reversed the order by running ROOT recording first and the disabled baseline last. Average current = (starting charge − ending charge) / elapsed hours. The displayed charge-counter values have 1 mAh increments, equivalent to 6 mA per increment over 10 minutes and 2 mA over 30 minutes.
-
-**Build:** [P8.6 optimization build](https://github.com/Klod9s/ONYX/commit/10d7f8768f57781076142b952828e7ff544e0ba0), with demand-based slow-sensor sampling, reduced allocation and redundant I/O, reusable recording buffers, primitive graph history and fewer idle refreshes.
-
-**Interpretation:** These are whole-device measurements from one phone, not direct measurements of ONYX's isolated power consumption. Negative differences in the screening runs reflect measurement variability, not energy generation. Higher initial drain was observed during the 30-minute recording run; background activity may have contributed, but the raw result is retained without adjustment. Brightness, refresh rate, background activity, battery voltage, temperature and workload can affect results. These single runs do not establish a universal overhead bound, zero overhead, or a measured improvement attributable solely to P8. WADB, external displays and active gaming were not separately benchmarked in this series. A matched pre-P8 comparison and repeated trials would be needed to quantify the optimization's improvement reliably.
-
-</details>
+<sub>Available optimizations depend on Android version, privileges and device compatibility. Numerical power and CPU overhead comparisons require controlled, reproducible tests.</sub>
 
 ## Getting started
 
