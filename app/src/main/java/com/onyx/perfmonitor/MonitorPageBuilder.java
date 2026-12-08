@@ -60,6 +60,12 @@ final class MonitorPageBuilder {
                     buildMaterialFps(page);
                 } else {
                     LinearLayout monitorHeader = activity.tabHeader(R.drawable.ic_nav_monitor, "MONITOR");
+                    if (minimal) {
+                        activity.status.setTextSize(10);
+                        activity.status.setMaxWidth(activity.dp(150));
+                        activity.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        statusPill.setBackground(null);
+                    }
                     monitorHeader.addView(statusPill);
                     activity.add(page, monitorHeader, 0, 12);
                 }
@@ -135,7 +141,7 @@ final class MonitorPageBuilder {
                 rightParams.leftMargin = activity.dp(4);
                 buttonRow.addView(activity.overlayButton, rightParams);
 
-                activity.add(page, buttonRow, 0, 18);
+                activity.add(page, buttonRow, 0, minimal ? 10 : 18);
 
                 // OVERLAY SETTINGS (this card is shown in the Settings tab)
                 LinearLayout overlaySettings = new LinearLayout(activity);
@@ -543,7 +549,7 @@ final class MonitorPageBuilder {
         LinearLayout split = new LinearLayout(activity);
         split.setOrientation(LinearLayout.HORIZONTAL);
         split.setGravity(Gravity.CENTER_VERTICAL);
-        int radius = activity.dp(material ? 26 : 14);
+        int radius = activity.dp(activity.isMinimalUi() ? 6 : material ? 26 : 14);
         Runnable refresh = () -> split.setBackground(material
                 ? AppUiStyle.monitorAction(activity.getAppAccentColor(), false, radius, activity.dp(1))
                 : activity.flatBg(14));
@@ -756,9 +762,13 @@ final class MonitorPageBuilder {
             row.addView(graph, new LinearLayout.LayoutParams(0, activity.dp(40), 1f));
             tag.graph = graph;
             card.addView(row);
-        } else {
+        } else if ("Power".equals(label)) {
             // Keep the power value directly under its header for the state label.
             card.addView(value);
+        } else {
+            value.setTextSize(18);
+            value.setGravity(Gravity.END);
+            heading.addView(value, new LinearLayout.LayoutParams(-2, -2));
         }
         activity.add(page, card, 0, 0);
         View line = new View(activity);
