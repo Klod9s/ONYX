@@ -328,16 +328,35 @@ A performance monitor should have as little impact as possible on the performanc
 
 ONYX collects only the readings it needs, avoids repeated sensor reads, reduces unnecessary screen updates and pauses sampling when the screen is off. It uses several FPS detection methods to improve compatibility and reports unavailable readings instead of substituting the screen's refresh rate for game FPS.
 
+### Measured battery overhead
+
+**Only 16–24 mA of additional average current draw during idle monitoring with session recording enabled.**
+
+Measured on the development test device using DevCheck's battery charge counter. Each run lasted 30 minutes with the phone idle. The baseline had no active ONYX monitoring. All three active runs included session recording.
+
+| Access method | Start → end (mAh) | Charge used | Average current | Additional current vs. baseline |
+| :-- | --: | --: | --: | --: |
+| No monitoring | 6,712 → 6,621 | 91 mAh | 182 mA | — |
+| ROOT + recording | 6,503 → 6,404 | 99 mAh | 198 mA | **+16 mA** |
+| Shizuku + recording | 6,282 → 6,179 | 103 mAh | 206 mA | **+24 mA** |
+| Wireless ADB + recording | 6,615 → 6,516 | 99 mAh | 198 mA | **+16 mA** |
+
+For a 5,000 mAh battery, this measured extra current corresponds to roughly **0.32% (ROOT/WADB) to 0.48% (Shizuku) of battery capacity per hour**, assuming the same idle overhead.
+
+**ROOT collected more data at the same or lower measured overhead.** On this test device, ROOT could read GPU usage and GPU frequency, while Shizuku and Wireless ADB could not access those two readings. ROOT matched WADB's additional current draw and used less than Shizuku despite collecting the additional GPU metrics. This makes ROOT particularly efficient for the available telemetry on this device. GPU metric availability varies by device and access permissions, and the three modes did not have identical sensor coverage.
+
+<sub>Tested on the P10 event-driven development build. These are single-run, 30-minute idle measurements of whole-device charge consumption, with estimated ONYX overhead calculated by subtracting the baseline. Overlay-only consumption, gaming overhead and improvement over v1.8.0 were not measured in this test. Results may vary by device, workload and settings.</sub>
+
 <details>
 <summary><b>Technical optimizations</b></summary>
 
 | Layer | Optimization |
 | :-- | :-- |
 | **FPS & foreground detection** | Verified direct Binder transports, structured queries, adaptive polling, event-driven refresh and periodic display-composition revalidation. |
-| **Hardware sampling** | Collect only demanded metrics at independent acquisition intervals; reuse battery events and sensor reads within an acquisition; optionally prune unsupported hardware paths. |
-| **Rendering** | Reuse render snapshots, formatted text, primitive graph history, graph paths, decoded images and frame masks. Skip redundant updates and mirror dashboard samples on publication. |
+| **Hardware sampling** | Collect only demanded metrics at independent acquisition intervals; reuse battery and thermal-status events and sensor reads within an acquisition; optionally prune unsupported hardware paths. |
+| **Rendering** | Event-driven overlay refresh and window recovery, with bounded safety checks. Reuse render snapshots, formatted text, primitive graph history, graph paths, decoded images and frame masks. Skip unchanged metric publications and mirror dashboard samples on publication. |
 | **Recording** | Reuse sample and CSV buffers and collection masks, serialize frame intervals directly, batch writes and recover complete records after interrupted saves. |
-| **Lifecycle** | Persistent privileged helpers, bounded retries, idle-aware FPS waits, lazy preview loading and screen-off sampling suspension. Negotiated offline WADB metric lanes isolate hardware reads from FPS and foreground requests. |
+| **Lifecycle** | Persistent privileged helpers, bounded retries, idle-aware FPS waits, lazy preview loading and screen-off sampling suspension. Offline WADB metric lanes isolate hardware reads from FPS and foreground requests. Network-aware latency probing, access/profile events and device-check completion callbacks avoid redundant polling. |
 
 <sub>Available optimizations depend on Android version, privileges and device compatibility. Numerical power and CPU overhead comparisons require controlled, reproducible tests.</sub>
 
@@ -680,7 +699,7 @@ Open **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Re
 
 The optional update checker uses Android's Internet permission to retrieve public release metadata from the ONYX GitHub repository over HTTPS. It does not transmit monitoring data, installed version information, or account credentials, and does not download APKs automatically. Disable automatic checks in the About tab for manual-only operation. There is no background update service or scheduled polling. Diagnostic reports, backup archives, and exported layouts are created locally and shared only when you choose to share them.
 
-The optional Internet latency overlay element sends ICMP echo requests or opens TCP connections to public endpoints (Cloudflare `1.1.1.1` or Google `8.8.8.8`, TCP port 443). TCP probes do not send application payloads. The destination can observe normal network metadata such as the public source IP address. Probing runs only while the enabled element is part of a visible overlay with the screen on; it does not run for unrelated layouts or record latency in session CSVs. A successful route is reused until repeated failures; `~` marks a retained stale reading and `-- ms` means unavailable. Measurements are not game-server ping.
+The optional Internet latency overlay element sends ICMP echo requests or opens TCP connections to public endpoints (Cloudflare `1.1.1.1` or Google `8.8.8.8`, TCP port 443). TCP probes do not send application payloads. The destination can observe normal network metadata such as the public source IP address. Probing runs only while the enabled element is part of a visible overlay with the screen on; it pauses when no default network is available and resumes when a network returns, where Android network callbacks are supported. It does not run for unrelated layouts or record latency in session CSVs. A successful route is reused until repeated failures; `~` marks a retained stale reading and `-- ms` means unavailable. Measurements are not game-server ping.
 
 Wireless ADB connects to the device's local debugging service using locally stored pairing credentials for initialization. In offline mode, the authenticated shell helper communicates locally over Binder without a persistent network connection. USB debugging is required to retain the helper; ONYX only enables it with explicit consent and never automatically re-enables it. Optional auto-start uses a separately authorized `WRITE_SECURE_SETTINGS` permission to enable Wireless debugging for startup or active monitoring recovery. No ONYX account or remote monitoring server is required.
 
@@ -696,8 +715,8 @@ Wireless ADB connects to the device's local debugging service using locally stor
 - Suspend sampling when the display is off, refresh baselines on wake and avoid full frame-pacing calculations when the overlay only needs average frametime.
 - Adapt FPS polling frequency to rendering activity.
 - Scope foreground and FPS discovery to the target display during multi-display monitoring, reuse verified layer mappings and periodically revalidate composition instead of querying it on every stable FPS detection pass.
-- Use event-driven battery state, independent metric deadlines and acquisition-local reuse of battery, thermal and CPU policy reads. Reduce parsing allocations and cache bounded root fallback command variants.
-- Minimize redundant UI updates; reuse render snapshots, fixed primitive graph history, graph geometry, formatted text, decoded images and frame masks. Coalesce accepted dashboard sample publications instead of polling the overlay mirror.
+- Use event-driven battery state and Android thermal severity, independent metric deadlines and acquisition-local reuse of battery, thermal and CPU policy reads. Reduce parsing allocations and cache bounded root fallback command variants.
+- Minimize redundant UI updates; render the overlay in response to new readings, coalesce events and retain bounded fallback checks for recovery. Reuse render snapshots, fixed primitive graph history, graph geometry, formatted text, decoded images and frame masks. Coalesce accepted dashboard sample publications instead of polling the overlay mirror.
 - Use reusable recording samples and CSV buffers, shared collection masks, direct frame interval serialization and batched writes. Preserve full legacy FPS fallback during frame capture where needed for recording accuracy.
 - Load gallery assets only for visible previews and release dismissed preview resources; use a bounded renderer cache with memory-pressure eviction.
 - Avoid unnecessary continuous monitoring while idle.
