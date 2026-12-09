@@ -478,6 +478,7 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        AppUiStyle.initializeDefaults(this);
         activeUiStyle = AppUiStyle.selected(this);
         materialUi = AppUiStyle.MATERIAL.equals(activeUiStyle);
         minimalUi = AppUiStyle.MINIMAL.equals(activeUiStyle);

@@ -80,7 +80,8 @@ final class SessionsPageBuilder {
                 action.setFocusable(true);
                 action.setBackground(AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(6)));
                 activity.appAccentTextViews.add(action);
-                activity.sessionsActions.addView(action, new LinearLayout.LayoutParams(-2, activity.dp(48)));
+                // Match tabHeader's 44 dp height so the title shares the other tabs' baseline.
+                activity.sessionsActions.addView(action, new LinearLayout.LayoutParams(-2, activity.dp(44)));
             }
             importText.setOnClickListener(v -> activity.importSession());
             moreText.setOnClickListener(v -> activity.showTopMenu(v));

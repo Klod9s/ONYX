@@ -700,7 +700,7 @@ final class MonitorPageBuilder {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.addView(metricIcon(R.drawable.ic_metric_fps, true),
                 new LinearLayout.LayoutParams(activity.dp(32), activity.dp(32)));
-        TextView source = activity.text("FPS · EST", 13, true, AppUiStyle.MUTED);
+        TextView source = activity.text("FPS", 13, true, AppUiStyle.MUTED);
         source.setMaxLines(2);
         LinearLayout.LayoutParams sourceParams = new LinearLayout.LayoutParams(0, -2, 1f);
         sourceParams.setMarginStart(activity.dp(10));

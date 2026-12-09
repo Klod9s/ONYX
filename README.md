@@ -47,7 +47,7 @@ Available readings depend on your device and access method. See the [documentati
 
 ## Screenshots
 
-Choose Original ONYX, Material 3 or Minimal in **Settings → Appearance**. All three styles offer the same monitoring features, and your floating overlay can look completely different from the app.
+New installations start in Minimal Light mode. Choose Original ONYX, Material 3 or Minimal in **Settings → Appearance**. All three styles offer the same monitoring features, and your floating overlay can look completely different from the app.
 
 ### Custom overlay in gameplay
 

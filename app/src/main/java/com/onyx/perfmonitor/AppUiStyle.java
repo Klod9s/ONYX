@@ -27,9 +27,29 @@ final class AppUiStyle {
         return MINIMAL.equals(value) ? MINIMAL : MATERIAL.equals(value) ? MATERIAL : ONYX;
     }
 
+    // Persist missing defaults once, preserving the appearance of installations
+    // upgraded from versions where ONYX and Minimal Dark were implicit defaults.
+    static void initializeDefaults(Context context) {
+        android.content.SharedPreferences prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+        if (prefs.contains(PREF) && prefs.contains(MINIMAL_LIGHT)) return;
+        boolean legacy = prefs.contains(PREF) || prefs.contains(MINIMAL_LIGHT);
+        try {
+            android.content.pm.PackageInfo info = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0);
+            legacy |= info.lastUpdateTime > info.firstInstallTime;
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
+        android.content.SharedPreferences.Editor editor = prefs.edit();
+        if (!prefs.contains(PREF)) editor.putString(PREF, defaultStyle(legacy));
+        if (!prefs.contains(MINIMAL_LIGHT)) editor.putBoolean(MINIMAL_LIGHT, defaultLight(legacy));
+        editor.apply();
+    }
+
+    static String defaultStyle(boolean legacy) { return legacy ? ONYX : MINIMAL; }
+    static boolean defaultLight(boolean legacy) { return !legacy; }
+
     static String selected(Context context) {
         return normalize(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-                .getString(PREF, ONYX));
+                .getString(PREF, MINIMAL));
     }
 
     static String label(String value) {
@@ -37,7 +57,7 @@ final class AppUiStyle {
     }
 
     static boolean lightSelected(Context context) {
-        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean(MINIMAL_LIGHT, false);
+        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean(MINIMAL_LIGHT, true);
     }
 
     static boolean light(Context context) {
