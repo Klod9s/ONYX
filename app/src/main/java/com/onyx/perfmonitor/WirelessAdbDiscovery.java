@@ -76,13 +76,27 @@ final class WirelessAdbDiscovery {
         return discover(context, PAIR_TYPE, cancelled, log, port -> true, null);
     }
 
+    /** Wait only during an explicitly armed pairing session. No pairing handshake is attempted. */
+    static int awaitPairingPort(Context context, BooleanSupplier cancelled, Consumer<String> log,
+                                long timeoutMs) throws IOException, InterruptedException {
+        return discover(context, PAIR_TYPE, cancelled, log, port -> true, null,
+                Math.max(1L, Math.min(timeoutMs, WirelessAdbPairingReceiver.SESSION_MS)));
+    }
+
     static int pairWithDiscovery(Context context, BooleanSupplier cancelled, Consumer<String> log,
                                  PortAttempt attempt) throws IOException, InterruptedException {
         return discover(context, PAIR_TYPE, cancelled, log, attempt, null);
     }
 
+    private static int discover(Context context, String serviceType, BooleanSupplier cancelled,
+                                Consumer<String> log, PortAttempt attempt, WirelessAdbDiscoveryBudget budget)
+            throws IOException, InterruptedException {
+        return discover(context, serviceType, cancelled, log, attempt, budget, TIMEOUT_MS);
+    }
+
     @SuppressWarnings("deprecation")
-    private static int discover(Context context, String serviceType, BooleanSupplier cancelled, Consumer<String> log, PortAttempt attempt, WirelessAdbDiscoveryBudget budget) throws IOException, InterruptedException {
+    private static int discover(Context context, String serviceType, BooleanSupplier cancelled, Consumer<String> log, PortAttempt attempt, WirelessAdbDiscoveryBudget budget, long timeoutMs) throws IOException, InterruptedException {
+        if (cancelled.getAsBoolean()) throw new InterruptedException();
         NsdManager nsd = context.getSystemService(NsdManager.class);
         if (nsd == null) throw new IOException("NSD unavailable");
         WifiManager wifi = context.getSystemService(WifiManager.class);
@@ -123,8 +137,8 @@ final class WirelessAdbDiscovery {
         int connectionFailures = 0;
         long nowAtStart = SystemClock.elapsedRealtime();
         if (budget != null) budget.start(nowAtStart);
-        long deadline = nowAtStart + (budget == null ? TIMEOUT_MS
-                : Math.min(TIMEOUT_MS, budget.remaining(nowAtStart)));
+        long deadline = nowAtStart + (budget == null ? timeoutMs
+                : Math.min(timeoutMs, budget.remaining(nowAtStart)));
         long resolveInterval = budget == null ? 1500L : WirelessAdbDiscoveryBudget.RESOLVE_INTERVAL_MS;
         boolean requested = false;
         try {

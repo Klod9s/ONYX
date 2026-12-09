@@ -52,6 +52,7 @@ final class WirelessAdbSetupController {
     private Runnable permissionContinuation;
     private int permissionRequest;
     private String nonce;
+    private AtomicBoolean pairingDiscovery;
     private long expires, pairingEpoch;
     private boolean destroyed, resetting;
     private volatile boolean usbApproval;
@@ -336,6 +337,35 @@ final class WirelessAdbSetupController {
         message("Open Wireless debugging > Pair device with pairing code. Keep it open and enter the code in ONYX's notification.");
         refresh();
         openSettings();
+        awaitPairingDialog(nonce, expires);
+    }
+
+    private void awaitPairingDialog(String session, long deadline) {
+        AtomicBoolean token = new AtomicBoolean();
+        pairingDiscovery = token;
+        worker.execute(() -> {
+            try {
+                long remaining = deadline - SystemClock.elapsedRealtime();
+                if (remaining <= 0 || token.get()) return;
+                WirelessAdbDiscovery.awaitPairingPort(context, token::get,
+                        line -> android.util.Log.d(TAG, line), remaining);
+                if (token.get()) return;
+                ui.post(() -> {
+                    if (destroyed || token.get() || pairingDiscovery != token
+                            || !session.equals(nonce) || !WadbIdentityGate.INSTANCE.current(pairingEpoch)) return;
+                    long left = expires - SystemClock.elapsedRealtime();
+                    if (left <= 0) return;
+                    try {
+                        WirelessAdbPairingReceiver.pairingAvailable(context, this, session, left);
+                    } catch (RuntimeException failure) {
+                        android.util.Log.w(TAG, "Pairing popup unavailable: " + failure.getClass().getSimpleName());
+                    }
+                });
+            } catch (Exception | LinkageError failure) {
+                // Keep manual notification input usable; never log pairing codes.
+                if (!token.get()) android.util.Log.d(TAG, "Pairing discovery ended: " + failure.getClass().getSimpleName());
+            }
+        });
     }
 
     void receivePairingInput(String session, CharSequence input) {
@@ -385,6 +415,10 @@ final class WirelessAdbSetupController {
         String old = nonce;
         nonce = null;
         expires = 0;
+        if (pairingDiscovery != null) {
+            pairingDiscovery.set(true);
+            pairingDiscovery = null;
+        }
         ui.removeCallbacks(expire);
         WirelessAdbPairingReceiver.clear(context, this, old);
         if (message != null) message(message);
