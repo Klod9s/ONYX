@@ -207,8 +207,7 @@ final class MonitorPageBuilder {
                     OverlayProfileStore.resetGlobalPosition(activity);
                     android.widget.Toast.makeText(activity, "Default overlay positions reset", android.widget.Toast.LENGTH_SHORT).show();
                 });
-                activity.add(interactionRows, resetPosition, 0, 0);
-                overlayDivider(interactionRows, 8, 4);
+                activity.add(interactionRows, resetPosition, 0, 8);
                 TextView displayChoice = activity.text(OverlayDisplayTarget.label(activity), 13, true, appAccentColor);
                 displayChoice.setGravity(Gravity.CENTER);
                 displayChoice.setMinHeight(activity.dp(40));
@@ -229,7 +228,7 @@ final class MonitorPageBuilder {
                                 + "and tap + Element to add more metrics to your custom overlay. "
                                 + "These switches only apply to Classic and Strip overlays.");
                 LinearLayout metricRows = overlayPanel();
-                activity.add(overlaySettings, metricRows, 0, 0);
+                activity.add(overlaySettings, metricRows, 0, 12);
         
                 activity.showFps = new SettingsToggle(activity);
                 activity.showFps.setText("Show FPS counter");
@@ -313,7 +312,6 @@ final class MonitorPageBuilder {
                 activity.appAccentRefreshers.add(ramRow::refreshAccent);
                 ramRow.setMetricIcon(R.drawable.ic_metric_ram);
                 activity.add(metricRows, ramRow, 0, 0);
-                overlayDivider(overlaySettings, 4, 8);
                 overlaySection(overlaySettings, "Layout & size");
                 LinearLayout layoutRows = overlayPanel();
                 layoutRows.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(4));
