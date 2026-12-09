@@ -744,15 +744,21 @@ final class SettingsContentBuilder {
                 android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path path = new android.graphics.Path();
         private final float density;
+        private final float glyphScale;
         private boolean open;
 
         ChevronView(android.content.Context context, float density) {
+            this(context, density, 1f);
+        }
+
+        ChevronView(android.content.Context context, float density, float glyphScale) {
             super(context);
             this.density = density;
+            this.glyphScale = glyphScale;
             paint.setStyle(android.graphics.Paint.Style.STROKE);
             paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
             paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-            paint.setStrokeWidth(2f * density);
+            paint.setStrokeWidth(2f * density * glyphScale);
             paint.setColor(context instanceof MainActivity && ((MainActivity) context).isMinimalUi()
                     ? AppUiStyle.minimalMuted(context) : context instanceof MainActivity && ((MainActivity) context).isMaterialUi()
                     ? AppUiStyle.MUTED : Color.rgb(145, 158, 175));
@@ -768,8 +774,8 @@ final class SettingsContentBuilder {
         protected void onDraw(android.graphics.Canvas canvas) {
             float cx = getWidth() / 2f;
             float cy = getHeight() / 2f;
-            float halfW = 7f * density;   // wide
-            float halfH = 3.5f * density;
+            float halfW = 7f * density * glyphScale;
+            float halfH = 3.5f * density * glyphScale;
             float tipY = open ? cy - halfH : cy + halfH;
             float endY = open ? cy + halfH : cy - halfH;
             path.reset();

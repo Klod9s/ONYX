@@ -603,7 +603,11 @@ final class AboutContentBuilder {
 
         icon.setImageResource(iconRes);
 
-        icon.setImageTintList(android.content.res.ColorStateList.valueOf(tint));
+        // These icons explain the overlay's actual thermal indicator, not app decoration.
+        // Preserve the warning colors and make the normal battery readable in Light mode.
+        int iconTint = activity.isMinimalUi() && tint == Color.WHITE
+                ? AppUiStyle.foreground(activity) : tint;
+        icon.setImageTintList(android.content.res.ColorStateList.valueOf(iconTint));
 
         LinearLayout.LayoutParams ip =
 
@@ -611,7 +615,7 @@ final class AboutContentBuilder {
 
         ip.rightMargin = activity.dp(5);
 
-        if (!activity.isMinimalUi()) chip.addView(icon, ip);
+        chip.addView(icon, ip);
 
 
         TextView text = activity.text(label, 11, true, Color.rgb(215, 224, 235));

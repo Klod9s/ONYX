@@ -587,7 +587,7 @@ final class MonitorPageBuilder {
 
         if (activity.isMinimalUi()) {
             SettingsContentBuilder.ChevronView picker = new SettingsContentBuilder.ChevronView(
-                    activity, activity.getResources().getDisplayMetrics().density);
+                    activity, activity.getResources().getDisplayMetrics().density, .72f);
             picker.setBackground(splitRipple(radius, false));
             picker.setFocusable(true);
             picker.setContentDescription("Choose access method");
