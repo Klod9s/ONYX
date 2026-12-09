@@ -1819,6 +1819,7 @@ public class MainActivity extends Activity {
         fileWorker.shutdown();
         if (monitoringEngine != null) {
             final MonitoringEngine engine = monitoringEngine;
+            ThermalStatusReader.release(engine);
             engine.stopFpsLoop();
             Thread cleanup = new Thread(engine::closeRootShell,
                     "OnyxRootShellCleanup");

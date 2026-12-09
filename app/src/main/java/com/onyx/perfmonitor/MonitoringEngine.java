@@ -427,6 +427,7 @@ final class MonitoringEngine {
         setFpsDemandLocked(false, android.os.SystemClock.elapsedRealtime());
         if (suspended) {
             BatteryStateCache.release(this);
+            ThermalStatusReader.release(this);
             if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.suspend();
             clearLiveFps();
             wakeForegroundUntilMs = 0;
@@ -1054,6 +1055,8 @@ final class MonitoringEngine {
             sampleBatteryState = null;
             if (ownerGeneration != 0) BatteryStateCache.release(this);
         }
+        if (ownerGeneration != 0 && !mask.has(MetricMask.THERMAL))
+            ThermalStatusReader.release(this);
         updateFpsDemandForSample(baseMask, mask, profileLookupRequired,
                 resolvedPackage, observedPackage, mode, ownerGeneration, screen);
         eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
@@ -1073,6 +1076,7 @@ final class MonitoringEngine {
 
         if (!screenSampling.accepts(screen)) {
             BatteryStateCache.release(this);
+            ThermalStatusReader.release(this);
             return null;
         }
         Sample sample;
@@ -1123,8 +1127,12 @@ final class MonitoringEngine {
         }
 
         if (sample != null) {
+            boolean thermalLeaseValid = screenSampling.accepts(screen)
+                    && sampleScope == OverlayMetricsStore.displayScope();
             sample.thermalStatus = mask.has(MetricMask.THERMAL)
-                    ? ThermalStatusReader.read(context) : ThermalStatusReader.UNAVAILABLE;
+                    ? ThermalStatusReader.read(context, this,
+                        thermalLeaseValid ? ownerGeneration : 0, android.os.SystemClock.elapsedRealtime())
+                    : ThermalStatusReader.UNAVAILABLE;
             sample.ramUsagePercent = -1;
             sample.ramUsedGb = -1;
             if (mask.has(MetricMask.RAM)) readRamUsage(sample);
@@ -1145,7 +1153,10 @@ final class MonitoringEngine {
                 && android.os.Build.VERSION.SDK_INT >= 30
                 && wadb != null && wadbSampleToken != null && wadb.readyToken() == wadbSampleToken)
             capabilityCheck.accept(sample, mode);
-        if (screenSampling.snapshot().suspended) BatteryStateCache.release(this);
+        if (screenSampling.snapshot().suspended) {
+            BatteryStateCache.release(this);
+            ThermalStatusReader.release(this);
+        }
         if (profileStart != null && timingEnabled && validScope && sample != null) {
             P9Profile.Stamp profileEnd = P9Profile.mark(true);
             String stage = mode + (recording ? "/record/" : "/live/");
@@ -1748,6 +1759,7 @@ final class MonitoringEngine {
 
     void stopOwnedSampling() {
         BatteryStateCache.release(this);
+        ThermalStatusReader.release(this);
         shizukuGpuDiscovery.reset();
         releaseWirelessAdb();
         synchronized (this) {

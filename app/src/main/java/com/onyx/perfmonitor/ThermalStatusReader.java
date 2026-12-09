@@ -19,6 +19,9 @@ final class ThermalStatusReader {
     static final int EMERGENCY = 5;
     static final int SHUTDOWN = 6;
 
+    private static final ThermalStatusCache CACHE =
+            new ThermalStatusCache(OverlayMetricsStore::isCurrentGeneration);
+
     private ThermalStatusReader() {
     }
 
@@ -32,6 +35,37 @@ final class ThermalStatusReader {
             return manager != null ? manager.getCurrentThermalStatus() : UNAVAILABLE;
         } catch (RuntimeException ignored) {
             return UNAVAILABLE;
+        }
+    }
+
+    static int read(Context context, Object owner, int lease, long now) {
+        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return UNAVAILABLE;
+        return Api29.readCached(context, owner, lease, now);
+    }
+
+    static void release(Object owner) { CACHE.release(owner); }
+
+    @androidx.annotation.RequiresApi(29)
+    private static final class Api29 {
+        static int readCached(Context context, Object owner, int lease, long now) {
+            // Only resolve PowerManager when a direct read or registration is needed.
+            return CACHE.read(owner, lease, now, new ThermalStatusCache.Source() {
+                @Override public int read() { return ThermalStatusReader.read(context); }
+                @Override public Runnable subscribe(java.util.function.IntConsumer callback) {
+                    Context app = context.getApplicationContext();
+                    PowerManager manager = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+                    if (manager == null) return null;
+                    PowerManager.OnThermalStatusChangedListener listener = callback::accept;
+                    try {
+                        manager.addThermalStatusListener(app.getMainExecutor(), listener);
+                    } catch (RuntimeException | LinkageError failure) {
+                        try { manager.removeThermalStatusListener(listener); }
+                        catch (RuntimeException | LinkageError ignored) { }
+                        throw failure;
+                    }
+                    return () -> manager.removeThermalStatusListener(listener);
+                }
+            });
         }
     }
 
