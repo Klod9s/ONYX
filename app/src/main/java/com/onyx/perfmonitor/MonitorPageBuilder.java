@@ -636,12 +636,30 @@ final class MonitorPageBuilder {
         popup.setOutsideTouchable(true);
         for (boolean wireless : new boolean[]{false, true}) {
             boolean selected = activity.wirelessAdbAccessSelected() == wireless;
-            TextView row = activity.text((wireless ? "Wireless ADB" : "Shizuku")
-                    + (selected && !activity.isMinimalUi() ? "  ✓" : ""), 14, selected,
-                    selected ? activity.getAppAccentColor() : Color.WHITE);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(activity.dp(12), 0, activity.dp(12), 0);
-            row.setMinHeight(activity.dp(48));
+            String name = wireless ? "Wireless ADB" : "Shizuku";
+            View row;
+            if (activity.isMinimalUi()) {
+                LinearLayout item = new LinearLayout(activity);
+                item.setOrientation(LinearLayout.HORIZONTAL);
+                item.setGravity(Gravity.CENTER_VERTICAL);
+                item.setPadding(activity.dp(10), 0, activity.dp(10), 0);
+                item.setMinimumHeight(activity.dp(48));
+                TextView title = activity.text(name, 14, selected, AppUiStyle.foreground(activity));
+                title.setSingleLine(true);
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                item.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+                TextView check = activity.text(selected ? "✓" : "", 14, true, activity.getAppAccentColor());
+                check.setGravity(Gravity.CENTER);
+                item.addView(check, new LinearLayout.LayoutParams(activity.dp(22), -2));
+                row = item;
+            } else {
+                TextView text = activity.text(name + (selected ? "  ✓" : ""), 14, selected,
+                        selected ? activity.getAppAccentColor() : Color.WHITE);
+                text.setGravity(Gravity.CENTER_VERTICAL);
+                text.setPadding(activity.dp(12), 0, activity.dp(12), 0);
+                text.setMinHeight(activity.dp(48));
+                row = text;
+            }
             row.setFocusable(true);
             row.setSelected(selected);
             row.setContentDescription((wireless ? "Wireless ADB" : "Shizuku")
