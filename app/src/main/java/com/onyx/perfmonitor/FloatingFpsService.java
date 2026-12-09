@@ -174,6 +174,7 @@ public class FloatingFpsService extends Service {
             scheduleBackgroundTick(0);
         }
         if (!screenInteractive) {
+            displayRefreshRateDirty = true;
             internetLatency.setActive(false);
             cancelFallback();
             nextGraphAt = 0;
@@ -379,6 +380,8 @@ public class FloatingFpsService extends Service {
     private int overlayDisplayId = android.view.Display.DEFAULT_DISPLAY;
     private android.hardware.display.DisplayManager overlayDisplayManager;
     private int displayWidth, displayHeight, displayDensityDpi;
+    private boolean displayRefreshRateDirty = true;
+    private String cachedDisplayRefreshRate = "-- Hz";
     private final android.hardware.display.DisplayManager.DisplayListener geometryListener =
             new android.hardware.display.DisplayManager.DisplayListener() {
                 @Override public void onDisplayAdded(int id) { updateMonitoringDisplay(); syncScreenState(); }
@@ -398,7 +401,12 @@ public class FloatingFpsService extends Service {
                     }
                 }
                 @Override public void onDisplayChanged(int id) {
-                    if (id == overlayDisplayId) { refreshDisplayGeometry(); syncScreenState(); }
+                    if (id == overlayDisplayId) {
+                        displayRefreshRateDirty = true;
+                        refreshDisplayGeometry();
+                        syncScreenState();
+                        if (renderEventsEnabled) updateDisplayRefreshRateElement();
+                    }
                 }
             };
 
@@ -1018,6 +1026,8 @@ public class FloatingFpsService extends Service {
         if (display == null && id != android.view.Display.DEFAULT_DISPLAY)
             throw new IllegalStateException("Display disappeared: " + id);
         overlayDisplayId = id;
+        displayRefreshRateDirty = true;
+        cachedDisplayRefreshRate = "-- Hz";
         DisplayDiagnostics.event("Binding target: " + DisplayDiagnostics.describe(display));
         overlayWindowContext = createOverlayContext(display);
         windowManager = (WindowManager) overlayContext().getSystemService(WINDOW_SERVICE);
@@ -1700,6 +1710,24 @@ public class FloatingFpsService extends Service {
         overlay.setPadding(0, 0, 0, 0);
     }
 
+    // Reuse the display listener already registered for geometry and sleep.
+    // No hardware sample, shell request or independent refresh timer is needed.
+    private void updateDisplayRefreshRateElement() {
+        if (customOverlayView == null || currentCustomLayout == null || !screenInteractive
+                || !currentCustomLayout.elements[CustomOverlayLayout.SCREEN_REFRESH_RATE].enabled) return;
+        if (displayRefreshRateDirty) {
+            float hz = Float.NaN;
+            try {
+                android.view.Display display = overlayDisplayManager == null ? null
+                        : overlayDisplayManager.getDisplay(overlayDisplayId);
+                if (display != null && display.isValid()) hz = display.getRefreshRate();
+            } catch (RuntimeException ignored) { }
+            cachedDisplayRefreshRate = DisplayRefreshRate.format(hz);
+            displayRefreshRateDirty = false;
+        }
+        customOverlayView.setDisplayRefreshRate(cachedDisplayRefreshRate);
+    }
+
     private void refreshCustomOverlay(CustomOverlayLayout layout, String[] readings, boolean addToGraph) {
         int style = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         int scale = effectiveOverlay.getInt("overlay_scale", 100);
@@ -1707,6 +1735,7 @@ public class FloatingFpsService extends Service {
                 || !selectedOverlayFont().equals(currentFontId);
         if (rebuild) {
             buildCustomLayout(layout);
+            displayRefreshRateDirty = true;
             applyScale(scale);
         } else if (scale != currentScale
                 || scaleScreenWidth != displayWidth
@@ -1732,6 +1761,7 @@ public class FloatingFpsService extends Service {
         }
         customOverlayView.setRamGb(effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false));
         customOverlayView.setInternetLatency(internetLatency.value());
+        updateDisplayRefreshRateElement();
         customOverlayView.setReadings(readings, frameHistory, graphChanged);
         restoreOverlayVisibility();
     }

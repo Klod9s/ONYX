@@ -249,7 +249,7 @@ Build an overlay that looks and works the way you want, from a simple FPS counte
 - Freely position, resize and style individual metrics.
 - Add custom fonts, images, frames, icons, labels and separators.
 - Crop and resize images, or erase parts of a background.
-- Show individual CPU core readings, a frame-time graph, battery current and internet latency.
+- Show individual CPU core readings, a frame-time graph, battery current, screen refresh rate and internet latency.
 - Move and scale multiple elements together, with grid guides, snapping, zoom, undo and redo.
 - Save up to five custom layouts, share them as `.onyx` files and assign different layouts to different apps.
 
@@ -274,6 +274,8 @@ Open **Settings → Floating Overlay → Open Overlay Builder** to get started.
 Export layouts as `.onyx` files, optionally including your custom font. Import them on another device or assign different layouts to different games.
 
 Open **Settings → Floating Overlay → Open Overlay Builder** to get started.
+
+**Screen refresh rate:** Add Screen refresh rate under **Add element → Metrics** to show the refresh rate Android reports for the overlay's target display, rounded to whole Hz. It follows display changes without extra hardware polling. This is not game FPS or a direct measurement of physical panel scanout.
 
 **Battery current:** Add the independent Battery current element under **Add element → Metrics**. It displays signed current in mA (negative when discharging, positive when charging), supports custom styling, and reuses existing calibrated battery readings without an extra polling loop. Unavailable readings display `-- mA`.
 

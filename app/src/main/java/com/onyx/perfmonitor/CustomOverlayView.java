@@ -117,6 +117,13 @@ final class CustomOverlayView extends View {
     private int liveOutlineColor;
     private String[] readings;
     private String internetLatency = "-- ms";
+    private String displayRefreshRate = "-- Hz";
+
+    void setDisplayRefreshRate(String value) {
+        if (java.util.Objects.equals(displayRefreshRate, value)) return;
+        displayRefreshRate = value;
+        if (layout != null && layout.elements[CustomOverlayLayout.SCREEN_REFRESH_RATE].enabled) invalidate();
+    }
 
     void setInternetLatency(String value) {
         if (java.util.Objects.equals(internetLatency, value)) return;
@@ -904,6 +911,7 @@ final class CustomOverlayView extends View {
                 }
             } else {
                 String value = CustomOverlayLayout.isTextLabel(i) ? e.label
+                        : i == CustomOverlayLayout.SCREEN_REFRESH_RATE ? (editor ? CustomOverlayLayout.previewValue(i) : displayRefreshRate)
                         : i == CustomOverlayLayout.NETWORK_LATENCY ? (editor ? "24 ms" : internetLatency)
                         : editor ? (i == CustomOverlayLayout.RAM && ramGb ? "6.2 GB" : CustomOverlayLayout.previewValue(i))
                         : readingAt(readings, displayReadingIndex(i));

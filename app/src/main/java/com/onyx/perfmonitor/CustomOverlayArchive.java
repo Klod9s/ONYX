@@ -109,6 +109,7 @@ final class CustomOverlayArchive {
         JSONArray elements = data.getJSONArray("elements");
         // New fixed slots are appended. Accept both older layout shapes.
         if (elements.length() != CustomOverlayLayout.COUNT
+                && elements.length() != CustomOverlayLayout.SCREEN_REFRESH_RATE
                 && elements.length() != CustomOverlayLayout.BATTERY_CURRENT
                 && elements.length() != CustomOverlayLayout.NETWORK_LATENCY
                 && elements.length() != CustomOverlayLayout.CORE_LABEL_START

@@ -1303,6 +1303,10 @@ final class CustomOverlayEditor {
         String[] descriptions = {"Frames per second", "Battery temperature", "Time per frame",
                 "Processor utilization", "Graphics utilization", "Memory utilization",
                 "Processor clock speed", "Graphics clock speed"};
+        if (id == CustomOverlayLayout.SCREEN_REFRESH_RATE)
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
+                    "Refresh rate reported by Android for the overlay display; not game FPS",
+                    CustomOverlayLayout.previewValue(id), R.drawable.ic_builder_frequency, blue, false);
         if (id == CustomOverlayLayout.NETWORK_LATENCY)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
                     "Internet echo or TCP latency (Cloudflare/Google); ~ means stale, not game server ping", "24 ms",
@@ -1865,7 +1869,7 @@ final class CustomOverlayEditor {
     }
 
     private static boolean supportsPrefix(int id) {
-        return id == CustomOverlayLayout.NETWORK_LATENCY || CustomOverlayLayout.isCoreMetric(id) || id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
+        return id == CustomOverlayLayout.SCREEN_REFRESH_RATE || id == CustomOverlayLayout.NETWORK_LATENCY || CustomOverlayLayout.isCoreMetric(id) || id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
                 || id == CustomOverlayLayout.RAM || id == CustomOverlayLayout.CPU_FREQ
                 || id == CustomOverlayLayout.GPU_FREQ || id == CustomOverlayLayout.POWER
                 || id == CustomOverlayLayout.BATTERY_CURRENT

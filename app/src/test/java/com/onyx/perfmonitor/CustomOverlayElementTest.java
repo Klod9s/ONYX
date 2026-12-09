@@ -129,4 +129,18 @@ public class CustomOverlayElementTest {
         l.removeElement(id);
         assertEquals(0, l.maskBits());
     }
+    @Test public void displayRefreshRateIsIndependentAndDoesNotDemandSampling() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        int id = CustomOverlayLayout.SCREEN_REFRESH_RATE;
+        assertEquals(CustomOverlayLayout.BATTERY_CURRENT + 1, id);
+        assertFalse(l.elements[id].enabled);
+        for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;
+        l.addElement(id);
+        assertTrue(l.elements[id].enabled);
+        assertEquals("Screen refresh rate", l.elementName(id));
+        assertEquals("120 Hz", CustomOverlayLayout.previewValue(id));
+        assertEquals(0, l.maskBits());
+        l.elements[id].prefix = "Hz: ";
+        assertTrue(l.copy().sameContent(l));
+    }
 }
