@@ -186,6 +186,18 @@ final class CustomOverlayEditor {
         zoomIn = toolButton("+", "Zoom in preview");
         fitButton = toolButton("Fit", "Reset preview zoom");
         panButton = toolButton("Pan", "Pan preview instead of moving elements");
+        if (activity.isMinimalUi()) {
+            // Minimal's accent and foreground are identical, so text color alone
+            // cannot indicate Pan. Reuse the selected surface from the editor tabs.
+            android.graphics.drawable.StateListDrawable panBackground =
+                    new android.graphics.drawable.StateListDrawable();
+            panBackground.addState(new int[]{android.R.attr.state_selected},
+                    AppUiStyle.minimalChoice(activity, activity.getAppAccentColor(), true, dp(6), dp(1)));
+            panBackground.addState(new int[]{},
+                    AppUiStyle.minimalChoice(activity, activity.getAppAccentColor(), false, dp(6), dp(1)));
+            panButton.setBackground(panBackground);
+            panButton.setPadding(0, 0, 0, 0);
+        }
         zoomOut.setOnClickListener(view -> setZoom(previewZoom - .25f));
         zoomIn.setOnClickListener(view -> setZoom(previewZoom + .25f));
         fitButton.setOnClickListener(view -> {
@@ -2084,6 +2096,7 @@ final class CustomOverlayEditor {
         }
         panButton.setTextColor(panMode ? activity.getAppAccentColor() : AppUiStyle.foreground(activity));
         panButton.setSelected(panMode);
+        panButton.setContentDescription("Pan preview instead of moving elements, " + (panMode ? "on" : "off"));
     }
 
     private static void toolEnabled(View view, boolean enabled) {
