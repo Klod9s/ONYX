@@ -347,7 +347,7 @@ For a 5,000 mAh battery, this measured extra current corresponds to roughly **0.
 
 **ROOT collected more data at the same or lower measured overhead.** On this test device, ROOT could read GPU usage and GPU frequency, while Shizuku and Wireless ADB could not access those two readings. ROOT matched WADB's additional current draw and used less than Shizuku despite collecting the additional GPU metrics. This makes ROOT particularly efficient for the available telemetry on this device. GPU metric availability varies by device and access permissions, and the three modes did not have identical sensor coverage.
 
-<sub>Tested on the P10 event-driven development build. These are single-run, 30-minute idle measurements of whole-device charge consumption, with estimated ONYX overhead calculated by subtracting the baseline. Overlay-only consumption, gaming overhead and improvement over v1.8.0 were not measured in this test. Results may vary by device, workload and settings.</sub>
+<sub>Tested on a development build of ONYX v1.8.1 using DevCheck's battery charge counter, with one 30-minute idle run per mode. Actual battery consumption may vary depending on the device, workload and enabled metrics.</sub>
 
 <details>
 <summary><b>Technical optimizations</b></summary>

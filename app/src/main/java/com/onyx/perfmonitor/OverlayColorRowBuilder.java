@@ -278,11 +278,7 @@ final class OverlayColorRowBuilder {
 
     /** Only the selected option has a persistent surface in Minimal. */
     private Drawable minimalChoice(int accent, boolean selected) {
-        int radius = activity.dp(6);
-        if (selected) return AppUiStyle.minimalAction(activity, accent, true, radius, activity.dp(1));
-        return new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(activity.isMinimalLightUi() ? 0x18000000 : 0x22ffffff),
-                null, AppUiStyle.solid(Color.WHITE, radius));
+        return AppUiStyle.minimalChoice(activity, accent, selected, activity.dp(6), activity.dp(1));
     }
 
     /** Match the anchored Overlay Style menu rather than the platform's light PopupMenu. */

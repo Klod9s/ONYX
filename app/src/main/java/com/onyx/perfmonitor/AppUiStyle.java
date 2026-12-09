@@ -102,6 +102,13 @@ final class AppUiStyle {
         return new RippleDrawable(ColorStateList.valueOf(light(c) ? 0x18000000 : 0x22ffffff), bg, null);
     }
 
+    /** Minimal menu choices share one appearance; only selection has a persistent outline. */
+    static RippleDrawable minimalChoice(Context c, int accent, boolean selected, float radius, int strokePx) {
+        if (selected) return minimalAction(c, accent, true, radius, strokePx);
+        return new RippleDrawable(ColorStateList.valueOf(light(c) ? 0x18000000 : 0x22ffffff),
+                null, solid(Color.WHITE, radius));
+    }
+
     static GradientDrawable minimalSurface(float radius, int strokePx) {
         GradientDrawable bg = solid(MINIMAL_SURFACE, radius);
         bg.setStroke(strokePx, MINIMAL_LINE);
