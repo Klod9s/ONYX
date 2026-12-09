@@ -175,7 +175,7 @@ public class FloatingFpsService extends Service {
         }
         if (!screenInteractive) {
             internetLatency.setActive(false);
-            handler.removeCallbacks(updater);
+            cancelFallback();
             nextGraphAt = 0;
             lastSafetyRefreshAt = 0;
             handler.removeCallbacks(prefRefresh);
@@ -187,7 +187,7 @@ public class FloatingFpsService extends Service {
                 if (frameTimeGraph != null) frameTimeGraph.invalidate();
                 if (customOverlayView != null) customOverlayView.invalidate();
             }
-            handler.removeCallbacks(updater);
+            cancelFallback();
             requestImmediateOverlayRefresh();
         }
     }
@@ -303,7 +303,7 @@ public class FloatingFpsService extends Service {
                                             .putString("owner", SESSION_OWNER_NONE).apply();
                                     sendRecordingStateChanged(true);
                                     if (attached) {
-                                        handler.removeCallbacks(updater);
+                                        cancelFallback();
                                         requestImmediateOverlayRefresh();
                                     }
                                 });
@@ -467,18 +467,23 @@ public class FloatingFpsService extends Service {
         if (changed) {
             if (value) {
                 OverlayProfileStore.setForegroundListener(foregroundRefreshListener);
+                OverlayProfileStore.setForegroundConfidenceListener(foregroundConfidenceListener);
                 OverlayMetricsStore.setOverlaySampleListener(overlaySampleListener);
                 if (monitoringEngine != null) monitoringEngine.setLiveFpsListener(overlaySampleListener);
                 internetLatency.setValueListener(overlaySampleListener);
             } else {
                 OverlayProfileStore.removeForegroundListener(foregroundRefreshListener);
+                OverlayProfileStore.removeForegroundConfidenceListener(foregroundConfidenceListener);
+                confidenceRefresh.cancelPending();
+                foregroundRefresh.cancelPending();
                 OverlayMetricsStore.removeOverlaySampleListener(overlaySampleListener);
                 if (monitoringEngine != null) monitoringEngine.setLiveFpsListener(null);
                 internetLatency.setValueListener(null);
-                handler.removeCallbacks(updater);
+                cancelFallback();
                 nextGraphAt = 0;
                 lastSafetyRefreshAt = 0;
                 lastEventReadings = null;
+                lastEventRenderAt = 0;
             }
             updateRenderEventGate();
             OverlayTileService.requestSync(this);
@@ -513,6 +518,24 @@ public class FloatingFpsService extends Service {
                     this::refreshForegroundProfile);
     private final Runnable foregroundRefreshListener = foregroundRefresh::request;
 
+    // Confidence changes only adjust the hidden watchdog, never re-render
+    // an unchanged profile or extend an already scheduled safety deadline.
+    private volatile boolean hiddenRecoveryEnabled;
+    private final ForegroundRefreshCoalescer confidenceRefresh = new ForegroundRefreshCoalescer(
+            handler::post, handler::removeCallbacks, this::onForegroundConfidenceChanged);
+    private final Runnable foregroundConfidenceListener = () -> {
+        if (hiddenRecoveryEnabled) confidenceRefresh.request();
+    };
+
+    private void onForegroundConfidenceChanged() {
+        if (!attached || serviceDestroyed || !screenInteractive || !confirmedHiddenWindow()) return;
+        ForegroundProfileState.Snapshot foreground = OverlayProfileStore.foregroundSnapshot();
+        if (foreground.timestamp == 0) {
+            long sooner = android.os.SystemClock.uptimeMillis() + OverlayRefreshPolicy.UNCERTAIN_HIDDEN_MS;
+            if (scheduledFallbackAt == 0 || sooner < scheduledFallbackAt) postFallbackAt(sooner);
+        }
+    }
+
     private void refreshForegroundProfile() {
         if (!attached || serviceDestroyed || !screenInteractive || overlayRoot == null || overlay == null) return;
         ForegroundProfileState.Snapshot target = OverlayProfileStore.foregroundSnapshot();
@@ -542,6 +565,7 @@ public class FloatingFpsService extends Service {
     private String lastEventLatency;
     private volatile long nextGraphAt;
     private long lastSafetyRefreshAt;
+    private long scheduledFallbackAt;
 
     private final ForegroundRefreshCoalescer sampleRefresh = new ForegroundRefreshCoalescer(
             task -> handler.postAtTime(task, OverlayRefreshPolicy.eventAt(
@@ -554,12 +578,16 @@ public class FloatingFpsService extends Service {
     private boolean confirmedHiddenWindow() {
         return profileWindowHidden && overlay != null && overlayRoot != null
                 && overlay.getVisibility() == View.INVISIBLE
-                && overlayRoot.getVisibility() == View.VISIBLE;
+                && overlayRoot.getVisibility() == View.VISIBLE
+                && overlayRoot.isAttachedToWindow();
     }
 
     private void updateRenderEventGate() {
-        renderEventsEnabled = attached && !serviceDestroyed && screenInteractive
-                && !confirmedHiddenWindow();
+        boolean active = attached && !serviceDestroyed && screenInteractive;
+        hiddenRecoveryEnabled = active && confirmedHiddenWindow();
+        renderEventsEnabled = active && !hiddenRecoveryEnabled;
+        if (!renderEventsEnabled) sampleRefresh.cancelPending();
+        if (!hiddenRecoveryEnabled) confidenceRefresh.cancelPending();
     }
 
     private void renderPublishedValues() {
@@ -593,8 +621,10 @@ public class FloatingFpsService extends Service {
     // Safety refresh remains independent of publication. A confirmed hidden
     // window skips sample-driven rendering, but recovery/profile events stay live.
     private void scheduleOverlayRefresh() {
-        handler.removeCallbacks(updater);
-        if (!attached || serviceDestroyed || !screenInteractive) return;
+        if (!attached || serviceDestroyed || !screenInteractive) {
+            cancelFallback();
+            return;
+        }
         long now = android.os.SystemClock.uptimeMillis();
         boolean hidden = confirmedHiddenWindow();
         ForegroundProfileState.Snapshot foreground = OverlayProfileStore.foregroundSnapshot();
@@ -602,20 +632,37 @@ public class FloatingFpsService extends Service {
         boolean fresh = !foreground.pkg.isEmpty() && foreground.timestamp > 0 && age >= 0 && age <= 3000;
         if (!hidden && graphEnabled && nextGraphAt == 0)
             nextGraphAt = now + OverlayRefreshPolicy.GRAPH_MS;
-        handler.postAtTime(updater, OverlayRefreshPolicy.fallbackAt(now, lastSafetyRefreshAt,
+        postFallbackAt(OverlayRefreshPolicy.fallbackAt(now, lastSafetyRefreshAt,
                 hidden, fresh, graphEnabled, nextGraphAt));
+    }
+
+    private void cancelFallback() {
+        handler.removeCallbacks(updater);
+        scheduledFallbackAt = 0;
+    }
+
+    private void postFallbackAt(long deadline) {
+        if (scheduledFallbackAt == deadline) return;
+        cancelFallback();
+        if (handler.postAtTime(updater, deadline)) scheduledFallbackAt = deadline;
     }
 
     private void requestImmediateOverlayRefresh() {
         lastSafetyRefreshAt = 0;
-        handler.post(updater);
+        postFallbackAt(android.os.SystemClock.uptimeMillis());
     }
 
     // Full safety refresh and time-based graph maintenance. Graph points do not
     // depend on how many sample or FPS events happen to arrive.
     private final Runnable updater = new Runnable() {
         @Override public void run() {
+            scheduledFallbackAt = 0;
             if (!attached || serviceDestroyed || !screenInteractive) return;
+            if (overlayRoot != null && !overlayRoot.isAttachedToWindow()) {
+                handler.removeCallbacks(reattachOverlayRunnable);
+                handler.post(reattachOverlayRunnable);
+                return;
+            }
             long now = android.os.SystemClock.uptimeMillis();
             try {
                 // A recent event already performed a full visible refresh. The
@@ -993,7 +1040,7 @@ public class FloatingFpsService extends Service {
     // Only window/UI state is replaced; sampling generations, helpers and the
     // recorder are deliberately left alone. All calls run on the main looper.
     private void detachDisplayWindows() {
-        handler.removeCallbacks(updater);
+        cancelFallback();
         handler.removeCallbacks(prefRefresh);
         prefRefreshPending = false;
         handler.removeCallbacks(restoreAfterSizeChange);
@@ -2466,7 +2513,7 @@ public class FloatingFpsService extends Service {
             syncInteractionWindow();
             overlayRoot.post(this::syncInteractionWindow);
             reattachAttempts = 0;
-            handler.removeCallbacks(updater);
+            cancelFallback();
             requestImmediateOverlayRefresh();
         } catch (Exception e) {
             DisplayDiagnostics.error("Reattach display " + overlayDisplayId, e);
@@ -2482,7 +2529,7 @@ public class FloatingFpsService extends Service {
     };
 
     private void retryOverlayReattach() {
-        if (!attached || !overlayEnabled()) return;
+        if (serviceDestroyed || overlayRoot == null || windowManager == null || !overlayEnabled()) return;
         handler.post(reattachOverlayRunnable);
     }
 
@@ -2509,7 +2556,7 @@ public class FloatingFpsService extends Service {
                             .putString("owner", SESSION_OWNER_NONE)
                             .apply();
                     sendRecordingStateChanged();
-                    handler.removeCallbacks(updater);
+                    cancelFallback();
                     if (attached) requestImmediateOverlayRefresh();
                 }
             }
@@ -2659,6 +2706,16 @@ public class FloatingFpsService extends Service {
         try {
             overlayRoot = new ScaleFrame(overlayContext());
             overlayRoot.setClipChildren(false);
+            overlayRoot.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View view) { }
+                @Override public void onViewDetachedFromWindow(View view) {
+                    // Intentional detach clears attached before removing the old root.
+                    // Recheck after the callback to avoid reattaching a migrated window.
+                    if (view != overlayRoot || !attached || serviceDestroyed || !overlayEnabled()) return;
+                    handler.removeCallbacks(reattachOverlayRunnable);
+                    handler.post(reattachOverlayRunnable);
+                }
+            });
             overlayRoot.addOnLayoutChangeListener((view, left, top, right, bottom,
                                                     oldLeft, oldTop, oldRight, oldBottom) -> {
                 if (view != overlayRoot) return;
@@ -2689,7 +2746,7 @@ public class FloatingFpsService extends Service {
                 baseOverlayHeight = overlay.getHeight();
                 syncInteractionWindow();
             });
-            handler.removeCallbacks(updater);
+            cancelFallback();
             requestImmediateOverlayRefresh();
             return true;
         } catch (Exception e) {
@@ -3145,7 +3202,7 @@ public class FloatingFpsService extends Service {
                                     "Could not start recording. Previous temporary data was preserved.",
                                     Toast.LENGTH_LONG).show();
                             if (attached) {
-                                handler.removeCallbacks(updater);
+                                cancelFallback();
                                 requestImmediateOverlayRefresh();
                             }
                         });
@@ -3181,7 +3238,7 @@ public class FloatingFpsService extends Service {
 
         // Update UI/ownership promptly; file completion is a separate event.
         sendRecordingStateChanged();
-        handler.removeCallbacks(updater);
+        cancelFallback();
         if (attached) requestImmediateOverlayRefresh();
     }
 
@@ -3346,6 +3403,8 @@ public class FloatingFpsService extends Service {
         setAttached(false);
         OverlayProfileStore.removeForegroundListener(foregroundRefreshListener);
         foregroundRefresh.close();
+        confidenceRefresh.close();
+        OverlayProfileStore.removeForegroundConfidenceListener(foregroundConfidenceListener);
         sampleRefresh.close();
         OverlayMetricsStore.removeOverlaySampleListener(overlaySampleListener);
         if (monitoringEngine != null) monitoringEngine.setLiveFpsListener(null);

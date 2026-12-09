@@ -74,6 +74,33 @@ public class OverlayMetricsStoreTest {
         }
     }
 
+    @Test public void identicalOwnedReadingsStillReachMonitorButNotOverlay() {
+        java.util.concurrent.atomic.AtomicInteger monitor = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger overlay = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable m = monitor::incrementAndGet, o = overlay::incrementAndGet;
+        int gen = OverlayMetricsStore.nextSampleGeneration();
+        OverlayMetricsStore store = new OverlayMetricsStore(null);
+        try {
+            OverlayMetricsStore.setSampleListener(m);
+            OverlayMetricsStore.setOverlaySampleListener(o);
+            Sample sample = new Sample();
+            sample.fps = 60;
+            assertEquals(true, store.publishOwnedSample(sample, "ROOT", gen));
+            assertEquals(true, store.publishOwnedSample(sample, "ROOT", gen));
+            assertEquals(2, monitor.get());
+            assertEquals(1, overlay.get());
+            sample.fps = 90;
+            assertEquals(true, store.publishOwnedSample(sample, "ROOT", gen));
+            assertEquals(2, overlay.get());
+            assertEquals(true, store.publishOwnedSample(sample, "SHIZUKU", gen));
+            assertEquals(3, overlay.get());
+        } finally {
+            OverlayMetricsStore.removeSampleListener(m);
+            OverlayMetricsStore.removeOverlaySampleListener(o);
+            OverlayMetricsStore.nextSampleGeneration();
+        }
+    }
+
     @Test public void overlayReplacementAndListenerFailureDoNotBreakMonitor() {
         java.util.concurrent.atomic.AtomicInteger monitor = new java.util.concurrent.atomic.AtomicInteger();
         Runnable m = monitor::incrementAndGet;

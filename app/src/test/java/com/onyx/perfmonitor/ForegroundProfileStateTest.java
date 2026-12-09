@@ -27,6 +27,27 @@ public class ForegroundProfileStateTest {
         assertEquals(200, s.snapshot().changedAt);
     }
 
+    @Test public void confidenceChangesDoNotDuplicatePackageEvents() {
+        ForegroundProfileState s = new ForegroundProfileState();
+        AtomicInteger packages = new AtomicInteger(), confidence = new AtomicInteger();
+        Runnable observer = confidence::incrementAndGet;
+        s.setListener(packages::incrementAndGet);
+        s.setConfidenceListener(observer);
+        s.publish("com.example.game", true, 100);
+        s.publish("com.example.game", true, 110);
+        assertEquals(1, packages.get());
+        assertEquals(0, confidence.get());
+        s.publish("", false, 120);
+        s.publish("", false, 130);
+        assertEquals(1, confidence.get());
+        s.publish("com.example.game", true, 140);
+        assertEquals(2, confidence.get());
+        assertEquals(1, packages.get());
+        s.removeConfidenceListener(observer);
+        s.publish("", false, 150);
+        assertEquals(2, confidence.get());
+    }
+
     @Test public void staleServiceCannotRemoveReplacementListener() {
         ForegroundProfileState s = new ForegroundProfileState();
         AtomicInteger first = new AtomicInteger(), second = new AtomicInteger();

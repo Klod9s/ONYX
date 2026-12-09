@@ -127,6 +127,8 @@ final class OverlayProfileStore {
 
     static void setForegroundListener(Runnable listener) { FOREGROUND.setListener(listener); }
     static void removeForegroundListener(Runnable listener) { FOREGROUND.removeListener(listener); }
+    static void setForegroundConfidenceListener(Runnable listener) { FOREGROUND.setConfidenceListener(listener); }
+    static void removeForegroundConfidenceListener(Runnable listener) { FOREGROUND.removeConfidenceListener(listener); }
     static ForegroundProfileState.Snapshot foregroundSnapshot() { return FOREGROUND.snapshot(); }
 
     private OverlayProfileStore() {}

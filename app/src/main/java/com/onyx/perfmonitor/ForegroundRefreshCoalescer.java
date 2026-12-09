@@ -38,9 +38,15 @@ final class ForegroundRefreshCoalescer {
         refresh.run();
     }
 
-    synchronized void close() {
-        closed = true;
+    /** Drop queued work without permanently closing this subscription. */
+    synchronized void cancelPending() {
+        if (!pending) return;
         pending = false;
         remove.accept(dispatch);
+    }
+
+    synchronized void close() {
+        closed = true;
+        cancelPending();
     }
 }

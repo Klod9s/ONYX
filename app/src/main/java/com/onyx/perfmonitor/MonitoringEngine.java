@@ -79,8 +79,7 @@ final class MonitoringEngine {
         lastProfileLookupAttemptMs = 0;
         lastHiddenRecoveryMs = -1;
         setFpsPackage("");
-        latestFps = null;
-        latestFpsAtMs = 0;
+        clearLiveFps();
         synchronized (pendingFrames) { pendingFrames.clear(); }
         foregroundScope = scope;
     }
@@ -304,8 +303,7 @@ final class MonitoringEngine {
             shizukuGpuDiscovery.reset();
             shizukuServiceEpoch++;
             if ("SHIZUKU".equals(lastSamplingMode)) {
-                latestFps = null;
-                latestFpsAtMs = 0;
+                clearLiveFps();
                 synchronized (pendingFrames) { pendingFrames.clear(); }
             }
         }
@@ -391,6 +389,12 @@ final class MonitoringEngine {
                 && java.util.Objects.equals(previous.source, next.source)) return;
         try { listener.run(); } catch (RuntimeException ignored) { }
     }
+    private void clearLiveFps() {
+        FpsDetector.Result previous = latestFps;
+        latestFps = null;
+        latestFpsAtMs = 0;
+        notifyLiveFpsChanged(previous, null);
+    }
     private volatile long latestFpsAtMs = 0;
     private volatile String fpsPackage = "";
     private volatile long fpsPackageChangedAtMs = -1;
@@ -424,8 +428,7 @@ final class MonitoringEngine {
         if (suspended) {
             BatteryStateCache.release(this);
             if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.suspend();
-            latestFps = null;
-            latestFpsAtMs = 0;
+            clearLiveFps();
             wakeForegroundUntilMs = 0;
         } else {
             wakeForegroundUntilMs = android.os.SystemClock.elapsedRealtime() + 10_000;
@@ -449,8 +452,7 @@ final class MonitoringEngine {
             cachedForegroundPackage = "";
             lastForegroundCheckMs = 0;
             lastRegularForegroundCheckMs = 0;
-            latestFps = null;
-            latestFpsAtMs = 0;
+            clearLiveFps();
             synchronized (pendingFrames) { pendingFrames.clear(); }
         }
         lastProfileLookupAttemptMs = 0;
@@ -476,8 +478,7 @@ final class MonitoringEngine {
         if (!fpsDemand.update(needed, now)) return;
         if (needed && fpsRunning) lastEnsureMs = now;
         if (!needed) {
-            latestFps = null;
-            latestFpsAtMs = 0;
+            clearLiveFps();
             synchronized (pendingFrames) { pendingFrames.clear(); }
         }
         if (timingEnabled) android.util.Log.d("OnyxFpsDemand", lastSamplingMode
@@ -582,8 +583,7 @@ final class MonitoringEngine {
             fpsPackage = next;
             fpsPackageEpoch++;
             if ("WADB".equals(lastSamplingMode)) notifyAll();
-            latestFps = null;
-            latestFpsAtMs = 0;
+            clearLiveFps();
             synchronized (pendingFrames) {
                 pendingFrames.clear();
             }
@@ -639,8 +639,7 @@ final class MonitoringEngine {
                         if ((fpsDemandOwner != 0 && !OverlayMetricsStore.isCurrentGeneration(fpsDemandOwner))
                                 || FpsDemandState.expired(probeDemand, lease, now)) {
                             fpsRunning = false;
-                            latestFps = null;
-                            latestFpsAtMs = 0;
+                            clearLiveFps();
                             if (timingEnabled && !probeDemand.needed)
                                 android.util.Log.d("OnyxFpsDemand", lastSamplingMode + " idle worker retired");
                             else if (timingEnabled && "SHIZUKU".equals(lastSamplingMode))
@@ -806,10 +805,7 @@ final class MonitoringEngine {
                                     latestFpsAtMs = now;
                                     notifyLiveFpsChanged(previous, r);
                                 } else if (now - latestFpsAtMs > 1500) {
-                                    FpsDetector.Result previous = latestFps;
-                                    latestFps = null;
-                                    latestFpsAtMs = 0;
-                                    notifyLiveFpsChanged(previous, null);
+                                    clearLiveFps();
                                 }
                             }
                         }
@@ -868,8 +864,7 @@ final class MonitoringEngine {
         fpsDemandProfiles = false;
         fpsDemand.update(false, android.os.SystemClock.elapsedRealtime());
         notifyAll();
-        latestFps = null;
-        latestFpsAtMs = 0;
+        clearLiveFps();
         if (fpsThread != null) fpsThread.interrupt();
     }
 
@@ -999,8 +994,7 @@ final class MonitoringEngine {
                 lastRegularForegroundCheckMs = 0;
             }
             lastForegroundCheckMs = 0;
-            latestFps = null;
-            latestFpsAtMs = 0;
+            clearLiveFps();
             lastCoolingReading = null;
             lastCoolingReadMs = 0;
             synchronized (pendingFrames) {
@@ -2517,7 +2511,7 @@ final class MonitoringEngine {
             clearFps(sample);
             fpsDetector.reset();
             setFpsPackage("");
-            latestFps = null;
+            clearLiveFps();
             sample.accessMode = "ANDROID";
             return sample;
         }
@@ -2613,7 +2607,7 @@ final class MonitoringEngine {
                 clearFps(sample);
                 fpsDetector.reset();
                 setFpsPackage("");
-                latestFps = null;
+                clearLiveFps();
                 sample.accessMode = "ANDROID";
                 return sample;
             } catch (Exception ignored) {

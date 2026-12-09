@@ -90,6 +90,7 @@ public final class OverlayMetricsStore {
                 Arrays.fill(lastPublished, null);
             }
             OverlayProfileStore.clearForeground(now);
+            notifySampleListener(overlaySampleListener);
         }
     }
 
@@ -244,12 +245,16 @@ public final class OverlayMetricsStore {
             if (!isCurrentGeneration(generation) || (sample != null && !acceptsDisplaySample(sample))) return false;
             if (overlayActive) OverlayProfileStore.publishForeground(foreground.get());
             if (sample == null) return true;
+            String[] before = latestSnapshot;
+            SampleSnapshot previous = latestSampleSnapshot;
             publish(sample.fps, sample.fpsSource, sample.temperatureC,
                     sample.averageFrameTimeMs, sample.cpu, sample.cpuFreqMHz,
                     sample.gpuLoadPercent, sample.gpuFreqMHz, sample.ramUsagePercent,
                     sample.thermalStatus, sample.cpuCoolingState, sample.cpuCoolingMaxState,
                     sample.gpuCoolingState, sample.gpuCoolingMaxState, sample.battery, sample.power, sample.ramUsedGb, sample.hasPower(), sample.cpuTemperatureC, sample.gpuTemperatureC, sample.batteryStatus, sample.socTemperatureC, sample.socTemperatureEstimated, sample.currentMa, sample.currentValid);
-            publishSample(sample, mode, generation);
+            boolean overlayChanged = before != latestSnapshot || previous == null
+                    || !previous.mode.equals(mode == null || mode.isEmpty() ? "ANDROID" : mode);
+            publishSample(sample, mode, generation, android.os.SystemClock.elapsedRealtime(), overlayChanged);
             return true;
         }
     }
@@ -259,6 +264,11 @@ public final class OverlayMetricsStore {
     }
 
     static void publishSample(Sample sample, String mode, int generation, long timestampMs) {
+        publishSample(sample, mode, generation, timestampMs, true);
+    }
+
+    private static void publishSample(Sample sample, String mode, int generation, long timestampMs,
+                                      boolean overlayChanged) {
         synchronized (SAMPLE_LOCK) {
             if (generation != activeSampleGeneration || (sample != null && !acceptsDisplaySample(sample))) return;
             if (sample == null) {
@@ -267,7 +277,7 @@ public final class OverlayMetricsStore {
             }
             latestSampleSnapshot = new SampleSnapshot(sample, mode, timestampMs, generation);
             notifySampleListener(sampleListener);
-            notifySampleListener(overlaySampleListener);
+            if (overlayChanged) notifySampleListener(overlaySampleListener);
         }
     }
 

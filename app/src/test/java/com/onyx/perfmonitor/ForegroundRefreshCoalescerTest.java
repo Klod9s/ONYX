@@ -56,6 +56,19 @@ public class ForegroundRefreshCoalescerTest {
         assertEquals(0, count.get());
     }
 
+    @Test public void cancelPendingAllowsLaterRequests() {
+        ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        AtomicInteger count = new AtomicInteger();
+        ForegroundRefreshCoalescer c = new ForegroundRefreshCoalescer(
+                queue::offer, queue::remove, count::incrementAndGet);
+        c.request();
+        c.cancelPending();
+        assertTrue(queue.isEmpty());
+        c.request();
+        queue.remove().run();
+        assertEquals(1, count.get());
+    }
+
     @Test public void rejectedPostDoesNotLeavePendingStuck() {
         ArrayDeque<Runnable> queue = new ArrayDeque<>();
         AtomicInteger attempts = new AtomicInteger(), count = new AtomicInteger();
