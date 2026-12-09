@@ -49,7 +49,7 @@ final class OverlayColorRowBuilder {
                 if (customSelected.getAsBoolean()) {
                     paint.setShader(null);
                     paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(Color.WHITE);
+                    paint.setColor(activity.isMinimalUi() ? AppUiStyle.foreground(activity) : Color.WHITE);
                     paint.setTextSize(activity.dp(12));
                     paint.setTextAlign(Paint.Align.CENTER);
                     canvas.drawText("✓", bounds.exactCenterX(),
@@ -102,7 +102,7 @@ final class OverlayColorRowBuilder {
         android.graphics.drawable.GradientDrawable onyxBg =
                 new android.graphics.drawable.GradientDrawable();
         onyxBg.setColor(Color.rgb(30, 38, 49));
-        onyxBg.setCornerRadius(activity.dp(appearance ? 14 : 50));
+        onyxBg.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : appearance ? 14 : 50));
         if (appearance) onyx.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x22ffffff), onyxBg, null));
         else if (!compact) onyx.setBackground(onyxBg);
@@ -139,7 +139,7 @@ final class OverlayColorRowBuilder {
         android.graphics.drawable.GradientDrawable customBg =
                 new android.graphics.drawable.GradientDrawable();
         customBg.setColor(Color.rgb(30, 38, 49));
-        customBg.setCornerRadius(activity.dp(appearance ? 14 : 50));
+        customBg.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : appearance ? 14 : 50));
         if (appearance) custom.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x22ffffff), customBg, null));
         else if (!compact) custom.setBackground(customBg);
@@ -183,6 +183,14 @@ final class OverlayColorRowBuilder {
                 customBg.setColor(customSelected ? GlassStyle.mix(base, accent, .13f) : base);
             }
 
+            if (activity.isMinimalUi()) {
+                onyx.setBackground(AppUiStyle.minimalAction(activity, accent, !customSelected,
+                        activity.dp(6), activity.dp(1)));
+                custom.setBackground(AppUiStyle.minimalAction(activity, accent, customSelected,
+                        activity.dp(6), activity.dp(1)));
+                name.setTextColor(AppUiStyle.foreground(activity));
+                customName.setTextColor(AppUiStyle.foreground(activity));
+            }
             onyxBg.setStroke(activity.dp(1), customSelected ? idle : accent);
             check.setVisibility(customSelected ? View.GONE : View.VISIBLE);
             customBg.setStroke(activity.dp(1), customSelected ? accent : idle);
@@ -222,7 +230,8 @@ final class OverlayColorRowBuilder {
         picker.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
         android.widget.ImageView arrow = new android.widget.ImageView(activity);
         arrow.setImageResource(R.drawable.ic_overlay_dropdown);
-        arrow.setColorFilter(activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff919eaf);
+        arrow.setColorFilter(activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity)
+                : activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff919eaf);
         picker.addView(arrow, new LinearLayout.LayoutParams(activity.dp(16), activity.dp(16)));
         LinearLayout.LayoutParams pickerParams = new LinearLayout.LayoutParams(0, activity.dp(34), .87f);
         pickerParams.setMarginStart(activity.dp(8));
@@ -232,15 +241,21 @@ final class OverlayColorRowBuilder {
             int color = activity.getPrefs().getInt(prefKey, defaultColor);
             int accent = activity.getAppAccentColor();
             android.graphics.drawable.GradientDrawable dot = AppUiStyle.solid(color, activity.dp(10));
-            dot.setStroke(activity.dp(1), 0x44ffffff);
+            dot.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : 0x44ffffff);
             swatch.setBackground(dot);
             value.setText(color == defaultColor ? "ONYX" : "Custom");
             int base = activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? 0xff211f26 : 0xff19212d;
-            android.graphics.drawable.GradientDrawable bg =
-                    AppUiStyle.solid(GlassStyle.mix(base, accent, .10f), activity.dp(18));
-            bg.setStroke(activity.dp(1), accent);
-            picker.setBackground(new android.graphics.drawable.RippleDrawable(
-                    android.content.res.ColorStateList.valueOf(0x22ffffff), bg, null));
+            if (activity.isMinimalUi()) {
+                picker.setBackground(AppUiStyle.minimalAction(activity, accent, false,
+                        activity.dp(6), activity.dp(1)));
+                value.setTextColor(AppUiStyle.foreground(activity));
+            } else {
+                android.graphics.drawable.GradientDrawable bg =
+                        AppUiStyle.solid(GlassStyle.mix(base, accent, .10f), activity.dp(18));
+                bg.setStroke(activity.dp(1), accent);
+                picker.setBackground(new android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(0x22ffffff), bg, null));
+            }
             picker.setContentDescription(label + ": " + value.getText() + ", "
                     + String.format(java.util.Locale.US, "#%06X", color & 0xffffff));
         };
@@ -270,7 +285,8 @@ final class OverlayColorRowBuilder {
         int accent = activity.getAppAccentColor();
         android.graphics.drawable.GradientDrawable background = AppUiStyle.solid(
                 activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : material ? AppUiStyle.CONTAINER : 0xff293440, activity.dp(activity.isMinimalUi() ? 6 : material ? 24 : 16));
-        background.setStroke(activity.dp(1), material ? AppUiStyle.OUTLINE : accent);
+        background.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity)
+                : material ? AppUiStyle.OUTLINE : accent);
 
         android.graphics.Rect frame = new android.graphics.Rect();
         anchor.getWindowVisibleDisplayFrame(frame);
@@ -285,7 +301,7 @@ final class OverlayColorRowBuilder {
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(background);
         popup.setOutsideTouchable(true);
-        popup.setElevation(activity.dp(8));
+        popup.setElevation(activity.dp(activity.isMinimalUi() ? 0 : 8));
         popup.setInputMethodMode(android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED);
 
         String[] labels = {"ONYX", "Custom"};
@@ -296,18 +312,23 @@ final class OverlayColorRowBuilder {
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(activity.dp(10), activity.dp(6), activity.dp(8), activity.dp(6));
             item.setMinimumHeight(activity.dp(44));
-            android.graphics.drawable.GradientDrawable mask =
-                    AppUiStyle.solid(Color.WHITE, activity.dp(12));
-            item.setBackground(new android.graphics.drawable.RippleDrawable(
-                    android.content.res.ColorStateList.valueOf((accent & 0x00ffffff) | 0x33000000),
-                    selected ? AppUiStyle.solid(material ? AppUiStyle.accentContainer(accent)
-                            : GlassStyle.mix(0xff293440, accent, .16f), activity.dp(12)) : null,
-                    mask));
+            if (activity.isMinimalUi()) {
+                item.setBackground(AppUiStyle.minimalAction(activity, accent, selected,
+                        activity.dp(6), activity.dp(1)));
+            } else {
+                android.graphics.drawable.GradientDrawable mask =
+                        AppUiStyle.solid(Color.WHITE, activity.dp(12));
+                item.setBackground(new android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf((accent & 0x00ffffff) | 0x33000000),
+                        selected ? AppUiStyle.solid(material ? AppUiStyle.accentContainer(accent)
+                                : GlassStyle.mix(0xff293440, accent, .16f), activity.dp(12)) : null,
+                        mask));
+            }
 
             View dot = new View(activity);
             android.graphics.drawable.GradientDrawable swatch = AppUiStyle.solid(
                     i == 0 ? defaultColor : current, activity.dp(9));
-            swatch.setStroke(activity.dp(1), 0x44ffffff);
+            swatch.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : 0x44ffffff);
             if (i == 1 && current == defaultColor) {
                 android.widget.ImageView rainbow = new android.widget.ImageView(activity);
                 rainbow.setImageDrawable(createRainbowDrawable(() -> false));
@@ -319,10 +340,12 @@ final class OverlayColorRowBuilder {
             dotParams.setMarginEnd(activity.dp(8));
             item.addView(dot, dotParams);
             TextView title = activity.text(labels[i], 13, selected, Color.WHITE);
+            if (activity.isMinimalUi()) title.setTextColor(AppUiStyle.foreground(activity));
             title.setSingleLine(true);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             item.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
             TextView check = activity.text(selected ? "✓" : "", 14, true, accent);
+            if (activity.isMinimalUi()) check.setTextColor(AppUiStyle.foreground(activity));
             check.setGravity(Gravity.CENTER);
             item.addView(check, new LinearLayout.LayoutParams(activity.dp(20), -2));
             item.setContentDescription(labels[i] + (selected ? ", selected" : ""));

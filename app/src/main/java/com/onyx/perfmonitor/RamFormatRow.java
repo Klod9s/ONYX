@@ -29,7 +29,7 @@ final class RamFormatRow extends LinearLayout {
         label = new TextView(activity);
         label.setText("Show RAM usage");
         label.setTextSize(textSize);
-        label.setTextColor(Color.WHITE);
+        label.setTextColor(AppUiStyle.foreground(activity));
         label.setGravity(Gravity.CENTER_VERTICAL);
         label.setMinHeight(activity.dp(36));
         addView(label, new LayoutParams(0, -2, 1f));
@@ -92,6 +92,14 @@ final class RamFormatRow extends LinearLayout {
         int outline = material ? AppUiStyle.OUTLINE : 0xff374658;
         int muted = material ? AppUiStyle.MUTED : 0xff9baec2;
         boolean checked = gb.isChecked();
+        label.setTextColor(AppUiStyle.foreground(activity));
+        if (activity.isMinimalUi()) {
+            gb.setBackground(AppUiStyle.minimalAction(activity, accent, checked,
+                    activity.dp(6), activity.dp(1)));
+            gb.setTextColor(checked ? AppUiStyle.foreground(activity) : AppUiStyle.minimalMuted(activity));
+            visibility.refreshAccent();
+            return;
+        }
         GradientDrawable shape = AppUiStyle.solid(checked
                 ? AppUiStyle.accentContainer(accent) : neutral, activity.dp(12));
         shape.setStroke(activity.dp(1), checked ? accent : outline);

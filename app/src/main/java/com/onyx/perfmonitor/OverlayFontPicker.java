@@ -39,12 +39,16 @@ final class OverlayFontPicker {
         button.setFocusable(true);
         button.setCompoundDrawablePadding(activity.dp(6));
         button.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_overlay_dropdown, 0);
-        button.setCompoundDrawableTintList(ColorStateList.valueOf(0xff919eaf));
+        button.setCompoundDrawableTintList(ColorStateList.valueOf(activity.isMinimalUi()
+                ? AppUiStyle.minimalMuted(activity) : 0xff919eaf));
+        if (activity.isMinimalUi()) button.setTextColor(AppUiStyle.foreground(activity));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d);
         bg.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 12));
         if (!activity.isMaterialUi()) bg.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : 0xff374658);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null));
+        button.setBackground(activity.isMinimalUi()
+                ? AppUiStyle.minimalAction(activity, activity.getAppAccentColor(), false, activity.dp(6), activity.dp(1))
+                : new RippleDrawable(ColorStateList.valueOf(0x22ffffff), bg, null));
         button.setPadding(activity.dp(10), 0, activity.dp(10), 0);
         Runnable refresh = () -> {
             button.setText(OverlayFonts.label(activity, selected[0]));

@@ -85,9 +85,9 @@ final class OverlayDisplayTarget {
     }
 
     // Preserve the framework dialog layout, typography and radio button placement.
-    private static CharSequence whiteText(String text) {
+    private static CharSequence themedText(String text, int color) {
         android.text.SpannableString styled = new android.text.SpannableString(text);
-        styled.setSpan(new android.text.style.ForegroundColorSpan(android.graphics.Color.WHITE),
+        styled.setSpan(new android.text.style.ForegroundColorSpan(color),
                 0, styled.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return styled;
     }
@@ -106,11 +106,15 @@ final class OverlayDisplayTarget {
             labels.add(d.getName() + " (Display " + d.getDisplayId() + ")");
             ids.add(d.getDisplayId());
         }
-        CharSequence[] whiteLabels = new CharSequence[labels.size()];
-        for (int i = 0; i < labels.size(); i++) whiteLabels[i] = whiteText(labels.get(i));
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle(whiteText("Overlay display"))
-                .setSingleChoiceItems(whiteLabels, ids.indexOf(selected), (d, which) -> {
+        int foreground = AppUiStyle.foreground(activity);
+        CharSequence[] themedLabels = new CharSequence[labels.size()];
+        for (int i = 0; i < labels.size(); i++)
+            themedLabels[i] = themedText(labels.get(i), foreground);
+        AlertDialog.Builder builder = activity.isMinimalUi()
+                ? activity.darkDialogBuilder() : new AlertDialog.Builder(activity);
+        AlertDialog dialog = builder
+                .setTitle(themedText("Overlay display", foreground))
+                .setSingleChoiceItems(themedLabels, ids.indexOf(selected), (d, which) -> {
                     selected = ids.get(which);
                     Display display = selected >= 0 ? dm.getDisplay(selected) : null;
                     selectedName = display == null ? null : display.getName();
@@ -121,17 +125,31 @@ final class OverlayDisplayTarget {
                 .setNegativeButton("Cancel", null)
                 .create();
         dialog.show();
-        tintDisplayChoices(dialog.getListView(), ids.indexOf(selected), activity.getAppAccentColor());
-        if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(activity.cardBg(16));
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(activity.getAppAccentColor());
+        int accent = activity.getAppAccentColor();
+        int inactive = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : android.graphics.Color.WHITE;
+        tintDisplayChoices(dialog.getListView(), ids.indexOf(selected), accent, inactive, foreground);
+        if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(
+                activity.isMinimalUi() ? AppUiStyle.minimalSurface(activity, activity.dp(6), activity.dp(1))
+                        : activity.cardBg(16));
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(accent);
+        if (activity.isMinimalUi()) {
+            android.widget.Button cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            cancel.setAllCaps(false);
+            cancel.setBackgroundTintList(null);
+            cancel.setStateListAnimator(null);
+            cancel.setElevation(0f);
+            cancel.setBackground(new android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(activity.isMinimalLightUi() ? 0x18000000 : 0x22ffffff),
+                    null, AppUiStyle.solid(android.graphics.Color.WHITE, activity.dp(6))));
+        }
     }
 
-    private static void tintDisplayChoices(ListView list, int selectedIndex, int accent) {
+    private static void tintDisplayChoices(ListView list, int selectedIndex, int accent, int inactive, int foreground) {
         if (list == null || list.getAdapter() == null) return;
         ListAdapter original = list.getAdapter();
         ColorStateList tint = new ColorStateList(
                 new int[][] {{android.R.attr.state_checked}, {}},
-                new int[] {accent, Color.WHITE});
+                new int[] {accent, inactive});
         // Reuse the framework's own row views, including their checkmark placement.
         list.setAdapter(new BaseAdapter() {
             @Override public int getCount() { return original.getCount(); }
@@ -144,6 +162,7 @@ final class OverlayDisplayTarget {
                     CheckedTextView choice = (CheckedTextView) row;
                     // Material single-choice rows draw the radio at drawableStart,
                     // not as a CheckedTextView checkmark.
+                    choice.setTextColor(foreground);
                     choice.setCompoundDrawableTintList(tint);
                     choice.setCheckMarkTintList(tint);
                 }

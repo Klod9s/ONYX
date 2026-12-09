@@ -40,7 +40,7 @@ final class CustomColorPickerDialog {
 
         android.graphics.drawable.GradientDrawable previewBg =
                 new android.graphics.drawable.GradientDrawable();
-        previewBg.setCornerRadius(activity.dp(activity.isMaterialUi() ? 22 : 12));
+        previewBg.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 22 : 12));
         preview.setBackground(previewBg);
         layout.addView(preview);
 

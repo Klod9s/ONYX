@@ -344,7 +344,8 @@ final class SettingsContentBuilder {
                         + "are edited in Overlay Builder. Background opacity can also be overridden in Floating Overlay settings."), infoIconParams(activity));
         activity.add(palettePanel, paletteHeader, 0, 4);
         activity.add(palettePanel, activity.text("Customize the Classic and Strip overlays.",
-                11, false, activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff9baec2), 0, 6);
+                11, false, activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity)
+                        : activity.isMaterialUi() ? AppUiStyle.MUTED : 0xff9baec2), 0, 6);
 
         activity.overlayColorRefreshers.clear();
         CustomOverlayStore.preserveReferencedLayouts(activity, activity.getPrefs());
