@@ -163,11 +163,26 @@ public class AppBackupInstrumentedTest {
             assertEquals(123, app.getInt("app_accent_color", 0));
         }
     }
+    private static String sessionCsv(double fps) {
+        Sample sample = new Sample();
+        sample.timeMs = 1000;
+        sample.app = "Backup test";
+        sample.fps = fps;
+        sample.currentMa = 500;
+        sample.voltage = 4.0;
+        sample.power = 2.0;
+        sample.battery = 80;
+        StringBuilder csv = new StringBuilder("SESSION INFO\nDevice,Backup test\nAndroid,17\nMode,ROOT\nPERFORMANCE READINGS\n");
+        SessionCsvFormatter.appendHeader(csv);
+        SessionCsvFormatter.appendSample(csv, sample);
+        return csv.toString();
+    }
+
     @Test public void repeatedRestoreDoesNotDuplicateRenamedSessions() throws Exception {
         try (Isolated source = new Isolated(); Isolated target = new Isolated()) {
             String name = "session_2026-12-03_12-00-00.csv";
-            String csv = "ONYX SESSION\nPERFORMANCE READINGS\nTime,FPS\n00:00:01,60\n";
-            String different = csv.replace(",60", ",90");
+            String csv = sessionCsv(60);
+            String different = sessionCsv(90);
             File original = new File(target.getFilesDir(), name);
             try (FileWriter w = new FileWriter(original)) { w.write(different); }
             try (FileWriter w = new FileWriter(new File(source.getFilesDir(), name))) { w.write(csv); }

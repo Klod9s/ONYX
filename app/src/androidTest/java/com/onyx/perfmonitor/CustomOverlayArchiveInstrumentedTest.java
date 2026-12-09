@@ -82,8 +82,8 @@ public class CustomOverlayArchiveInstrumentedTest {
         data.remove("showDefaultOutline");
         data.remove("recordingStatusBorder");
         org.json.JSONArray array = data.getJSONArray("elements");
-        array.remove(CustomOverlayLayout.RECORDING_STATUS);
-        array.remove(CustomOverlayLayout.CUSTOM_FRAME);
+        // Legacy archives contain only the slots that existed at the time.
+        while (array.length() > CustomOverlayLayout.CUSTOM_FRAME) array.remove(array.length() - 1);
         CustomOverlayLayout restored = CustomOverlayArchive.validateLayout(data);
         assertTrue(restored.showDefaultOutline);
         assertTrue(restored.recordingStatusBorder);
@@ -223,7 +223,8 @@ public class CustomOverlayArchiveInstrumentedTest {
     @Test public void preStatusArchiveDefaultsToDisabledIndicator() throws Exception {
         CustomOverlayLayout source = new CustomOverlayLayout(0);
         org.json.JSONObject data = CustomOverlayStore.encode(source);
-        data.getJSONArray("elements").remove(CustomOverlayLayout.RECORDING_STATUS);
+        org.json.JSONArray array = data.getJSONArray("elements");
+        while (array.length() > CustomOverlayLayout.RECORDING_STATUS) array.remove(array.length() - 1);
         CustomOverlayLayout restored = CustomOverlayArchive.validateLayout(data);
         assertFalse(restored.elements[CustomOverlayLayout.RECORDING_STATUS].enabled);
         assertTrue(source.sameContent(restored));
