@@ -637,20 +637,21 @@ final class MonitorPageBuilder {
         for (boolean wireless : new boolean[]{false, true}) {
             boolean selected = activity.wirelessAdbAccessSelected() == wireless;
             TextView row = activity.text((wireless ? "Wireless ADB" : "Shizuku")
-                    + (selected ? "  ✓" : ""), 14, selected,
+                    + (selected && !activity.isMinimalUi() ? "  ✓" : ""), 14, selected,
                     selected ? activity.getAppAccentColor() : Color.WHITE);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(activity.dp(12), 0, activity.dp(12), 0);
             row.setMinHeight(activity.dp(48));
             row.setFocusable(true);
-            if (activity.isMinimalUi() && wireless) {
-                View separator = new View(activity);
-                separator.setBackgroundColor(AppUiStyle.minimalLine(activity));
-                menu.addView(separator, new LinearLayout.LayoutParams(-1, activity.dp(1)));
-            }
-            row.setBackground(activity.isMinimalUi() ? AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(0)) : AppUiStyle.actionRipple(
-                    selected ? AppUiStyle.accentContainer(activity.getAppAccentColor())
-                            : Color.TRANSPARENT, activity.dp(12)));
+            row.setSelected(selected);
+            row.setContentDescription((wireless ? "Wireless ADB" : "Shizuku")
+                    + (selected ? ", selected" : ""));
+            row.setBackground(activity.isMinimalUi()
+                    ? AppUiStyle.minimalChoice(activity, activity.getAppAccentColor(), selected,
+                            activity.dp(6), activity.dp(1))
+                    : AppUiStyle.actionRipple(
+                            selected ? AppUiStyle.accentContainer(activity.getAppAccentColor())
+                                    : Color.TRANSPARENT, activity.dp(12)));
             row.setOnClickListener(v -> {
                 activity.selectAccessMethod(wireless);
                 refreshLabel.run();
