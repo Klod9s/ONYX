@@ -85,14 +85,14 @@ public class OverlayMetricsStoreTest {
             OverlayMetricsStore.setOverlaySampleListener(o);
             Sample sample = new Sample();
             sample.fps = 60;
-            assertEquals(true, store.publishOwnedSample(sample, "ROOT", gen));
-            assertEquals(true, store.publishOwnedSample(sample, "ROOT", gen));
+            assertEquals(true, store.publishOwnedSampleResolved(sample, "ROOT", gen, false, () -> "", () -> 1L));
+            assertEquals(true, store.publishOwnedSampleResolved(sample, "ROOT", gen, false, () -> "", () -> 1L));
             assertEquals(2, monitor.get());
             assertEquals(1, overlay.get());
             sample.fps = 90;
-            assertEquals(true, store.publishOwnedSample(sample, "ROOT", gen));
+            assertEquals(true, store.publishOwnedSampleResolved(sample, "ROOT", gen, false, () -> "", () -> 1L));
             assertEquals(2, overlay.get());
-            assertEquals(true, store.publishOwnedSample(sample, "SHIZUKU", gen));
+            assertEquals(true, store.publishOwnedSampleResolved(sample, "SHIZUKU", gen, false, () -> "", () -> 1L));
             assertEquals(3, overlay.get());
         } finally {
             OverlayMetricsStore.removeSampleListener(m);

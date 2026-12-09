@@ -658,7 +658,10 @@ public class FloatingFpsService extends Service {
         @Override public void run() {
             scheduledFallbackAt = 0;
             if (!attached || serviceDestroyed || !screenInteractive) return;
-            if (overlayRoot != null && !overlayRoot.isAttachedToWindow()) {
+            // addView assigns a parent before the first traversal attaches it.
+            // Do not mistake that normal startup interval for window loss.
+            if (overlayRoot != null && !overlayRoot.isAttachedToWindow()
+                    && overlayRoot.getParent() == null) {
                 handler.removeCallbacks(reattachOverlayRunnable);
                 handler.post(reattachOverlayRunnable);
                 return;
@@ -672,11 +675,11 @@ public class FloatingFpsService extends Service {
                 if (!confirmedHiddenWindow() && !graphDue
                         && lastSafetyRefreshAt != 0
                         && now - lastSafetyRefreshAt < OverlayRefreshPolicy.VISIBLE_FALLBACK_MS) return;
-                P9Profile.Stamp renderStart = P9Profile.mark(profilingPrefs != null
-                        && profilingPrefs.getBoolean(PerformanceTimings.PREF, false));
                 boolean addPoint = graphDue;
                 // Even a failed attempt must not spin on an expired deadline.
                 lastSafetyRefreshAt = now;
+                P9Profile.Stamp renderStart = P9Profile.mark(profilingPrefs != null
+                        && profilingPrefs.getBoolean(PerformanceTimings.PREF, false));
                 if (addPoint) nextGraphAt = now + OverlayRefreshPolicy.GRAPH_MS;
                 String[] readings = readOverlayValues();
                 String latency = internetLatency.value();
@@ -2521,7 +2524,10 @@ public class FloatingFpsService extends Service {
                     "Unable to reattach overlay after app handoff", e);
             if (reattachAttempts++ < 10 && !serviceDestroyed
                     && overlayPrefs.getBoolean("overlay_enabled", false)) {
-                handler.postDelayed(this::retryOverlayReattach, 1000);
+                final View failedRoot = overlayRoot;
+                handler.postDelayed(() -> {
+                    if (overlayRoot == failedRoot) retryOverlayReattach();
+                }, 1000);
             } else if (reattachAttempts >= 10) {
                 failOverlayAttachment();
             }
@@ -2529,7 +2535,8 @@ public class FloatingFpsService extends Service {
     };
 
     private void retryOverlayReattach() {
-        if (serviceDestroyed || overlayRoot == null || windowManager == null || !overlayEnabled()) return;
+        if (serviceDestroyed || overlayRoot == null || windowManager == null || !overlayEnabled()
+                || (attached && overlayRoot.isAttachedToWindow())) return;
         handler.post(reattachOverlayRunnable);
     }
 

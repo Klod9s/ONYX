@@ -241,6 +241,14 @@ public final class OverlayMetricsStore {
 
     boolean publishOwnedSampleResolved(Sample sample, String mode, int generation,
                                boolean overlayActive, java.util.function.Supplier<String> foreground) {
+        return publishOwnedSampleResolved(sample, mode, generation, overlayActive, foreground,
+                android.os.SystemClock::elapsedRealtime);
+    }
+
+    // Injectable monotonic clock keeps the real publication path JVM-testable.
+    boolean publishOwnedSampleResolved(Sample sample, String mode, int generation,
+                               boolean overlayActive, java.util.function.Supplier<String> foreground,
+                               java.util.function.LongSupplier clock) {
         synchronized (SAMPLE_LOCK) {
             if (!isCurrentGeneration(generation) || (sample != null && !acceptsDisplaySample(sample))) return false;
             if (overlayActive) OverlayProfileStore.publishForeground(foreground.get());
@@ -254,7 +262,7 @@ public final class OverlayMetricsStore {
                     sample.gpuCoolingState, sample.gpuCoolingMaxState, sample.battery, sample.power, sample.ramUsedGb, sample.hasPower(), sample.cpuTemperatureC, sample.gpuTemperatureC, sample.batteryStatus, sample.socTemperatureC, sample.socTemperatureEstimated, sample.currentMa, sample.currentValid);
             boolean overlayChanged = before != latestSnapshot || previous == null
                     || !previous.mode.equals(mode == null || mode.isEmpty() ? "ANDROID" : mode);
-            publishSample(sample, mode, generation, android.os.SystemClock.elapsedRealtime(), overlayChanged);
+            publishSample(sample, mode, generation, clock.getAsLong(), overlayChanged);
             return true;
         }
     }
