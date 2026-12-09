@@ -130,6 +130,8 @@ public class OverlayTileService extends TileService {
         try {
             Tile tile = getQsTile();
             if (tile == null) return false;
+            // Refresh existing tiles as well as newly added ones after an app update.
+            tile.setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_onyx_notification));
             tile.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 tile.setSubtitle(active ? "On" : "Off");

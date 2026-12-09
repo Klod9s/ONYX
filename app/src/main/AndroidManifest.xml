@@ -62,7 +62,7 @@
         <service
             android:name=".OverlayTileService"
             android:exported="true"
-            android:icon="@drawable/ic_metric_fps"
+            android:icon="@drawable/ic_onyx_notification"
             android:label="ONYX Overlay"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
