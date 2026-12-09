@@ -38,18 +38,22 @@ final class ThermalStatusReader {
         }
     }
 
-    static int read(Context context, Object owner, int lease, long now) {
-        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return UNAVAILABLE;
-        return Api29.readCached(context, owner, lease, now);
+    static ThermalStatusCache.Source source(Context context) {
+        return context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                ? null : Api29.source(context);
+    }
+
+    static int read(ThermalStatusCache.Source source, Object owner, int lease, long now) {
+        return source == null ? UNAVAILABLE : CACHE.read(owner, lease, now, source);
     }
 
     static void release(Object owner) { CACHE.release(owner); }
 
     @androidx.annotation.RequiresApi(29)
     private static final class Api29 {
-        static int readCached(Context context, Object owner, int lease, long now) {
-            // Only resolve PowerManager when a direct read or registration is needed.
-            return CACHE.read(owner, lease, now, new ThermalStatusCache.Source() {
+        static ThermalStatusCache.Source source(Context context) {
+            // Reused by the engine; no per-sample allocation or service lookup.
+            return new ThermalStatusCache.Source() {
                 @Override public int read() { return ThermalStatusReader.read(context); }
                 @Override public Runnable subscribe(java.util.function.IntConsumer callback) {
                     Context app = context.getApplicationContext();
@@ -65,7 +69,7 @@ final class ThermalStatusReader {
                     }
                     return () -> manager.removeThermalStatusListener(listener);
                 }
-            });
+            };
         }
     }
 

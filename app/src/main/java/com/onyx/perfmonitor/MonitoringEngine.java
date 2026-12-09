@@ -191,6 +191,7 @@ final class MonitoringEngine {
     private int slowOwner = -1;
     private boolean slowReadsEnabled;
     private BatteryStateCache.State sampleBatteryState;
+    private final ThermalStatusCache.Source thermalStatusSource;
     private final SensorGlitchFilter socTempFilter = new SensorGlitchFilter();
     // Current-now remains a calibrated, independently timed property query.
     private static final long BATTERY_CACHE_MS = 2000;
@@ -237,6 +238,7 @@ final class MonitoringEngine {
 
     MonitoringEngine(Context context) {
         this.context = context.getApplicationContext();
+        this.thermalStatusSource = ThermalStatusReader.source(this.context);
         this.appSettings = this.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
         this.hardwareProfiles = HardwarePathProfileManager.get(this.context);
         this.batteryCurrent = new BatteryCurrent(this.context);
@@ -1130,7 +1132,7 @@ final class MonitoringEngine {
             boolean thermalLeaseValid = screenSampling.accepts(screen)
                     && sampleScope == OverlayMetricsStore.displayScope();
             sample.thermalStatus = mask.has(MetricMask.THERMAL)
-                    ? ThermalStatusReader.read(context, this,
+                    ? ThermalStatusReader.read(thermalStatusSource, this,
                         thermalLeaseValid ? ownerGeneration : 0, android.os.SystemClock.elapsedRealtime())
                     : ThermalStatusReader.UNAVAILABLE;
             sample.ramUsagePercent = -1;
