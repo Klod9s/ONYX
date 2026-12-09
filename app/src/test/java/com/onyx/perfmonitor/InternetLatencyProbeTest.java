@@ -16,6 +16,29 @@ public class InternetLatencyProbeTest {
         assertEquals("-- ms", state.accept(-1));
     }
 
+    @Test public void networkObservationPausesAndRestartsOnlyOnActualChanges() {
+        InternetLatencyProbe.NetworkState state = new InternetLatencyProbe.NetworkState();
+        Object wifi = new Object(), mobile = new Object();
+        assertTrue(state.canProbe()); // Permission/registration fallback.
+        assertTrue(state.available(null));
+        assertFalse(state.canProbe());
+        assertFalse(state.available(null));
+        assertTrue(state.available(wifi));
+        assertTrue(state.canProbe());
+        assertFalse(state.available(wifi));
+        assertTrue(state.available(mobile));
+        assertFalse(state.lost(wifi)); // Late loss of superseded route.
+        assertTrue(state.canProbe());
+        assertTrue(state.lost(mobile));
+        assertFalse(state.canProbe());
+        assertFalse(state.lost(mobile));
+        assertTrue(state.available(wifi));
+        assertTrue(state.canProbe());
+        state.reset();
+        assertTrue(state.canProbe());
+        assertFalse(state.lost(wifi));
+    }
+
     @Test public void routeRemembersWorkingMethodAndHost() {
         InternetLatencyProbe.RouteState route = new InternetLatencyProbe.RouteState();
         assertEquals(0, route.method());

@@ -957,6 +957,7 @@ public class FloatingFpsService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        internetLatency.initialize(getApplicationContext());
         serviceAlive = true;
         NotificationManager notificationManager = getSystemService(NotificationManager.class);
         if (notificationManager != null) notificationManager.cancel(IDLE_NOTIFICATION_ID);

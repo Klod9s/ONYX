@@ -1,5 +1,9 @@
 package com.onyx.perfmonitor;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.InetAddress;
@@ -28,6 +32,38 @@ final class InternetLatencyProbe implements AutoCloseable {
     private final ReadingState state = new ReadingState();
     private volatile String value = "-- ms";
     private volatile Runnable valueListener;
+    private Context appContext;
+    private ConnectivityManager connectivity;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private final NetworkState networkState = new NetworkState();
+
+    // Unknown state is deliberately fail-open for the existing probe path:
+    // devices that deny connectivity observation must still be able to measure.
+    static final class NetworkState {
+        private boolean known;
+        private Object network;
+
+        boolean canProbe() { return !known || network != null; }
+
+        boolean available(Object next) {
+            if (known && java.util.Objects.equals(network, next)) return false;
+            known = true;
+            network = next;
+            return true;
+        }
+
+        boolean lost(Object previous) {
+            // An old default network may be lost after its replacement is available.
+            if (!known || network == null || !java.util.Objects.equals(network, previous)) return false;
+            return available(null);
+        }
+
+        void reset() { known = false; network = null; }
+    }
+
+    synchronized void initialize(Context context) {
+        if (!closed && context != null) appContext = context.getApplicationContext();
+    }
 
     void setValueListener(Runnable listener) { valueListener = listener; }
 
@@ -80,17 +116,81 @@ final class InternetLatencyProbe implements AutoCloseable {
     synchronized void setActive(boolean enabled) {
         if (closed || enabled == active) return;
         active = enabled;
-        long epoch = ++generation;
-        state.reset(); route.reset(); loggedRoute = -1;
-        value = "-- ms";
-        if (!enabled) {
-            if (pending != null) pending.cancel(true);
-            pending = null;
-            if (socket != null) { close(socket); socket = null; }
-            if (ping != null) { ping.destroyForcibly(); ping = null; }
-            if (worker != null) { worker.shutdownNow(); worker = null; }
+        if (enabled) startNetworkWatch();
+        else stopNetworkWatch();
+        restartProbes();
+    }
+
+    // Observe the default network only while the latency element is actually
+    // visible. No callback or worker is retained for an inactive overlay.
+    private void startNetworkWatch() {
+        networkState.reset();
+        if (appContext == null) return;
+        try {
+            connectivity = appContext.getSystemService(ConnectivityManager.class);
+            if (connectivity == null) return;
+            ConnectivityManager.NetworkCallback candidate = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) {
+                    synchronized (InternetLatencyProbe.this) {
+                        if (!active || networkCallback != this) return;
+                        if (networkState.available(network)) restartProbes();
+                    }
+                }
+
+                @Override public void onLost(Network network) {
+                    synchronized (InternetLatencyProbe.this) {
+                        if (!active || networkCallback != this) return;
+                        if (networkState.lost(network)) restartProbes();
+                    }
+                }
+            };
+            networkCallback = candidate;
+            connectivity.registerDefaultNetworkCallback(candidate);
+        } catch (RuntimeException | LinkageError unavailable) {
+            stopNetworkWatch();
             return;
         }
+        // Seed outside the callback (the callback arguments themselves carry
+        // subsequent changes). If the initial query is denied, remain unknown.
+        try {
+            networkState.available(connectivity.getActiveNetwork());
+        } catch (RuntimeException | LinkageError ignored) { }
+    }
+
+    private void stopNetworkWatch() {
+        ConnectivityManager manager = connectivity;
+        ConnectivityManager.NetworkCallback old = networkCallback;
+        // Reject already queued callbacks before unregistering.
+        networkCallback = null;
+        connectivity = null;
+        networkState.reset();
+        if (manager != null && old != null) {
+            try { manager.unregisterNetworkCallback(old); }
+            catch (RuntimeException | LinkageError ignored) { }
+        }
+    }
+
+    private void publishValue(String next) {
+        String previous = value;
+        value = next;
+        Runnable listener = valueListener;
+        if (listener != null && !next.equals(previous)) {
+            try { listener.run(); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    // All calls are serialized by this probe's lock. A default-network change
+    // cancels the old route/measurement and starts immediately on the new one.
+    private void restartProbes() {
+        long epoch = ++generation;
+        if (pending != null) pending.cancel(true);
+        pending = null;
+        if (socket != null) { close(socket); socket = null; }
+        if (ping != null) { ping.destroyForcibly(); ping = null; }
+        if (worker != null) { worker.shutdownNow(); worker = null; }
+        state.reset(); route.reset(); loggedRoute = -1;
+        publishValue("-- ms");
+        if (!active || !networkState.canProbe()) return;
         worker = new ScheduledThreadPoolExecutor(1, task -> {
             Thread thread = new Thread(task, "OnyxInternetLatency");
             thread.setDaemon(true);
@@ -101,7 +201,8 @@ final class InternetLatencyProbe implements AutoCloseable {
     }
 
     private synchronized boolean current(long epoch) {
-        return active && generation == epoch && !Thread.currentThread().isInterrupted();
+        return active && networkState.canProbe() && generation == epoch
+                && !Thread.currentThread().isInterrupted();
     }
 
     private void probe(long epoch) {
@@ -118,12 +219,7 @@ final class InternetLatencyProbe implements AutoCloseable {
         synchronized (this) {
             if (!current(epoch)) return;
             route.accept(ms);
-            String previous = value;
-            value = state.accept(ms);
-            Runnable listener = valueListener;
-            if (listener != null && !value.equals(previous)) {
-                try { listener.run(); } catch (RuntimeException ignored) { }
-            }
+            publishValue(state.accept(ms));
             int routeId = method * 2 + target;
             if (ms >= 0 && loggedRoute != routeId) {
                 loggedRoute = routeId;
@@ -199,5 +295,7 @@ final class InternetLatencyProbe implements AutoCloseable {
     @Override public synchronized void close() {
         setActive(false);
         closed = true;
+        appContext = null;
+        valueListener = null;
     }
 }
