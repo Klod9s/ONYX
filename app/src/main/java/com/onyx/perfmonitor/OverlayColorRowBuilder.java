@@ -184,10 +184,8 @@ final class OverlayColorRowBuilder {
             }
 
             if (activity.isMinimalUi()) {
-                onyx.setBackground(AppUiStyle.minimalAction(activity, accent, !customSelected,
-                        activity.dp(6), activity.dp(1)));
-                custom.setBackground(AppUiStyle.minimalAction(activity, accent, customSelected,
-                        activity.dp(6), activity.dp(1)));
+                onyx.setBackground(minimalChoice(accent, !customSelected));
+                custom.setBackground(minimalChoice(accent, customSelected));
                 name.setTextColor(AppUiStyle.foreground(activity));
                 customName.setTextColor(AppUiStyle.foreground(activity));
             }
@@ -278,6 +276,15 @@ final class OverlayColorRowBuilder {
         parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
     }
 
+    /** Only the selected option has a persistent surface in Minimal. */
+    private Drawable minimalChoice(int accent, boolean selected) {
+        int radius = activity.dp(6);
+        if (selected) return AppUiStyle.minimalAction(activity, accent, true, radius, activity.dp(1));
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(activity.isMinimalLightUi() ? 0x18000000 : 0x22ffffff),
+                null, AppUiStyle.solid(Color.WHITE, radius));
+    }
+
     /** Match the anchored Overlay Style menu rather than the platform's light PopupMenu. */
     private void showColorMenu(View anchor, int current, int defaultColor,
                                java.util.function.IntConsumer onChoice) {
@@ -313,8 +320,7 @@ final class OverlayColorRowBuilder {
             item.setPadding(activity.dp(10), activity.dp(6), activity.dp(8), activity.dp(6));
             item.setMinimumHeight(activity.dp(44));
             if (activity.isMinimalUi()) {
-                item.setBackground(AppUiStyle.minimalAction(activity, accent, selected,
-                        activity.dp(6), activity.dp(1)));
+                item.setBackground(minimalChoice(accent, selected));
             } else {
                 android.graphics.drawable.GradientDrawable mask =
                         AppUiStyle.solid(Color.WHITE, activity.dp(12));

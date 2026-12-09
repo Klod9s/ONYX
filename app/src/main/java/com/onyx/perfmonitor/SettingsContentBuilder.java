@@ -739,7 +739,7 @@ final class SettingsContentBuilder {
 
     // Wide chevron drawn as two diagonal lines: points down when collapsed,
     // up when open. Gray, round caps.
-    private static final class ChevronView extends View {
+    static final class ChevronView extends View {
         private final android.graphics.Paint paint = new android.graphics.Paint(
                 android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path path = new android.graphics.Path();

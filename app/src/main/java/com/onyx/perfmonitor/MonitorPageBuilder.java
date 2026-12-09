@@ -586,8 +586,8 @@ final class MonitorPageBuilder {
         split.addView(divider, new LinearLayout.LayoutParams(activity.dp(1), activity.dp(24)));
 
         if (activity.isMinimalUi()) {
-            TextView picker = activity.text("Mode", 11, true, Color.WHITE);
-            picker.setGravity(Gravity.CENTER);
+            SettingsContentBuilder.ChevronView picker = new SettingsContentBuilder.ChevronView(
+                    activity, activity.getResources().getDisplayMetrics().density);
             picker.setBackground(splitRipple(radius, false));
             picker.setFocusable(true);
             picker.setContentDescription("Choose access method");
@@ -617,7 +617,8 @@ final class MonitorPageBuilder {
                 ? new float[]{radius, radius, 0, 0, 0, 0, radius, radius}
                 : new float[]{0, 0, radius, radius, radius, radius, 0, 0});
         return new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x28ffffff), null, mask);
+                android.content.res.ColorStateList.valueOf(activity.isMinimalLightUi() ? 0x18000000 : 0x28ffffff),
+                null, mask);
     }
 
     private void showAccessPicker(View anchor, Runnable refreshLabel) {
@@ -659,7 +660,14 @@ final class MonitorPageBuilder {
             });
             menu.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
-        popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+        if (anchor instanceof SettingsContentBuilder.ChevronView) {
+            SettingsContentBuilder.ChevronView chevron = (SettingsContentBuilder.ChevronView) anchor;
+            popup.setOnDismissListener(() -> chevron.setOpen(false));
+            popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+            chevron.setOpen(popup.isShowing());
+        } else {
+            popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+        }
     }
 
     private void styleMaterialAction(Button button, boolean primary) {
