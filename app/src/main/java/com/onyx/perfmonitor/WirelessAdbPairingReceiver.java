@@ -37,12 +37,21 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || !manager.areNotificationsEnabled())
             throw new IllegalStateException("Notifications disabled");
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL,
-                "Wireless ADB pairing", NotificationManager.IMPORTANCE_HIGH));
+        // Request silent heads-up alerts for new installations, as Shizuku does.
+        // Android retains existing channel settings; never reset user choices.
+        NotificationChannel pairing = new NotificationChannel(CHANNEL,
+                "Wireless ADB pairing", NotificationManager.IMPORTANCE_HIGH);
+        pairing.setSound(null, null);
+        pairing.setShowBadge(false);
+        pairing.setAllowBubbles(false);
+        pairing.setDescription("Shows the pairing-code entry prompt when the local Wireless ADB pairing service is detected.");
+        manager.createNotificationChannel(pairing);
         if (manager.getNotificationChannel(CHANNEL).getImportance() == NotificationManager.IMPORTANCE_NONE)
             throw new IllegalStateException("Pairing channel disabled");
-        manager.createNotificationChannel(new NotificationChannel(WAIT_CHANNEL,
-                "Wireless ADB pairing standby", NotificationManager.IMPORTANCE_LOW));
+        NotificationChannel standby = new NotificationChannel(WAIT_CHANNEL,
+                "Wireless ADB pairing standby", NotificationManager.IMPORTANCE_LOW);
+        standby.setShowBadge(false);
+        manager.createNotificationChannel(standby);
         owner = new WeakReference<>(controller);
         // A quiet fallback keeps manual entry available even if mDNS discovery
         // fails. The alerting notification is posted separately on discovery.
@@ -79,7 +88,7 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
                         "Wireless debugging > Pair device with pairing code. Keep that dialog open, pull down notifications and enter only the six-digit code."))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setTimeoutAfter(remainingMs)
-                .setOnlyAlertOnce(true)
+                .setOnlyAlertOnce(!detected)
                 .addAction(action.build()).build();
     }
 
