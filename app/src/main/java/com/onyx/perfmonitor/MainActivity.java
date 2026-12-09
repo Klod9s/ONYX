@@ -872,18 +872,25 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(dp(44));
+        header.setMinimumHeight(dp(materialUi ? 48 : 44));
 
-        android.widget.ImageView icon = new android.widget.ImageView(this);
-        icon.setImageResource(iconRes);
-        icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(22), dp(22));
-        ip.rightMargin = dp(10);
-        if (!minimalUi) header.addView(icon, ip);
+        if (!minimalUi && !materialUi) {
+            android.widget.ImageView icon = new android.widget.ImageView(this);
+            icon.setImageResource(iconRes);
+            icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(22), dp(22));
+            ip.rightMargin = dp(10);
+            header.addView(icon, ip);
+        }
 
-        TextView title = text(titleText, materialUi ? 24 : 20, true, Color.WHITE);
+        String heading = materialUi && !titleText.isEmpty()
+                ? titleText.substring(0, 1).toUpperCase(java.util.Locale.ROOT)
+                        + titleText.substring(1).toLowerCase(java.util.Locale.ROOT)
+                : titleText;
+        TextView title = text(heading, materialUi ? 28 : 20, true, Color.WHITE);
         title.setSingleLine(true);
-        title.setTranslationY(dp(-1));
+        if (materialUi) title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        else title.setTranslationY(dp(-1));
         header.addView(title, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 

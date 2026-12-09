@@ -24,17 +24,7 @@ final class SessionsPageBuilder {
         page.setPadding(activity.dp(18), activity.dp(8), activity.dp(18), 0);
 
         boolean material = activity.isMaterialUi();
-        LinearLayout sessionsHeader;
-        if (material) {
-            sessionsHeader = new LinearLayout(activity);
-            sessionsHeader.setGravity(Gravity.CENTER_VERTICAL);
-            TextView title = activity.text("Sessions", 28, true, Color.WHITE);
-            title.setSingleLine(true);
-            sessionsHeader.addView(title, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        } else {
-            sessionsHeader = activity.tabHeader(R.drawable.ic_nav_sessions, "SESSIONS");
-        }
+        LinearLayout sessionsHeader = activity.tabHeader(R.drawable.ic_nav_sessions, "SESSIONS");
 
         // count pill, same style as the status pill on Monitor
         LinearLayout countPill = new LinearLayout(activity);

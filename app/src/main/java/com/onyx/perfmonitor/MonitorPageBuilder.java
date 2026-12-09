@@ -44,13 +44,7 @@ final class MonitorPageBuilder {
                 statusPill.addView(activity.status);
         
                 if (material) {
-                    LinearLayout monitorHeader = new LinearLayout(activity);
-                    monitorHeader.setOrientation(LinearLayout.HORIZONTAL);
-                    monitorHeader.setGravity(Gravity.CENTER_VERTICAL);
-                    TextView monitorTitle = activity.text("Monitor", 28, true, Color.WHITE);
-                    monitorTitle.setSingleLine(true);
-                    monitorTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    monitorHeader.addView(monitorTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+                    LinearLayout monitorHeader = activity.tabHeader(R.drawable.ic_nav_monitor, "MONITOR");
                     activity.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     activity.status.setMaxWidth(activity.dp(160));
                     LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-2, -2);
@@ -637,29 +631,20 @@ final class MonitorPageBuilder {
         for (boolean wireless : new boolean[]{false, true}) {
             boolean selected = activity.wirelessAdbAccessSelected() == wireless;
             String name = wireless ? "Wireless ADB" : "Shizuku";
-            View row;
-            if (activity.isMinimalUi()) {
-                LinearLayout item = new LinearLayout(activity);
-                item.setOrientation(LinearLayout.HORIZONTAL);
-                item.setGravity(Gravity.CENTER_VERTICAL);
-                item.setPadding(activity.dp(10), 0, activity.dp(10), 0);
-                item.setMinimumHeight(activity.dp(48));
-                TextView title = activity.text(name, 14, selected, AppUiStyle.foreground(activity));
-                title.setSingleLine(true);
-                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                item.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-                TextView check = activity.text(selected ? "✓" : "", 14, true, activity.getAppAccentColor());
-                check.setGravity(Gravity.CENTER);
-                item.addView(check, new LinearLayout.LayoutParams(activity.dp(22), -2));
-                row = item;
-            } else {
-                TextView text = activity.text(name + (selected ? "  ✓" : ""), 14, selected,
-                        selected ? activity.getAppAccentColor() : Color.WHITE);
-                text.setGravity(Gravity.CENTER_VERTICAL);
-                text.setPadding(activity.dp(12), 0, activity.dp(12), 0);
-                text.setMinHeight(activity.dp(48));
-                row = text;
-            }
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(activity.dp(10), 0, activity.dp(10), 0);
+            row.setMinimumHeight(activity.dp(48));
+            int titleColor = activity.isMinimalUi() ? AppUiStyle.foreground(activity)
+                    : selected ? activity.getAppAccentColor() : Color.WHITE;
+            TextView title = activity.text(name, 14, selected, titleColor);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView check = activity.text(selected ? "✓" : "", 14, true, activity.getAppAccentColor());
+            check.setGravity(Gravity.CENTER);
+            row.addView(check, new LinearLayout.LayoutParams(activity.dp(22), -2));
             row.setFocusable(true);
             row.setSelected(selected);
             row.setContentDescription((wireless ? "Wireless ADB" : "Shizuku")
