@@ -43,12 +43,47 @@ final class DeviceCapabilityCheck {
     static final class LiveCheck {
         final long deadline;
         private final List<Sample> samples = new ArrayList<>();
-        LiveCheck(long now) { deadline = now + LIVE_TIMEOUT_MS; }
-        synchronized void accept(Sample sample, String mode) {
-            if (sample != null && "WADB".equals(mode) && samples.size() < LIVE_READINGS)
+        private java.util.function.Consumer<LiveCheck> completion;
+        private boolean closed;
+        LiveCheck(long now) { this(now, null); }
+        LiveCheck(long now, java.util.function.Consumer<LiveCheck> completion) {
+            deadline = now + LIVE_TIMEOUT_MS;
+            this.completion = completion;
+        }
+        void accept(Sample sample, String mode) {
+            java.util.function.Consumer<LiveCheck> notify = null;
+            synchronized (this) {
+                if (closed || sample == null || !"WADB".equals(mode) || complete()) return;
                 samples.add(sample);
+                if (complete()) {
+                    notify = completion;
+                    completion = null;
+                }
+            }
+            // No UI work or callback invocation while holding the sample lock.
+            notifyCompletion(notify);
         }
         synchronized boolean complete() { return samples.size() >= LIVE_READINGS; }
+        synchronized boolean pending(long now) { return !closed && !complete() && now < deadline; }
+        synchronized void close() {
+            closed = true;
+            completion = null;
+        }
+        void cancel() {
+            java.util.function.Consumer<LiveCheck> notify;
+            synchronized (this) {
+                if (closed) return;
+                closed = true;
+                notify = completion;
+                completion = null;
+            }
+            notifyCompletion(notify);
+        }
+        private void notifyCompletion(java.util.function.Consumer<LiveCheck> notify) {
+            if (notify != null) {
+                try { notify.accept(this); } catch (RuntimeException ignored) { }
+            }
+        }
         synchronized List<Row> results() {
             List<Row> rows = evaluate(samples);
             if (!complete()) {
@@ -63,17 +98,29 @@ final class DeviceCapabilityCheck {
         }
     }
 
-    static synchronized LiveCheck beginLive(long now) {
-        live = new LiveCheck(now);
+    static LiveCheck beginLive(long now) { return beginLive(now, null); }
+
+    static synchronized LiveCheck beginLive(long now, java.util.function.Consumer<LiveCheck> completion) {
+        if (live != null) live.close();
+        live = new LiveCheck(now, completion);
         return live;
     }
 
     static LiveCheck activeLive(long now) {
         LiveCheck check = live;
-        return check != null && now < check.deadline && !check.complete() ? check : null;
+        return check != null && check.pending(now) ? check : null;
+    }
+
+    static void onDisplayScopeChanged(int id) {
+        // WADB is single-display only. Stop demand immediately, then enqueue
+        // partial-result delivery through the same completion path.
+        LiveCheck check = live;
+        if (id >= 0 && check != null) check.cancel();
     }
 
     static synchronized void finishLive(LiveCheck check) {
+        if (check == null) return;
+        check.close();
         if (live == check) live = null;
     }
 

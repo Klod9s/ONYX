@@ -93,6 +93,7 @@ public final class OverlayMetricsStore {
             notifySampleListener(overlaySampleListener);
             HardwareProfileEvents.ACCESS.fire();
             HardwareProfileEvents.SAMPLE.fire();
+            DeviceCapabilityCheck.onDisplayScopeChanged(id);
         }
     }
 

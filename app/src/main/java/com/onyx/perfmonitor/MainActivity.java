@@ -988,6 +988,7 @@ public class MainActivity extends Activity {
         super.onPause();
 
         isAppForeground = false;
+        finishDeviceCheck(pendingDeviceCheck, true);
         stopHardwareProfileWatch();
         if (materialBrand != null) materialBrand.stopShine();
         if (!running || isOverlaySession()) {
@@ -1155,31 +1156,60 @@ public class MainActivity extends Activity {
         return SessionSummaryFormatter.build(samples, this);
     }
 
+    private DeviceCapabilityCheck.LiveCheck pendingDeviceCheck;
+    private java.util.function.Consumer<java.util.List<DeviceCapabilityCheck.Row>> deviceCheckResults;
+    private Runnable deviceCheckTimeout;
+    private final SharedPreferences.OnSharedPreferenceChangeListener deviceCheckSelectionListener =
+            (prefs, key) -> {
+                if (key == null || "live_experimental".equals(key) || "access_picker_wadb".equals(key))
+                    handler.post(this::checkDeviceSelection);
+            };
+
+    private void checkDeviceSelection() {
+        if (pendingDeviceCheck != null && android.os.Build.VERSION.SDK_INT >= 30
+                && !WirelessAdbBackend.selectedForDisplay(this))
+            finishDeviceCheck(pendingDeviceCheck, true);
+    }
+
+    // Main-thread, identity-checked terminal path shared by completion, expiry,
+    // access changes and lifecycle cancellation. Old callbacks are harmless.
+    private void finishDeviceCheck(DeviceCapabilityCheck.LiveCheck check, boolean deliver) {
+        if (check == null || pendingDeviceCheck != check) return;
+        pendingDeviceCheck = null;
+        DeviceCapabilityCheck.finishLive(check);
+        if (deviceCheckTimeout != null) handler.removeCallbacks(deviceCheckTimeout);
+        deviceCheckTimeout = null;
+        getSharedPreferences("wadb_setup", MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(deviceCheckSelectionListener);
+        java.util.function.Consumer<java.util.List<DeviceCapabilityCheck.Row>> done = deviceCheckResults;
+        deviceCheckResults = null;
+        if (!deliver || isFinishing() || isDestroyed()) return;
+        if (isAppForeground && !isOverlaySession()) syncSamplingOwner();
+        if (done != null) done.accept(check.results());
+    }
+
     void checkDeviceCapabilities(
             java.util.function.Consumer<java.util.List<DeviceCapabilityCheck.Row>> done) {
+        if (pendingDeviceCheck != null) return;
         if (android.os.Build.VERSION.SDK_INT >= 30 && WirelessAdbBackend.selectedForDisplay(this)) {
-            // Request full-metric reads through the existing app/service
-            // sampling machinery instead of competing for the WADB lease.
-            final DeviceCapabilityCheck.LiveCheck check =
-                    DeviceCapabilityCheck.beginLive(android.os.SystemClock.elapsedRealtime());
+            // Keep the existing sampling owner, but finish from the fourth
+            // accepted sample rather than a separate 200 ms UI polling loop.
+            DeviceCapabilityCheck.LiveCheck check = DeviceCapabilityCheck.beginLive(
+                    android.os.SystemClock.elapsedRealtime(),
+                    completed -> handler.post(() -> finishDeviceCheck(completed, true)));
+            pendingDeviceCheck = check;
+            deviceCheckResults = done;
+            deviceCheckTimeout = () -> finishDeviceCheck(check, true);
+            getSharedPreferences("wadb_setup", MODE_PRIVATE)
+                    .registerOnSharedPreferenceChangeListener(deviceCheckSelectionListener);
+            long remaining = Math.max(0, check.deadline - android.os.SystemClock.elapsedRealtime());
+            handler.postDelayed(deviceCheckTimeout, remaining);
+            // Close the registration race if the selected access changed.
+            if (!WirelessAdbBackend.selectedForDisplay(this)) {
+                finishDeviceCheck(check, true);
+                return;
+            }
             if (!isOverlaySession()) syncSamplingOwner();
-            handler.post(new Runnable() {
-                @Override public void run() {
-                    boolean finished = isFinishing() || isDestroyed();
-                    if (!finished && isAppForeground
-                            && android.os.Build.VERSION.SDK_INT >= 30
-                            && WirelessAdbBackend.selectedForDisplay(MainActivity.this)
-                            && !check.complete()
-                            && android.os.SystemClock.elapsedRealtime() < check.deadline) {
-                        handler.postDelayed(this, 200);
-                        return;
-                    }
-                    DeviceCapabilityCheck.finishLive(check);
-                    if (finished) return;
-                    if (isAppForeground && !isOverlaySession()) syncSamplingOwner();
-                    done.accept(check.results());
-                }
-            });
             return;
         }
         // Stop the regular sampler so the check does not race with it.
@@ -1875,6 +1905,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        finishDeviceCheck(pendingDeviceCheck, false);
         stopHardwareProfileWatch();
         hardwareAccessEvents.close();
         hardwareProfileEvents.close();
