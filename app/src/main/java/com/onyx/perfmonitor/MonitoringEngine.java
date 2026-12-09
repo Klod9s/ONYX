@@ -4365,6 +4365,15 @@ final class MonitoringEngine {
         return "ANDROID".equals(mode) && !rootAccess.hasCompletedCheck() ? "CHECKING" : mode;
     }
 
+    long hardwareProfileRecheckDelay(String mode) {
+        // Selected WADB is preference-driven, not transport-driven. Normal
+        // root checks keep their existing deadlines; Shizuku can revoke access
+        // without a callback, so retain a low-frequency compatibility check.
+        if ("WADB".equals(mode)) return 0;
+        long rootDelay = rootAccess.nextCheckDelay(android.os.SystemClock.elapsedRealtime());
+        return "ROOT".equals(mode) ? rootDelay : Math.min(5000, rootDelay);
+    }
+
     /** A scan must not save a NONE profile while the root check is pending. */
     String awaitHardwareProfileMode(java.util.function.BooleanSupplier cancelled) {
         long deadline = android.os.SystemClock.elapsedRealtime() + 3500;
@@ -4398,6 +4407,7 @@ final class MonitoringEngine {
                 boolean hasRoot = checkRootAccess();
                 rootAccess.complete(probeGeneration, hasRoot,
                         android.os.SystemClock.elapsedRealtime());
+                HardwareProfileEvents.ACCESS.fire();
             });
         }
 

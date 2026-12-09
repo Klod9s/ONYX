@@ -57,6 +57,7 @@ final class ShizukuController {
 
         permissionListener = (requestCode, grantResult) -> {
             if (requestCode != REQUEST_CODE) return;
+            HardwareProfileEvents.ACCESS.fire();
 
             if (grantResult == PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this.activity,
@@ -76,6 +77,7 @@ final class ShizukuController {
                 this.activity.monitoringEngine.resetMonitoringModeCheck();
             }
 
+            HardwareProfileEvents.ACCESS.fire();
             this.activity.runOnUiThread(() -> {
                 this.activity.shizukuBindRequested = false;
                 startService();
@@ -88,6 +90,7 @@ final class ShizukuController {
                 this.activity.monitoringEngine.onShizukuDisconnected();
             }
             this.activity.shizukuBindRequested = false;
+            HardwareProfileEvents.ACCESS.fire();
             this.activity.runOnUiThread(() ->
                     this.activity.setStatus("SHIZUKU · DISCONNECTED", true));
         };

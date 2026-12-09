@@ -148,6 +148,7 @@ final class HardwarePathProfileManager {
         }
         cache.put(key, new Slot(profile));
         generation.incrementAndGet();
+        HardwareProfileEvents.PROFILE.fire();
         return true;
     }
 
@@ -161,6 +162,7 @@ final class HardwarePathProfileManager {
             cache.put(key, new Slot(null));
         }
         generation.incrementAndGet();
+        HardwareProfileEvents.PROFILE.fire();
     }
 
     private synchronized Slot load(String key) {

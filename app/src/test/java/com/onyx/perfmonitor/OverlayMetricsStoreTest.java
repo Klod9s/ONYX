@@ -265,4 +265,24 @@ public class OverlayMetricsStoreTest {
             assertEquals(expected[i], OverlayMetricsStore.renderSnapshot()[OverlayMetricsStore.BATTERY_CURRENT_INDEX]);
         }
     }
+    @org.junit.Test public void profileSampleEventsOnlyOnWadbEvidenceTransitions() {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable listener = calls::incrementAndGet;
+        int gen = OverlayMetricsStore.nextSampleGeneration();
+        HardwareProfileEvents.SAMPLE.set(listener);
+        try {
+            OverlayMetricsStore.publishSample(new Sample(), "WADB", gen, 1000L);
+            OverlayMetricsStore.publishSample(new Sample(), "WADB", gen, 2000L);
+            org.junit.Assert.assertEquals(1, calls.get());
+            OverlayMetricsStore.publishSample(new Sample(), "WADB", gen, 5000L);
+            org.junit.Assert.assertEquals(2, calls.get());
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", gen, 5500L);
+            org.junit.Assert.assertEquals(3, calls.get());
+            OverlayMetricsStore.publishSample(new Sample(), "ROOT", gen, 6000L);
+            org.junit.Assert.assertEquals(3, calls.get());
+        } finally {
+            HardwareProfileEvents.SAMPLE.remove(listener);
+            OverlayMetricsStore.nextSampleGeneration();
+        }
+    }
 }

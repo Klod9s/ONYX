@@ -91,6 +91,8 @@ public final class OverlayMetricsStore {
             }
             OverlayProfileStore.clearForeground(now);
             notifySampleListener(overlaySampleListener);
+            HardwareProfileEvents.ACCESS.fire();
+            HardwareProfileEvents.SAMPLE.fire();
         }
     }
 
@@ -182,7 +184,9 @@ public final class OverlayMetricsStore {
     static int nextSampleGeneration() {
         synchronized (SAMPLE_LOCK) {
             int next = ++activeSampleGeneration;
+            boolean hadWadb = latestSampleSnapshot != null && "WADB".equals(latestSampleSnapshot.mode);
             latestSampleSnapshot = null;
+            if (hadWadb) HardwareProfileEvents.SAMPLE.fire();
             return next;
         }
     }
@@ -279,11 +283,15 @@ public final class OverlayMetricsStore {
                                       boolean overlayChanged) {
         synchronized (SAMPLE_LOCK) {
             if (generation != activeSampleGeneration || (sample != null && !acceptsDisplaySample(sample))) return;
+            SampleSnapshot previous = latestSampleSnapshot;
             if (sample == null) {
                 latestSampleSnapshot = null;
+                if (previous != null && "WADB".equals(previous.mode)) HardwareProfileEvents.SAMPLE.fire();
                 return;
             }
             latestSampleSnapshot = new SampleSnapshot(sample, mode, timestampMs, generation);
+            if (HardwareProfileEvents.wadbEvidenceChanged(previous, latestSampleSnapshot, timestampMs))
+                HardwareProfileEvents.SAMPLE.fire();
             notifySampleListener(sampleListener);
             if (overlayChanged) notifySampleListener(overlaySampleListener);
         }

@@ -44,9 +44,18 @@ final class RootAccessProbeState {
         generation++;
     }
 
-    synchronized long dueGeneration(long now) {
-        long interval = root ? ROOT_RECHECK_MS
+    private long interval(long now) {
+        return root ? ROOT_RECHECK_MS
                 : (now < recoveryUntil || failures < 3 ? FAST_RETRY_MS : IDLE_RETRY_MS);
+    }
+
+    synchronized long nextCheckDelay(long now) {
+        if (!checked || now < lastCheck) return 1000;
+        return Math.max(1000, interval(now) - (now - lastCheck));
+    }
+
+    synchronized long dueGeneration(long now) {
+        long interval = interval(now);
         return !checked || now < lastCheck || now - lastCheck >= interval
                 ? generation : NOT_DUE;
     }

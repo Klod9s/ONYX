@@ -316,41 +316,125 @@ public class MainActivity extends Activity {
      * the foreground, or an app-owned session) the overlay service stops;
      * otherwise the app stops and the service takes over.
      */
-    // The Settings page has no live app sampler. Resolve its profile mode
-    // independently, without waking telemetry or holding a WADB lease.
+    // Settings observes access/profile changes without starting a telemetry lease.
     private String hardwareProfileUiMode = "CHECKING";
-    private boolean hardwareProfileCheckRunning;
-    private final Runnable hardwareProfileRefresh = new Runnable() {
-        @Override public void run() {
-            if (!isAppForeground || selectedTab != 2 || isFinishing() || isDestroyed()) return;
-            if (!hardwareProfileCheckRunning) {
-                hardwareProfileCheckRunning = true;
-                worker.execute(() -> {
-                    String mode;
-                    try { mode = monitoringEngine.hardwareProfileMode(); }
-                    catch (Exception | LinkageError failure) { mode = "CHECKING"; }
-                    final String resolved = mode;
-                    runOnUiThread(() -> {
-                        hardwareProfileCheckRunning = false;
-                        if (!isAppForeground || selectedTab != 2 || isFinishing() || isDestroyed()) return;
-                        if (!resolved.equals(hardwareProfileUiMode)) {
-                            hardwareProfileUiMode = resolved;
-                            if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
-                        } else if (settingsContentBuilder != null) {
-                            settingsContentBuilder.refreshHardwareProfileStatus();
-                        }
-                    });
-                });
-            }
-            handler.postDelayed(this, 1000);
+    private boolean hardwareProfileCheckRunning, hardwareProfileCheckAgain;
+    private boolean hardwareProfileWatching;
+    private final ForegroundRefreshCoalescer hardwareAccessEvents = new ForegroundRefreshCoalescer(
+            handler::post, handler::removeCallbacks, this::requestHardwareProfileCheck);
+    private final ForegroundRefreshCoalescer hardwareProfileEvents = new ForegroundRefreshCoalescer(
+            handler::post, handler::removeCallbacks, this::renderHardwareProfile);
+    private final ForegroundRefreshCoalescer hardwareSampleEvents = new ForegroundRefreshCoalescer(
+            handler::post, handler::removeCallbacks, this::refreshHardwareSampleStatus);
+    private final Runnable hardwareAccessListener = hardwareAccessEvents::request;
+    private final Runnable hardwareProfileListener = hardwareProfileEvents::request;
+    private final Runnable hardwareSampleListener = hardwareSampleEvents::request;
+    private final SharedPreferences.OnSharedPreferenceChangeListener hardwareWadbListener =
+            (prefs, key) -> {
+                if (key == null || "live_experimental".equals(key) || "access_picker_wadb".equals(key))
+                    hardwareAccessEvents.request();
+            };
+    private final Runnable hardwareProfileRefresh = this::requestHardwareProfileCheck;
+    private final Runnable hardwareSampleExpiry = this::refreshHardwareSampleStatus;
+
+    private boolean hardwareProfileVisible() {
+        return isAppForeground && selectedTab == 2 && !isFinishing() && !isDestroyed();
+    }
+
+    private void requestHardwareProfileCheck() {
+        handler.removeCallbacks(hardwareProfileRefresh);
+        if (!hardwareProfileWatching || !hardwareProfileVisible()) return;
+        if (hardwareProfileCheckRunning) {
+            hardwareProfileCheckAgain = true;
+            return;
         }
-    };
+        hardwareProfileCheckRunning = true;
+        try {
+            worker.execute(() -> {
+                String mode;
+                long delay;
+                try {
+                    mode = monitoringEngine.hardwareProfileMode();
+                    delay = monitoringEngine.hardwareProfileRecheckDelay(mode);
+                } catch (RuntimeException | LinkageError failure) {
+                    mode = "CHECKING";
+                    delay = 1000;
+                }
+                final String resolved = mode;
+                final long recheck = delay;
+                runOnUiThread(() -> {
+                    hardwareProfileCheckRunning = false;
+                    boolean again = hardwareProfileCheckAgain;
+                    hardwareProfileCheckAgain = false;
+                    if (!hardwareProfileWatching || !hardwareProfileVisible()) return;
+                    if (again) {
+                        requestHardwareProfileCheck();
+                        return;
+                    }
+                    boolean changed = !resolved.equals(hardwareProfileUiMode);
+                    hardwareProfileUiMode = resolved;
+                    if (changed) renderHardwareProfile();
+                    else refreshHardwareSampleStatus();
+                    if (recheck > 0) handler.postDelayed(hardwareProfileRefresh, recheck);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            hardwareProfileCheckRunning = false;
+        }
+    }
+
+    private void renderHardwareProfile() {
+        if (!hardwareProfileWatching || !hardwareProfileVisible()) return;
+        if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
+        refreshHardwareSampleStatus();
+    }
+
+    private void refreshHardwareSampleStatus() {
+        handler.removeCallbacks(hardwareSampleExpiry);
+        if (!hardwareProfileWatching || !hardwareProfileVisible()) return;
+        if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileStatus();
+        if (!"WADB".equals(hardwareProfileUiMode)) return;
+        OverlayMetricsStore.SampleSnapshot sample = OverlayMetricsStore.readSampleSnapshot();
+        long now = android.os.SystemClock.elapsedRealtime();
+        long expires = HardwareProfileEvents.wadbExpiry(sample, now);
+        // Only schedule the current evidence expiry. A new sample extends it;
+        // no UI callback is needed for every ordinary WADB measurement.
+        if (expires > now) handler.postDelayed(hardwareSampleExpiry, expires - now);
+    }
 
     String hardwareProfileUiMode() { return hardwareProfileUiMode; }
 
     private void refreshHardwareProfileMode() {
+        if (!hardwareProfileVisible()) {
+            stopHardwareProfileWatch();
+            return;
+        }
+        if (!hardwareProfileWatching) {
+            hardwareProfileWatching = true;
+            HardwareProfileEvents.ACCESS.set(hardwareAccessListener);
+            HardwareProfileEvents.PROFILE.set(hardwareProfileListener);
+            HardwareProfileEvents.SAMPLE.set(hardwareSampleListener);
+            if (android.os.Build.VERSION.SDK_INT >= 30)
+                getSharedPreferences("wadb_setup", MODE_PRIVATE)
+                        .registerOnSharedPreferenceChangeListener(hardwareWadbListener);
+        }
+        requestHardwareProfileCheck();
+    }
+
+    private void stopHardwareProfileWatch() {
+        hardwareProfileWatching = false;
+        hardwareProfileCheckAgain = false;
+        HardwareProfileEvents.ACCESS.remove(hardwareAccessListener);
+        HardwareProfileEvents.PROFILE.remove(hardwareProfileListener);
+        HardwareProfileEvents.SAMPLE.remove(hardwareSampleListener);
+        if (android.os.Build.VERSION.SDK_INT >= 30)
+            getSharedPreferences("wadb_setup", MODE_PRIVATE)
+                    .unregisterOnSharedPreferenceChangeListener(hardwareWadbListener);
+        hardwareAccessEvents.cancelPending();
+        hardwareProfileEvents.cancelPending();
+        hardwareSampleEvents.cancelPending();
         handler.removeCallbacks(hardwareProfileRefresh);
-        if (isAppForeground && selectedTab == 2) hardwareProfileRefresh.run();
+        handler.removeCallbacks(hardwareSampleExpiry);
     }
 
     /** Whether the active hardware path profile still has a data source for a metric. */
@@ -885,6 +969,7 @@ public class MainActivity extends Activity {
         if (hasFocus) {
             refreshOverlayLockBox();
             updateOverlayButton();
+            if (hardwareProfileWatching) hardwareAccessEvents.request();
         }
     }
 
@@ -903,7 +988,7 @@ public class MainActivity extends Activity {
         super.onPause();
 
         isAppForeground = false;
-        handler.removeCallbacks(hardwareProfileRefresh);
+        stopHardwareProfileWatch();
         if (materialBrand != null) materialBrand.stopShine();
         if (!running || isOverlaySession()) {
             samplingController.stop();
@@ -1790,6 +1875,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopHardwareProfileWatch();
+        hardwareAccessEvents.close();
+        hardwareProfileEvents.close();
+        hardwareSampleEvents.close();
         if (android.os.Build.VERSION.SDK_INT >= 30 && wirelessAdbSetup != null) wirelessAdbSetup.destroy();
         if (aboutUpdateCard != null) aboutUpdateCard.destroy();
         overlayIconResult = null;

@@ -100,4 +100,12 @@ public class RootAccessProbeStateTest {
         s.complete(token, false, 101);
         assertFalse(s.hasRoot());
     }
+    @org.junit.Test public void settingsRecheckRespectsRootProbeDeadlines() {
+        RootAccessProbeState state = new RootAccessProbeState();
+        org.junit.Assert.assertEquals(1000L, state.nextCheckDelay(100));
+        state.complete(state.dueGeneration(100), true, 100);
+        org.junit.Assert.assertEquals(29_000L, state.nextCheckDelay(1100));
+        state.reset();
+        org.junit.Assert.assertEquals(1000L, state.nextCheckDelay(1200));
+    }
 }
