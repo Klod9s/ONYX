@@ -20,8 +20,9 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
     static final long SESSION_MS = 120000L;
     private static final int ID = 310;
     private static final String CHANNEL = "onyx_wadb_pairing";
-    private static final String WAIT_CHANNEL = "onyx_wadb_pairing_wait";
-    private static final String WAIT_TAG = "waiting";
+    // Retired channel from the two-notification pairing implementation.
+    private static final String LEGACY_WAIT_CHANNEL = "onyx_wadb_pairing_wait";
+    private static final String LEGACY_WAIT_TAG = "waiting";
     private static final String ACTION = "com.onyx.perfmonitor.WADB_PAIR_REPLY";
     private static final String CODE = "pair_code";
     private static WeakReference<WirelessAdbSetupController> owner = new WeakReference<>(null);
@@ -48,15 +49,13 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
         manager.createNotificationChannel(pairing);
         if (manager.getNotificationChannel(CHANNEL).getImportance() == NotificationManager.IMPORTANCE_NONE)
             throw new IllegalStateException("Pairing channel disabled");
-        NotificationChannel standby = new NotificationChannel(WAIT_CHANNEL,
-                "Wireless ADB pairing standby", NotificationManager.IMPORTANCE_LOW);
-        standby.setShowBadge(false);
-        manager.createNotificationChannel(standby);
+        // Use one high-importance channel and one notification ID, including
+        // the waiting state. Update it in place when discovery succeeds.
+        // Never recreate the active channel to override user alert preferences.
+        manager.cancel(LEGACY_WAIT_TAG, ID);
+        manager.deleteNotificationChannel(LEGACY_WAIT_CHANNEL);
         owner = new WeakReference<>(controller);
-        // A quiet fallback keeps manual entry available even if mDNS discovery
-        // fails. The alerting notification is posted separately on discovery.
-        if (manager.getNotificationChannel(WAIT_CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE)
-            manager.notify(WAIT_TAG, ID, build(context, nonce, false, SESSION_MS));
+        manager.notify(ID, build(context, nonce, false, SESSION_MS));
     }
 
     @RequiresApi(30)
@@ -68,7 +67,6 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
         NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
         if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return;
         manager.notify(ID, build(context, nonce, true, remainingMs));
-        manager.cancel(WAIT_TAG, ID);
     }
 
     @RequiresApi(30)
@@ -79,7 +77,7 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
         Notification.Action.Builder action = new Notification.Action.Builder(
                 android.R.drawable.ic_menu_edit, "Enter pairing code", pending).addRemoteInput(input);
         if (android.os.Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true);
-        return new Notification.Builder(context, detected ? CHANNEL : WAIT_CHANNEL)
+        return new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_onyx_notification)
                 .setContentTitle(detected ? "Pairing code ready" : "ONYX Wireless ADB pairing")
                 .setContentText(detected ? "Enter the six-digit code from Android's pairing dialog."
@@ -88,7 +86,7 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
                         "Wireless debugging > Pair device with pairing code. Keep that dialog open, pull down notifications and enter only the six-digit code."))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setTimeoutAfter(remainingMs)
-                .setOnlyAlertOnce(!detected)
+                .setOnlyAlertOnce(false)
                 .addAction(action.build()).build();
     }
 
@@ -102,7 +100,7 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager != null) {
             manager.cancel(ID);
-            manager.cancel(WAIT_TAG, ID);
+            manager.cancel(LEGACY_WAIT_TAG, ID);
         }
     }
 
