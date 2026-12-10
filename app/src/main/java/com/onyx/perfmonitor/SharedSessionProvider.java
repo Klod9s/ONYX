@@ -27,6 +27,7 @@ public final class SharedSessionProvider extends ContentProvider {
     static final String PERMISSION="com.onyx.perfmonitor.permission.READ_SESSIONS";
     static final String HYDRA="com.hydra.kernelmanager";
     private static final String[] COLUMNS={"session_id","modified_ms","size_bytes"};
+    private static final String[] LABELED_COLUMNS={"session_id","modified_ms","size_bytes","display_name"};
     private static final int MAX_PAGE=100;
 
     @Override public boolean onCreate(){return true;}
@@ -88,12 +89,13 @@ public final class SharedSessionProvider extends ContentProvider {
         enforceCompanion();
         List<String> segments=route(uri);
         if(segments.size()!=2 || selection!=null || selectionArgs!=null || sortOrder!=null
-                || (projection!=null && !Arrays.equals(COLUMNS,projection)))
+                || (projection!=null && !Arrays.equals(COLUMNS,projection) && !Arrays.equals(LABELED_COLUMNS,projection)))
             throw new IllegalArgumentException("Only fixed session index queries are supported");
         for(String key:uri.getQueryParameterNames())
             if(!"offset".equals(key) && !"limit".equals(key))throw new IllegalArgumentException("Unknown query argument");
         int offset=pageArg(uri,"offset",0,1000000),limit=pageArg(uri,"limit",MAX_PAGE,MAX_PAGE);
-        MatrixCursor result=new MatrixCursor(COLUMNS,limit);
+        boolean labeled=Arrays.equals(LABELED_COLUMNS,projection);
+        MatrixCursor result=new MatrixCursor(labeled?LABELED_COLUMNS:COLUMNS,limit);
         File[] all=getContext().getFilesDir().listFiles((dir,name)->SessionFileManager.isSafeSessionFilename(name));
         if(all==null)throw new IllegalStateException("Session directory unavailable");
         List<File> visible=new ArrayList<>();
@@ -103,7 +105,8 @@ public final class SharedSessionProvider extends ContentProvider {
         visible.sort(Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));
         for(int i=offset;i<visible.size() && i-offset<limit;i++){
             File file=visible.get(i);
-            result.addRow(new Object[]{file.getName(),file.lastModified(),file.length()});
+            if(labeled)result.addRow(new Object[]{file.getName(),file.lastModified(),file.length(),SessionLabels.get(getContext(),file.getName())});
+            else result.addRow(new Object[]{file.getName(),file.lastModified(),file.length()});
         }
         return result;
     }
