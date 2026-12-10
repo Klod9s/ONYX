@@ -1498,6 +1498,10 @@ public class MainActivity extends Activity {
                 new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(dp(minimalUi ? 0 : 8));
 
+        menu.addView(menuRow("Rename", Color.WHITE, () -> {
+            popup.dismiss();
+            renameSessionLabel(fileName);
+        }));
         menu.addView(menuRow("Export CSV", Color.WHITE, () -> {
             popup.dismiss();
             exportPastSession(fileName);
@@ -1514,6 +1518,26 @@ public class MainActivity extends Activity {
         }));
 
         popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+    }
+
+    private void renameSessionLabel(String id){
+        if(!SessionFileManager.isSafeSessionFilename(id))return;
+        android.widget.EditText input=new android.widget.EditText(this);
+        input.setSingleLine(true);input.setHint("Session name");
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
+        input.setText(SessionLabels.get(this,id));input.setSelectAllOnFocus(true);
+        LinearLayout body=new LinearLayout(this);body.setPadding(dp(20),dp(8),dp(20),dp(8));body.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Rename session").setView(body)
+                .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,w)->saveSessionLabel(id,""))
+                .setPositiveButton("Save",(d,w)->saveSessionLabel(id,input.getText().toString())).show();
+    }
+
+    private void saveSessionLabel(String id,String label){
+        if(!SessionLabels.set(this,id,label)){
+            Toast.makeText(this,"Could not save session name",Toast.LENGTH_LONG).show();return;
+        }
+        if(sessionsAdapter!=null)sessionsAdapter.notifyDataSetChanged();
+        getContentResolver().notifyChange(android.net.Uri.parse("content://"+SharedSessionProvider.AUTHORITY+"/v1/sessions"),null);
     }
 
     void onSessionTapped(String name) {
