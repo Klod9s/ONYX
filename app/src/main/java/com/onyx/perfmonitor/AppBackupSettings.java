@@ -45,7 +45,7 @@ final class AppBackupSettings {
     }
 
     private void addAction(LinearLayout card, String description, int icon, String title, Runnable action) {
-        TextView note = a.text(description, 12, false, Color.rgb(166, 178, 193));
+        TextView note = a.text(description, 12, false, mutedColor());
         a.add(card, note, 0, 6);
         SettingsContentBuilder.ActionButton button = new SettingsContentBuilder.ActionButton(a, icon, title);
         button.setOnClickListener(v -> action.run());
@@ -71,10 +71,10 @@ final class AppBackupSettings {
             CheckBox box = new CheckBox(a);
             box.setText(AppBackup.LABELS[i]);
             box.setTextSize(14);
-            box.setTextColor(Color.WHITE);
+            box.setTextColor(AppUiStyle.foreground(a));
             box.setButtonTintList(new ColorStateList(
                     new int[][]{{android.R.attr.state_checked}, {}},
-                    new int[]{a.getAppAccentColor(), 0xff919eaf}));
+                    new int[]{a.getAppAccentColor(), mutedColor()}));
             box.setGravity(Gravity.CENTER_VERTICAL);
             box.setMinHeight(a.dp(40));
             box.setPadding(0, a.dp(5), 0, a.dp(5));
@@ -159,10 +159,10 @@ final class AppBackupSettings {
                     CheckBox box = new CheckBox(a);
                     box.setText(label);
                     box.setTextSize(14);
-                    box.setTextColor(Color.WHITE);
+                    box.setTextColor(AppUiStyle.foreground(a));
                     box.setButtonTintList(new ColorStateList(
                             new int[][]{{android.R.attr.state_checked}, {}},
-                            new int[]{a.getAppAccentColor(), 0xff919eaf}));
+                            new int[]{a.getAppAccentColor(), mutedColor()}));
                     box.setGravity(Gravity.CENTER_VERTICAL);
                     box.setMinHeight(a.dp(40));
                     box.setChecked(true);
@@ -171,7 +171,7 @@ final class AppBackupSettings {
                     addDivider(panel.body);
                     continue;
                 }
-                TextView row = a.text(label, 14, false, Color.WHITE);
+                TextView row = a.text(label, 14, false, AppUiStyle.foreground(a));
                 if (i == 1 || i == 2 || i == 3 || i == 5) {
                     String count = " (" + staged.manifest.getJSONObject(key).length() + ")";
                     SpannableString value = new SpannableString(label + count);
@@ -189,7 +189,7 @@ final class AppBackupSettings {
                     + "Included preferences, layouts and profiles replace their current categories. "
                     + "Existing profiles using replaced layout slots may change. Fonts and sessions are merged; "
                     + "existing session files are not overwritten. ONYX will refresh after restoring.",
-                    12, false, 0xffa6b2c1);
+                    12, false, mutedColor());
             note.setPadding(0, a.dp(12), 0, a.dp(2));
             panel.body.addView(note, new LinearLayout.LayoutParams(-1, -2));
         } catch (Exception e) {
@@ -225,9 +225,15 @@ final class AppBackupSettings {
         panel.show();
     }
 
+    private int mutedColor() {
+        return a.isMinimalUi() ? AppUiStyle.minimalMuted(a)
+                : a.isMaterialUi() ? AppUiStyle.MUTED : 0xffa6b2c1;
+    }
+
     private void addDivider(LinearLayout parent) {
         View divider = new View(a);
-        divider.setBackgroundColor(0xff2b3441);
+        divider.setBackgroundColor(a.isMinimalUi() ? AppUiStyle.minimalLine(a)
+                : a.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff2b3441);
         parent.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, a.dp(1))));
     }
 
@@ -244,9 +250,11 @@ final class AppBackupSettings {
 
             int accent = a.getAppAccentColor();
             TextView heading = a.text(title, 15, true, accent);
-            heading.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_section_mark, 0, 0, 0);
-            heading.setCompoundDrawablePadding(a.dp(8));
-            heading.setCompoundDrawableTintList(ColorStateList.valueOf(accent));
+            if (!a.isMinimalUi()) {
+                heading.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_section_mark, 0, 0, 0);
+                heading.setCompoundDrawablePadding(a.dp(8));
+                heading.setCompoundDrawableTintList(ColorStateList.valueOf(accent));
+            }
             a.add(shell, heading, 0, 12);
 
             ScrollView scroll = new ScrollView(a) {
@@ -270,8 +278,8 @@ final class AppBackupSettings {
 
             LinearLayout footer = new LinearLayout(a);
             footer.setGravity(Gravity.CENTER_VERTICAL);
-            TextView cancel = dialogAction("Cancel", 0xff919eaf, 0xff465464);
-            positive = dialogAction(action, accent, accent);
+            TextView cancel = dialogAction("Cancel", false);
+            positive = dialogAction(action, true);
             footer.addView(cancel, new LinearLayout.LayoutParams(0, a.dp(40), 1f));
             LinearLayout.LayoutParams positiveLp = new LinearLayout.LayoutParams(0, a.dp(40), 1f);
             positiveLp.setMarginStart(a.dp(10));
@@ -285,11 +293,28 @@ final class AppBackupSettings {
         void show() { new DialogStyleManager(a).show(dialog, false); }
     }
 
-    private TextView dialogAction(String title, int textColor, int stroke) {
+    private TextView dialogAction(String title, boolean primary) {
+        int accent = a.getAppAccentColor();
+        int textColor = primary ? accent : mutedColor();
         TextView button = a.text(title, 14, true, textColor);
         button.setGravity(Gravity.CENTER);
         button.setSingleLine(true);
         button.setFocusable(true);
+        if (a.isMinimalUi()) {
+            button.setTextColor(primary ? AppUiStyle.foreground(a) : AppUiStyle.minimalMuted(a));
+            button.setBackground(AppUiStyle.minimalAction(a, AppUiStyle.foreground(a),
+                    primary, a.dp(6), a.dp(1)));
+            return button;
+        }
+        if (a.isMaterialUi()) {
+            int radius = a.dp(24);
+            button.setTextColor(primary ? Color.WHITE : AppUiStyle.MUTED);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),
+                    primary ? AppUiStyle.solid(AppUiStyle.actionColor(accent), radius) : null,
+                    AppUiStyle.solid(Color.WHITE, radius)));
+            return button;
+        }
+        int stroke = primary ? accent : 0xff465464;
         GradientDrawable background = new GradientDrawable();
         background.setColor(0xff202a38);
         background.setCornerRadius(a.dp(12));
