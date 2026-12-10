@@ -344,7 +344,7 @@ final class SessionFileManager {
                 SharedPreferences.Editor editor = metadata.edit();
                 for (String name : deleted) {
                     editor.remove(name + ".original")
-                            .remove(name + ".imported_at");
+                            .remove(name + ".imported_at").remove(name + ".label");
                 }
                 editor.apply();
             }
