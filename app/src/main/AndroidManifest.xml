@@ -15,7 +15,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <permission android:name="com.onyx.perfmonitor.permission.READ_SESSIONS"
+        android:protectionLevel="signature" />
     <queries>
+        <package android:name="com.hydra.kernelmanager" />
         <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -74,6 +77,11 @@
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
                 android:value="true" />
         </service>
+        <provider android:name=".SharedSessionProvider"
+            android:authorities="com.onyx.perfmonitor.sessions"
+            android:exported="true"
+            android:permission="com.onyx.perfmonitor.permission.READ_SESSIONS"
+            android:grantUriPermissions="false" />
         <provider android:name=".WadbOfflineProvider"
             android:authorities="${applicationId}.wadb"
             android:exported="true" android:permission="android.permission.DUMP"
