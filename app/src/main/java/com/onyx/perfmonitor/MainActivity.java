@@ -1527,9 +1527,9 @@ public class MainActivity extends Activity {
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
         input.setText(SessionLabels.get(this,id));input.setSelectAllOnFocus(true);
         LinearLayout body=new LinearLayout(this);body.setPadding(dp(20),dp(8),dp(20),dp(8));body.addView(input,new LinearLayout.LayoutParams(-1,-2));
-        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Rename session").setView(body)
+        showDarkDialog(darkDialogBuilder().setTitle("Rename session").setView(body)
                 .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,w)->saveSessionLabel(id,""))
-                .setPositiveButton("Save",(d,w)->saveSessionLabel(id,input.getText().toString())).show();
+                .setPositiveButton("Save",(d,w)->saveSessionLabel(id,input.getText().toString())),false);
     }
 
     private void saveSessionLabel(String id,String label){
