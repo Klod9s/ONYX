@@ -452,7 +452,8 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         SpannableStringBuilder line = new SpannableStringBuilder(d + "  ·  " + t);
         line.setSpan(new ForegroundColorSpan(material ? AppUiStyle.MUTED : accent),
                 d.length() + 5, line.length(), 0);
-        h.date.setText(line);
+        String label=SessionLabels.get(context,item.fileName);
+        h.date.setText(label.isEmpty()?line:label+"\n"+line);
     }
 
     // When stats finish loading, only the stats line is updated, so a card
