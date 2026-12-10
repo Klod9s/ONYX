@@ -1524,6 +1524,10 @@ public class MainActivity extends Activity {
         if(!SessionFileManager.isSafeSessionFilename(id))return;
         android.widget.EditText input=new android.widget.EditText(this);
         input.setSingleLine(true);input.setHint("Session name");
+        input.setTextColor(AppUiStyle.foreground(this));
+        input.setHintTextColor(isMinimalUi() ? AppUiStyle.minimalMuted(this)
+                : isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175));
+        input.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getAppAccentColor()));
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
         input.setText(SessionLabels.get(this,id));input.setSelectAllOnFocus(true);
         LinearLayout body=new LinearLayout(this);body.setPadding(dp(20),dp(8),dp(20),dp(8));body.addView(input,new LinearLayout.LayoutParams(-1,-2));
