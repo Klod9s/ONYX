@@ -54,7 +54,7 @@ final class OverlayProfilesSettingsBuilder {
         activity.add(intro, appearance.sectionHeading("App-specific overlays", R.drawable.ic_profile_classic), 0, 6);
         activity.add(intro, activity.text(
                 "Customize or automatically hide the floating overlay for individual apps. "
-                        + "Requires Root or Shizuku. Other apps use your default settings.",
+                        + "Requires Root, Shizuku, or WADB. Other apps use your default settings.",
                 12, false, MUTED), 0, 10);
         LinearLayout add = action(R.drawable.ic_profile_add, "Add app");
         add.setOnClickListener(v -> pickApp());
