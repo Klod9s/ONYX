@@ -835,7 +835,6 @@ public class MainActivity extends Activity {
         }
         if (tab == 2 && settingsContentBuilder != null) {
             settingsContentBuilder.refreshHardwareProfileUi();
-            settingsContentBuilder.startBatteryPreview();
         }
         if (tab != 0) batteryReadingWarning.reset();
         refreshHardwareProfileMode();
@@ -972,7 +971,6 @@ public class MainActivity extends Activity {
         loadHistory();
         if (settingsContentBuilder != null) {
             settingsContentBuilder.refreshHardwareProfileUi();
-            settingsContentBuilder.startBatteryPreview();
         }
         refreshHardwareProfileMode();
         if (selectedTab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
@@ -1003,7 +1001,6 @@ public class MainActivity extends Activity {
         super.onPause();
 
         isAppForeground = false;
-        if (settingsContentBuilder != null) settingsContentBuilder.stopBatteryPreview();
         batteryReadingWarning.reset();
         finishDeviceCheck(pendingDeviceCheck, true);
         stopHardwareProfileWatch();
