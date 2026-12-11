@@ -18,6 +18,13 @@ public final class BatteryCurrent {
     static final int AUTO = 0, UA = 1000, MA = 1;
     static final String API_DETECTED = "battery_manager_detected_unit";
     static final String SYSFS_DETECTED = "sysfs_detected_unit";
+    static String compatibilityKey(String detectedKey) { return detectedKey + "_compatibility"; }
+    static boolean savedCompatibility(SharedPreferences prefs,String key) {
+        return selectedUnit(prefs,key) == MA && prefs.getBoolean(compatibilityKey(key),false);
+    }
+    private void restoreUnit(CurrentUnitCalibration calibration,String key) {
+        calibration.restore(selectedUnit(prefs,key),savedCompatibility(prefs,key));
+    }
     private static final String UNIT_FIRMWARE = "unit_calibration_fingerprint";
     private static final String UNIT_ALGORITHM = "unit_calibration_algorithm";
     private static final int CALIBRATION_VERSION = 2;
@@ -92,8 +99,8 @@ public final class BatteryCurrent {
         this.sysfsDefaultMa = sysfsDefaultMa;
         apiOverride = selectedUnit(prefs, API_UNIT);
         sysfsOverride = selectedUnit(prefs, SYSFS_UNIT);
-        apiUnits.restore(selectedUnit(prefs, API_DETECTED));
-        sysfsUnits.restore(selectedUnit(prefs, SYSFS_DETECTED));
+        restoreUnit(apiUnits, API_DETECTED);
+        restoreUnit(sysfsUnits, SYSFS_DETECTED);
 
         // Migrate the previous shared calibration to both sources.
         boolean legacyInverted = prefs.getBoolean("current_inverted", false);
@@ -124,6 +131,7 @@ public final class BatteryCurrent {
         if (prefs.getInt(UNIT_ALGORITHM, 0) != CALIBRATION_VERSION
                 || fingerprint != null && !fingerprint.equals(prefs.getString(UNIT_FIRMWARE, ""))) {
             prefs.edit().remove(API_DETECTED).remove(SYSFS_DETECTED)
+                    .remove(compatibilityKey(API_DETECTED)).remove(compatibilityKey(SYSFS_DETECTED))
                     .putString(UNIT_FIRMWARE, fingerprint)
                     .putInt(UNIT_ALGORITHM, CALIBRATION_VERSION).apply();
         }
@@ -170,12 +178,12 @@ public final class BatteryCurrent {
         int sysfs = selectedUnit(prefs, SYSFS_UNIT);
         if (api != apiOverride) {
             apiOverride = api;
-            apiUnits.restore(selectedUnit(prefs, API_DETECTED));
+            restoreUnit(apiUnits, API_DETECTED);
             batteryManagerCalibration.resetVotes();
         }
         if (sysfs != sysfsOverride) {
             sysfsOverride = sysfs;
-            sysfsUnits.restore(selectedUnit(prefs, SYSFS_DETECTED));
+            restoreUnit(sysfsUnits, SYSFS_DETECTED);
             sysfsCalibration.resetVotes();
         }
     }
@@ -184,11 +192,14 @@ public final class BatteryCurrent {
                                long raw, boolean defaultMa, int flow, long now,
                                java.util.function.LongSupplier counter) {
         int saved = selectedUnit(prefs, key);
-        if (saved != calibration.confirmedUnit()) calibration.restore(saved);
+        boolean compatible = savedCompatibility(prefs,key);
+        if (saved != calibration.confirmedUnit() || compatible != calibration.fromCompatibility())
+            calibration.restore(saved,compatible);
         double result = calibration.convert(raw, defaultMa, flow, now, counter);
         int detected = calibration.confirmedUnit();
-        if (detected != AUTO && detected != saved) {
-            prefs.edit().putInt(key, detected).apply();
+        if (detected != AUTO && (detected != saved || compatible != calibration.fromCompatibility())) {
+            prefs.edit().putInt(key, detected)
+                    .putBoolean(compatibilityKey(key),calibration.fromCompatibility()).apply();
         }
         return result;
     }
@@ -196,7 +207,8 @@ public final class BatteryCurrent {
     private double autoWithoutCounter(CurrentUnitCalibration calibration, String key,
                                       long raw, boolean defaultMa) {
         int saved = selectedUnit(prefs, key);
-        if (saved != AUTO) return explicitMilliamps(raw, saved);
+        if (saved != AUTO) return savedCompatibility(prefs,key)
+                ? defaultConversion(raw,true) : explicitMilliamps(raw, saved);
         // Untimed diagnostics can convert a large sample but cannot confirm
         // consecutive independent observations or persist a new unit.
         if (BatteryReadPolicy.validCurrent(raw) && Math.abs((double) raw) > 20000)
@@ -275,15 +287,18 @@ public final class BatteryCurrent {
     synchronized void resetUnitEvidence() { apiUnits.resetEvidence(); sysfsUnits.resetEvidence(); }
 
     static void clearAutomaticCalibration(SharedPreferences prefs) {
-        prefs.edit().remove(API_DETECTED).remove(SYSFS_DETECTED).apply();
+        prefs.edit().remove(API_DETECTED).remove(SYSFS_DETECTED)
+                .remove(compatibilityKey(API_DETECTED)).remove(compatibilityKey(SYSFS_DETECTED)).apply();
     }
 
     synchronized String unitDiagnostics() {
         refreshOverrides();
         int savedApi = selectedUnit(prefs, API_DETECTED);
         int savedSysfs = selectedUnit(prefs, SYSFS_DETECTED);
-        if (apiUnits.confirmedUnit() != savedApi) apiUnits.restore(savedApi);
-        if (sysfsUnits.confirmedUnit() != savedSysfs) sysfsUnits.restore(savedSysfs);
+        if (apiUnits.confirmedUnit() != savedApi || apiUnits.fromCompatibility() != savedCompatibility(prefs,API_DETECTED))
+            restoreUnit(apiUnits,API_DETECTED);
+        if (sysfsUnits.confirmedUnit() != savedSysfs || sysfsUnits.fromCompatibility() != savedCompatibility(prefs,SYSFS_DETECTED))
+            restoreUnit(sysfsUnits,SYSFS_DETECTED);
         return "BatteryManager units: " + (apiOverride == AUTO ? apiUnits.description(rawInMilliamps)
                 : unitLabel(apiOverride) + " (manual)")
                 + "\nSysfs units: " + (sysfsOverride == AUTO ? sysfsUnits.description(sysfsDefaultMa)

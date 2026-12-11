@@ -83,10 +83,10 @@ public class CurrentUnitCalibrationTest {
         assertEquals(-400, c.convert(-400000, true, -1, 5000, () -> { throw new AssertionError(); }), 0.0);
         assertEquals(-400, c.convert(-400, true, -1, 10000, () -> Long.MIN_VALUE), 0.0);
         assertFalse(c.confirmed());
-        for(long t=15000;t<=25000;t+=5000)
+        for(long t=15000;t<=35000;t+=5000)
             c.convert(-400000,true,-1,t,()->{throw new AssertionError();});
         assertTrue(c.confirmed());
-        assertEquals(-0.4,c.convert(-400,true,-1,30000,()->{throw new AssertionError();}),0.0);
+        assertEquals(-0.4,c.convert(-400,true,-1,40000,()->{throw new AssertionError();}),0.0);
     }
 
     @Test public void milliampCounterMistakenForMicroampCounterCannotOverrideHonorDefault() {
@@ -95,7 +95,25 @@ public class CurrentUnitCalibrationTest {
             final long q=charge(t,0.4,-1);
             assertEquals(-400,c.convert(-400,true,-1,t,()->q),0.0);
         }
-        assertFalse(c.confirmed());
+        assertTrue(c.confirmed());
+        assertTrue(c.fromCompatibility());
+        assertEquals(CurrentUnitCalibration.MILLIAMPS,c.confirmedUnit());
+    }
+
+    @Test public void compatibilityRequiresSpacedSamplesAndSurvivesOneSpike() {
+        CurrentUnitCalibration c=new CurrentUnitCalibration();
+        for(long t=0;t<=10000;t+=1000) {
+            c.convert(-400,true,-1,t,()->{throw new AssertionError();});
+            assertEquals(t>=10000,c.confirmed());
+        }
+        assertTrue(c.fromCompatibility());
+        c.convert(-400000,true,-1,15000,()->{throw new AssertionError();});
+        assertEquals(-400,c.convert(-400,true,-1,20000,()->{throw new AssertionError();}),0);
+        assertTrue(c.fromCompatibility());
+        for(long t=25000;t<=45000;t+=5000)
+            c.convert(-400000,true,-1,t,()->{throw new AssertionError();});
+        assertEquals(CurrentUnitCalibration.MICROAMPS,c.confirmedUnit());
+        assertFalse(c.fromCompatibility());
     }
 
     @Test public void conflictingAmbiguousSysfsDoesNotOverrideUsableApi() {

@@ -252,6 +252,26 @@ public class BatteryCurrentTest {
     }
 
     @Test
+    public void savedCompatibilitySurvivesRestartAndCanBeOverriddenByStrongEvidence() {
+        FakeSharedPreferences prefs = new FakeSharedPreferences();
+        BatteryCurrent first = new BatteryCurrent(prefs, true);
+        for(long t=0;t<=10000;t+=5000)
+            first.toMilliamps(-400,true,-1,t,()->{throw new AssertionError();});
+        assertTrue(first.apiUnitConfirmed());
+        assertTrue(BatteryCurrent.savedCompatibility(prefs,BatteryCurrent.API_DETECTED));
+        assertFalse(first.sysfsUnitConfirmed());
+        BatteryCurrent restored = new BatteryCurrent(prefs,true);
+        assertEquals(-400,restored.toMilliamps(-400,true,-1,0,()->{throw new AssertionError();}),0);
+        for(long t=5000;t<=25000;t+=5000)
+            restored.toMilliamps(-400000,true,-1,t,()->{throw new AssertionError();});
+        assertEquals(BatteryCurrent.UA,BatteryCurrent.selectedUnit(prefs,BatteryCurrent.API_DETECTED));
+        assertFalse(BatteryCurrent.savedCompatibility(prefs,BatteryCurrent.API_DETECTED));
+        BatteryCurrent.clearAutomaticCalibration(prefs);
+        assertFalse(restored.apiUnitConfirmed());
+        assertFalse(prefs.contains(BatteryCurrent.compatibilityKey(BatteryCurrent.API_DETECTED)));
+    }
+
+    @Test
     public void confirmedUnitsSurviveNewReaderAndExplicitReset() {
         FakeSharedPreferences prefs = new FakeSharedPreferences();
         BatteryCurrent first = new BatteryCurrent(prefs, false);

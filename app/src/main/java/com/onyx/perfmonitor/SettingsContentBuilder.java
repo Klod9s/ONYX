@@ -566,11 +566,14 @@ final class SettingsContentBuilder {
             status.setText(selected != BatteryCurrent.AUTO
                     ? "Saved manual unit: " + BatteryCurrent.unitLabel(selected)
                     : detected == BatteryCurrent.AUTO ? "Saved automatic unit: Not confirmed yet"
-                    : "Saved automatic unit: " + BatteryCurrent.unitLabel(detected));
+                    : "Saved automatic unit: " + BatteryCurrent.unitLabel(detected)
+                            + (BatteryCurrent.savedCompatibility(prefs, detectedKey)
+                                    ? " · Device compatibility" : " · Calibrated"));
         };
         android.content.SharedPreferences.OnSharedPreferenceChangeListener listener =
                 (changed, changedKey) -> {
-                    if (changedKey == null || key.equals(changedKey) || detectedKey.equals(changedKey)) {
+                    if (changedKey == null || key.equals(changedKey) || detectedKey.equals(changedKey)
+                            || BatteryCurrent.compatibilityKey(detectedKey).equals(changedKey)) {
                         activity.runOnUiThread(refresh);
                     }
                 };

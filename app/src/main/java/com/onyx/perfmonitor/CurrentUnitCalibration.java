@@ -15,21 +15,28 @@ final class CurrentUnitCalibration {
     private static final double MIN_RAW = 100, MAX_MA_RAW = 20000;
 
     private int unit, direction, votes, voteUnit, steps;
-    private int highSamples;
-    private long lastHigh = -1;
+    private int highSamples, compatibilitySamples;
+    private long lastHigh = -1, lastCompatibility = -1;
+    private boolean compatibility;
     private long lastSeen = -1, lastObservation = -1, start = -1;
     private long startCharge, lastCharge;
     private double previousRaw, integral;
 
     void reset() {
         unit = UNKNOWN;
+        compatibility = false;
         resetEvidence();
     }
 
-    void restore(int saved) {
+    void restore(int saved) { restore(saved, false); }
+
+    void restore(int saved, boolean fromCompatibility) {
         reset();
         if (saved == MILLIAMPS || saved == MICROAMPS) unit = saved;
+        compatibility = unit == MILLIAMPS && fromCompatibility;
     }
+
+    boolean fromCompatibility() { return compatibility; }
 
     int confirmedUnit() { return unit; }
 
@@ -37,8 +44,8 @@ final class CurrentUnitCalibration {
         direction = 0;
         lastSeen = -1;
         lastObservation = -1;
-        highSamples = 0;
-        lastHigh = -1;
+        highSamples = compatibilitySamples = 0;
+        lastHigh = lastCompatibility = -1;
         clearWindow();
     }
 
@@ -56,7 +63,7 @@ final class CurrentUnitCalibration {
             resetEvidence();
             return Double.NaN;
         }
-        if (unit != UNKNOWN) {
+        if (unit != UNKNOWN && !compatibility) {
             return BatteryCurrent.explicitMilliamps(raw, unit);
         }
         if (direction != flow || lastSeen < 0 || now < lastSeen
@@ -70,12 +77,39 @@ final class CurrentUnitCalibration {
                 highSamples++;
                 lastHigh = now;
             }
-            if (highSamples >= 3) unit = MICROAMPS;
+            compatibilitySamples = 0;
+            lastCompatibility = -1;
+            // More evidence is required before overriding an existing device default.
+            if (highSamples >= (defaultMa || compatibility ? 5 : 3)) {
+                unit = MICROAMPS;
+                compatibility = false;
+            }
             clearWindow();
             return raw / 1000.0;
         }
         highSamples = 0;
         lastHigh = -1;
+
+        if (compatibility) return raw;
+        if (defaultMa) {
+            // This is a known compatibility policy, not independent calibration.
+            // Three spaced, nontrivial observations establish that it is usable.
+            // Avoid unreliable vendor counters on this path.
+            if (flow != 0 && magnitude >= MIN_RAW) {
+                if (lastCompatibility < 0 || now - lastCompatibility >= OBSERVE_MS) {
+                    compatibilitySamples++;
+                    lastCompatibility = now;
+                }
+                if (compatibilitySamples >= 3) {
+                    unit = MILLIAMPS;
+                    compatibility = true;
+                }
+            } else {
+                compatibilitySamples = 0;
+                lastCompatibility = -1;
+            }
+            return raw;
+        }
 
 
         // Low raw values alone cannot establish the unit.
@@ -167,7 +201,8 @@ final class CurrentUnitCalibration {
 
     String description(boolean defaultMa) {
         if (unit == MICROAMPS) return "uA (confirmed)";
-        if (unit == MILLIAMPS) return "mA (counter-confirmed)";
+        if (unit == MILLIAMPS) return compatibility
+                ? "mA (saved device compatibility)" : "mA (counter-confirmed)";
         return (defaultMa ? "mA (device compatibility default)" : "uA (default)")
                 + (votes > 0 ? "; evidence windows " + votes + "/2" : "");
     }
