@@ -38,6 +38,41 @@ public final class BatteryCurrent {
     private final SignCalibration sysfsCalibration;
     private final CurrentUnitCalibration apiUnits = new CurrentUnitCalibration();
     private final CurrentUnitCalibration sysfsUnits = new CurrentUnitCalibration();
+    private static BatteryCurrent shared;
+    private long lastTimedApi = -1, lastTimedSysfs = -1;
+
+    // Production monitoring and setup share in-memory evidence and persisted units.
+    static synchronized BatteryCurrent shared(Context context) {
+        if (shared == null) shared = new BatteryCurrent(context.getApplicationContext());
+        return shared;
+    }
+
+    synchronized boolean recentApiObservation(long now) {
+        return recent(lastTimedApi, now);
+    }
+    synchronized boolean recentSysfsObservation(long now) {
+        return recent(lastTimedSysfs, now);
+    }
+    static boolean recent(long at,long now) {
+        return at >= 0 && now >= at && now - at < 4000;
+    }
+
+    synchronized int apiConversionUnit() {
+        int selected = selectedUnit(prefs, API_UNIT);
+        return selected != AUTO ? selected : selectedUnit(prefs, API_DETECTED);
+    }
+
+    // Recheck after I/O in case a live reader supplied evidence meanwhile.
+    synchronized void learnStartupApi(long raw,boolean unplugged,int flow,long now,
+            java.util.function.LongSupplier counter) {
+        if (!apiUnitConfirmed() && !recentApiObservation(now))
+            toMilliamps(raw,unplugged,flow,now,counter);
+    }
+    synchronized void learnStartupSysfs(long raw,boolean unplugged,int flow,long now,
+            java.util.function.LongSupplier counter) {
+        if (!sysfsUnitConfirmed() && !recentSysfsObservation(now))
+            toMilliampsFromSysfs(raw,unplugged,flow,now,counter);
+    }
 
     public BatteryCurrent(Context context) {
         this(firmwarePreferences(context),
@@ -188,6 +223,7 @@ public final class BatteryCurrent {
     synchronized double toMilliamps(long raw, boolean unplugged, int flow, long now,
                                     java.util.function.LongSupplier counter) {
         refreshOverrides();
+        if (BatteryReadPolicy.validCurrent(raw)) lastTimedApi = now;
         return calibrateApiSign(apiOverride == AUTO
                 ? autoConvert(apiUnits, API_DETECTED, raw, rawInMilliamps, flow, now, counter)
                 : explicitMilliamps(raw, apiOverride), unplugged);
@@ -218,6 +254,7 @@ public final class BatteryCurrent {
     synchronized double toMilliampsFromSysfs(long raw, boolean unplugged, int flow, long now,
                                              java.util.function.LongSupplier counter) {
         refreshOverrides();
+        if (BatteryReadPolicy.validCurrent(raw)) lastTimedSysfs = now;
         return calibrateSysfsSign(sysfsOverride == AUTO
                 ? autoConvert(sysfsUnits, SYSFS_DETECTED, raw, sysfsDefaultMa, flow, now, counter)
                 : explicitMilliamps(raw, sysfsOverride), unplugged);

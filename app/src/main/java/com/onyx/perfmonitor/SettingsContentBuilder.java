@@ -235,7 +235,7 @@ final class SettingsContentBuilder {
 
         LinearLayout batteryUnitsCard = appearance.panel();
         addInfoSectionHeader(batteryUnitsCard, "BATTERY CURRENT UNITS",
-                "Automatic checks each source during initial monitoring, even when battery metrics are hidden. "
+                "Automatic checks BatteryManager from app launch and sysfs when access is ready, even during setup. "
                         + "If battery wattage is unusually high or low, try resetting automatic calibration "
                         + "or select Microamps (µA) or Milliamps (mA) manually. "
                         + "This changes current and power, not voltage. Invalid readings may be unavailable.", false);

@@ -223,6 +223,7 @@ public class MainActivity extends Activity {
 
     final Handler handler = new Handler(Looper.getMainLooper());
     final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private StartupBatteryCalibration startupBatteryCalibration;
     private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
     private int historyGeneration = 0;
     final ArrayList<Sample> samples = new ArrayList<>();
@@ -459,6 +460,7 @@ public class MainActivity extends Activity {
     }
 
     void wakeSampler() {
+        if (startupBatteryCalibration != null) startupBatteryCalibration.start();
         samplingController.wake();
     }
 
@@ -488,6 +490,8 @@ public class MainActivity extends Activity {
         sessionDeleteController = new SessionDeleteController(this);
         overlayMetricsStore = new OverlayMetricsStore(this);
         monitoringEngine = new MonitoringEngine(getApplicationContext());
+        startupBatteryCalibration = new StartupBatteryCalibration(getApplicationContext(), () -> shizukuService);
+        startupBatteryCalibration.start();
         shizukuController.registerListeners();
         buildUi();
         setAnimationsEnabled(!minimalUi && getSharedPreferences("app_settings", MODE_PRIVATE)
@@ -953,6 +957,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (startupBatteryCalibration != null) startupBatteryCalibration.start();
         if (android.os.Build.VERSION.SDK_INT >= 30 && WirelessAdbBackend.requested(this))
             WirelessAdbBackend.warm(this);
         refreshOverlayLockBox();
@@ -1955,6 +1960,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (startupBatteryCalibration != null) startupBatteryCalibration.close();
         finishDeviceCheck(pendingDeviceCheck, false);
         stopHardwareProfileWatch();
         hardwareAccessEvents.close();

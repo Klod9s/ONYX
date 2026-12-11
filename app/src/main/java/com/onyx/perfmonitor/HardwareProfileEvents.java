@@ -2,7 +2,8 @@ package com.onyx.perfmonitor;
 
 /** UI-only invalidations. Publishers must not perform UI work under their locks. */
 final class HardwareProfileEvents {
-    static final Signal ACCESS = new Signal();
+    static final Signal CALIBRATION_ACCESS = new Signal();
+    static final Signal ACCESS = new Signal(true);
     static final Signal PROFILE = new Signal();
     static final Signal SAMPLE = new Signal();
     private static final long WADB_FRESH_MS = 3000L;
@@ -11,11 +12,15 @@ final class HardwareProfileEvents {
 
     static final class Signal {
         private volatile Runnable listener;
+        private final boolean notifyCalibration;
+        Signal() { this(false); }
+        Signal(boolean notifyCalibration) { this.notifyCalibration = notifyCalibration; }
         synchronized void set(Runnable next) { listener = next; }
         synchronized void remove(Runnable expected) {
             if (listener == expected) listener = null;
         }
         void fire() {
+            if (notifyCalibration) CALIBRATION_ACCESS.fire();
             Runnable next = listener;
             if (next != null) {
                 try { next.run(); } catch (RuntimeException ignored) { }

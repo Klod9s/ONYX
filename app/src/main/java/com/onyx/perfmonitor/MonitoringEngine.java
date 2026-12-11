@@ -242,7 +242,7 @@ final class MonitoringEngine {
         this.thermalStatusSource = ThermalStatusReader.source(this.context);
         this.appSettings = this.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
         this.hardwareProfiles = HardwarePathProfileManager.get(this.context);
-        this.batteryCurrent = new BatteryCurrent(this.context);
+        this.batteryCurrent = BatteryCurrent.shared(this.context);
         this.cpuTempFilter = new SensorGlitchFilter(loadSentinels("cpu"));
         this.gpuTempFilter = new SensorGlitchFilter(loadSentinels("gpu"));
         try {
@@ -321,6 +321,9 @@ final class MonitoringEngine {
         IOnyxUserService svc = shizukuService;
         return svc != null && svc.asBinder().pingBinder();
     }
+
+    // A setup probe must not request root or start a new privileged helper.
+    static boolean calibrationRootReady() { return rootAccess.hasRoot(); }
 
     String getMonitoringMode() {
         return cachedMonitoringMode.isEmpty() ? "ANDROID" : cachedMonitoringMode;
@@ -967,7 +970,7 @@ final class MonitoringEngine {
         lastWadbSampleToken = wadbSampleToken;
         if (!mode.equals(lastSamplingMode) || wadbChanged) {
             batteryCalibrationBurst.reset();
-            batteryCurrent.resetApiUnits();
+            // BatteryManager identity is independent of privileged transport.
             shizukuGpuDiscovery.reset();
             gpuFreqRecovery.reset();
             gpuLoadRecovery.reset();
@@ -2759,7 +2762,7 @@ final class MonitoringEngine {
             boolean currentValid = false;
             sample.currentMa = -1;
             if (mask.needsBatteryCurrent()) {
-                int apiUnitPreference = batteryCurrent.apiUnitPreference();
+                int apiUnitPreference = batteryCurrent.apiConversionUnit();
                 boolean fresh = currentCacheValid
                         && cachedApiUnitPreference == apiUnitPreference
                         && now - lastCurrentReadMs < BATTERY_CACHE_MS
@@ -2778,7 +2781,7 @@ final class MonitoringEngine {
                         cachedCurrentMa = -1;
                         batteryCurrent.resetApiUnits();
                     }
-                    cachedApiUnitPreference = apiUnitPreference;
+                    cachedApiUnitPreference = batteryCurrent.apiConversionUnit();
                     cachedCurrentFlow = batteryFlow(status, unplugged);
                     cachedCurrentUnplugged = unplugged;
                     lastCurrentReadMs = now;
