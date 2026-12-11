@@ -1916,6 +1916,8 @@ final class MonitoringEngine {
                 sample.currentMa = sample.currentValid
                         ? batteryCurrent.toMilliampsFromSysfs(batteryValues.currentMicroamps, unplugged,
                                 batteryFlow(status, unplugged), android.os.SystemClock.elapsedRealtime(),
+                                batteryValues.hasVoltage() ? batteryValues.voltageMicrovolts / 1000000.0
+                                        : state == null ? -1 : state.voltageMv / 1000.0,
                                 this::calibrationChargeCounter)
                         : -1;
                 if (!Double.isFinite(sample.currentMa)) {
@@ -2052,7 +2054,9 @@ final class MonitoringEngine {
                     double sysfsMa = batteryCurrent.toMilliampsFromSysfs(
                             batteryValues.currentMicroamps, sample.batteryUnplugged,
                             batteryFlow(sample.batteryStatus, sample.batteryUnplugged),
-                            android.os.SystemClock.elapsedRealtime(), this::calibrationChargeCounter);
+                            android.os.SystemClock.elapsedRealtime(),
+                            batteryValues.hasVoltage() ? batteryValues.voltageMicrovolts / 1000000.0 : sample.voltage,
+                            this::calibrationChargeCounter);
                     if (Double.isFinite(sysfsMa) && (!sample.currentValid || !preferApiForAmbiguousSysfs(
                             batteryCurrent.sysfsUnitConfirmed(), sysfsMa, sample.currentMa))) {
                         sample.currentMa = sysfsMa;
@@ -2775,7 +2779,7 @@ final class MonitoringEngine {
                     cachedCurrentIsValid = BatteryReadPolicy.validCurrent(raw);
                     cachedCurrentMa = cachedCurrentIsValid
                             ? batteryCurrent.toMilliamps(raw, unplugged, batteryFlow(status, unplugged),
-                                    now, this::calibrationChargeCounter) : -1;
+                                    now, sample.voltage, this::calibrationChargeCounter) : -1;
                     cachedCurrentIsValid = cachedCurrentIsValid && Double.isFinite(cachedCurrentMa);
                     if (!cachedCurrentIsValid) {
                         cachedCurrentMa = -1;

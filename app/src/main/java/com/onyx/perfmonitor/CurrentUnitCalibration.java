@@ -15,6 +15,8 @@ final class CurrentUnitCalibration {
     private static final double MIN_RAW = 100, MAX_MA_RAW = 20000;
 
     private int unit, direction, votes, voteUnit, steps;
+    private final BatteryPowerUnitWindow powerWindow = new BatteryPowerUnitWindow();
+    private boolean powerInferred;
     private int highSamples;
     private long lastHigh = -1;
     private long lastSeen = -1, lastObservation = -1, start = -1;
@@ -23,17 +25,24 @@ final class CurrentUnitCalibration {
 
     void reset() {
         unit = UNKNOWN;
+        powerInferred = false;
         resetEvidence();
     }
 
-    void restore(int saved) {
+    void restore(int saved) { restore(saved, false); }
+
+    void restore(int saved, boolean inferred) {
         reset();
         if (saved == MILLIAMPS || saved == MICROAMPS) unit = saved;
+        powerInferred = unit != UNKNOWN && inferred;
     }
+
+    boolean powerInferred() { return powerInferred; }
 
     int confirmedUnit() { return unit; }
 
     void resetEvidence() {
+        powerWindow.reset();
         direction = 0;
         lastSeen = -1;
         lastObservation = -1;
@@ -52,6 +61,15 @@ final class CurrentUnitCalibration {
 
     /** direction: -1 known discharge, +1 known charge, 0 unknown/full. */
     double convert(long raw, boolean defaultMa, int flow, long now, LongSupplier counter) {
+        return convertInternal(raw,defaultMa,flow,now,Double.NaN,counter,false);
+    }
+
+    double convert(long raw, boolean defaultMa, int flow, long now, double volts, LongSupplier counter) {
+        return convertInternal(raw,defaultMa,flow,now,volts,counter,true);
+    }
+
+    private double convertInternal(long raw, boolean defaultMa, int flow, long now,
+                                   double volts, LongSupplier counter, boolean usePowerWindow) {
         if (!BatteryReadPolicy.validCurrent(raw)) {
             resetEvidence();
             return Double.NaN;
@@ -64,7 +82,27 @@ final class CurrentUnitCalibration {
         direction = flow;
         lastSeen = now;
         double magnitude = Math.abs((double) raw);
-        if (magnitude > MAX_MA_RAW) {
+        if (usePowerWindow) {
+            int inferred = powerWindow.observe(raw, volts, flow, now);
+            if (inferred != UNKNOWN) {
+                unit = inferred;
+                powerInferred = true;
+                clearWindow();
+                return BatteryCurrent.explicitMilliamps(raw,unit);
+            }
+            int candidate = BatteryPowerUnitWindow.vote(raw,volts,flow);
+            if (!powerWindow.finished()) {
+                // No charge-counter reads during the initial fast window.
+                return candidate == MILLIAMPS ? raw : candidate == MICROAMPS ? raw / 1000.0
+                        : defaultMa && magnitude <= MAX_MA_RAW ? raw : raw / 1000.0;
+            }
+            // Ambiguous or unavailable voltage: only the existing counter
+            // verifier can confirm mA. Never lock from one high raw reading.
+            if (magnitude > MAX_MA_RAW) {
+                clearWindow();
+                return raw / 1000.0;
+            }
+        } else if (magnitude > MAX_MA_RAW) {
             // Convert this sample safely, but never persist a decision from one spike.
             if (lastHigh < 0 || now - lastHigh >= OBSERVE_MS) {
                 highSamples++;
@@ -89,7 +127,9 @@ final class CurrentUnitCalibration {
             clearWindow();
         }
 
-        return unit == MILLIAMPS || unit == UNKNOWN && defaultMa ? raw : raw / 1000.0;
+        int candidate = usePowerWindow ? BatteryPowerUnitWindow.vote(raw,volts,flow) : UNKNOWN;
+        return unit == MILLIAMPS || unit == UNKNOWN && (candidate == MILLIAMPS
+                || candidate == UNKNOWN && defaultMa) ? raw : raw / 1000.0;
     }
 
     private void observe(double magnitude, long charge, long now, int flow) {
@@ -166,8 +206,8 @@ final class CurrentUnitCalibration {
     boolean confirmed() { return unit != UNKNOWN; }
 
     String description(boolean defaultMa) {
-        if (unit == MICROAMPS) return "uA (confirmed)";
-        if (unit == MILLIAMPS) return "mA (counter-confirmed)";
+        if (unit == MICROAMPS) return powerInferred ? "uA (power-inferred)" : "uA (confirmed)";
+        if (unit == MILLIAMPS) return powerInferred ? "mA (power-inferred)" : "mA (counter-confirmed)";
         return (defaultMa ? "mA (device compatibility default)" : "uA (default)")
                 + (votes > 0 ? "; evidence windows " + votes + "/2" : "");
     }
