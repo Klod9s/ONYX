@@ -244,7 +244,8 @@ public class BatteryCurrentTest {
         assertEquals(-425.0, current.toMilliampsFromSysfs(-425, true, -1, 0, () -> Long.MIN_VALUE), 0.001);
         assertTrue(current.unitDiagnostics().contains("mA (device compatibility default)"));
         assertEquals(-425.0, current.toMilliamps(-425000, true, -1, 5000, () -> Long.MIN_VALUE), 0.001);
-        assertEquals(-0.425, current.toMilliamps(-425, true, -1, 10000, () -> Long.MIN_VALUE), 0.001);
+        assertEquals(-425, current.toMilliamps(-425, true, -1, 10000, () -> Long.MIN_VALUE), 0.001);
+        assertFalse(current.apiUnitConfirmed());
         assertEquals(-425.0, current.toMilliampsFromSysfs(-425, true, -1, 10000, () -> Long.MIN_VALUE), 0.001);
         prefs.edit().putInt(BatteryCurrent.SYSFS_UNIT, BatteryCurrent.UA).apply();
         assertEquals(-0.425, current.toMilliampsFromSysfs(-425, true, -1, 15000, () -> Long.MIN_VALUE), 0.001);
@@ -254,7 +255,8 @@ public class BatteryCurrentTest {
     public void confirmedUnitsSurviveNewReaderAndExplicitReset() {
         FakeSharedPreferences prefs = new FakeSharedPreferences();
         BatteryCurrent first = new BatteryCurrent(prefs, false);
-        first.toMilliamps(-400000, true, -1, 0, () -> Long.MIN_VALUE);
+        for(long t=0;t<=10000;t+=5000)
+            first.toMilliamps(-400000,true,-1,t,()->Long.MIN_VALUE);
         for (long t = 0; t <= 120000; t += 5000) {
             final long q = 5_000_000 - Math.round(400 * t / 3600.0);
             first.toMilliampsFromSysfs(-400, true, -1, t, () -> q);

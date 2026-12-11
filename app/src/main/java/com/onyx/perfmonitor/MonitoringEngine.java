@@ -200,6 +200,7 @@ final class MonitoringEngine {
     // so feeding it the same raw reading repeatedly would cast duplicate votes.
     // The "unsupported" state is cached too, so it stays unavailable.
     private boolean currentCacheValid = false;
+    private final BatteryCalibrationBurst batteryCalibrationBurst = new BatteryCalibrationBurst();
     private int cachedApiUnitPreference = BatteryCurrent.AUTO;
     private boolean cachedCurrentIsValid = false;
     private double cachedCurrentMa = -1;
@@ -964,6 +965,8 @@ final class MonitoringEngine {
         boolean wadbChanged = lastWadbSampleToken != wadbSampleToken;
         lastWadbSampleToken = wadbSampleToken;
         if (!mode.equals(lastSamplingMode) || wadbChanged) {
+            batteryCalibrationBurst.reset();
+            batteryCurrent.resetApiUnits();
             shizukuGpuDiscovery.reset();
             gpuFreqRecovery.reset();
             gpuLoadRecovery.reset();
@@ -1028,6 +1031,15 @@ final class MonitoringEngine {
                     : OverlayProfileStore.global(context);
             mask = mask.or(MetricMask.fromOverlaySettings(config));
         }
+        // Initial calibration uses existing active sampling ownership. Never
+        // publish hidden calibration-only readings into an overlay or session.
+        final MetricMask outputMask = mask;
+        final boolean calibrationProbe = ownerGeneration != 0
+                && batteryCalibrationBurst.due(android.os.SystemClock.elapsedRealtime(),
+                        !batteryCurrent.apiUnitConfirmed()
+                        || (!"ANDROID".equals(mode) && !batteryCurrent.sysfsUnitConfirmed()));
+        if (calibrationProbe && !mask.needsBatteryCurrent())
+            mask = mask.or(new MetricMask(MetricMask.BATTERY_CURRENT));
         if (!mask.needsCoolingSysfs() || !activeMask.needsCoolingSysfs()) {
             lastCoolingReading = null;
             lastCoolingReadMs = 0;
@@ -1112,6 +1124,13 @@ final class MonitoringEngine {
             sample = readAndroidSample(recording);
         }
 
+        // Legacy root can use sysfs exclusively. Ensure the independent API
+        // learner also gets a sample, reusing the normal current cache.
+        if (calibrationProbe && !batteryCurrent.apiUnitConfirmed()
+                && screenSampling.accepts(screen)
+                && OverlayMetricsStore.isCurrentGeneration(ownerGeneration))
+            readAndroidSample(false);
+
         P9Profile.Stamp profileRead = P9Profile.mark(diagnostic);
         if (sample != null && screenSampling.accepts(screen)
                 && sampleScope == OverlayMetricsStore.displayScope()
@@ -1142,7 +1161,7 @@ final class MonitoringEngine {
                 sample.socTemperatureC = Math.max(sample.cpuTemperatureC, sample.gpuTemperatureC);
                 sample.socTemperatureEstimated = sample.socTemperatureC > 0;
             }
-            applyMask(sample, mask);
+            applyMask(sample, outputMask);
         }
 
         if (sample != null) {

@@ -235,7 +235,7 @@ final class SettingsContentBuilder {
 
         LinearLayout batteryUnitsCard = appearance.panel();
         addInfoSectionHeader(batteryUnitsCard, "BATTERY CURRENT UNITS",
-                "Automatic learns and remembers the current unit separately for each source. "
+                "Automatic checks each source during initial monitoring, even when battery metrics are hidden. "
                         + "If battery wattage is unusually high or low, try resetting automatic calibration "
                         + "or select Microamps (µA) or Milliamps (mA) manually. "
                         + "This changes current and power, not voltage. Invalid readings may be unavailable.", false);
@@ -563,9 +563,10 @@ final class SettingsContentBuilder {
             int selected = BatteryCurrent.selectedUnit(prefs, key);
             int detected = BatteryCurrent.selectedUnit(prefs, detectedKey);
             choice.setText(label + ": " + BatteryCurrent.unitLabel(selected));
-            status.setText(selected != BatteryCurrent.AUTO ? "Manual override"
-                    : detected == BatteryCurrent.AUTO ? "Automatic: awaiting confirmation during monitoring"
-                    : "Detected: " + BatteryCurrent.unitLabel(detected) + " · Saved");
+            status.setText(selected != BatteryCurrent.AUTO
+                    ? "Saved manual unit: " + BatteryCurrent.unitLabel(selected)
+                    : detected == BatteryCurrent.AUTO ? "Saved automatic unit: Not confirmed yet"
+                    : "Saved automatic unit: " + BatteryCurrent.unitLabel(detected));
         };
         android.content.SharedPreferences.OnSharedPreferenceChangeListener listener =
                 (changed, changedKey) -> {

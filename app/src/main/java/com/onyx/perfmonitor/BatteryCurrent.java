@@ -19,6 +19,8 @@ public final class BatteryCurrent {
     static final String API_DETECTED = "battery_manager_detected_unit";
     static final String SYSFS_DETECTED = "sysfs_detected_unit";
     private static final String UNIT_FIRMWARE = "unit_calibration_fingerprint";
+    private static final String UNIT_ALGORITHM = "unit_calibration_algorithm";
+    private static final int CALIBRATION_VERSION = 2;
     private int apiOverride = AUTO, sysfsOverride = AUTO;
     private static final String KEY_BATTERY_MANAGER_INVERTED =
             "battery_manager_current_inverted";
@@ -84,9 +86,11 @@ public final class BatteryCurrent {
     private static SharedPreferences firmwarePreferences(Context context) {
         SharedPreferences prefs = getPreferences(context);
         String fingerprint = Build.FINGERPRINT;
-        if (fingerprint != null && !fingerprint.equals(prefs.getString(UNIT_FIRMWARE, ""))) {
+        if (prefs.getInt(UNIT_ALGORITHM, 0) != CALIBRATION_VERSION
+                || fingerprint != null && !fingerprint.equals(prefs.getString(UNIT_FIRMWARE, ""))) {
             prefs.edit().remove(API_DETECTED).remove(SYSFS_DETECTED)
-                    .putString(UNIT_FIRMWARE, fingerprint).apply();
+                    .putString(UNIT_FIRMWARE, fingerprint)
+                    .putInt(UNIT_ALGORITHM, CALIBRATION_VERSION).apply();
         }
         return prefs;
     }
@@ -158,11 +162,10 @@ public final class BatteryCurrent {
                                       long raw, boolean defaultMa) {
         int saved = selectedUnit(prefs, key);
         if (saved != AUTO) return explicitMilliamps(raw, saved);
-        if (BatteryReadPolicy.validCurrent(raw) && Math.abs((double) raw) > 20000) {
-            calibration.restore(UA);
-            prefs.edit().putInt(key, UA).apply();
+        // Untimed diagnostics can convert a large sample but cannot confirm
+        // consecutive independent observations or persist a new unit.
+        if (BatteryReadPolicy.validCurrent(raw) && Math.abs((double) raw) > 20000)
             return explicitMilliamps(raw, UA);
-        }
         return defaultConversion(raw, defaultMa);
     }
 
@@ -218,6 +221,11 @@ public final class BatteryCurrent {
         return calibrateSysfsSign(sysfsOverride == AUTO
                 ? autoConvert(sysfsUnits, SYSFS_DETECTED, raw, sysfsDefaultMa, flow, now, counter)
                 : explicitMilliamps(raw, sysfsOverride), unplugged);
+    }
+
+    synchronized boolean apiUnitConfirmed() {
+        refreshOverrides();
+        return apiOverride != AUTO || selectedUnit(prefs, API_DETECTED) != AUTO;
     }
 
     synchronized boolean sysfsUnitConfirmed() {

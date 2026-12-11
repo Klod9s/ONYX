@@ -12,7 +12,10 @@ public class CurrentUnitCalibrationTest {
     @Test public void normalMicroampsNeverReadCounterAndLowSamplesStayMicroamps() {
         CurrentUnitCalibration c = new CurrentUnitCalibration();
         assertEquals(-409, c.convert(-409000, false, -1, 0, () -> { throw new AssertionError(); }), 0.0);
-        assertEquals(-0.4, c.convert(-400, false, -1, 5000, () -> { throw new AssertionError(); }), 0.0);
+        assertFalse(c.confirmed());
+        c.convert(-409000, false, -1, 5000, () -> { throw new AssertionError(); });
+        c.convert(-409000, false, -1, 10000, () -> { throw new AssertionError(); });
+        assertEquals(-0.4, c.convert(-400, false, -1, 15000, () -> { throw new AssertionError(); }), 0.0);
         assertTrue(c.confirmed());
     }
 
@@ -78,7 +81,21 @@ public class CurrentUnitCalibrationTest {
         CurrentUnitCalibration c = new CurrentUnitCalibration();
         assertEquals(-400, c.convert(-400, true, -1, 0, () -> Long.MIN_VALUE), 0.0);
         assertEquals(-400, c.convert(-400000, true, -1, 5000, () -> { throw new AssertionError(); }), 0.0);
-        assertEquals(-0.4, c.convert(-400, true, -1, 10000, () -> { throw new AssertionError(); }), 0.0);
+        assertEquals(-400, c.convert(-400, true, -1, 10000, () -> Long.MIN_VALUE), 0.0);
+        assertFalse(c.confirmed());
+        for(long t=15000;t<=25000;t+=5000)
+            c.convert(-400000,true,-1,t,()->{throw new AssertionError();});
+        assertTrue(c.confirmed());
+        assertEquals(-0.4,c.convert(-400,true,-1,30000,()->{throw new AssertionError();}),0.0);
+    }
+
+    @Test public void milliampCounterMistakenForMicroampCounterCannotOverrideHonorDefault() {
+        CurrentUnitCalibration c=new CurrentUnitCalibration();
+        for(long t=0;t<=180000;t+=5000){
+            final long q=charge(t,0.4,-1);
+            assertEquals(-400,c.convert(-400,true,-1,t,()->q),0.0);
+        }
+        assertFalse(c.confirmed());
     }
 
     @Test public void conflictingAmbiguousSysfsDoesNotOverrideUsableApi() {

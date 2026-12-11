@@ -15,6 +15,8 @@ final class CurrentUnitCalibration {
     private static final double MIN_RAW = 100, MAX_MA_RAW = 20000;
 
     private int unit, direction, votes, voteUnit, steps;
+    private int highSamples;
+    private long lastHigh = -1;
     private long lastSeen = -1, lastObservation = -1, start = -1;
     private long startCharge, lastCharge;
     private double previousRaw, integral;
@@ -35,6 +37,8 @@ final class CurrentUnitCalibration {
         direction = 0;
         lastSeen = -1;
         lastObservation = -1;
+        highSamples = 0;
+        lastHigh = -1;
         clearWindow();
     }
 
@@ -61,14 +65,20 @@ final class CurrentUnitCalibration {
         lastSeen = now;
         double magnitude = Math.abs((double) raw);
         if (magnitude > MAX_MA_RAW) {
-            unit = MICROAMPS;
+            // Convert this sample safely, but never persist a decision from one spike.
+            if (lastHigh < 0 || now - lastHigh >= OBSERVE_MS) {
+                highSamples++;
+                lastHigh = now;
+            }
+            if (highSamples >= 3) unit = MICROAMPS;
             clearWindow();
             return raw / 1000.0;
         }
+        highSamples = 0;
+        lastHigh = -1;
 
 
-        // Once a definite microamp sample has been seen, smaller samples
-        // remain microamps until explicitly reset.
+        // Low raw values alone cannot establish the unit.
         if (unit != MICROAMPS && flow != 0 && magnitude >= MIN_RAW
                 && (lastObservation < 0 || now - lastObservation >= OBSERVE_MS)) {
             lastObservation = now;
@@ -120,9 +130,10 @@ final class CurrentUnitCalibration {
         int evidence = UNKNOWN;
         if (meanMa >= 50 && meanMa <= MAX_MA_RAW && ratio >= 0.5 && ratio <= 2.0) {
             evidence = MILLIAMPS;
-        } else if (ratio >= 0.0005 && ratio <= 0.002) {
-            evidence = MICROAMPS;
         }
+        // At raw <= 20,000, a 1/1000 ratio implies <=40 mA.
+        // A vendor counter reporting mAh instead of uAh can mimic this
+        // ratio exactly. Do not let ambiguous counter evidence lock uA.
 
         if (evidence == UNKNOWN) {
             // A changing gauge, ambiguous counter units, or another scaling
