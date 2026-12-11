@@ -63,14 +63,14 @@ public final class WirelessAdbPairingService extends Service {
     }
 
     @Override public void onTimeout(int startId) {
-        WirelessAdbPairingReceiver.serviceEnded(session);
+        if (Build.VERSION.SDK_INT >= 30) WirelessAdbPairingReceiver.serviceEnded(session);
         stopSelf();
     }
 
     @Override public void onDestroy() {
         if (promoted) {
             stopForeground(STOP_FOREGROUND_REMOVE);
-            WirelessAdbPairingReceiver.serviceEnded(session);
+            if (Build.VERSION.SDK_INT >= 30) WirelessAdbPairingReceiver.serviceEnded(session);
         }
         super.onDestroy();
     }

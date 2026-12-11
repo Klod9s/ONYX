@@ -42,6 +42,7 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
     static boolean isFallback() { return fallback; }
     static boolean isWorking() { return working; }
 
+    @RequiresApi(30)
     static Notification foregroundNotification(Context context, String nonce) {
         long left = Math.max(1, deadline - android.os.SystemClock.elapsedRealtime());
         return working ? new Notification.Builder(context, CHANNEL)
@@ -52,6 +53,7 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
                 : build(context, nonce, detected, left);
     }
 
+    @RequiresApi(30)
     static void useFallback(Context context, String nonce) {
         if (!active(nonce)) return;
         fallback = true;
@@ -59,12 +61,14 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
         if (manager != null) manager.notify(ID, foregroundNotification(context, nonce));
     }
 
+    @RequiresApi(30)
     static void serviceEnded(String nonce) {
         if (!active(nonce)) return;
         WirelessAdbSetupController controller = owner.get();
         if (controller != null) controller.pairingServiceEnded(nonce);
     }
 
+    @RequiresApi(30)
     static void deliverReply(Intent intent) {
         String nonce = session(intent);
         if (!active(nonce) || working) return;
@@ -75,6 +79,7 @@ public final class WirelessAdbPairingReceiver extends BroadcastReceiver {
         controller.receivePairingInput(nonce, code);
     }
 
+    @RequiresApi(30)
     static void beginHandshake(Context context, WirelessAdbSetupController controller, String nonce) {
         if (!active(nonce) || owner.get() != controller) return;
         working = true;
