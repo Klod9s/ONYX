@@ -89,9 +89,9 @@ final class SettingsContentBuilder {
                 checkResults.setVisibility(View.VISIBLE);
 
                 int tick = Color.rgb(120, 230, 170);
-                int dash = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : Color.rgb(105, 118, 135);
+                int dash = activity.isMinimalUi() ? (AppUiStyle.foreground(activity) == Color.BLACK ? 0xff858585 : AppUiStyle.minimalMuted(activity)) : Color.rgb(105, 118, 135);
                 int supportedLabel = AppUiStyle.foreground(activity);
-                int mutedLabel = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : Color.rgb(145, 158, 175);
+                int mutedLabel = activity.isMinimalUi() ? (AppUiStyle.foreground(activity) == Color.BLACK ? 0xff858585 : AppUiStyle.minimalMuted(activity)) : Color.rgb(145, 158, 175);
                 int dot = Color.rgb(230, 190, 110);
 
                 // Legend: one row, three fixed-width cells. Text that does not
