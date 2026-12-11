@@ -190,36 +190,50 @@ You can start or stop recording independently of the lock state using the ongoin
 
 ## Troubleshooting
 
-| Problem | What to try |
+Having trouble with ONYX? Find your problem below and try the suggested fix.
+
+| Problem | What to do |
 | :-- | :-- |
-| Overlay disappears when leaving ONYX | Follow [background activity setup](#3-keep-the-overlay-running). Check overlay permission, per-app auto-hide and whether your access helper is still connected. Some apps intentionally block overlays. |
-| Overlay is visible but cannot be dragged | Unlock it using the notification. Check the individual app profile and the Full opacity / touch-through settings. |
-| Can't find a particular overlay stat | Use [Overlay Builder → + Element](#4-build-your-own-overlay). Classic/Strip have fewer visible metric switches. |
-| GPU usage or frequency is missing | Check while the GPU is active. Run Device Check, then Hardware Path Scan and Device Check again. Try a different access method; shell permissions can restrict GPU nodes even on supported hardware. |
-| A metric vanished after pruning | Reset Default Paths, repeat Device Check and rescan under an appropriate workload. Don't assume every excluded path was permanently unusable. |
-| FPS is missing or seems wrong | Confirm the access method is ready, open an actively rendering game, and generate FPS Diagnostics if needed. Don't compare game FPS directly to panel refresh rate. |
-| Frame pacing is marked not tested | Record a short session in a game to verify individual frame capture. Some FPS sources cannot provide per-frame timestamps. |
-| WADB pairing popup doesn't appear | Allow notifications, check the pairing notification channel, keep Wi-Fi and Wireless debugging on, open the Android pairing dialog and check the notification shade. If discovery fails, retry pairing. |
-| WADB disconnects after turning Wi-Fi off | Ensure the helper reached ready state before disconnecting and USB debugging remains enabled. If the helper died, reconnect and tap Start or Retry connection as appropriate. |
-| Battery wattage looks far too high or low | Check [battery current calibration](#battery-current-calibration) below. |
-| Session missing a metric | Check Data Collection settings and Device Check. A visible overlay element does not guarantee that the stat is collected in the CSV. |
-| Overlay appears on the wrong display | Select Automatic or the desired target under Floating Overlay → Overlay display. Live external display monitoring requires Root or Shizuku. |
+| **Overlay keeps disappearing** | Go to **Settings → Advanced → Open Battery Settings** and set ONYX's battery usage to **Unrestricted**. Make sure overlay permission is allowed and your selected access method is still running. Also check that the app isn't set to Hide in your per-app profiles. |
+| **Can't move the overlay** | Open the notification shade and tap **Unlock** on the ONYX notification. |
+| **Can't find a stat in overlay settings** | Open **Overlay Builder → + Element → Metrics** and add it to a custom layout. See [how to build an overlay](#4-build-your-own-overlay). |
+| **GPU usage or frequency shows --** | Open a game, then try **Device Check → Test & Prune Sensor Paths → Device Check**. If it still doesn't work, try another access method if available. Some phones don't expose GPU readings without root. |
+| **A stat stopped working after pruning** | Tap **Reset Default Paths** in Hardware Path Scan. Run Device Check again, then try pruning while the affected hardware is active. |
+| **FPS is missing or incorrect** | Make sure Root, Shizuku or WADB is connected. Open a game and check again. If it still looks wrong, use FPS Diagnostics. Game FPS and screen refresh rate (Hz) are different. |
+| **Frame pacing says Not tested** | Start a short recording while playing a game, stop it and check the session. Some devices cannot provide individual frame times. |
+| **WADB pairing popup doesn't appear** | Enable ONYX notifications, Wi-Fi and Wireless debugging. Open Android's pairing-code dialog and pull down the notification shade to enter the code. If needed, allow popups for the pairing notification in Android settings or retry pairing. |
+| **WADB stops working when Wi-Fi is off** | Keep **USB debugging** enabled. Before turning off Wi-Fi, wait until WADB is ready. If it disconnects, turn Wi-Fi and Wireless debugging back on and use Start or Retry connection. |
+| **Battery power is too high or too low** | Follow the [battery reading fix](#battery-current-calibration) below. |
+| **A stat is missing from a recorded session** | Go to **Settings → Data and Analysis → Data Collection** and enable the stat before recording. Use Device Check to make sure it is supported. |
+| **Overlay is on the wrong screen** | Go to **Settings → Floating Overlay → Overlay display** and choose Automatic or the correct display. Use Root or Shizuku for external displays such as Samsung DeX. |
+
+> **Still seeing -- instead of a number?** It means ONYX couldn't read that stat, not that its value is zero. Some stats are unavailable on certain phones or access methods. Some apps also block overlays.
 
 ### Battery current calibration
 
-Battery readings differ between manufacturers, including the units reported by Android's BatteryManager and the kernel's sysfs files. ONYX detects them independently.
+If the battery power (W) looks unusually high or low:
 
-- Leave **Settings → Advanced → Battery Current Units** on **Automatic** for both BatteryManager and Sysfs unless you have a confirmed reason to override them.
-- ONYX attempts rapid power-based detection during the first 10 seconds of sampling. If readings are inconclusive or sparse, it can take longer and may use charge-counter verification. A saved automatic unit is reused; an unconfirmed status alone does not prove the reading is wrong.
-- If values look unrealistic, tap **Reset Automatic Calibration**, keep the app active with ordinary battery load and check again. Avoid switching repeatedly between charging and discharging while it learns.
-- If you know your device's raw current unit, manually choose **Microamps (µA)** or **Milliamps (mA)** for the affected source. Resetting automatic calibration preserves manual selections; select Automatic again to let ONYX learn.
-- Discharge current is negative and charging current is positive. Power represents the whole device's battery flow, not just GPU or CPU consumption. Unavailable readings are not treated as zero.
+1. Go to **Settings → Advanced → Battery Current Units**.
+2. Set both **BatteryManager** and **Sysfs** to **Automatic**.
+3. Tap **Reset Automatic Calibration**.
+4. Keep ONYX open for a while. Let it learn without repeatedly plugging and unplugging the charger. Detection can take longer than 10 seconds.
+5. Check your battery readings again.
+
+If the readings still look wrong and you know the correct current unit for your phone, choose **Microamps (µA)** or **Milliamps (mA)** manually for the affected source. Otherwise, leave it on Automatic and report the issue.
+
+**Note:** Negative current means the battery is discharging; positive current means it is charging. Battery power is for the whole phone, not just the CPU or GPU. "Not confirmed yet" doesn't necessarily mean your readings are wrong.
 
 ### Still having a problem?
 
-Generate **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Report** for missing sensors, or **Settings → Advanced → Diagnostics → FPS Diagnostics** for frame/display issues. Use **Display Diagnostics** for overlay attachment or external display problems. Keep the affected game or hardware active as appropriate, and review reports before sharing.
+Open **Settings → Advanced** and use the relevant tool:
 
-[Open a GitHub issue](https://github.com/Klod9s/ONYX/issues) with the ONYX version, device model, Android/ROM version, access method, whether pruning is enabled, the expected/actual behavior, and relevant reports or screenshots. For pruning regressions, include the before/after Device Check results.
+| Issue | Diagnostic tool |
+| :-- | :-- |
+| Missing or incorrect hardware readings | **Hardware Diagnostics → Generate Diagnostic Report** |
+| Missing or incorrect FPS | **Diagnostics → FPS Diagnostics** |
+| Overlay or external display problems | **Diagnostics → Display Diagnostics** |
+
+[Report the issue on GitHub](https://github.com/Klod9s/ONYX/issues). Include your phone model, Android/ROM version, ONYX version, access method (Root, Shizuku or WADB), and a description of the problem. If it happened after pruning, include the before/after Device Check results. Review diagnostic reports before sharing them.
 
 ## Screenshots
 
