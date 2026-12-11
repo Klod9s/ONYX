@@ -54,6 +54,9 @@
         <activity android:name=".SessionCompareActivity"
             android:screenOrientation="portrait"/>
         <receiver android:name=".WirelessAdbPairingReceiver" android:exported="false" />
+        <service android:name=".WirelessAdbPairingService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
         <service
             android:name="com.onyx.perfmonitor.FloatingFpsService"
             android:exported="false"

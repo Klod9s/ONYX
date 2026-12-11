@@ -51,7 +51,7 @@ final class WirelessAdbSetupController {
     private AtomicBoolean operation;
     private Runnable permissionContinuation;
     private int permissionRequest;
-    private String nonce;
+    private String nonce, pairingHandshake;
     private AtomicBoolean pairingDiscovery;
     private long expires, pairingEpoch;
     private boolean destroyed, resetting;
@@ -383,11 +383,13 @@ final class WirelessAdbSetupController {
             return;
         }
         String code = input == null ? "" : input.toString().trim();
-        endPairing(null);
         if (!WirelessAdbConnection.validCode(code)) {
-            message("Invalid pairing code. Start again and enter exactly six digits.");
+            endPairing("Invalid pairing code. Start again and enter exactly six digits.");
             return;
         }
+        pairingHandshake = session;
+        WirelessAdbPairingReceiver.beginHandshake(context, this, session);
+        endPairing(null, true);
         run("Discovering local pairing port...", cancelled -> {
             WirelessAdbDiscovery.pairWithDiscovery(context, cancelled,
                     line -> android.util.Log.d(TAG, line), port -> {
@@ -408,9 +410,29 @@ final class WirelessAdbSetupController {
             prefs.edit().putBoolean(PAIRED, true).apply();
             return "Paired successfully. Tap Start when ready.";
         }, false);
+        if (operation == null) finishPairingHandshake();
     }
 
-    private void endPairing(String message) {
+    private void finishPairingHandshake() {
+        if (pairingHandshake == null) return;
+        String old = pairingHandshake;
+        pairingHandshake = null;
+        WirelessAdbPairingReceiver.clear(context, this, old);
+    }
+
+    void pairingServiceEnded(String session) {
+        if (session.equals(nonce)) endPairing("Pairing service ended. Start again.");
+        else if (session.equals(pairingHandshake)) {
+            if (operation != null) operation.set(true);
+            finishPairingHandshake();
+            message("Pairing service ended. Start again.");
+            refresh();
+        }
+    }
+
+    private void endPairing(String message) { endPairing(message, false); }
+
+    private void endPairing(String message, boolean keepForeground) {
         if (nonce == null) return;
         String old = nonce;
         nonce = null;
@@ -420,7 +442,7 @@ final class WirelessAdbSetupController {
             pairingDiscovery = null;
         }
         ui.removeCallbacks(expire);
-        WirelessAdbPairingReceiver.clear(context, this, old);
+        if (!keepForeground) WirelessAdbPairingReceiver.clear(context, this, old);
         if (message != null) message(message);
         refresh();
     }
@@ -598,6 +620,7 @@ final class WirelessAdbSetupController {
                 try {
                 if (operation != token) return;
                 operation = null;
+                finishPairingHandshake();
                 resetting = false;
                 if (destroyed) return;
                 if (!token.get() && verified && activateOnSuccess) {
@@ -625,6 +648,7 @@ final class WirelessAdbSetupController {
         permissionContinuation = null;
         permissionRequest = 0;
         endPairing("Pairing notification cancelled.");
+        finishPairingHandshake();
         if (operation != null && !resetting) {
             operation.set(true);
             message("Cancelling; waiting for transport cleanup.");
