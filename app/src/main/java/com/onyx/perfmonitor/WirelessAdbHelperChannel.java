@@ -134,6 +134,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     }
     boolean offline() { return offline != null; }
     boolean supportsMetricsLane() { return offline != null && offline.supportsMetricsLane(); }
+    boolean supportsGpuDiscovery() { return offline != null && offline.supportsGpuDiscovery(); }
     int helperPid() { return offline == null ? -1 : offline.pid; }
     boolean offlineAlive() { return offline != null && offline.alive(); }
     String offlineScan(String command) throws Exception {

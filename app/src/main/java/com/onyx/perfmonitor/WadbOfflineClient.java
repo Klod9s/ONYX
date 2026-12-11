@@ -22,8 +22,9 @@ final class WadbOfflineClient implements AutoCloseable {
     private final IBinder remote, owner;
     private final WadbOfflineLane lane = new WadbOfflineLane("OnyxWadbBinder", true);
     private final WadbOfflineLane metricsLane = new WadbOfflineLane("OnyxWadbMetricsBinder", true);
-    private volatile boolean separateMetrics;
+    private volatile boolean separateMetrics, gpuDiscovery;
     boolean supportsMetricsLane() { return separateMetrics; }
+    boolean supportsGpuDiscovery() { return gpuDiscovery; }
     private final WadbOfflineLane scans = new WadbOfflineLane("OnyxWadbScanBinder");
     private final CountDownLatch dead = new CountDownLatch(1);
     private volatile Runnable deathCallback, taskCallback;
@@ -102,6 +103,7 @@ final class WadbOfflineClient implements AutoCloseable {
                     if (ticks < 0 || (ticket != null && ticks != ticket.ticks))
                         throw new SecurityException("Helper process start time mismatch");
                     separateMetrics = reply.dataAvail() >= 4 && reply.readInt() == 1;
+                    gpuDiscovery = reply.dataAvail() >= 4 && reply.readInt() == 1;
                     return null;
                 });
                 return null;

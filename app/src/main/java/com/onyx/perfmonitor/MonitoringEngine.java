@@ -1114,7 +1114,7 @@ final class MonitoringEngine {
         } else if ("SHIZUKU".equals(mode)) {
             sample = readShizukuSample(recording, ownerGeneration, screen);
         } else if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
-            sample = readWadbSample(recording);
+            sample = readWadbSample(recording, ownerGeneration, screen);
         } else {
             sample = readAndroidSample(recording);
         }
@@ -2355,7 +2355,7 @@ final class MonitoringEngine {
     }
 
     @androidx.annotation.RequiresApi(30)
-    private Sample readWadbSample(boolean recording) {
+    private Sample readWadbSample(boolean recording, int owner, ScreenSamplingState.Snapshot screen) {
         Sample sample = readAndroidSample(recording);
         if (sample == null) return null;
         WirelessAdbBackend backend = wadb;
@@ -2368,19 +2368,78 @@ final class MonitoringEngine {
             MetricMask mask = activeMask;
             HardwarePathProfile profile = profileFor("WADB");
             MetricMask readMask = sysfsReadMask(mask);
-            final String oldFreq = cachedGpuFreqPath, oldLoad = cachedGpuLoadPath;
+            String oldFreq = cachedGpuFreqPath, oldLoad = cachedGpuLoadPath;
             final long now = android.os.SystemClock.elapsedRealtime();
+            final WirelessAdbHelperChannel scan = profile == null
+                    ? WirelessAdbBackend.scanChannel(context) : null;
+            final boolean broadDiscovery = scan != null && scan.supportsGpuDiscovery();
             String raw;
             if (profile != null) {
+                shizukuGpuDiscovery.reset();
                 String spec = specFor(profile, readMask);
                 raw = ProfiledReadSpec.EMPTY.equals(spec) ? emptyProfiledReply()
                         : backend.profiledMetrics(token, spec);
             } else {
-                // Probe only a bounded known candidate per sample, then cache a valid path.
-                final String freqPath = gpuFreqRecovery.candidate(now, readMask.needsGpuFrequency(),
-                        oldFreq, WADB_FREQ_PATHS);
-                final String loadPath = gpuLoadRecovery.candidate(now, readMask.needsGpuUsage(),
-                        oldLoad, WADB_LOAD_PATHS);
+                final int gpuBits = readMask.bits & (MetricMask.GPU_FREQUENCY | MetricMask.GPU_USAGE);
+                if (broadDiscovery) {
+                    final int scanProfile = profileGeneration;
+                    final java.util.function.BooleanSupplier current = () ->
+                            screenSampling.accepts(screen) && backend.readyToken() == token
+                            && hardwareProfiles.generation() == scanProfile
+                            && (owner == 0 || OverlayMetricsStore.isCurrentGeneration(owner))
+                            && WirelessAdbBackend.scanChannel(context) == scan;
+                    final int missingBefore = missingGpuBits(gpuBits, cachedGpuFreqPath, cachedGpuLoadPath);
+                    if (owner == 0) {
+                        // Explicit one-shot checks can use the bounded scan lane
+                        // synchronously, but never steal a live owner's lease.
+                        shizukuGpuDiscovery.reset();
+                        if (missingBefore != 0 && current.getAsBoolean()
+                                && (lastGpuScanMs == 0 || now - lastGpuScanMs >= 15000)) {
+                            lastGpuScanMs = now;
+                            try {
+                                String discovered = WirelessAdbBackend.scanRead(context, scan,
+                                        WadbOfflineMain.gpuScanCommand(missingBefore));
+                                if (current.getAsBoolean()) applyGpuDiscovery(discovered, readMask);
+                            } catch (InterruptedException interrupted) { throw interrupted; }
+                            catch (Exception unavailable) { /* Optional discovery failure. */ }
+                        }
+                    } else {
+                        // Same scoped, single-flight discovery policy as Shizuku.
+                        // Results are hints; never publish the scan's old readings.
+                        shizukuGpuDiscovery.scope(token, screen, owner, scanProfile, gpuBits);
+                        String discovered = shizukuGpuDiscovery.take();
+                        if (current.getAsBoolean()) {
+                            applyGpuDiscovery(discovered, readMask);
+                            int missing = missingGpuBits(gpuBits, cachedGpuFreqPath, cachedGpuLoadPath);
+                            if (missing != missingBefore) shizukuGpuDiscovery.noteProgress();
+                            if (missing != 0) {
+                                final String command = WadbOfflineMain.gpuScanCommand(missing);
+                                final boolean diagnostic = timingEnabled;
+                                shizukuGpuDiscovery.start(now, () -> {
+                                    if (!current.getAsBoolean()) return null;
+                                    long started = android.os.SystemClock.elapsedRealtime();
+                                    try {
+                                        return WirelessAdbBackend.scanRead(context, scan, command);
+                                    } finally {
+                                        if (diagnostic) android.util.Log.d("OnyxWadbPerf",
+                                                "GPU discovery off sampler durationMs="
+                                                + (android.os.SystemClock.elapsedRealtime() - started));
+                                    }
+                                });
+                            }
+                        }
+                    }
+                    oldFreq = cachedGpuFreqPath;
+                    oldLoad = cachedGpuLoadPath;
+                } else {
+                    // A retained older helper or legacy transport has no new
+                    // discovery capability. Keep the bounded fallback working.
+                    shizukuGpuDiscovery.reset();
+                }
+                final String freqPath = broadDiscovery ? cachedGpuFreqPath
+                        : gpuFreqRecovery.candidate(now, readMask.needsGpuFrequency(), oldFreq, WADB_FREQ_PATHS);
+                final String loadPath = broadDiscovery ? cachedGpuLoadPath
+                        : gpuLoadRecovery.candidate(now, readMask.needsGpuUsage(), oldLoad, WADB_LOAD_PATHS);
                 raw = readMask.needsSysfsMetrics()
                         ? backend.metrics(token, freqPath, loadPath, readMask.bits)
                         : emptyProfiledReply();
@@ -2392,6 +2451,11 @@ final class MonitoringEngine {
                             oldFreq, cachedGpuFreqPath, sample.gpuFreqMHz > 0);
                     cachedGpuLoadPath = gpuLoadRecovery.afterRead(readMask.needsGpuUsage(),
                             oldLoad, cachedGpuLoadPath, sample.gpuLoadPercent >= 0);
+                    if (broadDiscovery && ((!oldFreq.isEmpty() && cachedGpuFreqPath.isEmpty())
+                            || (!oldLoad.isEmpty() && cachedGpuLoadPath.isEmpty()))) {
+                        if (owner != 0) shizukuGpuDiscovery.retrySoon();
+                        else lastGpuScanMs = 0;
+                    }
                 }
             }
             if (needsApp(recording)) refreshWadbForeground(1000, -1);
@@ -2522,7 +2586,12 @@ final class MonitoringEngine {
 
     // Import only validated path hints, never readings from an old scan.
     // The normal sample reads every value again from the current service.
-    private void applyShizukuGpuDiscovery(String reply, MetricMask mask) {
+    static int missingGpuBits(int requested, String freq, String load) {
+        return requested & ((freq.isEmpty() ? MetricMask.GPU_FREQUENCY : 0)
+                | (load.isEmpty() ? MetricMask.GPU_USAGE : 0));
+    }
+
+    private void applyGpuDiscovery(String reply, MetricMask mask) {
         if (reply == null || !reply.contains("__END__")) return;
         if (mask.needsGpuFrequency() && cachedGpuFreqPath.isEmpty()) {
             String block = between(reply, "__GPU_FREQ_BLOCK__\n", "__GPU_LOAD_BLOCK__").trim();
@@ -2593,14 +2662,12 @@ final class MonitoringEngine {
                         String discovered = shizukuGpuDiscovery.take();
                         if (screenSampling.accepts(screen) && OverlayMetricsStore.isCurrentGeneration(owner)
                                 && service == shizukuService && hardwareProfiles.generation() == profileGeneration) {
-                            applyShizukuGpuDiscovery(discovered, readMask);
+                            applyGpuDiscovery(discovered, readMask);
                             if ((!cachedGpuFreqPath.isEmpty() && oldFreq.isEmpty())
                                     || (!cachedGpuLoadPath.isEmpty() && oldLoad.isEmpty()))
                                 shizukuGpuDiscovery.noteProgress();
                         }
-                        int missingBits = (cachedGpuFreqPath.isEmpty() ? MetricMask.GPU_FREQUENCY : 0)
-                                | (cachedGpuLoadPath.isEmpty() ? MetricMask.GPU_USAGE : 0);
-                        final int searchBits = gpuBits & missingBits;
+                        final int searchBits = missingGpuBits(gpuBits, cachedGpuFreqPath, cachedGpuLoadPath);
                         if (searchBits != 0 && screenSampling.accepts(screen)
                                 && OverlayMetricsStore.isCurrentGeneration(owner)
                                 && service == shizukuService) {

@@ -19,6 +19,31 @@ public class WadbOfflineProtocolTest {
             assertFalse(command, WadbOfflineMain.valid(command));
     }
 
+    @Test public void gpuDiscoveryIsRestrictedToScanLaneAndGpuMetrics() {
+        int frequency = MetricMask.GPU_FREQUENCY, load = MetricMask.GPU_USAGE;
+        for (int bits : new int[]{frequency, load, frequency | load}) {
+            String command = WadbOfflineMain.gpuScanCommand(bits);
+            assertTrue(WadbOfflineMain.validScan(command));
+            assertFalse(WadbOfflineMain.valid(command));
+            assertEquals(bits, WadbOfflineMain.gpuScanBits(command));
+        }
+        for (String invalid : new String[]{"GPU:", "GPU:CPU", "GPU:LF", "GPU:L\\n", "GPU:L\t/sys/a", "GPU:L;id"}) {
+            assertFalse(invalid, WadbOfflineMain.validScan(invalid));
+            assertEquals(0, WadbOfflineMain.gpuScanBits(invalid));
+        }
+        assertEquals("", WadbOfflineMain.gpuScanCommand(0));
+        assertEquals("", WadbOfflineMain.gpuScanCommand(MetricMask.CPU_USAGE | load));
+    }
+
+    @Test public void discoveryOnlyRequestsMissingEnabledGpuPaths() {
+        int frequency = MetricMask.GPU_FREQUENCY, load = MetricMask.GPU_USAGE;
+        assertEquals(frequency | load, MonitoringEngine.missingGpuBits(frequency | load, "", ""));
+        assertEquals(load, MonitoringEngine.missingGpuBits(frequency | load, "/sys/freq", ""));
+        assertEquals(0, MonitoringEngine.missingGpuBits(frequency | load, "/sys/freq", "/sys/load"));
+        assertEquals(0, MonitoringEngine.missingGpuBits(MetricMask.CPU_USAGE, "", ""));
+        assertEquals(0, MonitoringEngine.missingGpuBits(load, "", "/sys/load"));
+    }
+
     @Test public void scannerHasSeparateAllowlist() {
         assertTrue(WadbOfflineMain.validScan("FIND"));
         assertTrue(WadbOfflineMain.validScan("WR\t/proc/stat"));

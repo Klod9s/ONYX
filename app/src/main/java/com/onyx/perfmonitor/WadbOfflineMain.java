@@ -223,8 +223,9 @@ public final class WadbOfflineMain {
                             if (data.dataAvail() != 0) throw new SecurityException("Invalid identity request");
                             reply.writeNoException(); reply.writeInt(Process.myUid()); reply.writeInt(Process.myPid());
                             reply.writeLong(HelperProcessIdentity.readStartTime(Process.myPid()));
-                            // Optional trailing capability. Older clients ignore it.
-                            reply.writeInt(1);
+                            // Optional trailing capabilities. Older clients ignore them.
+                            reply.writeInt(1); // separate metrics lane
+                            reply.writeInt(1); // GPU discovery on the scan lane
                         } else if (code == RETAIN) {
                             String secret = data.readString();
                             if (data.dataAvail() != 0 || secret == null || !secret.matches("[0-9a-f]{64}"))
@@ -348,12 +349,38 @@ public final class WadbOfflineMain {
     }
 
     static boolean validScan(String request) {
-        return "FIND".equals(request) || (request != null
+        return gpuScanBits(request) != 0 || "FIND".equals(request) || (request != null
                 && (request.startsWith("WR\t") || request.startsWith("WD\t"))
                 && ProbePaths.isSafe(request.substring(3)));
     }
 
+    // Fixed GPU-only commands: never accept a caller-supplied shell script,
+    // arbitrary metric bits or paths on this discovery operation.
+    static int gpuScanBits(String request) {
+        if ("GPU:F".equals(request)) return MetricMask.GPU_FREQUENCY;
+        if ("GPU:L".equals(request)) return MetricMask.GPU_USAGE;
+        if ("GPU:FL".equals(request)) return MetricMask.GPU_FREQUENCY | MetricMask.GPU_USAGE;
+        return 0;
+    }
+
+    static String gpuScanCommand(int bits) {
+        switch (bits) {
+            case MetricMask.GPU_FREQUENCY: return "GPU:F";
+            case MetricMask.GPU_USAGE: return "GPU:L";
+            case MetricMask.GPU_FREQUENCY | MetricMask.GPU_USAGE: return "GPU:FL";
+            default: return "";
+        }
+    }
+
     private static String scan(ShizukuShellService reader, String request) throws Exception {
+        int gpuBits = gpuScanBits(request);
+        if (gpuBits != 0) {
+            // Exactly the Shizuku discovery script, with a deadline below
+            // the scan Binder lane's 10-second limit. No live metrics lock.
+            String script = ShizukuShellService.buildMetricsShellScript(
+                    "", "", "", true, new MetricMask(gpuBits));
+            return ShizukuShellService.run(new String[]{"sh", "-c", script}, 8, 100 * 1024);
+        }
         if ("FIND".equals(request)) {
             return ShizukuShellService.run(new String[]{"sh", "-c",
                     "find /sys/devices -maxdepth 9 -type d \\( -name devfreq -o -name '*.mali' \\) 2>/dev/null; echo __FIND_RC$?"},
