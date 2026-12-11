@@ -5,8 +5,8 @@ public class StartupBatteryCalibrationTest {
     @Test public void recentLiveEvidenceSuppressesSetupProbe(){
         assertFalse(BatteryCurrent.recent(-1,5000));
         assertTrue(BatteryCurrent.recent(1000,1000));
-        assertTrue(BatteryCurrent.recent(1000,4999));
-        assertFalse(BatteryCurrent.recent(1000,5000));
+        assertTrue(BatteryCurrent.recent(1000,1399));
+        assertFalse(BatteryCurrent.recent(1000,1400));
         assertFalse(BatteryCurrent.recent(1000,999));
     }
 }

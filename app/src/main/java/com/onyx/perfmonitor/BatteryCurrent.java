@@ -55,16 +55,13 @@ public final class BatteryCurrent {
     }
 
     synchronized boolean recentApiObservation(long now) {
-        return recentlyObserved(lastTimedApi,now,400);
+        return recent(lastTimedApi,now);
     }
     synchronized boolean recentSysfsObservation(long now) {
-        return recentlyObserved(lastTimedSysfs,now,400);
-    }
-    private static boolean recentlyObserved(long at,long now,long interval) {
-        return at >= 0 && now >= at && now-at < interval;
+        return recent(lastTimedSysfs,now);
     }
     static boolean recent(long at,long now) {
-        return at >= 0 && now >= at && now - at < 4000;
+        return at >= 0 && now >= at && now - at < BatteryPowerUnitWindow.MIN_SPACING_MS;
     }
 
     synchronized int apiConversionUnit() {

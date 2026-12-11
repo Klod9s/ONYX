@@ -6,12 +6,12 @@ final class BatteryPowerUnitWindow {
     static final long WINDOW_MS = 10000, MIN_SPACING_MS = 400;
     private long first = -1, last = -1;
     private int flow, samples, ma, ua;
-    private boolean finished;
+    private boolean finished, nextWindow;
 
     void reset() {
         first = last = -1;
         flow = samples = ma = ua = 0;
-        finished = false;
+        finished = nextWindow = false;
     }
 
     static int vote(long raw, double volts, int flow) {
@@ -37,13 +37,21 @@ final class BatteryPowerUnitWindow {
         }
         if (last >= 0 && now - last < MIN_SPACING_MS) return 0;
         last = now;
-        if (finished) return 0;
+        // Retry an inconclusive window using later ordinary observations,
+        // without interrupting charge-counter fallback once it has begun.
+        if (nextWindow) {
+            first = now;
+            samples = ma = ua = 0;
+            nextWindow = false;
+        }
         samples++;
         int vote = vote(raw, volts, direction);
         if (vote == CurrentUnitCalibration.MILLIAMPS) ma++;
         if (vote == CurrentUnitCalibration.MICROAMPS) ua++;
-        if (now - first < WINDOW_MS) return 0;
+        long span = now - first;
+        if (span < WINDOW_MS || samples < 6 && span < 30000) return 0;
         finished = true;
+        nextWindow = true;
         // Six or more actual observations, at least 80% support, no opposite votes.
         // Works with the 500 ms startup path or the existing two-second API cache.
         if (samples >= 6 && ma * 5 >= samples * 4 && ua == 0)

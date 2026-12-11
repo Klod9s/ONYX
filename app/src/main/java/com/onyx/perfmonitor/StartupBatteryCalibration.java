@@ -30,6 +30,7 @@ final class StartupBatteryCalibration {
     });
     private final Runnable accessListener=this::start;
     private ScheduledFuture<?> future;
+    private long runId;
     private volatile boolean closed;
     private int apiFailures,sysfsFailures;
     private String lastMode="";
@@ -49,15 +50,18 @@ final class StartupBatteryCalibration {
         apiFailures=sysfsFailures=0;
         lastMode=preferredPath="";
         apiStart=sysfsStart=apiLast=sysfsLast=-1;
-        future=worker.schedule(this::tick,0,TimeUnit.MILLISECONDS);
+        final long id=++runId;
+        future=worker.schedule(()->tick(id),0,TimeUnit.MILLISECONDS);
     }
     private synchronized void park(){
+        runId++;
         if(future!=null)future.cancel(false);
         future=null;
         closeReader();
     }
     synchronized void close(){
         closed=true;
+        runId++;
         HardwareProfileEvents.CALIBRATION_ACCESS.remove(accessListener);
         if(future!=null)future.cancel(false);
         future=null;
@@ -65,7 +69,7 @@ final class StartupBatteryCalibration {
         worker.execute(this::closeReader);
         worker.shutdown();
     }
-    private void tick(){
+    private void tick(long id){
         if(closed)return;
         try{
             runProbe();
@@ -75,11 +79,11 @@ final class StartupBatteryCalibration {
             if(++apiFailures>=3)park();
         } finally {
             synchronized(this) {
-                if(!closed && future!=null && !future.isCancelled()) {
+                if(!closed && id==runId && future!=null && !future.isCancelled()) {
                     long now=SystemClock.elapsedRealtime();
                     boolean fast=(!current.apiUnitConfirmed() && apiStart>=0 && now-apiStart<FAST_WINDOW_MS)
                             || (!current.sysfsUnitConfirmed() && sysfsStart>=0 && now-sysfsStart<FAST_WINDOW_MS);
-                    future=worker.schedule(this::tick,fast?FAST_MS:SLOW_MS,TimeUnit.MILLISECONDS);
+                    future=worker.schedule(()->tick(id),fast?FAST_MS:SLOW_MS,TimeUnit.MILLISECONDS);
                 }
             }
         }
@@ -113,7 +117,7 @@ final class StartupBatteryCalibration {
         long now=SystemClock.elapsedRealtime();
         if(apiNeeded && apiStart<0)apiStart=now;
         if(sysfsNeeded && !"ANDROID".equals(mode) && sysfsStart<0)sysfsStart=now;
-        if(!sysfsNeeded)closeReader();
+        if(!sysfsNeeded || sysfsFailures>=3 || sysfsStart>=0 && now-sysfsStart>BUDGET_MS)closeReader();
         if((!apiNeeded || apiFailures>=3 || now-apiStart>BUDGET_MS)
                 && (!sysfsNeeded || "ANDROID".equals(mode) || sysfsFailures>=3
                         || now-sysfsStart>BUDGET_MS)){
