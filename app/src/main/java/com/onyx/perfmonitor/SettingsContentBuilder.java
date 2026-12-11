@@ -16,6 +16,12 @@ import android.widget.Toast;
 final class SettingsContentBuilder {
     private final MainActivity activity;
     private LinearLayout overlayColors;
+    private TextView batteryPreview;
+    private ForegroundRefreshCoalescer batteryPreviewRefresh;
+    private Runnable batteryPreviewListener;
+    private final Runnable batteryPreviewExpiry = this::refreshBatteryPreview;
+    private final BatteryReadingWarning previewWarning = new BatteryReadingWarning();
+    private long previewSampleAt = -1;
 
     SettingsContentBuilder(MainActivity activity) {
         this.activity = activity;
@@ -254,6 +260,17 @@ final class SettingsContentBuilder {
                             Toast.makeText(activity, "Automatic calibration reset", Toast.LENGTH_SHORT).show();
                         })
                         .setNegativeButton("Cancel", null), false));
+
+        batteryPreview = new TextView(activity);
+        batteryPreview.setTextSize(12);
+        batteryPreview.setTextColor(AppUiStyle.foreground(activity));
+        batteryPreview.setPadding(activity.dp(4), activity.dp(12), activity.dp(4), activity.dp(4));
+        batteryUnitsCard.addView(batteryPreview, new LinearLayout.LayoutParams(-1, -2));
+        batteryPreview.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { startBatteryPreview(); }
+            @Override public void onViewDetachedFromWindow(View v) { stopBatteryPreview(); }
+        });
+        refreshBatteryPreview();
 
         LinearLayout displayDiagnosticCard = appearance.panel();
         addInfoSectionHeader(displayDiagnosticCard, "DISPLAY DIAGNOSTICS",
@@ -545,6 +562,58 @@ final class SettingsContentBuilder {
                 keepPanel(checkCard), keepPanel(backgroundCard), keepPanel(batteryUnitsCard), keepPanel(pathCard),
                 keepPanel(compatibilityCard), keepPanel(diagnosticCard), allDiagnosticsHeader,
                 keepPanel(displayDiagnosticCard), keepPanel(fpsDiagnosticCard));
+    }
+
+    void startBatteryPreview() {
+        if (batteryPreview == null || !batteryPreview.isAttachedToWindow()
+                || !activity.isAppForeground || activity.selectedTab != 2) return;
+        if (batteryPreviewListener == null) {
+            batteryPreviewRefresh = new ForegroundRefreshCoalescer(activity.handler::post,
+                    activity.handler::removeCallbacks, this::refreshBatteryPreview);
+            batteryPreviewListener = batteryPreviewRefresh::request;
+            OverlayMetricsStore.setBatteryPreviewListener(batteryPreviewListener);
+        }
+        refreshBatteryPreview();
+    }
+
+    void stopBatteryPreview() {
+        if (batteryPreviewListener != null)
+            OverlayMetricsStore.removeBatteryPreviewListener(batteryPreviewListener);
+        if (batteryPreviewRefresh != null) batteryPreviewRefresh.close();
+        batteryPreviewListener = null;
+        batteryPreviewRefresh = null;
+        activity.handler.removeCallbacks(batteryPreviewExpiry);
+        previewWarning.reset();
+        previewSampleAt = -1;
+    }
+
+    private void refreshBatteryPreview() {
+        if (batteryPreview == null) return;
+        activity.handler.removeCallbacks(batteryPreviewExpiry);
+        long now = android.os.SystemClock.elapsedRealtime();
+        OverlayMetricsStore.SampleSnapshot snap = OverlayMetricsStore.readSampleSnapshot();
+        if (snap == null || !OverlayMetricsStore.isCurrentGeneration(snap.generation)
+                || now < snap.timestampMs || now - snap.timestampMs >= 3000
+                || !snap.sample.currentValid || !snap.sample.powerValid
+                || !Double.isFinite(snap.sample.currentMa) || !Double.isFinite(snap.sample.power)
+                || !Double.isFinite(snap.sample.voltage) || snap.sample.voltage <= 0) {
+            batteryPreview.setText("Live preview: unavailable. Enable battery power in an active overlay or recording, or check the Monitor tab.");
+            previewWarning.reset();
+            previewSampleAt = -1;
+            return;
+        }
+        if (snap.timestampMs != previewSampleAt) {
+            previewSampleAt = snap.timestampMs;
+            previewWarning.observe(snap.sample, snap.timestampMs);
+        }
+        Sample sample = snap.sample;
+        String value = String.format(java.util.Locale.US,
+                "Live preview\\nCurrent: %.2f mA   Voltage: %.2f V\\nPower: %.3f W",
+                sample.currentMa, sample.voltage, sample.power);
+        if (previewWarning.active()) value += "\\nUnusual battery reading. Check the current unit or reset calibration.";
+        if (!value.contentEquals(batteryPreview.getText())) batteryPreview.setText(value);
+        if (batteryPreviewListener != null)
+            activity.handler.postDelayed(batteryPreviewExpiry, 3000 - (now - snap.timestampMs));
     }
 
     private void addBatteryUnitChoice(LinearLayout panel, String label, String key) {

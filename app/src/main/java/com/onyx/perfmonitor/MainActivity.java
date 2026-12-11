@@ -833,7 +833,11 @@ public class MainActivity extends Activity {
         if (tab == 1 && sessionsAdapter != null) {
             loadHistory(true);
         }
-        if (tab == 2 && settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
+        if (tab == 2 && settingsContentBuilder != null) {
+            settingsContentBuilder.refreshHardwareProfileUi();
+            settingsContentBuilder.startBatteryPreview();
+        }
+        if (tab != 0) batteryReadingWarning.reset();
         refreshHardwareProfileMode();
         if (tab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
     }
@@ -966,7 +970,10 @@ public class MainActivity extends Activity {
         updateOverlayButton();
         syncSamplingOwner();
         loadHistory();
-        if (settingsContentBuilder != null) settingsContentBuilder.refreshHardwareProfileUi();
+        if (settingsContentBuilder != null) {
+            settingsContentBuilder.refreshHardwareProfileUi();
+            settingsContentBuilder.startBatteryPreview();
+        }
         refreshHardwareProfileMode();
         if (selectedTab == 3 && aboutUpdateCard != null) aboutUpdateCard.onShown();
     }
@@ -996,6 +1003,8 @@ public class MainActivity extends Activity {
         super.onPause();
 
         isAppForeground = false;
+        if (settingsContentBuilder != null) settingsContentBuilder.stopBatteryPreview();
+        batteryReadingWarning.reset();
         finishDeviceCheck(pendingDeviceCheck, true);
         stopHardwareProfileWatch();
         if (materialBrand != null) materialBrand.stopShine();
@@ -1132,12 +1141,20 @@ public class MainActivity extends Activity {
                 sessionMetadata + sessionAccessModes.metadata());
     }
 
+    private final BatteryReadingWarning batteryReadingWarning = new BatteryReadingWarning();
+    private boolean batteryWarningShown;
+
     void render(Sample s) {
         if (selectedTab != 0) return;
         MonitorSampleRenderer.render(
                 s, fps, cpuTile, gpuTile, power, powerState,
                 current, voltage, battery, temperature, getAppAccentColor());
         MonitorSampleRenderer.renderSoc(s, socTemperature);
+        if (!batteryWarningShown && batteryReadingWarning.observe(s, android.os.SystemClock.elapsedRealtime())) {
+            batteryWarningShown = true;
+            Toast.makeText(this, "Unusual battery power. Check Settings > Advanced > Battery current units.",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     void setAnimationsEnabled(boolean enabled) {

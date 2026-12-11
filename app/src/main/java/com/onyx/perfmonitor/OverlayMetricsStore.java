@@ -41,6 +41,17 @@ public final class OverlayMetricsStore {
     private static final Object SAMPLE_LOCK = new Object();
     // Independent Monitor and overlay subscriptions. Callbacks only enqueue UI work.
     private static Runnable sampleListener;
+    private static Runnable batteryPreviewListener;
+
+    static void setBatteryPreviewListener(Runnable listener) {
+        synchronized (SAMPLE_LOCK) { batteryPreviewListener = listener; }
+    }
+
+    static void removeBatteryPreviewListener(Runnable expected) {
+        synchronized (SAMPLE_LOCK) {
+            if (batteryPreviewListener == expected) batteryPreviewListener = null;
+        }
+    }
     private static Runnable overlaySampleListener;
 
     static void setOverlaySampleListener(Runnable listener) {
@@ -294,6 +305,7 @@ public final class OverlayMetricsStore {
             if (HardwareProfileEvents.wadbEvidenceChanged(previous, latestSampleSnapshot, timestampMs))
                 HardwareProfileEvents.SAMPLE.fire();
             notifySampleListener(sampleListener);
+            notifySampleListener(batteryPreviewListener);
             if (overlayChanged) notifySampleListener(overlaySampleListener);
         }
     }
