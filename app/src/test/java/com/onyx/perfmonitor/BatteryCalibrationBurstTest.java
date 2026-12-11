@@ -8,11 +8,14 @@ public class BatteryCalibrationBurstTest {
         assertTrue(b.due(0,true));
         assertFalse(b.due(4999,true));
         assertTrue(b.due(5000,true));
-        assertTrue(b.due(180000,true));
+        for(long now=10000;now<=180000;now+=5000)
+            assertTrue(b.due(now,true));
         assertFalse(b.due(185000,true));
-        assertFalse(b.due(190000,false));
-        assertTrue(b.due(195000,true));
+        assertFalse(b.due(190000,true));
+        assertTrue(b.due(210000,true));
+        assertFalse(b.due(215000,false));
+        assertTrue(b.due(220000,true));
         b.reset();
-        assertTrue(b.due(196000,true));
+        assertTrue(b.due(221000,true));
     }
 }

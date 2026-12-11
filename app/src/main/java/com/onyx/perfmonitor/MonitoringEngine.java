@@ -467,6 +467,7 @@ final class MonitoringEngine {
         ramAt = -1;
         currentCacheValid = false;
         batteryCurrent.resetUnitEvidence();
+        batteryCalibrationBurst.reset();
         lastCalibrationCounterMs = -1;
         screenBaseline = screen;
     }
