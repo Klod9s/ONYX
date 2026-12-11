@@ -31,7 +31,10 @@ public class BatteryPowerUnitWindowTest {
     }
     @Test public void slowMonitoringCanConfirmAndAmbiguousWindowCanRetry(){
         BatteryPowerUnitWindow w=new BatteryPowerUnitWindow();
-        for(long now=0;now<25000;now+=5000)assertEquals(0,w.observe(-400000,4,-1,now));
+        for(long now=0;now<25000;now+=5000){
+            assertEquals(0,w.observe(-400000,4,-1,now));
+            assertEquals(now>=10000,w.finished());
+        }
         assertEquals(CurrentUnitCalibration.MICROAMPS,w.observe(-400000,4,-1,25000));
         w.reset();
         for(long now=0;now<=10000;now+=500)assertEquals(0,w.observe(-15000,4,-1,now));
@@ -41,10 +44,15 @@ public class BatteryPowerUnitWindowTest {
     }
     @Test public void counterFallbackRemainsAvailable(){
         CurrentUnitCalibration c=new CurrentUnitCalibration();
-        for(long now=0;now<=140000;now+=5000){
+        final int[] reads={0};
+        for(long now=0;now<=130000;now+=5000){
             final long q=5000000-Math.round(400*now/3600.0);
-            c.convert(-400,false,-1,now,-1,()->q);
+            c.convert(-400,false,-1,now,-1,()->{reads[0]++;return q;});
+            if(now<10000)assertEquals(0,reads[0]);
+            if(now==10000)assertEquals(1,reads[0]);
+            if(now<130000)assertFalse(c.confirmed());
         }
+        assertEquals(25,reads[0]);
         assertTrue(c.confirmed());
         assertEquals(CurrentUnitCalibration.MILLIAMPS,c.confirmedUnit());
         assertFalse(c.powerInferred());

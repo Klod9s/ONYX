@@ -49,8 +49,12 @@ final class BatteryPowerUnitWindow {
         if (vote == CurrentUnitCalibration.MILLIAMPS) ma++;
         if (vote == CurrentUnitCalibration.MICROAMPS) ua++;
         long span = now - first;
-        if (span < WINDOW_MS || samples < 6 && span < 30000) return 0;
+        if (span < WINDOW_MS) return 0;
+        // The fast phase has elapsed even if there were too few samples to
+        // decide. Let the counter verifier start now, in parallel with the
+        // extended power window, rather than waiting another 15-20 seconds.
         finished = true;
+        if (samples < 6 && span < 30000) return 0;
         nextWindow = true;
         // Six or more actual observations, at least 80% support, no opposite votes.
         // Works with the 500 ms startup path or the existing two-second API cache.
