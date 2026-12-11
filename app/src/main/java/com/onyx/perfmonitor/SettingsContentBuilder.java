@@ -89,7 +89,9 @@ final class SettingsContentBuilder {
                 checkResults.setVisibility(View.VISIBLE);
 
                 int tick = Color.rgb(120, 230, 170);
-                int dash = Color.rgb(105, 118, 135);
+                int dash = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : Color.rgb(105, 118, 135);
+                int supportedLabel = AppUiStyle.foreground(activity);
+                int mutedLabel = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : Color.rgb(145, 158, 175);
                 int dot = Color.rgb(230, 190, 110);
 
                 // Legend: one row, three fixed-width cells. Text that does not
@@ -119,7 +121,7 @@ final class SettingsContentBuilder {
                     TextView labelView = new TextView(activity);
                     labelView.setText(legendLabels[i]);
                     labelView.setTextSize(11);
-                    labelView.setTextColor(Color.rgb(145, 158, 175));
+                    labelView.setTextColor(mutedLabel);
                     labelView.setTypeface(android.graphics.Typeface.MONOSPACE);
                     cell.addView(labelView, new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -161,20 +163,19 @@ final class SettingsContentBuilder {
                     if (row.state == DeviceCapabilityCheck.AVAILABLE) {
                         mark = "✓";
                         markColor = tick;
-                        labelColor = Color.rgb(210, 220, 232);
+                        labelColor = supportedLabel;
                     } else if (row.state == DeviceCapabilityCheck.UNTESTED) {
                         mark = "●";
                         markColor = dot;
-                        labelColor = Color.rgb(210, 220, 232);
+                        labelColor = mutedLabel;
                     } else {
                         mark = "–";
                         markColor = dash;
-                        labelColor = dash;
+                        labelColor = mutedLabel;
                     }
 
-                    // Two columns (left a little wider so the longest label
-                    // fits on one line): label centered in the left one,
-                    // indicator centered in the right one.
+                    // Give labels the available width and keep status marks aligned.
+                    // Long labels may wrap on narrow screens.
                     LinearLayout lineRow = new LinearLayout(activity);
                     lineRow.setOrientation(LinearLayout.HORIZONTAL);
                     lineRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -186,8 +187,8 @@ final class SettingsContentBuilder {
                     name.setTextColor(labelColor);
                     name.setTypeface(android.graphics.Typeface.MONOSPACE);
                     name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                    name.setSingleLine(true);
-                    name.setPadding(activity.dp(44), 0, 0, 0);   // indent labels like the reference
+                    name.setSingleLine(false);
+                    name.setPadding(activity.dp(8), 0, activity.dp(8), 0);
                     lineRow.addView(name, new LinearLayout.LayoutParams(
                             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -198,7 +199,7 @@ final class SettingsContentBuilder {
                     markView.setGravity(Gravity.CENTER);
                     markView.setTypeface(android.graphics.Typeface.MONOSPACE);
                     lineRow.addView(markView, new LinearLayout.LayoutParams(
-                            activity.dp(100), LinearLayout.LayoutParams.WRAP_CONTENT));  // marks centered in a wide right column
+                            activity.dp(36), LinearLayout.LayoutParams.WRAP_CONTENT));
 
                     checkResults.addView(lineRow, new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -211,7 +212,7 @@ final class SettingsContentBuilder {
                         + "in a game to confirm it. If Wireless ADB is reconnecting, "
                         + "retry the check once connected.");
                 hint.setTextSize(11);
-                hint.setTextColor(Color.rgb(145, 158, 175));
+                hint.setTextColor(mutedLabel);
                 hint.setPadding(0, activity.dp(8), 0, 0);
                 checkResults.addView(hint);
             });
