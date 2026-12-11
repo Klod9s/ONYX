@@ -33,20 +33,20 @@ public class CurrentUnitCalibrationTest {
         }
         assertTrue(c.confirmed());
         assertTrue(c.description(false).contains("counter-confirmed"));
-        assertEquals(-410, c.convert(-410000, false, -1, 125000, () -> { throw new AssertionError(); }), 0.0);
-        assertEquals(-0.4, c.convert(-400, false, -1, 130000, () -> { throw new AssertionError(); }), 0.0);
+        assertTrue(Double.isNaN(c.convert(-410000, false, -1, 125000, () -> { throw new AssertionError(); })));
+        assertEquals(-400, c.convert(-400, false, -1, 130000, () -> { throw new AssertionError(); }), 0.0);
     }
 
-    @Test public void chargingEvidenceIsIndependentAndGapInvalidatesCalibration() {
+    @Test public void confirmedUnitSurvivesDirectionAndGap() {
         CurrentUnitCalibration c = new CurrentUnitCalibration();
         for (long t = 0; t <= 120000; t += 5000) {
             final long q = charge(t, 600, 1);
             c.convert(600, false, 1, t, () -> q);
         }
         assertEquals(600, c.convert(600, false, 1, 125000, () -> charge(125000, 600, 1)), 0.0);
-        assertEquals(-0.6, c.convert(-600, false, -1, 130000, () -> BASE), 0.0);
-        assertFalse(c.confirmed());
-        assertEquals(0.6, c.convert(600, false, 0, 150000, () -> { throw new AssertionError(); }), 0.0);
+        assertEquals(-600, c.convert(-600, false, -1, 130000, () -> BASE), 0.0);
+        assertTrue(c.confirmed());
+        assertEquals(600, c.convert(600, false, 0, 150000, () -> { throw new AssertionError(); }), 0.0);
     }
 
     @Test public void reversedOrUnchangingCounterCannotConfirmMilliamps() {
@@ -63,15 +63,15 @@ public class CurrentUnitCalibrationTest {
         assertFalse(c.confirmed());
     }
 
-    @Test public void lossOfCounterEvidenceRevokesMilliampScaling() {
+    @Test public void confirmedUnitDoesNotNeedCounter() {
         CurrentUnitCalibration c = new CurrentUnitCalibration();
         for (long t = 0; t <= 120000; t += 5000) {
             final long q = charge(t, 400, -1);
             c.convert(-400, false, -1, t, () -> q);
         }
         assertTrue(c.confirmed());
-        assertEquals(-0.4, c.convert(-400, false, -1, 125000, () -> Long.MIN_VALUE), 0.0);
-        assertFalse(c.confirmed());
+        assertEquals(-400, c.convert(-400, false, -1, 125000, () -> { throw new AssertionError(); }), 0.0);
+        assertTrue(c.confirmed());
     }
 
     @Test public void existingHonorDefaultRemainsUntilEvidenceOverridesIt() {

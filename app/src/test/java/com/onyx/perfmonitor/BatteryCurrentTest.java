@@ -191,8 +191,8 @@ public class BatteryCurrentTest {
         assertEquals(-400.0, c.toMilliampsFromSysfs(-400, true, -1, 125000, () -> 4986111), 0.001);
         assertEquals(-0.4, c.toMilliamps(-400, true, -1, 125000, () -> Long.MIN_VALUE), 0.001);
         c.resetSysfsUnits();
-        assertFalse(c.sysfsUnitConfirmed());
-        assertEquals(-0.4, c.toMilliampsFromSysfs(-400, true, -1, 130000, () -> Long.MIN_VALUE), 0.001);
+        assertTrue(c.sysfsUnitConfirmed());
+        assertEquals(-400, c.toMilliampsFromSysfs(-400, true, -1, 130000, () -> Long.MIN_VALUE), 0.001);
     }
 
     @Test
@@ -248,6 +248,31 @@ public class BatteryCurrentTest {
         assertEquals(-425.0, current.toMilliampsFromSysfs(-425, true, -1, 10000, () -> Long.MIN_VALUE), 0.001);
         prefs.edit().putInt(BatteryCurrent.SYSFS_UNIT, BatteryCurrent.UA).apply();
         assertEquals(-0.425, current.toMilliampsFromSysfs(-425, true, -1, 15000, () -> Long.MIN_VALUE), 0.001);
+    }
+
+    @Test
+    public void confirmedUnitsSurviveNewReaderAndExplicitReset() {
+        FakeSharedPreferences prefs = new FakeSharedPreferences();
+        BatteryCurrent first = new BatteryCurrent(prefs, false);
+        first.toMilliamps(-400000, true, -1, 0, () -> Long.MIN_VALUE);
+        for (long t = 0; t <= 120000; t += 5000) {
+            final long q = 5_000_000 - Math.round(400 * t / 3600.0);
+            first.toMilliampsFromSysfs(-400, true, -1, t, () -> q);
+        }
+        BatteryCurrent restored = new BatteryCurrent(prefs, false);
+        assertEquals(-0.4, restored.toMilliamps(-400, true, -1, 0,
+                () -> { throw new AssertionError(); }), 0.001);
+        assertEquals(400, restored.toMilliampsFromSysfs(400, false, 1, 0,
+                () -> { throw new AssertionError(); }), 0.001);
+        restored.resetUnitEvidence();
+        assertEquals(-400, restored.toMilliampsFromSysfs(-400, true, -1, 300000,
+                () -> { throw new AssertionError(); }), 0.001);
+        assertTrue(Double.isNaN(restored.toMilliampsFromSysfs(-400000, true, -1, 305000,
+                () -> { throw new AssertionError(); })));
+        BatteryCurrent.clearAutomaticCalibration(prefs);
+        assertEquals(-0.4, restored.toMilliampsFromSysfs(-400, true, -1, 310000,
+                () -> Long.MIN_VALUE), 0.001);
+        assertFalse(restored.sysfsUnitConfirmed());
     }
 
     private static final class FakeSharedPreferences implements SharedPreferences {
