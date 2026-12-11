@@ -27,8 +27,8 @@ android {
         applicationId = "com.onyx.perfmonitor"
         minSdk = 26
         targetSdk = 37
-        versionCode = 20
-        versionName = "1.8.2"
+        versionCode = 21
+        versionName = "1.8.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
