@@ -235,11 +235,25 @@ final class SettingsContentBuilder {
 
         LinearLayout batteryUnitsCard = appearance.panel();
         addInfoSectionHeader(batteryUnitsCard, "BATTERY CURRENT UNITS",
-                "Automatic is recommended. If a device reports current in milliamps instead of microamps, "
-                        + "choose the correct unit for each source. This changes current and power, not voltage. "
-                        + "An out-of-range forced reading is unavailable; other sources may still be used.", false);
+                "Automatic learns and remembers the current unit separately for each source. "
+                        + "If battery wattage is unusually high or low, try resetting automatic calibration "
+                        + "or select Microamps (µA) or Milliamps (mA) manually. "
+                        + "This changes current and power, not voltage. Invalid readings may be unavailable.", false);
         addBatteryUnitChoice(batteryUnitsCard, "BatteryManager", BatteryCurrent.API_UNIT);
         addBatteryUnitChoice(batteryUnitsCard, "Sysfs", BatteryCurrent.SYSFS_UNIT);
+        ActionButton resetBatteryUnits = new ActionButton(activity, R.drawable.ic_sensor_reset,
+                "Reset Automatic Calibration");
+        activity.add(batteryUnitsCard, resetBatteryUnits, 0, 8);
+        resetBatteryUnits.setOnClickListener(v -> activity.showDarkDialog(
+                activity.darkDialogBuilder()
+                        .setTitle("Reset automatic calibration?")
+                        .setMessage("ONYX will forget both detected units and learn them again during monitoring. Manual unit selections will not change.")
+                        .setPositiveButton("Reset", (dialog, which) -> {
+                            BatteryCurrent.clearAutomaticCalibration(BatteryCurrent.getPreferences(activity));
+                            activity.wakeSampler();
+                            Toast.makeText(activity, "Automatic calibration reset", Toast.LENGTH_SHORT).show();
+                        })
+                        .setNegativeButton("Cancel", null), false));
 
         LinearLayout displayDiagnosticCard = appearance.panel();
         addInfoSectionHeader(displayDiagnosticCard, "DISPLAY DIAGNOSTICS",
@@ -535,9 +549,41 @@ final class SettingsContentBuilder {
 
     private void addBatteryUnitChoice(LinearLayout panel, String label, String key) {
         android.content.SharedPreferences prefs = BatteryCurrent.getPreferences(activity);
+        String detectedKey = BatteryCurrent.API_UNIT.equals(key)
+                ? BatteryCurrent.API_DETECTED : BatteryCurrent.SYSFS_DETECTED;
         ActionButton choice = new ActionButton(activity, R.drawable.ic_metric_battery,
                 label + ": " + BatteryCurrent.unitLabel(BatteryCurrent.selectedUnit(prefs, key)));
-        activity.add(panel, choice, 0, 8);
+        activity.add(panel, choice, 0, 4);
+        TextView status = new TextView(activity);
+        status.setTextSize(11);
+        status.setTextColor(AppUiStyle.foreground(activity));
+        status.setPadding(activity.dp(4), 0, activity.dp(4), activity.dp(8));
+        panel.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        Runnable refresh = () -> {
+            int selected = BatteryCurrent.selectedUnit(prefs, key);
+            int detected = BatteryCurrent.selectedUnit(prefs, detectedKey);
+            choice.setText(label + ": " + BatteryCurrent.unitLabel(selected));
+            status.setText(selected != BatteryCurrent.AUTO ? "Manual override"
+                    : detected == BatteryCurrent.AUTO ? "Automatic: awaiting confirmation during monitoring"
+                    : "Detected: " + BatteryCurrent.unitLabel(detected) + " · Saved");
+        };
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener listener =
+                (changed, changedKey) -> {
+                    if (changedKey == null || key.equals(changedKey) || detectedKey.equals(changedKey)) {
+                        activity.runOnUiThread(refresh);
+                    }
+                };
+        status.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {
+                prefs.registerOnSharedPreferenceChangeListener(listener);
+                refresh.run();
+            }
+            @Override public void onViewDetachedFromWindow(View v) {
+                prefs.unregisterOnSharedPreferenceChangeListener(listener);
+            }
+        });
+        if (status.isAttachedToWindow()) prefs.registerOnSharedPreferenceChangeListener(listener);
+        refresh.run();
         final int[] values = {BatteryCurrent.AUTO, BatteryCurrent.UA, BatteryCurrent.MA};
         final String[] labels = {"Automatic", "Microamps (µA)", "Milliamps (mA)"};
         choice.setOnClickListener(v -> {
@@ -547,7 +593,7 @@ final class SettingsContentBuilder {
                     .setTitle(label + " current unit")
                     .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                         prefs.edit().putInt(key, values[which]).apply();
-                        choice.setText(label + ": " + BatteryCurrent.unitLabel(values[which]));
+                        refresh.run();
                         dialog.dismiss();
                         activity.wakeSampler();
                     })
