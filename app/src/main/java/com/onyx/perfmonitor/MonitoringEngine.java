@@ -4080,6 +4080,9 @@ final class MonitoringEngine {
             }
 
             @Override public boolean displayScoped() { return true; }
+            @Override public String renderingHierarchy() throws Exception {
+                return base.renderingHierarchy();
+            }
             @Override public boolean probeCurrent() { return base.probeCurrent(); }
             @Override public boolean preferSharedLayerDiscovery() { return true; }
             @Override public FpsProbeStats probeStats() { return base.probeStats(); }

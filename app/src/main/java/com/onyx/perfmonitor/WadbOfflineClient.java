@@ -173,7 +173,8 @@ final class WadbOfflineClient implements AutoCloseable {
     String scan(String command) throws Exception {
         if (closed || !alive()) throw new IOException("Offline helper unavailable");
         if (!WadbOfflineMain.validScan(command)) throw new WadbRequestPolicy.LocalRejection("Invalid scan request");
-        return scans.call("scan", 11500, () ->
+        return scans.call("scan", WadbOfflineMain.fpsDiagnostic(command)
+                ? FpsDiagnostics.COMMAND_TIMEOUT_MS + 1500 : 11500, () ->
                 transact(WadbOfflineMain.SCAN, command, null, p -> {
                     String text = p.readString();
                     if (text == null || text.length() > WadbOfflineMain.MAX_CHARS)

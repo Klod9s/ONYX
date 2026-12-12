@@ -274,7 +274,8 @@ public final class WadbOfflineMain {
                                     };
                                     // Only already-validated M/P reads can run independently.
                                     // Owner accounting and revocation apply to both lanes.
-                                    String value = scan ? scans.call("scan", 10000, work)
+                                    String value = scan ? scans.call("scan",
+                                            fpsDiagnostic(request) ? FpsDiagnostics.COMMAND_TIMEOUT_MS : 10000, work)
                                             : WadbRequestPolicy.isMetricsCommand(request)
                                                 ? metrics.call("metrics", 4400, work)
                                                 : commands.call("read", 4400, work);
@@ -400,7 +401,7 @@ public final class WadbOfflineMain {
     }
 
     static boolean validScan(String request) {
-        return gpuScanBits(request) != 0 || "FIND".equals(request) || (request != null
+        return fpsDiagnostic(request) || gpuScanBits(request) != 0 || "FIND".equals(request) || (request != null
                 && (request.startsWith("WR\t") || request.startsWith("WD\t"))
                 && ProbePaths.isSafe(request.substring(3)));
     }
@@ -423,7 +424,13 @@ public final class WadbOfflineMain {
         }
     }
 
+    static boolean fpsDiagnostic(String request) {
+        return request != null && request.startsWith("WFD\t")
+                && WadbDisplayCommand.validId(request.substring(4));
+    }
+
     private static String scan(ShizukuShellService reader, String request) throws Exception {
+        if (fpsDiagnostic(request)) return FpsDiagnostics.collect(Integer.parseInt(request.substring(4)));
         int gpuBits = gpuScanBits(request);
         if (gpuBits != 0) {
             // Exactly the Shizuku discovery script, with a deadline below

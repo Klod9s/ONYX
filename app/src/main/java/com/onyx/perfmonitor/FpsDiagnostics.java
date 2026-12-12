@@ -77,6 +77,12 @@ public final class FpsDiagnostics {
     static List<String> candidates(String scoped, String global, String pkg) {
         LinkedHashSet<String> result = new LinkedHashSet<>();
         if (pkg == null || !pkg.matches("[A-Za-z0-9_.]+")) return new ArrayList<>();
+        // Prefer custom rendering descendants so the report can actually
+        // sample surfaces whose names omit the foreground package.
+        for (String child : RenderingChildLayers.candidates(global, pkg)) {
+            result.add(child);
+            if (result.size() >= 2) break;
+        }
         for (String list : new String[]{scoped, global}) {
             if (list == null) continue;
             for (String type : new String[]{"SurfaceView", "VRI-", "/"}) {

@@ -111,11 +111,20 @@ final class FpsDiagnosticsSettings {
                     java.util.function.BooleanSupplier cancelled = () -> !alive(a)
                             || android.os.Build.VERSION.SDK_INT < 30
                             || !WirelessAdbBackend.requested(a) || !WadbIdentityGate.INSTANCE.current(epoch);
-                    int lastPort = a.getSharedPreferences(WirelessAdbBackend.PREFS, Context.MODE_PRIVATE)
-                            .getInt(WirelessAdbBackend.PORT, -1);
-                    try (WirelessAdbConnection connection = WirelessAdbConnection.discoverAndConnect(
-                            a, lastPort, cancelled, ignored -> {}, new WirelessAdbDiscoveryBudget())) {
-                        report = connection.fpsDiagnostic(a, id, cancelled);
+                    WirelessAdbHelperChannel retained = WirelessAdbBackend.scanChannel(a);
+                    if (retained != null) {
+                        // Explicit read-only report on the existing bounded scan lane.
+                        // No new ADB connection or sampling-owner takeover.
+                        report = WirelessAdbBackend.scanRead(a, retained, "WFD\t" + id);
+                        if (cancelled.getAsBoolean()) throw new IllegalStateException("Diagnostic owner changed");
+                        report = "Diagnostic transport: retained WADB helper\n" + report;
+                    } else {
+                        int lastPort = a.getSharedPreferences(WirelessAdbBackend.PREFS, Context.MODE_PRIVATE)
+                                .getInt(WirelessAdbBackend.PORT, -1);
+                        try (WirelessAdbConnection connection = WirelessAdbConnection.discoverAndConnect(
+                                a, lastPort, cancelled, ignored -> {}, new WirelessAdbDiscoveryBudget())) {
+                            report = connection.fpsDiagnostic(a, id, cancelled);
+                        }
                     }
                 } else {
                     String command = FpsDiagnostics.launchCommand(a.getApplicationInfo().sourceDir, id);
@@ -127,7 +136,8 @@ final class FpsDiagnosticsSettings {
                 report = metadata + "\n" + report + "\nProbe elapsed ms: " + (SystemClock.elapsedRealtime() - started);
             } catch (Exception | LinkageError e) {
                 report = metadata + "\nFPS diagnostic unavailable: " + e.getClass().getSimpleName()
-                        + (e instanceof IllegalStateException ? ": " + e.getMessage() : "");
+                        + (e instanceof IllegalStateException || e instanceof java.io.IOException
+                                ? ": " + e.getMessage() : "");
             } finally {
                 RUNNING.set(false);
                 a.runOnUiThread(() -> { if (alive(a)) run.setEnabled(true); });

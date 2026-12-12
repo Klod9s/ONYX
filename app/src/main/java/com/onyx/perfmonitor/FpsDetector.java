@@ -45,6 +45,8 @@ public class FpsDetector {
         // WADB can abandon the remainder of an obsolete foreground probe.
         default boolean probeCurrent() { return true; }
         default boolean displayScoped() { return false; }
+        // Hierarchy is needed only when normal FPS discovery fails.
+        default String renderingHierarchy() throws Exception { return surfaceFlingerLayers(); }
         default void beginProbe(String pkg) {}
         default FpsProbeStats probeStats() { return null; }
 
@@ -312,6 +314,9 @@ public class FpsDetector {
 
     // Other SurfaceView latency state
     private String otherLayerName = "";
+    private String renderingChild = "";
+    private Shell renderingChildShell;
+    private long renderingChildCheckedAt = -1, renderingChildRetryAt = 0;
     private long otherLayerCheckMs = 0;
     private long otherLookupFailMs = 0;
 
@@ -376,6 +381,10 @@ public class FpsDetector {
         otherLayerName = "";
         otherLayerCheckMs = 0;
         otherLookupFailMs = 0;
+        renderingChild = "";
+        renderingChildShell = null;
+        renderingChildCheckedAt = -1;
+        renderingChildRetryAt = 0;
 
         lastSfLayer = "";
         lastSfTime = 0;
@@ -426,6 +435,10 @@ public class FpsDetector {
         int pacingMode = livePacingMode;
         shell.beginProbe(packageName == null ? "" : packageName);
         Result result = detectInternal(shell, packageName, pacingMode);
+        if (!result.valid() && !result.pending && shell.probeCurrent()
+                && packageName != null && packageName.equals(pkg)) {
+            result = tryRenderingChild(shell, elapsedRealtime.getAsLong(), false);
+        }
         if (!shell.probeCurrent()) {
             resetDetection();
             return NONE;
@@ -495,6 +508,18 @@ public class FpsDetector {
             }
         }
 
+        if (renderingChildShell == shell && !renderingChild.isEmpty()) {
+            Result child = tryRenderingChild(shell, now, true);
+            if (child.valid()) return child;
+            // A replaced or inactive child must not suppress ordinary detection.
+            discoveryPending = true;
+            quietUntil = 0;
+        } else if (renderingChildShell != shell) {
+            renderingChild = "";
+            renderingChildShell = shell;
+            renderingChildRetryAt = 0;
+            renderingChildCheckedAt = -1;
+        }
         boolean discovery = discoveryPending;
         discoveryPending = false;
         if (startupRecovering(now) && (quietUntil == 0 || now >= quietUntil)) {
@@ -1026,7 +1051,78 @@ public class FpsDetector {
             return new Result(0, source, false);
         }
 
-// Use the latest one-second window.
+        return resultFromPresentations(shell, now, selectedLayer, source, blastOnly, true);
+    }
+
+    private Result tryRenderingChild(Shell shell, long now, boolean cached) {
+        if (!shell.probeCurrent()) return NONE;
+        if (!cached && now < renderingChildRetryAt) return NONE;
+        try {
+            if (cached && now - renderingChildCheckedAt < 5000) {
+                Result result = readRenderingChild(shell, now, renderingChild);
+                if (result.valid()) return result;
+                renderingChild = "";
+                renderingChildRetryAt = 0;
+                return NONE;
+            }
+            if (!cached) renderingChildRetryAt = now + 5000;
+            java.util.List<String> candidates = RenderingChildLayers.candidates(
+                    shell.renderingHierarchy(), pkg);
+            if (shell.displayScoped()) {
+                // The global hierarchy proves ancestry, not display membership.
+                // Require the exact buffer-backed layer in scoped composition.
+                java.util.Set<String> scoped = new java.util.HashSet<>(
+                        java.util.Arrays.asList(shell.surfaceFlingerLayers().split("\\n")));
+                candidates.removeIf(layer -> !scoped.contains(layer));
+            }
+            if (!shell.probeCurrent()) return NONE;
+            if (cached && candidates.contains(renderingChild)) {
+                Result result = readRenderingChild(shell, now, renderingChild);
+                if (result.valid()) {
+                    renderingChildCheckedAt = now;
+                    return result;
+                }
+            }
+            renderingChild = "";
+            renderingChildRetryAt = now + 5000;
+            int attempts = 0;
+            for (String layer : candidates) {
+                if (++attempts > 3 || !shell.probeCurrent()) break;
+                Result result = readRenderingChild(shell, now, layer);
+                if (result.valid()) {
+                    renderingChild = layer;
+                    renderingChildShell = shell;
+                    renderingChildCheckedAt = now;
+                    quietUntil = 0;
+                    Log.i("OnyxBinderFPS", "Rendering child selected: pkg=" + pkg + " layer=" + layer);
+                    return result;
+                }
+            }
+        } catch (Exception | LinkageError failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+        }
+        renderingChild = "";
+        return NONE;
+    }
+
+    private Result readRenderingChild(Shell shell, long now, String layer) throws Exception {
+        String raw = shell.surfaceFlingerLatency(layer);
+        if (!shell.probeCurrent() || raw == null || raw.isEmpty()
+                || raw.contains(ExperimentalLatencyTransport.ERROR_PREFIX)) return NONE;
+        latencyBuffer.parse(raw);
+        if (latencyBuffer.size < 2 || latencyBuffer.refreshPeriodMs <= 0) return NONE;
+        long age = nanoTime.getAsLong() - latencyBuffer.values[latencyBuffer.size - 1];
+        if (age < 0 || age > 1_000_000_000L) return NONE;
+        return resultFromPresentations(shell, now, layer, "SF latency", false, false);
+    }
+
+    // Both normal and descendant latency use identical pacing/capture semantics.
+    private Result resultFromPresentations(Shell shell, long now, String selectedLayer,
+                                           String source, boolean blastOnly, boolean remember) {
+        double refreshPeriodMs = latencyBuffer.refreshPeriodMs;
+        long[] presents = latencyBuffer.values;
+        int presentCount = latencyBuffer.size;
+        long latest = presents[presentCount - 1];
         long windowStart = latest - 500_000_000L;
 
         int windowIndex = 0;
@@ -1058,7 +1154,7 @@ public class FpsDetector {
         }
         captureLayer = selectedLayer;
         CapturedIntervals captured = collectNewFrameIntervals(presents, presentCount);
-        if (cacheShell == shell && shell.preferSharedLayerDiscovery()) {
+        if (remember && cacheShell == shell && shell.preferSharedLayerDiscovery()) {
             RecentPackage recent = recentPackage();
             recent.layer = selectedLayer;
             recent.blast = blastOnly;
