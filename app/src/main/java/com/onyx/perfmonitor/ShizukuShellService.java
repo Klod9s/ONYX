@@ -335,10 +335,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     }
 
     private static String readFirstLine(String path) {
-        if (OnyxNative.isAvailable()) {
-            String nativeVal = OnyxNative.readSysfsFirstLine(path);
-            if (nativeVal != null) return nativeVal;
-        }
+        String nativeVal = OnyxNative.tryReadSensor(path, true);
+        if (nativeVal != null) return nativeVal;
         String cached = javaFdCache.get().read(path, true, false);
         if (cached != null) return cached;
         try (FileInputStream in = new FileInputStream(path)) {
@@ -350,12 +348,8 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private static String readWhole(String path) {
         boolean isProcStat = "/proc/stat".equals(path);
-        if (OnyxNative.isAvailable()) {
-            String nativeVal = isProcStat
-                    ? OnyxNative.readProcStatCpuRows()
-                    : OnyxNative.readSysfsWhole(path);
-            if (nativeVal != null) return nativeVal;
-        }
+        String nativeVal = OnyxNative.tryReadSensor(path, false);
+        if (nativeVal != null) return nativeVal;
         String cached = javaFdCache.get().read(path, false, isProcStat);
         if (cached != null) return cached;
         try (FileInputStream in = new FileInputStream(path)) {

@@ -14,7 +14,7 @@ final class OnyxNative {
             new java.util.concurrent.atomic.AtomicBoolean();
     private static final java.util.concurrent.atomic.AtomicBoolean SUMMARY_USED =
             new java.util.concurrent.atomic.AtomicBoolean();
-    private static volatile boolean frameDisabled, summaryDisabled;
+    private static volatile boolean frameDisabled, summaryDisabled, scalarSensorDisabled;
 
     private OnyxNative() {
     }
@@ -79,6 +79,20 @@ final class OnyxNative {
         } catch (Throwable ignored) {
             String arch = System.getProperty("os.arch", "");
             return arch.contains("64");
+        }
+    }
+
+    // A successfully loaded library may still be incompatible with this
+    // Java build. A missing symbol must not disable privileged monitoring.
+    static String tryReadSensor(String path, boolean firstLine) {
+        if (!AVAILABLE || scalarSensorDisabled) return null;
+        try {
+            return firstLine ? readSysfsFirstLine(path)
+                    : "/proc/stat".equals(path) ? readProcStatCpuRows() : readSysfsWhole(path);
+        } catch (LinkageError | RuntimeException failure) {
+            scalarSensorDisabled = true;
+            reportFallback("scalar-sensor", failure);
+            return null;
         }
     }
 

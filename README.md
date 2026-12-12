@@ -911,6 +911,18 @@ Wireless ADB connects to the device's local debugging service using locally stor
    app/build/outputs/apk/debug/app-debug.apk
    ```
 
+### Rebuilding the optional native engine
+
+The ARM64 and ARMv7 shared libraries are checked in under `app/src/main/jniLibs/`. The normal Gradle build uses these binaries; it does not compile Rust automatically. After changing the native source, rebuild both ABIs with the Rust toolchain, `cargo-ndk`, and Android NDK r23b (23.1.7779620), targeting API 26. For example, from the repository root:
+
+```bash
+cd rust/onyx-native
+cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../../app/src/main/jniLibs build --release --locked
+cd ../..
+```
+
+Set `ANDROID_NDK_HOME` to the installed NDK directory if needed. Run `cargo test --locked` from the Rust crate on a supported Unix host, and run the Android unit tests and native session parity instrumentation test before distributing changed native binaries. Java fallback remains available when the native library cannot load. Check the native dependency license files and include the applicable notices with distributed binaries.
+
 To run the unit tests:
 
 **Windows:**

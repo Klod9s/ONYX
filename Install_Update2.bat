@@ -9,10 +9,14 @@ echo       ANDROID RELEASE APK INSTALLER
 echo ==========================================
 echo.
 
-:: ADB location
-set "ADB=C:\Users\Seren\AppData\Local\Android\Sdk\platform-tools\adb.exe"
+:: Find ADB from the installed SDK or PATH.
+set "ADB="
+if defined ANDROID_HOME if exist "%ANDROID_HOME%\platform-tools\adb.exe" set "ADB=%ANDROID_HOME%\platform-tools\adb.exe"
+if not defined ADB if defined ANDROID_SDK_ROOT if exist "%ANDROID_SDK_ROOT%\platform-tools\adb.exe" set "ADB=%ANDROID_SDK_ROOT%\platform-tools\adb.exe"
+if not defined ADB if exist "%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe" set "ADB=%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"
+if not defined ADB for /f "delims=" %%A in ('where adb.exe 2^>nul') do if not defined ADB set "ADB=%%A"
 
-if not exist "%ADB%" (
+if not defined ADB (
     echo ERROR: ADB not found!
     pause
     exit /b 1
