@@ -80,6 +80,9 @@ final class WirelessAdbBackend {
         final AtomicBoolean cancelled = new AtomicBoolean();
         final WadbFpsProofCache fpsProofs = new WadbFpsProofCache();
         final WadbForegroundProofCache foregroundProofs = new WadbForegroundProofCache();
+        final WadbDirectMetrics directMetrics = new WadbDirectMetrics();
+        final WadbGpuDiscoveryCache gpuDiscovery =
+                new WadbGpuDiscoveryCache(android.os.SystemClock::elapsedRealtime);
         boolean ready;
         long readySince = -1;
         WirelessAdbConnection connection;
@@ -155,6 +158,27 @@ final class WirelessAdbBackend {
         String value = source.offlineScan(request);
         if (scanChannel(context) != source) throw new IOException("Offline scan reply retired");
         return value;
+    }
+    // Only automatic discovery gets a cache. Device Check, manual path scans,
+    // and live metrics continue to use their existing fresh read paths.
+    static String scanGpuDiscovery(Context context, WirelessAdbHelperChannel source,
+                                   String request, int profileGeneration) throws Exception {
+        final Session physical;
+        synchronized (LOCK) {
+            if (source == null || scanChannel(context) != source)
+                throw new IOException("Offline scan helper retired");
+            physical = session;
+        }
+        String reply = physical.gpuDiscovery.read(profileGeneration, request,
+                () -> scanRead(context, source, request));
+        if (scanChannel(context) != source) throw new IOException("Offline scan reply retired");
+        return reply;
+    }
+    static void invalidateGpuDiscovery(WirelessAdbHelperChannel source) {
+        synchronized (LOCK) {
+            if (session != null && source != null && session.channel == source)
+                session.gpuDiscovery.invalidate();
+        }
     }
     static String shortStatus(Context context) {
         synchronized (LOCK) {
@@ -521,6 +545,25 @@ final class WirelessAdbBackend {
             channel = transport.channel;
             separate = WadbRequestPolicy.separateMetricsLane(metrics,
                     channel != null && channel.supportsMetricsLane());
+        }
+        if (separate && channel != null && channel.offline()) {
+            final boolean measure = profiling;
+            final long startedNs = measure ? SystemClock.elapsedRealtimeNanos() : 0;
+            try {
+                return transport.directMetrics.run(() -> {
+                    ObsoleteFpsProbeException.requireCurrent(current);
+                    if (Thread.currentThread().isInterrupted())
+                        throw new InterruptedException("WADB consumer interrupted");
+                    synchronized (LOCK) {
+                        if (!accepts(ticket)) throw new IOException("WADB sampling owner retired");
+                    }
+                }, () -> read.get(channel), failure -> fail(transport, failure));
+            } finally {
+                if (measure && profiling) {
+                    requestTimings.record("OnyxWadbPerf", "metrics/service",
+                            SystemClock.elapsedRealtimeNanos() - startedNs);
+                }
+            }
         }
         final boolean measure = profiling;
         final String stage = metrics ? (separate ? "metrics" : "metrics-serial") : "control-fps";

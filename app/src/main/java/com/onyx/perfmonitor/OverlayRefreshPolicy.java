@@ -18,6 +18,19 @@ final class OverlayRefreshPolicy {
         return earliest;
     }
 
+    /** Replan a future visible watchdog after a successful full event refresh.
+     * A missing or already-due callback (including forced recovery) is left alone. */
+    static long afterVisibleRender(long now, long scheduled, long lastRefresh,
+                                   boolean graphEnabled, long graphAt) {
+        if (scheduled <= now) return scheduled;
+        return fallbackAt(now, lastRefresh, false, true, graphEnabled, graphAt);
+    }
+
+    /** Only recording ownership/state affects overlay UI; null means preferences cleared. */
+    static boolean sessionPreferenceAffectsOverlay(String key) {
+        return key == null || "recording".equals(key) || "owner".equals(key);
+    }
+
     static long fallbackAt(long now, long lastRefresh, boolean hidden, boolean foregroundFresh,
                            boolean graphEnabled, long graphAt) {
         if (hidden) return now + (foregroundFresh ? HIDDEN_FALLBACK_MS : UNCERTAIN_HIDDEN_MS);

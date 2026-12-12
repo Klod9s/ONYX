@@ -4,13 +4,13 @@ import android.content.Context;
 import android.os.Build;
 import android.os.SystemClock;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.BufferedOutputStream;
+import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -121,8 +121,7 @@ final class OverlaySessionRecorder {
 
     synchronized boolean hasUnfinishedRows() {
         File rows = new File(context.getFilesDir(), ROWS_FILE);
-        return rows.exists() && rows.length()
-                > HEADER_BYTES;
+        return rows.exists() && rows.length() > HEADER_BYTES;
     }
 
     static boolean preserveUnfinishedRows(File rows, File filesDir) {
@@ -212,7 +211,7 @@ final class OverlaySessionRecorder {
             android.util.Log.w("OnyxRecorder", "Recording write failed; preserving temporary rows", error);
             closeRowStream();
         } finally {
-            // Keep the backing capacity but release references to captured intervals.
+            // Keep the backing capacity but clear the count.
             sessionSample.frameIntervalsMs.clear();
         }
         return !writeFailed;
@@ -239,49 +238,48 @@ final class OverlaySessionRecorder {
                 // Never present a file with potentially truncated rows as a complete session.
                 // The existing recovery path can recover valid rows from the temporary file.
                 if (writeFailed) return false;
-        long startWall = prefs.getLong("start_wall_ms",
-                prefs.getLong("start_ms", System.currentTimeMillis()));
-        long startElapsed = prefs.getLong("start_elapsed_ms", -1);
-        long duration = startElapsed >= 0
-                ? Math.max(0, SystemClock.elapsedRealtime() - startElapsed)
-                : Math.max(0, System.currentTimeMillis() - startWall);
-        int first = prefs.getInt("start_battery", -1);
-        int last = prefs.getInt("end_battery", -1);
-        String summary;
-        if (!SessionDataPreferences.metricEnabledForSettings(
-                context, SessionDataPreferences.BATTERY_LEVEL, SessionDataPreferences.BATTERY)) {
-            summary = String.format(Locale.US,
-                    "Run time: %.1f minutes\nBattery level: not collected",
-                    duration / 60000.0);
-        } else if (first >= 0 && last >= 0) {
-            summary = String.format(Locale.US,
-                    "Run time: %.1f minutes\nBattery level: %d%% → %d%% (%d%% change)",
-                    duration / 60000.0, first, last, last - first);
-        } else {
-            summary = String.format(Locale.US,
-                    "Run time: %.1f minutes\nBattery level: unavailable",
-                    duration / 60000.0);
-        }
+                long startWall = prefs.getLong("start_wall_ms",
+                        prefs.getLong("start_ms", System.currentTimeMillis()));
+                long startElapsed = prefs.getLong("start_elapsed_ms", -1);
+                long duration = startElapsed >= 0
+                        ? Math.max(0, SystemClock.elapsedRealtime() - startElapsed)
+                        : Math.max(0, System.currentTimeMillis() - startWall);
+                int first = prefs.getInt("start_battery", -1);
+                int last = prefs.getInt("end_battery", -1);
+                String summary;
+                if (!SessionDataPreferences.metricEnabledForSettings(
+                        context, SessionDataPreferences.BATTERY_LEVEL, SessionDataPreferences.BATTERY)) {
+                    summary = String.format(Locale.US,
+                            "Run time: %.1f minutes\nBattery level: not collected",
+                            duration / 60000.0);
+                } else if (first >= 0 && last >= 0) {
+                    summary = String.format(Locale.US,
+                            "Run time: %.1f minutes\nBattery level: %d%% → %d%% (%d%% change)",
+                            duration / 60000.0, first, last, last - first);
+                } else {
+                    summary = String.format(Locale.US,
+                            "Run time: %.1f minutes\nBattery level: unavailable",
+                            duration / 60000.0);
+                }
 
-        File rows = new File(context.getFilesDir(), ROWS_FILE);
-        if (!rows.exists() || rows.length()
-                <= HEADER_BYTES) {
-            rows.delete();
-            return false;
-        }
+                File rows = new File(context.getFilesDir(), ROWS_FILE);
+                if (!rows.exists() || rows.length() <= HEADER_BYTES) {
+                    rows.delete();
+                    return false;
+                }
 
-        String stamp = new SimpleDateFormat(
-                "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date(startWall));
-        String baseName = "session_" + stamp;
-        String device = deviceName();
-        String meta = "SESSION INFO\nDevice,\"" +
-                device.replace("\"", "\"\"") + "\"\n" +
-                "Android," + Build.VERSION.RELEASE + "\n" +
-                "Mode," + accessModes.mode() + "\n" +
-                prefs.getString("advanced_metadata", "") +
-                accessModes.metadata() +
-                "Summary\n\"" + summary.replace("\"", "\"\"") +
-                "\"\n\nPERFORMANCE READINGS\n";
+                String stamp = new SimpleDateFormat(
+                        "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date(startWall));
+                String baseName = "session_" + stamp;
+                String device = deviceName();
+                String meta = "SESSION INFO\nDevice,\"" +
+                        device.replace("\"", "\"\"") + "\"\n" +
+                        "Android," + Build.VERSION.RELEASE + "\n" +
+                        "Mode," + accessModes.mode() + "\n" +
+                        prefs.getString("advanced_metadata", "") +
+                        accessModes.metadata() +
+                        "Summary\n\"" + summary.replace("\"", "\"\"") +
+                        "\"\n\nPERFORMANCE READINGS\n";
                 return finalizeRowsFile(rows, filesDir, baseName, meta);
             } finally {
                 activeRecorder = null;
@@ -419,9 +417,24 @@ final class OverlaySessionRecorder {
         row.append(',');
         if (s.fpsSource != null) row.append(s.fpsSource);
         row.append(',').append('"');
-        for (int i = 0; i < intervals.size(); i++) {
-            if (i > 0) row.append(';');
-            FastDecimal.append(row, intervals.get(i), 3);
+        if (intervals instanceof SessionData.DoubleList) {
+            SessionData.DoubleList dl = (SessionData.DoubleList) intervals;
+            double[] raw = dl.rawArray();
+            for (int i = 0, n = dl.size(); i < n; i++) {
+                if (i > 0) row.append(';');
+                FastDecimal.append(row, raw[i], 3);
+            }
+        } else if (intervals instanceof SessionData.FixedDoubleList) {
+            double[] raw = ((SessionData.FixedDoubleList) intervals).rawArray();
+            for (int i = 0; i < raw.length; i++) {
+                if (i > 0) row.append(';');
+                FastDecimal.append(row, raw[i], 3);
+            }
+        } else {
+            for (int i = 0, n = intervals.size(); i < n; i++) {
+                if (i > 0) row.append(';');
+                FastDecimal.append(row, intervals.get(i), 3);
+            }
         }
         row.append('"').append(',');
         if (s.ramUsagePercent >= 0) {

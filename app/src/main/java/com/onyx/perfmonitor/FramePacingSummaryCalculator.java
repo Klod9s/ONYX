@@ -1,6 +1,6 @@
 package com.onyx.perfmonitor;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -61,66 +61,95 @@ final class FramePacingSummaryCalculator {
             return unavailable();
         }
 
-        List<Double> usable = new ArrayList<>();
+        int n = intervals.size();
+        double[] usable = new double[n];
+        int count = 0;
         int gaps = 0;
         double gapDuration = 0;
-        for (Double value : intervals) {
-            if (!isPositiveFinite(value)) continue;
-            if (value > RECORDING_GAP_THRESHOLD_MS) {
-                gaps++;
-                gapDuration += value;
-            } else {
-                usable.add(value);
-            }
-        }
-
-        if (usable.isEmpty()) {
-            return new Result(-1, -1, -1, -1, -1,
-                    gaps, gapDuration, 0, 0);
-        }
-
         double total = 0;
-        for (double value : usable) total += value;
-        double average = total / usable.size();
-
-        double squaredDifferenceTotal = 0;
-        for (double value : usable) {
-            double difference = value - average;
-            squaredDifferenceTotal += difference * difference;
-        }
-        double standardDeviation = Math.sqrt(squaredDifferenceTotal / usable.size());
-
-        List<Double> sorted = new ArrayList<>(usable);
-        Collections.sort(sorted);
-        int middle = sorted.size() / 2;
-        double median = sorted.size() % 2 == 0
-                ? (sorted.get(middle - 1) + sorted.get(middle)) / 2.0
-                : sorted.get(middle);
-        int hitches = 0;
-        for (double value : usable) {
-            if (value > median * HITCH_MULTIPLIER) hitches++;
-        }
-
         int janks = 0;
         int bigJanks = 0;
         int refreshCount = 0;
-        for (int i = 0; i < intervals.size(); i++) {
-            Double interval = intervals.get(i);
-            if (!isPositiveFinite(interval) || interval > RECORDING_GAP_THRESHOLD_MS) {
+
+        boolean primitiveIntervals = intervals instanceof SessionData.DoubleList;
+        double[] ivRaw = primitiveIntervals ? ((SessionData.DoubleList) intervals).rawArray() : null;
+
+        boolean hasRefreshList = refreshPeriodsMs != null && !refreshPeriodsMs.isEmpty();
+        boolean primitiveRefresh = refreshPeriodsMs instanceof SessionData.DoubleList;
+        double[] rfRaw = primitiveRefresh ? ((SessionData.DoubleList) refreshPeriodsMs).rawArray() : null;
+        int rfSize = hasRefreshList ? refreshPeriodsMs.size() : 0;
+
+        for (int i = 0; i < n; i++) {
+            double value;
+            if (primitiveIntervals) {
+                value = ivRaw[i];
+            } else {
+                Double boxed = intervals.get(i);
+                if (boxed == null) continue;
+                value = boxed;
+            }
+            if (!Double.isFinite(value) || value <= 0) continue;
+
+            if (value > RECORDING_GAP_THRESHOLD_MS) {
+                gaps++;
+                gapDuration += value;
                 continue;
             }
-            Double refresh = refreshPeriodsMs != null && i < refreshPeriodsMs.size()
-                    ? refreshPeriodsMs.get(i) : null;
-            if (!isPositiveFinite(refresh)) continue;
-            refreshCount++;
-            if (interval > refresh * JANK_MULTIPLIER) janks++;
-            if (interval > refresh * BIG_JANK_MULTIPLIER) bigJanks++;
+
+            usable[count++] = value;
+            total += value;
+
+            if (i < rfSize) {
+                double refresh;
+                if (primitiveRefresh) {
+                    refresh = rfRaw[i];
+                } else {
+                    Double boxedRefresh = refreshPeriodsMs.get(i);
+                    refresh = boxedRefresh == null ? -1 : boxedRefresh;
+                }
+                if (Double.isFinite(refresh) && refresh > 0) {
+                    refreshCount++;
+                    if (value > refresh * JANK_MULTIPLIER) janks++;
+                    if (value > refresh * BIG_JANK_MULTIPLIER) bigJanks++;
+                }
+            }
         }
+
+        if (count == 0) {
+            return new Result(-1, -1, -1, -1, -1, gaps, gapDuration, 0, 0);
+        }
+
+        double average = total / count;
+        double squaredDifferenceTotal = 0;
+        for (int i = 0; i < count; i++) {
+            double difference = usable[i] - average;
+            squaredDifferenceTotal += difference * difference;
+        }
+        double standardDeviation = Math.sqrt(squaredDifferenceTotal / count);
+
+        Arrays.sort(usable, 0, count);
+        int middle = count >>> 1;
+        double median = (count & 1) == 0
+                ? (usable[middle - 1] + usable[middle]) / 2.0
+                : usable[middle];
+
+        double hitchThreshold = median * HITCH_MULTIPLIER;
+        int lo = 0;
+        int hi = count;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (usable[mid] <= hitchThreshold) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        int hitches = count - lo;
 
         return new Result(average, standardDeviation, hitches,
                 refreshCount > 0 ? janks : -1,
                 refreshCount > 0 ? bigJanks : -1,
-                gaps, gapDuration, usable.size(), refreshCount);
+                gaps, gapDuration, count, refreshCount);
     }
 
     /** Reuses primitive scratch space for the live window; session analysis is unchanged. */
@@ -155,7 +184,7 @@ final class FramePacingSummaryCalculator {
                 double diff = sorted[i] - average;
                 squared += diff * diff;
             }
-            java.util.Arrays.sort(sorted, 0, count);
+            Arrays.sort(sorted, 0, count);
             int middle = count / 2;
             double median = count % 2 == 0
                     ? (sorted[middle - 1] + sorted[middle]) / 2.0 : sorted[middle];
@@ -175,9 +204,5 @@ final class FramePacingSummaryCalculator {
 
     private static Result unavailable() {
         return new Result(-1, -1, -1, -1, -1, 0, 0, 0, 0);
-    }
-
-    private static boolean isPositiveFinite(Double value) {
-        return value != null && Double.isFinite(value) && value > 0;
     }
 }

@@ -32,35 +32,59 @@ final class SessionEfficiency {
     }
 
     static SessionEfficiency calculate(List<Double> times, List<Boolean> precise,
-            List<Double> power, List<Double> fps, List<String> sources,
-            List<String> apps, List<Boolean> gaps) {
+                                       List<Double> power, List<Double> fps, List<String> sources,
+                                       List<String> apps, List<Boolean> gaps) {
+        double[] tRaw = times instanceof SessionData.DoubleList ? ((SessionData.DoubleList) times).rawArray() : null;
+        double[] pRaw = power instanceof SessionData.DoubleList ? ((SessionData.DoubleList) power).rawArray() : null;
+        double[] fRaw = fps instanceof SessionData.DoubleList ? ((SessionData.DoubleList) fps).rawArray() : null;
+        SessionData.BooleanList precPrim = precise instanceof SessionData.BooleanList ? (SessionData.BooleanList) precise : null;
+        SessionData.BooleanList gapsPrim = gaps instanceof SessionData.BooleanList ? (SessionData.BooleanList) gaps : null;
+
+        int n = times.size();
+        int pSize = power.size();
+        int fSize = fps.size();
+        int precSize = precise.size();
+        int gapSize = gaps.size();
+
         double first = Double.NaN, last = Double.NaN;
         double powerSeconds = 0, pairedSeconds = 0, joules = 0, pairedJoules = 0, frames = 0;
         String source = "";
         boolean mixed = false, mixedApps = false;
         String pairedApp = "";
-        for (int i = 0; i < times.size(); i++) {
-            double t = times.get(i);
-            if (flag(precise, i) && Double.isFinite(t) && t >= 0) {
+
+        for (int i = 0; i < n; i++) {
+            double t = tRaw != null ? tRaw[i] : times.get(i);
+            boolean precCur = i < precSize && (precPrim != null ? precPrim.getBoolean(i) : Boolean.TRUE.equals(precise.get(i)));
+            if (precCur && Double.isFinite(t) && t >= 0) {
                 if (!Double.isFinite(first)) first = t;
                 last = t;
             }
-            if (i == 0 || !flag(precise, i) || !flag(precise, i - 1)) continue;
-            double dt = t - times.get(i - 1);
+            if (i == 0 || !precCur) continue;
+            boolean precPrev = (i - 1) < precSize && (precPrim != null ? precPrim.getBoolean(i - 1) : Boolean.TRUE.equals(precise.get(i - 1)));
+            if (!precPrev) continue;
+
+            double tPrev = tRaw != null ? tRaw[i - 1] : times.get(i - 1);
+            double dt = t - tPrev;
             if (!Double.isFinite(dt) || dt <= 0 || dt > MAX_INTERVAL_SECONDS) continue;
-            double p0 = number(power, i - 1), p1 = number(power, i);
+
+            double p0 = (i - 1) < pSize ? (pRaw != null ? pRaw[i - 1] : power.get(i - 1)) : Double.NaN;
+            double p1 = i < pSize ? (pRaw != null ? pRaw[i] : power.get(i)) : Double.NaN;
             // ONYX convention: negative = discharge, positive = charge; NaN is missing.
             if (!discharge(p0) || !discharge(p1)) continue;
             double energy = -(p0 + p1) * .5 * dt;
             joules += energy;
             powerSeconds += dt;
-            double f0 = number(fps, i - 1), f1 = number(fps, i);
+
+            double f0 = (i - 1) < fSize ? (fRaw != null ? fRaw[i - 1] : fps.get(i - 1)) : Double.NaN;
+            double f1 = i < fSize ? (fRaw != null ? fRaw[i] : fps.get(i)) : Double.NaN;
             String s = text(sources, i), prev = text(sources, i - 1);
             String app = text(apps, i), prevApp = text(apps, i - 1);
+            boolean gapCur = i < gapSize && (gapsPrim != null ? gapsPrim.getBoolean(i) : Boolean.TRUE.equals(gaps.get(i)));
+            boolean gapPrev = (i - 1) < gapSize && (gapsPrim != null ? gapsPrim.getBoolean(i - 1) : Boolean.TRUE.equals(gaps.get(i - 1)));
             if (!Double.isFinite(f0) || !Double.isFinite(f1) || f0 < 0 || f1 < 0
                     || !isAppSource(s) || !s.equals(prev) || app.isEmpty()
                     || "unknown".equalsIgnoreCase(app) || !app.equals(prevApp)
-                    || flag(gaps, i) || flag(gaps, i - 1)) continue;
+                    || gapCur || gapPrev) continue;
             if (source.isEmpty()) source = s;
             else if (!source.equals(s)) mixed = true;
             if (pairedApp.isEmpty()) pairedApp = app;
@@ -76,15 +100,15 @@ final class SessionEfficiency {
     private static boolean discharge(double value) {
         return Double.isFinite(value) && value < 0;
     }
+
     private static boolean isAppSource(String value) {
         return "BLAST SF latency".equalsIgnoreCase(value) || "SF latency".equalsIgnoreCase(value)
                 || "SF Counter".equalsIgnoreCase(value) || "TimeStats".equalsIgnoreCase(value);
     }
-    private static double number(List<Double> list, int i) { return i < list.size() ? list.get(i) : Double.NaN; }
+
     private static String text(List<String> list, int i) {
         return i < list.size() && list.get(i) != null ? list.get(i).trim() : "";
     }
-    private static boolean flag(List<Boolean> list, int i) { return i < list.size() && Boolean.TRUE.equals(list.get(i)); }
 
     boolean comparableTo(SessionEfficiency other) {
         if (other == null || fpsPerWatt <= 0 || other.fpsPerWatt <= 0

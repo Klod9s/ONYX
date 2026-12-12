@@ -1,0 +1,171 @@
+diff --git a/app/src/main/java/com/onyx/perfmonitor/MonitoringEngine.java b/app/src/main/java/com/onyx/perfmonitor/MonitoringEngine.java
+--- a/app/src/main/java/com/onyx/perfmonitor/MonitoringEngine.java
++++ b/app/src/main/java/com/onyx/perfmonitor/MonitoringEngine.java
+@@ -190,4 +190,7 @@
+     private long thermalAttemptAt = -1, capacityAt = -1, legacyTempAt = -1, ramAt = -1;
+     private int cachedSysfsCapacity = -1, observedBatteryLevel = -1;
+     private double cachedLegacyTemp = -1, cachedRamPercent = -1, cachedRamGb = -1;
++    // Owned by the same serialized acquisition path as the RAM cache.
++    private android.app.ActivityManager ramManager;
++    private android.app.ActivityManager.MemoryInfo ramInfo;
+     private int slowOwner = -1;
+@@ -1214,4 +1217,9 @@
+         if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return "";
+-        if ("SHIZUKU".equals(mode) && !hasLiveShizukuService()) return "";
++        // The metrics acquisition still pings the service and handles RemoteException.
++        // Avoid an extra synchronous Binder transaction solely for profile lookup.
++        if ("SHIZUKU".equals(mode)) {
++            IOnyxUserService service = shizukuService;
++            if (service == null || !service.asBinder().isBinderAlive()) return "";
++        }
+         // Independently verify hidden profiles even if a missed event makes
+         // the privileged task cache appear fresh.
+@@ -1365,11 +1373,14 @@
+         try {
+-            android.app.ActivityManager manager =
+-                    (android.app.ActivityManager) context.getSystemService(
+-                            Context.ACTIVITY_SERVICE);
+-            if (manager == null) return;
+-
+-            android.app.ActivityManager.MemoryInfo memoryInfo =
+-                    new android.app.ActivityManager.MemoryInfo();
+-            manager.getMemoryInfo(memoryInfo);
++            if (ramManager == null) {
++                ramManager = (android.app.ActivityManager) context.getSystemService(
++                        Context.ACTIVITY_SERVICE);
++            }
++            if (ramManager == null) return;
++            if (ramInfo == null) ramInfo = new android.app.ActivityManager.MemoryInfo();
++            android.app.ActivityManager.MemoryInfo memoryInfo = ramInfo;
++            // Do not accept fields left over from a previous acquisition.
++            memoryInfo.totalMem = 0;
++            memoryInfo.availMem = -1;
++            ramManager.getMemoryInfo(memoryInfo);
+ 
+             if (memoryInfo.totalMem <= 0 || memoryInfo.availMem < 0) return;
+@@ -2662,4 +2673,4 @@
+                     } else {
+-                        shizukuGpuDiscovery.scope(service, screen, owner, profileGeneration, gpuBits);
++                        shizukuGpuDiscovery.scopePreservingRetry(service, screen, owner, profileGeneration, gpuBits);
+                         String discovered = shizukuGpuDiscovery.take();
+                         if (screenSampling.accepts(screen) && OverlayMetricsStore.isCurrentGeneration(owner)
+diff --git a/app/src/main/java/com/onyx/perfmonitor/ShizukuGpuDiscovery.java b/app/src/main/java/com/onyx/perfmonitor/ShizukuGpuDiscovery.java
+--- a/app/src/main/java/com/onyx/perfmonitor/ShizukuGpuDiscovery.java
++++ b/app/src/main/java/com/onyx/perfmonitor/ShizukuGpuDiscovery.java
+@@ -30,9 +30,33 @@
+ 
+     synchronized void scope(Object nextService, Object nextScreen, int nextOwner,
+                             int nextProfile, int nextBits) {
++        scopeInternal(nextService, nextScreen, nextOwner, nextProfile, nextBits, false);
++    }
++
++    /** Same Shizuku helper, display/screen lease, profile and metric demand:
++     * retain only completed retry timing, never an old owner's reply or ticket. */
++    synchronized void scopePreservingRetry(Object nextService, Object nextScreen, int nextOwner,
++                                           int nextProfile, int nextBits) {
++        scopeInternal(nextService, nextScreen, nextOwner, nextProfile, nextBits, true);
++    }
++
++    private void scopeInternal(Object nextService, Object nextScreen, int nextOwner,
++                               int nextProfile, int nextBits, boolean preserveRetry) {
+         if (service == nextService && screen == nextScreen && owner == nextOwner
+                 && profile == nextProfile && bits == nextBits) return;
++        boolean keep = preserveRetry && service != null && service == nextService
++                && screen == nextScreen && profile == nextProfile && bits == nextBits
++                && owner != 0 && nextOwner != 0 && owner != nextOwner
++                && ticket == null && completed == null && lastAttempt >= 0;
++        long previousAttempt = lastAttempt;
++        int previousAttempts = attempts;
++        long previousDelay = retryDelay;
+         reset();
++        if (keep) {
++            lastAttempt = previousAttempt;
++            attempts = previousAttempts;
++            retryDelay = previousDelay;
++        }
+         service = nextService;
+         screen = nextScreen;
+         owner = nextOwner;
+diff --git a/app/src/test/java/com/onyx/perfmonitor/ShizukuGpuHandoffTest.java b/app/src/test/java/com/onyx/perfmonitor/ShizukuGpuHandoffTest.java
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/java/com/onyx/perfmonitor/ShizukuGpuHandoffTest.java
+@@ -0,0 +1,78 @@
++package com.onyx.perfmonitor;
++
++import java.util.ArrayDeque;
++import org.junit.Test;
++import static org.junit.Assert.*;
++
++public class ShizukuGpuHandoffTest {
++    @Test public void completedMissRetainsBoundedBackoffAcrossCompatibleOwners() {
++        ShizukuGpuDiscovery d = new ShizukuGpuDiscovery(Runnable::run);
++        d.scopePreservingRetry(this, this, 1, 1, 3);
++        assertTrue(d.start(0, () -> null));
++        assertTrue(d.start(15000, () -> null));
++        d.scopePreservingRetry(this, this, 2, 1, 3);
++        assertFalse(d.start(44999, () -> null));
++        assertTrue(d.start(45000, () -> null));
++    }
++
++    @Test public void inFlightAndUnconsumedRepliesCannotCrossOwners() {
++        ArrayDeque<Runnable> q = new ArrayDeque<>();
++        ShizukuGpuDiscovery d = new ShizukuGpuDiscovery(q::add);
++        d.scopePreservingRetry(this, this, 1, 1, 3);
++        assertTrue(d.start(100, () -> "old"));
++        d.scopePreservingRetry(this, this, 2, 1, 3);
++        assertTrue(d.start(101, () -> "new"));
++        q.remove().run();
++        assertNull(d.take());
++        q.remove().run();
++        d.scopePreservingRetry(this, this, 3, 1, 3);
++        assertNull(d.take());
++        assertTrue(d.start(102, () -> "fresh"));
++        q.remove().run();
++        assertEquals("fresh", d.take());
++    }
++
++    @Test public void incompatibleScopeAndExplicitResetDiscardRetry() {
++        ShizukuGpuDiscovery d = new ShizukuGpuDiscovery(Runnable::run);
++        Object helper = new Object(), screen = new Object();
++        d.scopePreservingRetry(helper, screen, 1, 1, 3);
++        assertTrue(d.start(0, () -> null));
++        d.scopePreservingRetry(helper, screen, 2, 2, 3);
++        assertTrue(d.start(1, () -> null));
++        d.scopePreservingRetry(helper, screen, 3, 2, 1);
++        assertTrue(d.start(2, () -> null));
++        screen = new Object();
++        d.scopePreservingRetry(helper, screen, 4, 2, 1);
++        assertTrue(d.start(3, () -> null));
++        helper = new Object();
++        d.scopePreservingRetry(helper, screen, 5, 2, 1);
++        assertTrue(d.start(4, () -> null));
++        d.reset();
++        d.scopePreservingRetry(helper, screen, 6, 2, 1);
++        assertTrue(d.start(5, () -> null));
++    }
++
++    @Test public void ordinaryScopeAndOneShotOwnerRemainFresh() {
++        ShizukuGpuDiscovery d = new ShizukuGpuDiscovery(Runnable::run);
++        d.scope(this, this, 1, 1, 3);
++        assertTrue(d.start(0, () -> null));
++        d.scope(this, this, 2, 1, 3);
++        assertTrue(d.start(1, () -> null));
++        d.scopePreservingRetry(this, this, 0, 1, 3);
++        assertTrue(d.start(2, () -> null));
++        d.scopePreservingRetry(this, this, 3, 1, 3);
++        assertTrue(d.start(3, () -> null));
++    }
++
++    @Test public void consumedReplyKeepsOnlyTimingAndRetrySoonOverridesIt() {
++        ShizukuGpuDiscovery d = new ShizukuGpuDiscovery(Runnable::run);
++        d.scopePreservingRetry(this, this, 1, 1, 3);
++        assertTrue(d.start(100, () -> "paths"));
++        assertEquals("paths", d.take());
++        d.scopePreservingRetry(this, this, 2, 1, 3);
++        assertNull(d.take());
++        assertFalse(d.start(101, () -> null));
++        d.retrySoon();
++        assertTrue(d.start(102, () -> null));
++    }
++}

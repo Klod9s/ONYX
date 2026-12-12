@@ -37,6 +37,17 @@ final class WadbOfflineLane implements AutoCloseable {
     }
 
     <T> T call(String operation, long timeout, Callable<T> task) throws Exception {
+        return callInternal(operation, timeout, task, false);
+    }
+
+    // The direct metrics consumer replaces the outer executor. Preserve the old
+    // drain-on-cancellation semantics here instead of interrupting native Binder.
+    <T> T callDraining(String operation, long timeout, Callable<T> task) throws Exception {
+        return callInternal(operation, timeout, task, true);
+    }
+
+    private <T> T callInternal(String operation, long timeout, Callable<T> task,
+                               boolean drainInterrupts) throws Exception {
         long start = clock.getAsLong();
         Future<T> future;
         if (!busy.compareAndSet(false, true)) throw new IOException(name + " busy: " + operation);
@@ -50,7 +61,7 @@ final class WadbOfflineLane implements AutoCloseable {
             throw new IOException(name + " busy: " + operation, rejected);
         }
         try {
-            T value = future.get(timeout, TimeUnit.MILLISECONDS);
+            T value = await(future, timeout, drainInterrupts);
             long elapsed = clock.getAsLong() - start;
             if (recoverOverrun && elapsed > timeout + 2000)
                 throw new SchedulingGap(operation, elapsed);
@@ -62,7 +73,7 @@ final class WadbOfflineLane implements AutoCloseable {
                 // Only a successfully drained reply earns the recoverable result.
                 // Do not queue retries or start another native Binder worker.
                 try {
-                    future.get(1000, TimeUnit.MILLISECONDS);
+                    await(future, 1000, drainInterrupts);
                     throw new SchedulingGap(operation, clock.getAsLong() - start);
                 } catch (TimeoutException stillBlocked) {
                     future.cancel(true);
@@ -92,5 +103,27 @@ final class WadbOfflineLane implements AutoCloseable {
             if (elapsed >= 200) Log.w("OnyxWadb", name + " " + operation + " elapsed=" + elapsed + "ms");
         }
     }
+    private static <T> T await(Future<T> future, long timeoutMs, boolean drainInterrupts)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        if (!drainInterrupts) return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        boolean interrupted = false;
+        try {
+            for (;;) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0 && !future.isDone()) throw new TimeoutException();
+                try {
+                    return future.get(Math.max(0L, remaining), TimeUnit.NANOSECONDS);
+                } catch (InterruptedException cancellation) {
+                    // Keep the original absolute deadline; never start a second
+                    // transaction and never extend the wait on repeated interrupts.
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
     @Override public void close() { executor.shutdownNow(); }
 }

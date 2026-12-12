@@ -6,7 +6,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.SpannableStringBuilder;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
@@ -20,22 +23,22 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.text.TextUtils;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.List;
-import java.util.Locale;
 
 public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder> {
 
@@ -61,6 +64,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     void refreshAccent() {
         if (!items.isEmpty()) notifyItemRangeChanged(0, items.size(), ACCENT_CHANGED);
     }
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService statsWorker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "onyx-session-stats");
@@ -82,12 +86,12 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             h.stats.setText(cached);
             return;
         }
-        h.stats.setText(" ");   // keeps the card height while loading
+        h.stats.setText(" "); // keeps the card height while loading
         loadStats(fileName);
     }
 
     private void loadStats(final String fileName) {
-        if (!statsLoading.add(fileName)) return;   // already on its way
+        if (!statsLoading.add(fileName)) return; // already on its way
 
         statsWorker.execute(() -> {
             File file = new File(context.getFilesDir(), fileName);
@@ -96,18 +100,19 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             android.content.SharedPreferences stored = context.getSharedPreferences(
                     SessionStatsCache.PREFS_NAME, Context.MODE_PRIVATE);
 
-            // Reuse the saved summary when the file has not changed; only
-            // parse the whole CSV on a miss.
+            // Reuse the saved summary when the file has not changed; on a miss,
+            // scan only the time, FPS, and battery columns (skipping frame intervals).
             String cachedLine = SessionStatsCache.decode(
                     stored.getString(fileName, null), modified, length);
             if (cachedLine == null) {
-                SessionData data = SessionData.load(file);
-                cachedLine = buildStatsLine(data);
+                double[] quick = readQuickSummary(file);
+                boolean valid = quick != null && quick[0] > 0;
+                cachedLine = valid ? formatQuickSummary(quick) : "No readings";
                 // Do not persist a failed load: it may be a temporary
                 // low-memory condition rather than a bad file.
-                if (data != null && modified > 0) {
+                if (valid && modified > 0) {
                     stored.edit().putString(fileName,
-                            SessionStatsCache.encode(modified, length, cachedLine))
+                                    SessionStatsCache.encode(modified, length, cachedLine))
                             .apply();
                 }
             }
@@ -118,7 +123,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
                 statsCache.put(fileName, line);
                 for (int i = 0; i < items.size(); i++) {
                     if (items.get(i).fileName.equals(fileName)) {
-                        notifyItemChanged(i, STATS_CHANGED);   // partial rebind only
+                        notifyItemChanged(i, STATS_CHANGED); // partial rebind only
                         break;
                     }
                 }
@@ -126,40 +131,181 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         });
     }
 
-    private String buildStatsLine(SessionData d) {
-        if (d == null || d.times.isEmpty()) return "No readings";
+    /**
+     * Returns [rowCount, lastTimeSec, avgFpsOrNeg1, firstBatteryOrNeg1, lastBatteryOrNeg1],
+     * or null on unreadable/empty file. Uses Rust native scanner when available.
+     */
+    private static double[] readQuickSummary(File file) {
+        if (file == null || !file.isFile()) return null;
+        if (OnyxNative.isAvailable()) {
+            double[] nativeResult = OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath());
+            if (nativeResult != null && nativeResult.length == 5) return nativeResult;
+        }
+        return readQuickSummaryJava(file);
+    }
 
-        List<String> parts = new ArrayList<>();
+    static double[] readQuickSummaryJava(File file) {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8), 64 * 1024)) {
+            String line;
+            boolean foundMarker = false;
+            while ((line = reader.readLine()) != null) {
+                if ("PERFORMANCE READINGS".equals(line)) {
+                    foundMarker = true;
+                    break;
+                }
+            }
+            if (!foundMarker) return null;
+            String header = reader.readLine();
+            if (header == null) return null;
 
-        double seconds = d.times.get(d.times.size() - 1);
+            int timeMsCol = -1;
+            int[] pos = {0};
+            int colIdx = 0;
+            String field;
+            while ((field = nextCsvField(header, pos)) != null) {
+                if ("Time (ms)".equalsIgnoreCase(field.trim())) timeMsCol = colIdx;
+                colIdx++;
+            }
+
+            int timeOffset = timeMsCol >= 0 ? 1 : 0;
+            int fpsCol = 2 + timeOffset;
+            int batCol = 6 + timeOffset;
+            int stopAfter = Math.max(batCol, Math.max(timeMsCol, 7));
+
+            long rowCount = 0;
+            double lastTime = 0;
+            double fpsSum = 0;
+            long fpsCount = 0;
+            double firstBat = -1, lastBat = -1;
+
+            while ((line = reader.readLine()) != null) {
+                if (line.isEmpty()) continue;
+                pos[0] = 0;
+                int c = 0;
+                String c0 = "", timeMsStr = "", fpsStr = "", batStr = "";
+                while ((field = nextCsvField(line, pos)) != null) {
+                    if (c == 0) c0 = field;
+                    if (c == timeMsCol) timeMsStr = field;
+                    if (c == fpsCol) fpsStr = field;
+                    if (c == batCol) batStr = field;
+                    c++;
+                    if (c > stopAfter) break;
+                }
+                if (c < 8) continue;
+
+                double ts = -1;
+                if (timeMsCol >= 0) {
+                    double ms = parseDouble(timeMsStr);
+                    if (Double.isFinite(ms)) ts = ms / 1000.0;
+                }
+                if (ts < 0) ts = parseMmss(c0, rowCount == 0 ? 0 : lastTime + 1);
+                lastTime = ts;
+                rowCount++;
+
+                double f = parseDouble(fpsStr);
+                if (Double.isFinite(f) && f > 0) {
+                    fpsSum += f;
+                    fpsCount++;
+                }
+                double b = parseDouble(batStr);
+                if (Double.isFinite(b) && b >= 0) {
+                    if (firstBat < 0) firstBat = b;
+                    lastBat = b;
+                }
+            }
+            if (rowCount == 0) return null;
+            return new double[]{
+                    rowCount, lastTime, fpsCount > 0 ? fpsSum / fpsCount : -1, firstBat, lastBat
+            };
+        } catch (Exception | OutOfMemoryError ignored) {
+            return null;
+        }
+    }
+
+    private static String nextCsvField(String line, int[] pos) {
+        int len = line.length();
+        int i = pos[0];
+        if (i > len) return null;
+        if (i == len) {
+            pos[0] = len + 1;
+            return "";
+        }
+        if (line.charAt(i) == '"') {
+            int start = ++i;
+            while (i < len) {
+                if (line.charAt(i) == '"') {
+                    if (i + 1 < len && line.charAt(i + 1) == '"') {
+                        i += 2;
+                        continue;
+                    }
+                    int end = i++;
+                    while (i < len && line.charAt(i) != ',') i++;
+                    pos[0] = i < len ? i + 1 : len + 1;
+                    return line.substring(start, end);
+                }
+                i++;
+            }
+            pos[0] = len + 1;
+            return line.substring(start);
+        }
+        int comma = line.indexOf(',', i);
+        if (comma < 0) {
+            pos[0] = len + 1;
+            return line.substring(i);
+        }
+        pos[0] = comma + 1;
+        return line.substring(i, comma);
+    }
+
+    private static double parseDouble(String raw) {
+        if (raw == null) return Double.NaN;
+        String s = raw.trim();
+        if (s.isEmpty()) return Double.NaN;
+        try {
+            return Double.parseDouble(s);
+        } catch (NumberFormatException e) {
+            return Double.NaN;
+        }
+    }
+
+    private static double parseMmss(String raw, double fallback) {
+        if (raw == null || raw.isEmpty()) return fallback;
+        String s = raw.trim();
+        int c1 = s.indexOf(':');
+        if (c1 < 0) {
+            double v = parseDouble(s);
+            return Double.isFinite(v) ? v : fallback;
+        }
+        int c2 = s.indexOf(':', c1 + 1);
+        double sec;
+        if (c2 < 0) {
+            sec = parseDouble(s.substring(0, c1)) * 60.0 + parseDouble(s.substring(c1 + 1));
+        } else {
+            sec = parseDouble(s.substring(0, c1)) * 3600.0
+                    + parseDouble(s.substring(c1 + 1, c2)) * 60.0
+                    + parseDouble(s.substring(c2 + 1));
+        }
+        return Double.isFinite(sec) ? sec : fallback;
+    }
+
+    private static String formatQuickSummary(double[] quick) {
+        List<String> parts = new ArrayList<>(3);
+        double seconds = quick[1];
         parts.add(seconds < 60
                 ? String.format(Locale.US, "%.0f s", seconds)
                 : String.format(Locale.US, "%.1f min", seconds / 60.0));
 
-        double fpsSum = 0;
-        int fpsCount = 0;
-        for (double v : d.fps) {
-            if (v > 0) { fpsSum += v; fpsCount++; }
+        if (quick[2] > 0) {
+            parts.add(String.format(Locale.US, "avg %.0f FPS", quick[2]));
         }
-        if (fpsCount > 0) {
-            parts.add(String.format(Locale.US, "avg %.0f FPS", fpsSum / fpsCount));
-        }
-
-        double first = -1, last = -1;
-        for (double v : d.battery) {
-            if (v >= 0) {
-                if (first < 0) first = v;
-                last = v;
-            }
-        }
-        if (first >= 0) {
-            int change = (int) Math.round(last - first);
+        if (quick[3] >= 0) {
+            int change = (int) Math.round(quick[4] - quick[3]);
             parts.add(change == 0
                     ? "0% battery"
                     : (change > 0 ? "+" : "−") + Math.abs(change) + "% battery");
         }
-
-        return TextUtils.join("  ·  ", parts);
+        return TextUtils.join(" · ", parts);
     }
 
     public SessionsAdapter(Context context, Host host) {
@@ -385,7 +531,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
 
         h.imported.setVisibility(item.imported ? View.VISIBLE : View.GONE);
         if (item.imported) {
-            h.imported.setText((material ? "Imported  ·  " : "IMPORTED  ·  ") + item.originalName);
+            h.imported.setText((material ? "Imported · " : "IMPORTED · ") + item.originalName);
         }
 
         h.card.setOnClickListener(v -> host.onCardTap(h.fileName));
@@ -440,7 +586,6 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
                     androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.6
                             ? Color.rgb(13, 18, 26) : Color.WHITE);
         }
-
     }
 
     private void bindDate(Holder h, SessionItem item) {
@@ -452,12 +597,12 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         SpannableStringBuilder line = new SpannableStringBuilder(d + "  ·  " + t);
         line.setSpan(new ForegroundColorSpan(material ? AppUiStyle.MUTED : accent),
                 d.length() + 5, line.length(), 0);
-        String label=SessionLabels.get(context,item.fileName);
-        h.date.setText(label.isEmpty()?line:label+"\n"+line);
+        String label = SessionLabels.get(context, item.fileName);
+        h.date.setText(label.isEmpty() ? line : label + "\n" + line);
     }
 
     // When stats finish loading, only the stats line is updated, so a card
-// that's mid-swipe isn't disturbed.
+    // that's mid-swipe isn't disturbed.
     @Override
     public void onBindViewHolder(@NonNull Holder h, int position,
                                  @NonNull List<Object> payloads) {
@@ -487,6 +632,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         return names;
     }
 
+    @Override
     public int getItemCount() {
         return items.size();
     }

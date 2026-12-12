@@ -1,0 +1,207 @@
+diff --git a/app/src/main/java/com/onyx/perfmonitor/WirelessAdbBackend.java b/app/src/main/java/com/onyx/perfmonitor/WirelessAdbBackend.java
+--- a/app/src/main/java/com/onyx/perfmonitor/WirelessAdbBackend.java
++++ b/app/src/main/java/com/onyx/perfmonitor/WirelessAdbBackend.java
+@@ -82,4 +82,6 @@
+         final WadbForegroundProofCache foregroundProofs = new WadbForegroundProofCache();
+         final WadbDirectMetrics directMetrics = new WadbDirectMetrics();
++        final WadbGpuDiscoveryCache gpuDiscovery =
++                new WadbGpuDiscoveryCache(android.os.SystemClock::elapsedRealtime);
+         boolean ready;
+         long readySince = -1;
+@@ -157,5 +159,26 @@
+         if (scanChannel(context) != source) throw new IOException("Offline scan reply retired");
+         return value;
+     }
++    // Only automatic discovery gets a cache. Device Check, manual path scans,
++    // and live metrics continue to use their existing fresh read paths.
++    static String scanGpuDiscovery(Context context, WirelessAdbHelperChannel source,
++                                   String request, int profileGeneration) throws Exception {
++        final Session physical;
++        synchronized (LOCK) {
++            if (source == null || scanChannel(context) != source)
++                throw new IOException("Offline scan helper retired");
++            physical = session;
++        }
++        String reply = physical.gpuDiscovery.read(profileGeneration, request,
++                () -> scanRead(context, source, request));
++        if (scanChannel(context) != source) throw new IOException("Offline scan reply retired");
++        return reply;
++    }
++    static void invalidateGpuDiscovery(WirelessAdbHelperChannel source) {
++        synchronized (LOCK) {
++            if (session != null && source != null && session.channel == source)
++                session.gpuDiscovery.invalidate();
++        }
++    }
+     static String shortStatus(Context context) {
+         synchronized (LOCK) {
+diff --git a/app/src/main/java/com/onyx/perfmonitor/MonitoringEngine.java b/app/src/main/java/com/onyx/perfmonitor/MonitoringEngine.java
+--- a/app/src/main/java/com/onyx/perfmonitor/MonitoringEngine.java
++++ b/app/src/main/java/com/onyx/perfmonitor/MonitoringEngine.java
+@@ -2420,5 +2420,6 @@
+                                     long started = android.os.SystemClock.elapsedRealtime();
+                                     try {
+-                                        return WirelessAdbBackend.scanRead(context, scan, command);
++                                        return WirelessAdbBackend.scanGpuDiscovery(
++                                                context, scan, command, scanProfile);
+                                     } finally {
+                                         if (diagnostic) android.util.Log.d("OnyxWadbPerf",
+@@ -2454,5 +2455,6 @@
+                     if (broadDiscovery && ((!oldFreq.isEmpty() && cachedGpuFreqPath.isEmpty())
+                             || (!oldLoad.isEmpty() && cachedGpuLoadPath.isEmpty()))) {
++                        WirelessAdbBackend.invalidateGpuDiscovery(scan);
+                         if (owner != 0) shizukuGpuDiscovery.retrySoon();
+                         else lastGpuScanMs = 0;
+                     }
+diff --git a/app/src/main/java/com/onyx/perfmonitor/WadbGpuDiscoveryCache.java b/app/src/main/java/com/onyx/perfmonitor/WadbGpuDiscoveryCache.java
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/java/com/onyx/perfmonitor/WadbGpuDiscoveryCache.java
+@@ -0,0 +1,71 @@
++package com.onyx.perfmonitor;
++
++import java.util.concurrent.Callable;
++import java.util.function.LongSupplier;
++
++/** Short-lived GPU discovery hints scoped to a single physical WADB session.
++ * Never caches live telemetry or explicit diagnostic scans. */
++final class WadbGpuDiscoveryCache {
++    static final long TTL_MS = 15_000;
++    private final LongSupplier clock;
++    private final Entry[] entries = new Entry[3];
++    private boolean initialized, busy;
++    private int profile;
++    private long epoch;
++
++    WadbGpuDiscoveryCache(LongSupplier clock) { this.clock = clock; }
++
++    private static final class Entry {
++        final String reply;
++        final long completedAt;
++        Entry(String reply, long completedAt) {
++            this.reply = reply;
++            this.completedAt = completedAt;
++        }
++    }
++
++    private static int slot(String command) {
++        if ("GPU:F".equals(command)) return 0;
++        if ("GPU:L".equals(command)) return 1;
++        if ("GPU:FL".equals(command)) return 2;
++        throw new IllegalArgumentException("Not an automatic GPU discovery command");
++    }
++
++    synchronized void invalidate() {
++        java.util.Arrays.fill(entries, null);
++        epoch++;
++        // Do not free the in-flight slot until the actual scan returns.
++    }
++
++    String read(int generation, String command, Callable<String> scan) throws Exception {
++        int index = slot(command);
++        final long requestEpoch;
++        synchronized (this) {
++            if (!initialized || profile != generation) {
++                invalidate();
++                profile = generation;
++                initialized = true;
++            }
++            long now = clock.getAsLong();
++            Entry entry = entries[index];
++            if (entry != null && now >= entry.completedAt && now - entry.completedAt < TTL_MS)
++                return entry.reply;
++            if (busy) return null;
++            busy = true;
++            requestEpoch = epoch;
++        }
++        try {
++            String reply = scan.call();
++            synchronized (this) {
++                if (requestEpoch != epoch) return null;
++                // A complete negative result also gets a short cooldown. A
++                // partial/failed reply must never be treated as a discovery hit.
++                if (reply != null && reply.trim().endsWith("__END__"))
++                    entries[index] = new Entry(reply, clock.getAsLong());
++                return reply;
++            }
++        } finally {
++            synchronized (this) { busy = false; }
++        }
++    }
++}
+diff --git a/app/src/test/java/com/onyx/perfmonitor/WadbGpuDiscoveryCacheTest.java b/app/src/test/java/com/onyx/perfmonitor/WadbGpuDiscoveryCacheTest.java
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/java/com/onyx/perfmonitor/WadbGpuDiscoveryCacheTest.java
+@@ -0,0 +1,71 @@
++package com.onyx.perfmonitor;
++
++import org.junit.Test;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.atomic.AtomicLong;
++import static org.junit.Assert.*;
++
++public class WadbGpuDiscoveryCacheTest {
++    private static final String COMPLETE = "__GPU_FREQ_BLOCK__\n__END__";
++
++    @Test public void samePhysicalSessionReusesPositiveOrNegativeHints() throws Exception {
++        AtomicLong now = new AtomicLong(10);
++        AtomicInteger calls = new AtomicInteger();
++        WadbGpuDiscoveryCache cache = new WadbGpuDiscoveryCache(now::get);
++        assertEquals(COMPLETE, cache.read(3, "GPU:FL", () -> { calls.incrementAndGet(); return COMPLETE; }));
++        now.addAndGet(14999);
++        assertEquals(COMPLETE, cache.read(3, "GPU:FL", () -> { calls.incrementAndGet(); return COMPLETE; }));
++        assertEquals(1, calls.get());
++        now.incrementAndGet();
++        cache.read(3, "GPU:FL", () -> { calls.incrementAndGet(); return COMPLETE; });
++        assertEquals(2, calls.get());
++    }
++
++    @Test public void differentCommandsProfilesAndHelpersDoNotShareHints() throws Exception {
++        AtomicInteger calls = new AtomicInteger();
++        WadbGpuDiscoveryCache cache = new WadbGpuDiscoveryCache(() -> 1L);
++        java.util.concurrent.Callable<String> scan = () -> { calls.incrementAndGet(); return COMPLETE; };
++        cache.read(1, "GPU:F", scan);
++        cache.read(1, "GPU:L", scan);
++        cache.read(2, "GPU:F", scan);
++        new WadbGpuDiscoveryCache(() -> 1L).read(2, "GPU:F", scan);
++        assertEquals(4, calls.get());
++    }
++
++    @Test public void incompleteAndFailedScansAreNotCached() throws Exception {
++        AtomicInteger calls = new AtomicInteger();
++        WadbGpuDiscoveryCache cache = new WadbGpuDiscoveryCache(() -> 1L);
++        cache.read(1, "GPU:F", () -> { calls.incrementAndGet(); return "partial"; });
++        try {
++            cache.read(1, "GPU:F", () -> { calls.incrementAndGet(); throw new java.io.IOException("test"); });
++            fail("expected failure");
++        } catch (java.io.IOException expected) { }
++        cache.read(1, "GPU:F", () -> { calls.incrementAndGet(); return COMPLETE; });
++        assertEquals(3, calls.get());
++    }
++
++    @Test public void invalidateDropsOldReplyAndKeepsSingleFlight() throws Exception {
++        WadbGpuDiscoveryCache cache = new WadbGpuDiscoveryCache(() -> 1L);
++        assertEquals(null, cache.read(1, "GPU:F", () -> {
++            cache.invalidate();
++            assertEquals(null, cache.read(1, "GPU:F", () -> { fail("overlapping scan"); return COMPLETE; }));
++            return COMPLETE;
++        }));
++        assertEquals("fresh\n__END__", cache.read(1, "GPU:F", () -> "fresh\n__END__"));
++    }
++
++    @Test public void knownPathFailureAllowsImmediateFreshScan() throws Exception {
++        WadbGpuDiscoveryCache cache = new WadbGpuDiscoveryCache(() -> 1L);
++        cache.read(1, "GPU:F", () -> COMPLETE);
++        cache.invalidate();
++        assertEquals("new\n__END__", cache.read(1, "GPU:F", () -> "new\n__END__"));
++    }
++
++    @Test public void clockRegressionExpiresEntry() throws Exception {
++        AtomicLong now = new AtomicLong(10);
++        WadbGpuDiscoveryCache cache = new WadbGpuDiscoveryCache(now::get);
++        cache.read(1, "GPU:F", () -> COMPLETE);
++        now.set(1);
++        assertEquals("fresh\n__END__", cache.read(1, "GPU:F", () -> "fresh\n__END__"));
++    }
++}

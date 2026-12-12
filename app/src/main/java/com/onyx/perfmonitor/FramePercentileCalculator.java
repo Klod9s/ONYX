@@ -1,8 +1,9 @@
 package com.onyx.perfmonitor;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /** Calculates benchmark lows from individual frame presentation intervals. */
 final class FramePercentileCalculator {
@@ -29,7 +30,7 @@ final class FramePercentileCalculator {
             List<Double> frameIntervalsMs,
             double percentile,
             int windowFrameCount,
-            java.util.Set<Integer> captureGapIndices) {
+            Set<Integer> captureGapIndices) {
         if (frameIntervalsMs == null || frameIntervalsMs.isEmpty()
                 || windowFrameCount < MIN_PERCENTILE_FRAME_COUNT
                 || !Double.isFinite(percentile)
@@ -37,58 +38,88 @@ final class FramePercentileCalculator {
             return -1;
         }
 
-        // A recording gap or frame capture gap separates two continuous periods.
-        // Never join intervals from either side of a gap into one synthetic window.
-        List<List<Double>> segments = new ArrayList<>();
-        List<Double> current = new ArrayList<>();
-        for (int i = 0; i < frameIntervalsMs.size(); i++) {
-            if (captureGapIndices != null && captureGapIndices.contains(i)
-                    && !current.isEmpty()) {
-                segments.add(current);
-                current = new ArrayList<>();
-            }
-            Double interval = frameIntervalsMs.get(i);
-            if (interval == null || !Double.isFinite(interval)
-                    || interval <= 0) {
-                continue;
-            }
-            if (interval > FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
-                if (!current.isEmpty()) {
-                    segments.add(current);
-                    current = new ArrayList<>();
-                }
-                continue;
-            }
-            current.add(interval);
-        }
-        if (!current.isEmpty()) segments.add(current);
-
         // A window must be long enough for the percentile to be meaningful.
         int minimum = (int) Math.ceil(MIN_PERCENTILE_FRAME_COUNT / percentile);
         if (windowFrameCount < minimum) return -1;
 
-        double worst = -1;
+        int k = (int) Math.ceil(windowFrameCount * percentile);
         int step = Math.max(1, windowFrameCount / 2);
-        for (List<Double> segment : segments) {
-            if (segment.size() < windowFrameCount) continue;
 
-            int lastStart = segment.size() - windowFrameCount;
-            int lastEvaluatedStart = -1;
-            for (int start = 0; start <= lastStart; start += step) {
-                double low = averageLowFps(
-                        segment.subList(start, start + windowFrameCount), percentile);
-                if (low >= 0 && (worst < 0 || low < worst)) worst = low;
-                lastEvaluatedStart = start;
+        // Sort capture-gap indices once so the hot loop does zero Integer boxing.
+        int[] gapIndices = null;
+        int gapCount = 0;
+        if (captureGapIndices != null && !captureGapIndices.isEmpty()) {
+            gapIndices = new int[captureGapIndices.size()];
+            for (Integer idx : captureGapIndices) {
+                if (idx != null && idx >= 0) gapIndices[gapCount++] = idx;
+            }
+            if (gapCount > 1) Arrays.sort(gapIndices, 0, gapCount);
+        }
+
+        boolean primitive = frameIntervalsMs instanceof SessionData.DoubleList;
+        double[] raw = primitive ? ((SessionData.DoubleList) frameIntervalsMs).rawArray() : null;
+        int n = frameIntervalsMs.size();
+
+        double[] ring = new double[windowFrameCount];
+        double[] heap = new double[k];
+        double worst = -1;
+        int segLen = 0;
+        int lastEvaluatedEnd = -1;
+        int gapCursor = 0;
+
+        for (int i = 0; i < n; i++) {
+            if (gapCount > 0) {
+                while (gapCursor < gapCount && gapIndices[gapCursor] < i) gapCursor++;
+                if (gapCursor < gapCount && gapIndices[gapCursor] == i && segLen > 0) {
+                    if (segLen >= windowFrameCount && lastEvaluatedEnd != segLen) {
+                        double low = topKLowFps(ring, windowFrameCount, heap, k);
+                        if (low >= 0 && (worst < 0 || low < worst)) worst = low;
+                    }
+                    segLen = 0;
+                    lastEvaluatedEnd = -1;
+                }
             }
 
-            // Align one final window to the segment end so a short slowdown
-            // near the end is not missed by the fixed half-window stride.
-            if (lastEvaluatedStart != lastStart) {
-                double low = averageLowFps(
-                        segment.subList(lastStart, lastStart + windowFrameCount), percentile);
+            double interval;
+            if (primitive) {
+                interval = raw[i];
+            } else {
+                Double boxed = frameIntervalsMs.get(i);
+                if (boxed == null) continue;
+                interval = boxed;
+            }
+
+            if (!Double.isFinite(interval) || interval <= 0) continue;
+
+            if (interval > FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
+                if (segLen > 0) {
+                    if (segLen >= windowFrameCount && lastEvaluatedEnd != segLen) {
+                        double low = topKLowFps(ring, windowFrameCount, heap, k);
+                        if (low >= 0 && (worst < 0 || low < worst)) worst = low;
+                    }
+                    segLen = 0;
+                    lastEvaluatedEnd = -1;
+                }
+                continue;
+            }
+
+            ring[segLen % windowFrameCount] = interval;
+            segLen++;
+
+            if (segLen >= windowFrameCount && (segLen - windowFrameCount) % step == 0) {
+                double low = topKLowFps(ring, windowFrameCount, heap, k);
                 if (low >= 0 && (worst < 0 || low < worst)) worst = low;
+                lastEvaluatedEnd = segLen;
             }
         }
+
+        // Align one final window to the segment end so a short slowdown
+        // near the end is not missed by the fixed half-window stride.
+        if (segLen >= windowFrameCount && lastEvaluatedEnd != segLen) {
+            double low = topKLowFps(ring, windowFrameCount, heap, k);
+            if (low >= 0 && (worst < 0 || low < worst)) worst = low;
+        }
+
         return worst;
     }
 
@@ -106,32 +137,114 @@ final class FramePercentileCalculator {
             return -1;
         }
 
-        List<Double> frameFps = new ArrayList<>();
-        for (Double interval : frameIntervalsMs) {
-            if (interval == null || !Double.isFinite(interval)
-                    || interval <= 0
-                    || interval > FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
-                continue;
-            }
-            frameFps.add(1000.0 / interval);
-        }
-
-        if (frameFps.isEmpty()) return -1;
-
-        Collections.sort(frameFps);
-
         int minimumTotalFrameCount =
                 (int) Math.ceil(MIN_PERCENTILE_FRAME_COUNT / percentile);
 
-        if (frameFps.size() < minimumTotalFrameCount) return -1;
+        boolean primitive = frameIntervalsMs instanceof SessionData.DoubleList;
+        double[] raw = primitive ? ((SessionData.DoubleList) frameIntervalsMs).rawArray() : null;
+        int n = frameIntervalsMs.size();
 
-        int count = (int) Math.ceil(frameFps.size() * percentile);
-
-        double total = 0;
-        for (int i = 0; i < count; i++) {
-            total += frameFps.get(i);
+        int validCount = 0;
+        for (int i = 0; i < n; i++) {
+            double interval;
+            if (primitive) {
+                interval = raw[i];
+            } else {
+                Double boxed = frameIntervalsMs.get(i);
+                if (boxed == null) continue;
+                interval = boxed;
+            }
+            if (isValidInterval(interval)) validCount++;
         }
 
-        return total / count;
+        if (validCount < minimumTotalFrameCount) return -1;
+
+        int count = (int) Math.ceil(validCount * percentile);
+        double[] heap = new double[count];
+        int filled = 0;
+        boolean heapBuilt = false;
+
+        for (int i = 0; i < n; i++) {
+            double interval;
+            if (primitive) {
+                interval = raw[i];
+            } else {
+                Double boxed = frameIntervalsMs.get(i);
+                if (boxed == null) continue;
+                interval = boxed;
+            }
+            if (!isValidInterval(interval)) continue;
+
+            if (filled < count) {
+                heap[filled++] = interval;
+            } else {
+                if (!heapBuilt) {
+                    buildMinHeap(heap, count);
+                    heapBuilt = true;
+                }
+                if (interval > heap[0]) {
+                    heap[0] = interval;
+                    siftDown(heap, 0, count);
+                }
+            }
+        }
+
+        return meanLowFpsFromLargestIntervals(heap, count);
+    }
+
+    private static double topKLowFps(double[] window, int windowSize, double[] heap, int k) {
+        System.arraycopy(window, 0, heap, 0, k);
+        if (k < windowSize) {
+            buildMinHeap(heap, k);
+            for (int i = k; i < windowSize; i++) {
+                double interval = window[i];
+                if (interval > heap[0]) {
+                    heap[0] = interval;
+                    siftDown(heap, 0, k);
+                }
+            }
+        }
+        return meanLowFpsFromLargestIntervals(heap, k);
+    }
+
+    private static double meanLowFpsFromLargestIntervals(double[] heap, int k) {
+        // Largest intervals = lowest FPS; summing from largest to smallest matches
+        // ascending-FPS summation order.
+        Arrays.sort(heap, 0, k);
+        double total = 0;
+        for (int i = k - 1; i >= 0; i--) {
+            total += 1000.0 / heap[i];
+        }
+        return total / k;
+    }
+
+    private static boolean isValidInterval(double interval) {
+        return Double.isFinite(interval)
+                && interval > 0
+                && interval <= FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS;
+    }
+
+    private static void buildMinHeap(double[] heap, int size) {
+        for (int i = (size >>> 1) - 1; i >= 0; i--) {
+            siftDown(heap, i, size);
+        }
+    }
+
+    private static void siftDown(double[] heap, int index, int size) {
+        double value = heap[index];
+        int half = size >>> 1;
+        while (index < half) {
+            int child = (index << 1) + 1;
+            double minVal = heap[child];
+            int right = child + 1;
+            if (right < size && heap[right] < minVal) {
+                child = right;
+                minVal = heap[right];
+            }
+            if (value <= minVal) break;
+            heap[index] = minVal;
+            index = child;
+        }
+        heap[index] = value;
     }
 }

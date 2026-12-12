@@ -271,7 +271,8 @@ public class FloatingFpsService extends Service {
                                 recording,
                                 false);
                         Sample sample = monitoringEngine.sample(recording, mask, interactive, generation);
-                        if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())) {
+                        if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())
+                                && (!backgroundShizukuBound || !monitoringEngine.hasLiveShizukuService())) {
                             handler.post(() -> {
                                 if (!serviceDestroyed && backgroundSamplingEnabled) {
                                     try {
@@ -619,6 +620,16 @@ public class FloatingFpsService extends Service {
             lastSafetyRefreshAt = now;
             lastEventReadings = readings;
             lastEventLatency = latency;
+            // The full event refresh already satisfied the visible watchdog.
+            // Move only a still-future watchdog; preserve immediate recovery,
+            // attachment checks and the independent hidden-window cadence.
+            if (renderEventsEnabled && overlayRoot != null && overlayRoot.isAttachedToWindow()
+                    && !confirmedHiddenWindow()) {
+                long after = android.os.SystemClock.uptimeMillis();
+                long deadline = OverlayRefreshPolicy.afterVisibleRender(after,
+                        scheduledFallbackAt, lastSafetyRefreshAt, graphEnabled, nextGraphAt);
+                if (deadline != scheduledFallbackAt) postFallbackAt(deadline);
+            }
             if (renderStart != null) runtimeProfile.record("overlay/event"
                     + (graphDue ? "/graph-tick" : "/refresh"), renderStart, P9Profile.mark(true));
         } catch (RuntimeException error) {
@@ -733,8 +744,12 @@ public class FloatingFpsService extends Service {
     // Field (not a local) on purpose: SharedPreferences holds listeners weakly
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (prefs, key) -> {
-                if (prefs == sessionPrefs && ("recording".equals(key) || "owner".equals(key))) {
-                    if (!serviceDestroyed && customOverlayView != null && "recording".equals(key)) {
+                if (prefs == sessionPrefs) {
+                    // Battery endpoints and session metadata are not visual state.
+                    // Their acquisition and persistence remain unchanged.
+                    if (!OverlayRefreshPolicy.sessionPreferenceAffectsOverlay(key)) return;
+                    if (!serviceDestroyed && customOverlayView != null
+                            && (key == null || "recording".equals(key))) {
                         customOverlayView.setRecordingStatus(sessionPrefs.getBoolean("recording", false));
                     }
                     refreshNotification();
@@ -742,7 +757,7 @@ public class FloatingFpsService extends Service {
                     if (!overlayEnabled() && !sessionPrefs.getBoolean("recording", false))
                         handler.post(this::parkHiddenIfIdle);
                 }
-                if (!screenInteractive || serviceDestroyed) return;
+                if (!attached || !screenInteractive || serviceDestroyed) return;
                 // Throttle: at most one refresh per ~16 ms, even during a fast drag
                 if (!prefRefreshPending) {
                     prefRefreshPending = true;
@@ -760,9 +775,12 @@ public class FloatingFpsService extends Service {
         updateInteractionContext();
         if (!confirmed.isEmpty() && !confirmed.equals(graphPackage)) {
             graphPackage = confirmed;
+            boolean graphChanged = graphEnabled && frameHistory.size() != 0;
             frameHistory.clear();
-            if (frameTimeGraph != null) frameTimeGraph.invalidate();
-            if (customOverlayView != null) customOverlayView.invalidate();
+            if (graphChanged) {
+                if (frameTimeGraph != null) frameTimeGraph.invalidate();
+                if (customOverlayView != null) customOverlayView.invalidate();
+            }
             addToGraph = false;
         }
         if (overlayRoot != null && effectiveOverlay.hidden) {

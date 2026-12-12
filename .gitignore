@@ -93,3 +93,5 @@ app/release/
 
 # Release output copied to the repo root (APK + R8 mapping must never be committed)
 /release/
+
+rust/onyx-native/target/

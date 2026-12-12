@@ -1,0 +1,363 @@
+diff --git a/app/src/main/java/com/onyx/perfmonitor/MetricBatchProfiler.java b/app/src/main/java/com/onyx/perfmonitor/MetricBatchProfiler.java
+new file mode 100644
+index 0000000..537d748
+--- /dev/null
++++ b/app/src/main/java/com/onyx/perfmonitor/MetricBatchProfiler.java
+@@ -0,0 +1,149 @@
++package com.onyx.perfmonitor;
++
++import android.os.Debug;
++import android.util.Log;
++import java.util.Locale;
++
++/** Temporary, bounded N4.1b experiment. Alternates complete acquisitions for
++ * the exact same masked profile. No extra sensor reads, no value caching,
++ * and no timing/logging after the trial has issued its last sample. */
++final class MetricBatchProfiler {
++    private static final String TAG = "OnyxMetricAB";
++    static final int WARMUP = 16; // eight acquisitions per implementation
++    static final int TOTAL = WARMUP + 80; // forty measured per implementation
++    private static final int MAX_TRIALS = 8;
++    private static int trials;
++    private static final Trial SKIP = new Trial(-1, 0, false, false);
++
++    private MetricBatchProfiler() {}
++
++    private static synchronized boolean reserve() {
++        if (trials >= MAX_TRIALS) return false;
++        trials++;
++        return true;
++    }
++
++    private static Trial trial(ProfiledReadSpec.Spec spec, int cores) {
++        Trial t = spec.nativeBatchTrial;
++        if (t != null) return t;
++        synchronized (spec) {
++            t = spec.nativeBatchTrial;
++            if (t != null) return t;
++            if (!OnyxNative.isAvailable()) t = SKIP;
++            else {
++                NativeMetricBatch.Plan plan = NativeMetricBatch.plan(spec, cores);
++                boolean cpu = plan.cpu != null, tail = plan.tail != null;
++                if ((!cpu && !tail) || !reserve()) t = SKIP;
++                else {
++                    int id = 31 * (plan.cpu == null ? 0 : plan.cpu.hashCode())
++                            + (plan.tail == null ? 0 : plan.tail.hashCode());
++                    t = new Trial(cores, id, cpu, tail);
++                    Log.i(TAG, t.label() + " start warmup=" + WARMUP + " measured=" + (TOTAL-WARMUP));
++                }
++            }
++            spec.nativeBatchTrial = t;
++            return t;
++        }
++    }
++
++    static String read(ProfiledReadSpec.Spec spec, ProfiledMetricsReader.Files files, int cores) {
++        Trial t = trial(spec, cores);
++        int slot = t.cores == cores ? t.claim() : -1;
++        if (slot < 0) return ProfiledMetricsReader.read(spec, files, cores);
++        boolean batch = isBatch(slot);
++        CountingFiles reader = new CountingFiles(files, batch);
++        long wall = System.nanoTime();
++        long cpu = Debug.threadCpuTimeNanos();
++        boolean ok = false;
++        try {
++            String reply = ProfiledMetricsReader.read(spec, reader, cores);
++            ok = true;
++            return reply;
++        } finally {
++            long cpuEnd = Debug.threadCpuTimeNanos();
++            long wallElapsed = System.nanoTime() - wall;
++            long cpuElapsed = cpu < 0 || cpuEnd < cpu ? -1 : cpuEnd - cpu;
++            boolean fallback = batch && ((t.cpu && !reader.cpuUsed) || (t.tail && !reader.tailUsed));
++            String result = t.finish(slot, wallElapsed, cpuElapsed, ok, fallback);
++            if (result != null) Log.i(TAG, result);
++        }
++    }
++
++    // ABBA balances temporal drift; neither arm reads additional nodes.
++    static boolean isBatch(int slot) { return (slot & 3) == 0 || (slot & 3) == 3; }
++
++    static final class CountingFiles implements ProfiledMetricsReader.Files {
++        private final ProfiledMetricsReader.Files delegate;
++        private final boolean batch;
++        boolean cpuUsed, tailUsed;
++        CountingFiles(ProfiledMetricsReader.Files delegate, boolean batch) {
++            this.delegate = delegate;
++            this.batch = batch;
++        }
++        @Override public String firstLine(String path) { return delegate.firstLine(path); }
++        @Override public String whole(String path) { return delegate.whole(path); }
++        @Override public String cpuBlock(ProfiledReadSpec.Spec spec, int cores) {
++            if (!batch) return null;
++            String block = delegate.cpuBlock(spec, cores);
++            cpuUsed = block != null;
++            return block;
++        }
++        @Override public String tailBlock(ProfiledReadSpec.Spec spec, int cores) {
++            if (!batch) return null;
++            String block = delegate.tailBlock(spec, cores);
++            tailUsed = block != null;
++            return block;
++        }
++    }
++
++    static final class Trial {
++        final int cores, id;
++        final boolean cpu, tail;
++        private int issued, completed;
++        private volatile boolean exhausted;
++        private final Stats scalarStats = new Stats(), batchStats = new Stats();
++        Trial(int cores, int id, boolean cpu, boolean tail) {
++            this.cores = cores;
++            this.id = id;
++            this.cpu = cpu;
++            this.tail = tail;
++        }
++        String label() { return "profile=" + Integer.toHexString(id) + " cores=" + cores
++                + " cpu=" + cpu + " tail=" + tail; }
++        int claim() {
++            if (exhausted || cores < 0) return -1;
++            synchronized (this) {
++                if (issued >= TOTAL) return -1;
++                int slot = issued++;
++                if (issued == TOTAL) exhausted = true;
++                return slot;
++            }
++        }
++        synchronized String finish(int slot, long wall, long cpuTime, boolean ok, boolean fallback) {
++            if (slot >= WARMUP) (isBatch(slot) ? batchStats : scalarStats)
++                    .add(wall, cpuTime, ok, fallback);
++            if (++completed != TOTAL) return null;
++            return label() + " complete scalar[" + scalarStats.describe() + "] batch["
++                    + batchStats.describe() + "]";
++        }
++    }
++
++    private static final class Stats {
++        private int samples, cpuSamples, errors, fallbacks;
++        private long wallTotal, cpuTotal;
++        void add(long wall, long cpu, boolean ok, boolean fallback) {
++            if (fallback) fallbacks++;
++            if (!ok || wall < 0) { errors++; return; }
++            samples++;
++            wallTotal += wall;
++            if (cpu >= 0) { cpuSamples++; cpuTotal += cpu; }
++        }
++        String describe() {
++            return "n=" + samples + " cpu_n=" + cpuSamples + " wall_us=" + micros(wallTotal, samples)
++                    + " cpu_us=" + micros(cpuTotal, cpuSamples) + " fallback=" + fallbacks + " errors=" + errors;
++        }
++        private static String micros(long total, int count) {
++            return count == 0 ? "NA" : String.format(Locale.US, "%.2f", total / (1000.0 * count));
++        }
++    }
++}
+diff --git a/app/src/main/java/com/onyx/perfmonitor/ProfiledReadSpec.java b/app/src/main/java/com/onyx/perfmonitor/ProfiledReadSpec.java
+--- a/app/src/main/java/com/onyx/perfmonitor/ProfiledReadSpec.java
++++ b/app/src/main/java/com/onyx/perfmonitor/ProfiledReadSpec.java
+@@ -32,6 +32,7 @@
+     static final class Spec {
+         boolean cpuStat;
+         volatile NativeMetricBatch.Plan nativeBatchPlan;
++        volatile MetricBatchProfiler.Trial nativeBatchTrial;
+         final List<List<String>> cpuFreq = new ArrayList<>();
+         final java.util.Set<String> repeatedCpuFrequencyPaths = new java.util.HashSet<>();
+         final List<String> gpuFreq = new ArrayList<>();
+diff --git a/app/src/main/java/com/onyx/perfmonitor/ShizukuShellService.java b/app/src/main/java/com/onyx/perfmonitor/ShizukuShellService.java
+--- a/app/src/main/java/com/onyx/perfmonitor/ShizukuShellService.java
++++ b/app/src/main/java/com/onyx/perfmonitor/ShizukuShellService.java
+@@ -277,7 +277,7 @@
+     /** Reads exactly the nodes of a saved hardware path profile; never lists or searches. */
+     @Override
+     public String readMetricsProfiled(String spec) throws RemoteException {
+-        return ProfiledMetricsReader.read(profileSpecCache.get(spec), PROFILE_FILES, CpuTopology.coreCount());
++        return MetricBatchProfiler.read(profileSpecCache.get(spec), PROFILE_FILES, CpuTopology.coreCount());
+     }
+ 
+     /**
+diff --git a/app/src/test/java/com/onyx/perfmonitor/MetricBatchProfilerTest.java b/app/src/test/java/com/onyx/perfmonitor/MetricBatchProfilerTest.java
+new file mode 100644
+index 0000000..f9e7c59
+--- /dev/null
++++ b/app/src/test/java/com/onyx/perfmonitor/MetricBatchProfilerTest.java
+@@ -0,0 +1,60 @@
++package com.onyx.perfmonitor;
++
++import org.junit.Test;
++import static org.junit.Assert.*;
++
++public class MetricBatchProfilerTest {
++    @Test public void equalArmsWarmupExcludedAndTrialStops() {
++        MetricBatchProfiler.Trial trial = new MetricBatchProfiler.Trial(8, 1, true, true);
++        int scalar = 0, batch = 0;
++        String result = null;
++        for (int i = 0; i < MetricBatchProfiler.TOTAL; i++) {
++            int slot = trial.claim();
++            assertEquals(i, slot);
++            boolean b = MetricBatchProfiler.isBatch(slot);
++            if (i >= MetricBatchProfiler.WARMUP) { if (b) batch++; else scalar++; }
++            long time = i < MetricBatchProfiler.WARMUP ? 100000000 : b ? 2000 : 4000;
++            result = trial.finish(slot, time, time, true, false);
++            if (i < MetricBatchProfiler.TOTAL - 1) assertNull(result);
++        }
++        assertEquals(40, scalar);
++        assertEquals(40, batch);
++        assertEquals(-1, trial.claim());
++        assertNotNull(result);
++        assertTrue(result.contains("scalar[n=40 cpu_n=40 wall_us=4.00 cpu_us=4.00 fallback=0 errors=0]"));
++        assertTrue(result.contains("batch[n=40 cpu_n=40 wall_us=2.00 cpu_us=2.00 fallback=0 errors=0]"));
++    }
++
++    @Test public void reportsFallbackAndUnavailableCpuClock() {
++        MetricBatchProfiler.Trial trial = new MetricBatchProfiler.Trial(8, 1, true, false);
++        String result = null;
++        for (int i = 0; i < MetricBatchProfiler.TOTAL; i++) {
++            int slot = trial.claim();
++            result = trial.finish(slot, 2000, -1, true, MetricBatchProfiler.isBatch(slot));
++        }
++        assertNotNull(result);
++        assertTrue(result.contains("batch[n=40 cpu_n=0 wall_us=2.00 cpu_us=NA fallback=40 errors=0]"));
++    }
++
++    @Test public void scalarArmNeverInvokesNativeBlocks() {
++        final int[] count = {0};
++        ProfiledMetricsReader.Files delegate = new ProfiledMetricsReader.Files() {
++            public String firstLine(String path) { return "123"; }
++            public String whole(String path) { return "cpu 1 2 3\n"; }
++            public String cpuBlock(ProfiledReadSpec.Spec s, int c) { count[0]++; return "cpu"; }
++            public String tailBlock(ProfiledReadSpec.Spec s, int c) { count[0]++; return null; }
++        };
++        MetricBatchProfiler.CountingFiles scalar = new MetricBatchProfiler.CountingFiles(delegate, false);
++        assertNull(scalar.cpuBlock(null, 8));
++        assertNull(scalar.tailBlock(null, 8));
++        assertEquals("123", scalar.firstLine("/sys/test"));
++        assertEquals("cpu 1 2 3\n", scalar.whole("/proc/stat"));
++        assertEquals(0, count[0]);
++        MetricBatchProfiler.CountingFiles batch = new MetricBatchProfiler.CountingFiles(delegate, true);
++        assertEquals("cpu", batch.cpuBlock(null, 8));
++        assertNull(batch.tailBlock(null, 8));
++        assertEquals(2, count[0]);
++        assertTrue(batch.cpuUsed);
++        assertFalse(batch.tailUsed);
++    }
++}
+diff --git a/rust/onyx-native/src/lib.rs b/rust/onyx-native/src/lib.rs
+index 5715793..c1d3673 100644
+--- a/rust/onyx-native/src/lib.rs
++++ b/rust/onyx-native/src/lib.rs
+@@ -278,11 +278,13 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_readMetricBlock(
+     };
+     let result = metric_batch::read_block(&plan, cpu != 0, |path, stat| {
+         if stat {
+-            let bytes = pread_all_cached(path, false, 16 * 1024);
+-            String::from_utf8_lossy(proc_cpu_rows(&bytes)).into_owned()
++            let mut bytes = pread_all_cached(path, false, 16 * 1024);
++            let len = proc_cpu_rows(&bytes).len();
++            bytes.truncate(len);
++            metric_batch::owned_sensor_text(bytes, false)
+         } else {
+             let bytes = pread_all_cached(path, true, 16 * 1024);
+-            String::from_utf8_lossy(&bytes).trim().to_owned()
++            metric_batch::owned_sensor_text(bytes, true)
+         }
+     });
+     match result {
+diff --git a/rust/onyx-native/src/metric_batch.rs b/rust/onyx-native/src/metric_batch.rs
+index 236776e..a8b9c02 100644
+--- a/rust/onyx-native/src/metric_batch.rs
++++ b/rust/onyx-native/src/metric_batch.rs
+@@ -1,5 +1,6 @@
+ //! Read-only profiled metrics blocks. All paths and the complete plan are
+ //! validated before the first read; unsupported plans fall back to Java.
++use std::cell::RefCell;
+ use std::collections::HashMap;
+ use std::fmt::Write;
+ 
+@@ -64,6 +65,41 @@ fn valid_plan(plan: &str, cpu: bool) -> bool {
+     true
+ }
+ 
++// Each helper thread retains at most one validated CPU plan and one tail plan.
++// Exact content equality is required; an invalid plan never enters the cache.
++// This stores only immutable read instructions, never readings or descriptors.
++thread_local! {
++    static VALIDATED_PLANS: RefCell<[Option<String>; 2]> = RefCell::new([None, None]);
++}
++
++fn validated(plan: &str, cpu: bool) -> bool {
++    VALIDATED_PLANS.with(|cache| {
++        let mut plans = cache.borrow_mut();
++        let slot = &mut plans[if cpu { 0 } else { 1 }];
++        if slot.as_deref() == Some(plan) { return true; }
++        if !valid_plan(plan, cpu) { return false; }
++        *slot = Some(plan.to_owned());
++        true
++    })
++}
++
++// Reuse the read buffer as the String for the common valid-UTF8 case.
++// Match the previous lossy decode and Rust trim behavior on unusual sensors.
++pub(super) fn owned_sensor_text(bytes: Vec<u8>, trim: bool) -> String {
++    let mut value = String::from_utf8(bytes)
++        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
++    if trim {
++        let start = value.len() - value.trim_start().len();
++        let end = value.trim_end().len();
++        if start >= end { value.clear(); }
++        else {
++            value.truncate(end);
++            if start > 0 { value.drain(..start); }
++        }
++    }
++    value
++}
++
+ fn integer(value: &str, signed: bool) -> bool {
+     let digits = if signed { value.strip_prefix('-').unwrap_or(value) } else { value };
+     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+@@ -88,7 +124,7 @@ fn sample<'a>(token: &'a str, shared: &mut HashMap<&'a str, String>,
+ 
+ pub(super) fn read_block(plan: &str, cpu: bool,
+     mut read: impl FnMut(&str, bool) -> String) -> Option<String> {
+-    if !valid_plan(plan, cpu) { return None; }
++    if !validated(plan, cpu) { return None; }
+     let mut out = String::with_capacity(2048);
+     let mut shared = HashMap::new();
+     if cpu {
+@@ -210,6 +246,35 @@ mod tests {
+         assert!(read_block("G\t/proc/vendor\n", false, |_, _| panic!("unexpected read")).is_none());
+     }
+ 
++    #[test]
++    fn validated_plans_are_exact_and_separated_by_group() {
++        let cpu = "F\t/sys/freq\n";
++        let tail = "G\t/sys/load\n";
++        assert!(validated(cpu, true));
++        assert!(validated(tail, false));
++        assert!(!validated(cpu, false));
++        assert!(!validated("F\t/sys/../proc\n", true));
++        VALIDATED_PLANS.with(|cache| {
++            let plans = cache.borrow();
++            assert_eq!(plans[0].as_deref(), Some(cpu));
++            assert_eq!(plans[1].as_deref(), Some(tail));
++        });
++        let changed = "F\t/sys/other\n";
++        assert!(validated(changed, true));
++        VALIDATED_PLANS.with(|cache| {
++            assert_eq!(cache.borrow()[0].as_deref(), Some(changed));
++        });
++    }
++
++    #[test]
++    fn owned_text_preserves_lossy_and_trim_semantics() {
++        for bytes in [b"  123 \r\n".as_slice(), b"\xff  ", b" \t\n", "\u{2003}abc\u{2003}".as_bytes(), b""] {
++            let expected = String::from_utf8_lossy(bytes);
++            assert_eq!(owned_sensor_text(bytes.to_vec(), true), expected.trim());
++            assert_eq!(owned_sensor_text(bytes.to_vec(), false), &*expected);
++        }
++    }
++
+     #[test]
+     fn fresh_values_on_every_call() {
+         let plan = "F\t*/sys/freq\nF\t*/sys/freq\n";

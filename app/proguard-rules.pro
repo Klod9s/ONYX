@@ -10,3 +10,7 @@
 
 # Detached shell entry point loaded by app_process.
 -keep class com.onyx.perfmonitor.WadbOfflineMain { public static void main(java.lang.String[]); }
+
+-keep class com.onyx.perfmonitor.OnyxNative {
+    native <methods>;
+}

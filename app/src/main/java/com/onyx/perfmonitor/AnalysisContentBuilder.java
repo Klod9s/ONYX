@@ -71,13 +71,40 @@ public class AnalysisContentBuilder {
         }
 
         private static PrecomputedSummary compute(SessionData d, boolean efficiencyVisible, boolean metadataVisible) {
-            FramePacingSummaryCalculator.Result frameSummary =
-                    FramePacingSummaryCalculator.calculate(
-                            d.frameIntervalsMs, d.frameIntervalRefreshPeriodsMs);
-            double onePercentLow = FramePercentileCalculator.averageLowFps(
-                    d.frameIntervalsMs, 0.01);
-            double worstOnePercentLow = FramePercentileCalculator.worstWindowedLowFps(
-                    d.frameIntervalsMs, 0.01, 1000, d.frameCaptureGapIndices);
+            FramePacingSummaryCalculator.Result frameSummary = null;
+            double onePercentLow = -1;
+            double worstOnePercentLow = -1;
+
+            if (OnyxNative.isAvailable() && !d.frameIntervalsMs.isEmpty()) {
+                int[] gaps = null;
+                int gapCount = 0;
+                if (!d.frameCaptureGapIndices.isEmpty()) {
+                    gaps = new int[d.frameCaptureGapIndices.size()];
+                    for (Integer idx : d.frameCaptureGapIndices) {
+                        if (idx != null && idx >= 0) gaps[gapCount++] = idx;
+                    }
+                }
+                double[] stats = OnyxNative.tryComputeFrameStats(
+                        d.frameIntervalsMs.rawArray(), d.frameIntervalsMs.size(),
+                        d.frameIntervalRefreshPeriodsMs.rawArray(), d.frameIntervalRefreshPeriodsMs.size(),
+                        gaps, gapCount, 0.01, 1000);
+                if (stats != null && stats.length == 11) {
+                    frameSummary = new FramePacingSummaryCalculator.Result(
+                            stats[0], stats[1], (int) stats[2], (int) stats[3], (int) stats[4],
+                            (int) stats[5], stats[6], (int) stats[7], (int) stats[8]);
+                    onePercentLow = stats[9];
+                    worstOnePercentLow = stats[10];
+                }
+            }
+            if (frameSummary == null) {
+                frameSummary = FramePacingSummaryCalculator.calculate(
+                        d.frameIntervalsMs, d.frameIntervalRefreshPeriodsMs);
+                onePercentLow = FramePercentileCalculator.averageLowFps(
+                        d.frameIntervalsMs, 0.01);
+                worstOnePercentLow = FramePercentileCalculator.worstWindowedLowFps(
+                        d.frameIntervalsMs, 0.01, 1000, d.frameCaptureGapIndices);
+            }
+
             double fpsStability = computeFpsStability(d.fps);
             return new PrecomputedSummary(
                     frameSummary, onePercentLow, worstOnePercentLow, fpsStability,
@@ -105,28 +132,37 @@ public class AnalysisContentBuilder {
         }
 
         private static double computeFpsStability(List<Double> fpsValues) {
-            List<Double> validFps = new ArrayList<>();
-            for (double value : fpsValues) {
-                if (Double.isFinite(value) && value > 0) {
-                    validFps.add(value);
+            if (fpsValues == null || fpsValues.isEmpty()) return -1;
+            int n = fpsValues.size();
+            double[] validFps = new double[n];
+            int count = 0;
+            if (fpsValues instanceof SessionData.DoubleList) {
+                double[] raw = ((SessionData.DoubleList) fpsValues).rawArray();
+                for (int i = 0; i < n; i++) {
+                    double value = raw[i];
+                    if (Double.isFinite(value) && value > 0) validFps[count++] = value;
+                }
+            } else {
+                for (int i = 0; i < n; i++) {
+                    double value = fpsValues.get(i);
+                    if (Double.isFinite(value) && value > 0) validFps[count++] = value;
                 }
             }
-            if (validFps.isEmpty()) return -1;
+            if (count == 0) return -1;
 
-            java.util.Collections.sort(validFps);
-            int middle = validFps.size() / 2;
-            double median = (validFps.size() % 2 == 0)
-                    ? (validFps.get(middle - 1) + validFps.get(middle)) / 2.0
-                    : validFps.get(middle);
+            java.util.Arrays.sort(validFps, 0, count);
+            int middle = count >>> 1;
+            double median = (count & 1) == 0
+                    ? (validFps[middle - 1] + validFps[middle]) / 2.0
+                    : validFps[middle];
             if (median <= 0) return -1;
 
+            double tolerance = median * 0.05;
             int stableCount = 0;
-            for (double value : validFps) {
-                if (Math.abs(value - median) <= median * 0.05) {
-                    stableCount++;
-                }
+            for (int i = 0; i < count; i++) {
+                if (Math.abs(validFps[i] - median) <= tolerance) stableCount++;
             }
-            return stableCount * 100.0 / validFps.size();
+            return stableCount * 100.0 / count;
         }
     }
 
@@ -954,7 +990,17 @@ public class AnalysisContentBuilder {
 
     private boolean hasAny(List<Double> values) {
         if (values == null) return false;
-        for (Double value : values) {
+        if (values instanceof SessionData.DoubleList) {
+            SessionData.DoubleList dl = (SessionData.DoubleList) values;
+            double[] raw = dl.rawArray();
+            for (int i = 0, n = dl.size(); i < n; i++) {
+                double value = raw[i];
+                if (Double.isFinite(value) && value >= 0) return true;
+            }
+            return false;
+        }
+        for (int i = 0, n = values.size(); i < n; i++) {
+            Double value = values.get(i);
             if (value != null && Double.isFinite(value) && value >= 0) return true;
         }
         return false;
@@ -1950,6 +1996,9 @@ public class AnalysisContentBuilder {
 
         private final List<List<Double>> series;
         private final List<Double> times;
+        private final double[][] seriesRaw;
+        private final double[] timesRaw;
+        private final double[] thermalRaw;
         private final boolean material, minimal;
         private final int accent;
         private final boolean wholeNumberYAxis;
@@ -2043,6 +2092,16 @@ public class AnalysisContentBuilder {
             this.accent = accent;
             this.wholeNumberYAxis = wholeNumberYAxis;
             this.thermalStatus = thermalStatus;
+            this.timesRaw = times instanceof SessionData.DoubleList
+                    ? ((SessionData.DoubleList) times).rawArray() : null;
+            this.thermalRaw = thermalStatus instanceof SessionData.DoubleList
+                    ? ((SessionData.DoubleList) thermalStatus).rawArray() : null;
+            this.seriesRaw = new double[series.size()][];
+            for (int s = 0; s < series.size(); s++) {
+                List<Double> list = series.get(s);
+                this.seriesRaw[s] = list instanceof SessionData.DoubleList
+                        ? ((SessionData.DoubleList) list).rawArray() : null;
+            }
             this.thermalEnabled = thermalEnabled;
             this.textScale = textScale;
             this.unit = unit != null ? unit : "";
@@ -2052,11 +2111,13 @@ public class AnalysisContentBuilder {
 
             double min = Double.MAX_VALUE;
             double max = -Double.MAX_VALUE;
-            for (List<Double> values : series) {
+            for (int s = 0; s < series.size(); s++) {
+                List<Double> values = series.get(s);
+                double[] vRaw = seriesRaw[s];
                 int pointCount = Math.min(values.size(), times.size());
                 for (int i = 0; i < pointCount; i++) {
-                    double value = values.get(i);
-                    double time = times.get(i);
+                    double value = vRaw != null ? vRaw[i] : values.get(i);
+                    double time = timesRaw != null ? timesRaw[i] : times.get(i);
                     if (validChartValue(value) && Double.isFinite(time)) {
                         if (value < min) min = value;
                         if (value > max) max = value;
@@ -2067,7 +2128,7 @@ public class AnalysisContentBuilder {
             double tStart = Double.POSITIVE_INFINITY;
             double tEnd = Double.NEGATIVE_INFINITY;
             for (int i = 0, n = times.size(); i < n; i++) {
-                double time = times.get(i);
+                double time = timesRaw != null ? timesRaw[i] : times.get(i);
                 if (!Double.isFinite(time)) continue;
                 if (time < tStart) tStart = time;
                 if (time > tEnd) tEnd = time;
@@ -2118,9 +2179,9 @@ public class AnalysisContentBuilder {
             int count = Math.min(Math.min(thermalStatus.size(), times.size()),
                     series.get(0).size());
             for (int i = 0; i + 1 < count; i++) {
-                double statusValue = thermalStatus.get(i);
-                double from = times.get(i);
-                double to = times.get(i + 1);
+                double statusValue = thermalRaw != null ? thermalRaw[i] : thermalStatus.get(i);
+                double from = timesRaw != null ? timesRaw[i] : times.get(i);
+                double to = timesRaw != null ? timesRaw[i + 1] : times.get(i + 1);
                 if (!Double.isFinite(statusValue) || statusValue < 1
                         || !Double.isFinite(from) || !Double.isFinite(to) || to <= from) continue;
                 int severity = statusValue >= 2 ? 2 : 1;
@@ -2143,7 +2204,7 @@ public class AnalysisContentBuilder {
             cachedWidth = width;
             cachedHeight = height;
 
-            chartTop = dp(26);                    // room for the thermal track + tooltip
+            chartTop = dp(26); // room for the thermal track + tooltip
             chartRight = width - 15f;
             chartBottom = height - 42f;
 
@@ -2163,6 +2224,7 @@ public class AnalysisContentBuilder {
 
             for (int s = 0; s < series.size(); s++) {
                 List<Double> values = series.get(s);
+                double[] vRaw = seriesRaw[s];
                 int pointCount = Math.min(values.size(), times.size());
                 Path path = new Path();
                 boolean started = false;
@@ -2171,8 +2233,8 @@ public class AnalysisContentBuilder {
                 if (pointCount <= buckets * 2) {
                     // Small session: plot exact raw points directly.
                     for (int i = 0; i < pointCount; i++) {
-                        double value = values.get(i);
-                        double time = times.get(i);
+                        double value = vRaw != null ? vRaw[i] : values.get(i);
+                        double time = timesRaw != null ? timesRaw[i] : times.get(i);
                         if (!validChartValue(value) || !Double.isFinite(time)) {
                             continue;
                         }
@@ -2199,8 +2261,8 @@ public class AnalysisContentBuilder {
                     int bCount = 0;
 
                     for (int i = 0; i < pointCount; i++) {
-                        double value = values.get(i);
-                        double time = times.get(i);
+                        double value = vRaw != null ? vRaw[i] : values.get(i);
+                        double time = timesRaw != null ? timesRaw[i] : times.get(i);
                         if (!validChartValue(value) || !Double.isFinite(time)) {
                             continue;
                         }
@@ -2412,7 +2474,7 @@ public class AnalysisContentBuilder {
             int hi = n - 1;
             while (lo < hi) {
                 int mid = (lo + hi) >>> 1;
-                double t = times.get(mid);
+                double t = timesRaw != null ? timesRaw[mid] : times.get(mid);
                 if (!Double.isFinite(t) || t < target) {
                     lo = mid + 1;
                 } else {
@@ -2420,8 +2482,8 @@ public class AnalysisContentBuilder {
                 }
             }
             if (lo > 0) {
-                double tCur = times.get(lo);
-                double tPrev = times.get(lo - 1);
+                double tCur = timesRaw != null ? timesRaw[lo] : times.get(lo);
+                double tPrev = timesRaw != null ? timesRaw[lo - 1] : times.get(lo - 1);
                 if (Double.isFinite(tPrev) && (!Double.isFinite(tCur)
                         || Math.abs(target - tPrev) <= Math.abs(tCur - target))) {
                     return lo - 1;

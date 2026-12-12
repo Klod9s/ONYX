@@ -1,0 +1,202 @@
+diff --git a/rust/onyx-native/src/lib.rs b/rust/onyx-native/src/lib.rs
+index 557f4c7..4eae883 100644
+--- a/rust/onyx-native/src/lib.rs
++++ b/rust/onyx-native/src/lib.rs
+@@ -298,6 +298,7 @@ where
+     let mut scratch = [0u8; 16 * 1024];
+     let mut line_buf: Vec<u8> = Vec::with_capacity(512);
+     let mut total_bytes = 0usize;
++    let mut parsing = true;
+     let mut pfd = libc::pollfd {
+         fd,
+         events: libc::POLLIN,
+@@ -341,30 +342,39 @@ where
+             return Err("direct dump exceeds output limit".to_owned());
+         }
+ 
++        // Once a parser has its answer, drain the remaining dump without parsing.
++        // Keep the same deadline and byte budget so a stalled producer stays bounded.
++        if !parsing { continue; }
+         let mut start = 0usize;
+         for i in 0..n {
+             if scratch[i] == b'\n' {
+                 line_buf.extend_from_slice(&scratch[start..i]);
++                if line_buf.len() > 256 * 1024 {
++                    return Err("direct dump line exceeds limit".to_owned());
++                }
+                 let line = String::from_utf8_lossy(&line_buf);
+                 let ctrl = on_line(&line);
+                 line_buf.clear();
+                 match ctrl {
+                     PipeLineControl::Continue => {}
+-                    PipeLineControl::Stop => return Ok(total_bytes),
++                    PipeLineControl::Stop => {
++                        parsing = false;
++                        break;
++                    }
+                     PipeLineControl::Error(e) => return Err(e),
+                 }
+                 start = i + 1;
+             }
+         }
+-        if start < n {
++        if parsing && start < n {
+             line_buf.extend_from_slice(&scratch[start..n]);
+             if line_buf.len() > 256 * 1024 {
+-                line_buf.truncate(256 * 1024);
++                return Err("direct dump line exceeds limit".to_owned());
+             }
+         }
+     }
+ 
+-    if !line_buf.is_empty() {
++    if parsing && !line_buf.is_empty() {
+         let line = String::from_utf8_lossy(&line_buf);
+         if let PipeLineControl::Error(e) = on_line(&line) {
+             return Err(e);
+@@ -1017,6 +1027,13 @@ fn top_k_low_fps(window: &[f64], heap: &mut [f64]) -> f64 {
+ /// [0] averageFrameTimeMs, [1] stdDevMs, [2] hitchCount, [3] jankCount, [4] bigJankCount,
+ /// [5] recordingGapCount, [6] recordingGapDurationMs, [7] validIntervalCount,
+ /// [8] refreshRateIntervalCount, [9] onePercentLow, [10] worstWindowedOnePercentLow
++fn try_filled_vec<T: Clone>(len: usize, value: T) -> Option<Vec<T>> {
++    let mut out = Vec::new();
++    out.try_reserve_exact(len).ok()?;
++    out.resize(len, value);
++    Some(out)
++}
++
+ #[no_mangle]
+ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
+     mut env: JNIEnv,
+@@ -1030,37 +1047,42 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
+     percentile: jdouble,
+     window_size: jint,
+ ) -> jdoubleArray {
+-    if intervals_arr.is_null() || count <= 0 {
++    // Validate JNI lengths before allocation or copying; invalid input must use
++    // the Java fallback rather than leave an ArrayIndexOutOfBoundsException pending.
++    if intervals_arr.is_null() || count <= 0 || refresh_count < 0 || gap_count < 0 {
++        return ptr::null_mut();
++    }
++    if !matches!(env.get_array_length(&intervals_arr), Ok(len) if count <= len)
++        || (refresh_count > 0 && (refresh_arr.is_null()
++            || !matches!(env.get_array_length(&refresh_arr), Ok(len) if refresh_count <= len)))
++        || (gap_count > 0 && (gaps_arr.is_null()
++            || !matches!(env.get_array_length(&gaps_arr), Ok(len) if gap_count <= len))) {
+         return ptr::null_mut();
+     }
+     let n = count as usize;
+-    let mut intervals = vec![0.0f64; n];
++    let Some(mut intervals) = try_filled_vec(n, 0.0f64) else {
++        return ptr::null_mut();
++    };
+     if env.get_double_array_region(&intervals_arr, 0, &mut intervals).is_err() {
+         return ptr::null_mut();
+     }
+ 
+-    let rf_n = if !refresh_arr.is_null() && refresh_count > 0 {
+-        (refresh_count as usize).min(n)
+-    } else {
+-        0
++    let rf_n = (refresh_count as usize).min(n);
++    let Some(mut refresh) = try_filled_vec(rf_n, 0.0f64) else {
++        return ptr::null_mut();
+     };
+-    let mut refresh = vec![0.0f64; rf_n];
+     if rf_n > 0 && env.get_double_array_region(&refresh_arr, 0, &mut refresh).is_err() {
+-        refresh.clear();
++        return ptr::null_mut();
+     }
+ 
+-    let mut gaps = if !gaps_arr.is_null() && gap_count > 0 {
+-        let mut g = vec![0i32; gap_count as usize];
+-        if env.get_int_array_region(&gaps_arr, 0, &mut g).is_ok() {
+-            g.sort_unstable();
+-            g
+-        } else {
+-            Vec::new()
+-        }
+-    } else {
+-        Vec::new()
++    let Some(mut gaps) = try_filled_vec(gap_count as usize, 0i32) else {
++        return ptr::null_mut();
+     };
+-    gaps.retain(|&x| x >= 0);
++    if gap_count > 0 && env.get_int_array_region(&gaps_arr, 0, &mut gaps).is_err() {
++        return ptr::null_mut();
++    }
++    gaps.retain(|&x| x >= 0 && (x as usize) < n);
++    gaps.sort_unstable();
+ 
+     let win = window_size.max(0) as usize;
+     let min_frames = if percentile.is_finite() && percentile > 0.0 && percentile <= 1.0 {
+@@ -1068,7 +1090,7 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
+     } else {
+         usize::MAX
+     };
+-    let do_windowed = win >= min_frames && win >= MIN_PERCENTILE_FRAME_COUNT as usize;
++    let do_windowed = win <= n && win >= min_frames && win >= MIN_PERCENTILE_FRAME_COUNT as usize;
+     let win_k = if do_windowed {
+         ((win as f64) * percentile).ceil() as usize
+     } else {
+@@ -1076,9 +1098,14 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
+     };
+     let win_step = (win / 2).max(1);
+ 
+-    let mut usable = Vec::with_capacity(n);
+-    let mut ring = if do_windowed { vec![0.0f64; win] } else { Vec::new() };
+-    let mut heap = if do_windowed { vec![0.0f64; win_k] } else { Vec::new() };
++    let mut usable = Vec::new();
++    if usable.try_reserve_exact(n).is_err() { return ptr::null_mut(); }
++    let Some(mut ring) = try_filled_vec(if do_windowed { win } else { 0 }, 0.0f64) else {
++        return ptr::null_mut();
++    };
++    let Some(mut heap) = try_filled_vec(win_k, 0.0f64) else {
++        return ptr::null_mut();
++    };
+ 
+     let mut rec_gaps = 0i64;
+     let mut rec_gap_dur = 0.0f64;
+@@ -1330,3 +1357,42 @@ mod fd_cache_tests {
+         assert!(!cache.fds.contains_key("1"));
+     }
+ }
++
++#[cfg(test)]
++mod native_reliability_tests {
++    use super::*;
++    use std::io::Write;
++    use std::net::Shutdown;
++    use std::os::unix::net::UnixStream;
++
++    #[test]
++    fn stops_parsing_but_drains_to_eof() {
++        let (reader, mut writer) = UnixStream::pair().unwrap();
++        let data = b"first\nsecond\nthird\n";
++        writer.write_all(data).unwrap();
++        writer.shutdown(Shutdown::Write).unwrap();
++        let mut seen = Vec::new();
++        let bytes = stream_pipe_lines(reader.as_raw_fd(), 1000, 1024, |line| {
++            seen.push(line.to_owned());
++            PipeLineControl::Stop
++        }).unwrap();
++        assert_eq!(seen, vec!["first".to_owned()]);
++        assert_eq!(bytes, data.len());
++        let mut byte = [0u8; 1];
++        assert_eq!(unsafe { libc::read(reader.as_raw_fd(), byte.as_mut_ptr().cast(), 1) }, 0);
++    }
++
++    #[test]
++    fn drain_remains_bounded_by_deadline() {
++        let (reader, mut writer) = UnixStream::pair().unwrap();
++        writer.write_all(b"first\n").unwrap();
++        let result = stream_pipe_lines(reader.as_raw_fd(), 30, 1024, |_| PipeLineControl::Stop);
++        assert_eq!(result.unwrap_err(), "direct dump pipe timeout");
++    }
++
++    #[test]
++    fn allocation_capacity_overflow_returns_none() {
++        assert!(try_filled_vec(usize::MAX, 0.0f64).is_none());
++        assert_eq!(try_filled_vec(3, 0.0f64).unwrap(), vec![0.0; 3]);
++    }
++}

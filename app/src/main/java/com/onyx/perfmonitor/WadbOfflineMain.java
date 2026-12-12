@@ -327,23 +327,72 @@ public final class WadbOfflineMain {
     }
 
     static boolean valid(String request) {
-        if (request == null || request.length() > 400002 || request.indexOf('\n') >= 0
-                || request.indexOf('\r') >= 0 || request.indexOf('\0') >= 0) return false;
-        if (request.matches("PING|T|F|WF|WL|WTS|WFG\\t(OFF|W[EQVW])")) return true;
-        if (request.startsWith("H\t")) return RootFpsReplyCodec.validCommand(request.substring(2))
-                && !request.startsWith("H\tD\t");
-        if (request.startsWith("L\t") || request.startsWith("WT\t")) {
-            String layer = request.substring(request.indexOf('\t') + 1);
-            return !layer.startsWith("-") && WirelessAdbHelperChannel.validLayer(layer);
+        if (request == null || request.isEmpty() || request.length() > 400002) return false;
+        for (int i = 0, n = request.length(); i < n; i++) {
+            char c = request.charAt(i);
+            if (c == '\n' || c == '\r' || c == '\0') return false;
         }
-        if (request.startsWith("WC\t")) return request.substring(3).matches("[A-Za-z0-9_.]{1,256}");
-        if (request.startsWith("P\t")) return request.substring(2).indexOf('\t') < 0;
+        // Check hot paths first (profiled metrics, latency, raw metrics, foreground events).
+        if (request.startsWith("P\t")) return request.indexOf('\t', 2) < 0;
+        if (request.startsWith("L\t")) {
+            return request.length() > 2 && request.charAt(2) != '-'
+                    && WirelessAdbHelperChannel.validLayer(request.substring(2));
+        }
         if (request.startsWith("M\t")) {
-            String[] p = request.split("\t", -1);
-            if (p.length != 6 || !WirelessAdbHelperChannel.validPath(p[1])
-                    || !WirelessAdbHelperChannel.validPath(p[2]) || !p[3].isEmpty() || !"0".equals(p[4])) return false;
-            try { int bits = Integer.parseInt(p[5]); return bits >= 0 && (bits & ~MetricMask.ALL_BITS) == 0; }
-            catch (NumberFormatException invalid) { return false; }
+            int t1 = 1;
+            int t2 = request.indexOf('\t', t1 + 1);
+            int t3 = t2 < 0 ? -1 : request.indexOf('\t', t2 + 1);
+            int t4 = t3 < 0 ? -1 : request.indexOf('\t', t3 + 1);
+            int t5 = t4 < 0 ? -1 : request.indexOf('\t', t4 + 1);
+            if (t5 < 0 || request.indexOf('\t', t5 + 1) >= 0) return false;
+            if (t4 - t3 != 1) return false; // p[3] must be empty
+            if (t5 - t4 != 2 || request.charAt(t4 + 1) != '0') return false; // p[4] must be "0"
+            if (!WirelessAdbHelperChannel.validPath(request.substring(t1 + 1, t2))) return false;
+            if (!WirelessAdbHelperChannel.validPath(request.substring(t2 + 1, t3))) return false;
+            try {
+                int bits = Integer.parseInt(request.substring(t5 + 1));
+                return bits >= 0 && (bits & ~MetricMask.ALL_BITS) == 0;
+            } catch (NumberFormatException invalid) {
+                return false;
+            }
+        }
+        if (request.startsWith("WFG\t")) {
+            int len = request.length();
+            if (len == 7 && request.regionMatches(4, "OFF", 0, 3)) return true;
+            if (len == 6 && request.charAt(4) == 'W') {
+                char c = request.charAt(5);
+                return c == 'E' || c == 'Q' || c == 'V' || c == 'W';
+            }
+            return false;
+        }
+        if (request.startsWith("H\t")) {
+            return RootFpsReplyCodec.validCommand(request.substring(2))
+                    && !request.startsWith("H\tD\t");
+        }
+        switch (request) {
+            case "PING":
+            case "T":
+            case "F":
+            case "WF":
+            case "WL":
+            case "WTS":
+                return true;
+            default:
+                break;
+        }
+        if (request.startsWith("WT\t")) {
+            return request.length() > 3 && request.charAt(3) != '-'
+                    && WirelessAdbHelperChannel.validLayer(request.substring(3));
+        }
+        if (request.startsWith("WC\t")) {
+            int pkgLen = request.length() - 3;
+            if (pkgLen < 1 || pkgLen > 256) return false;
+            for (int i = 3, n = request.length(); i < n; i++) {
+                char c = request.charAt(i);
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                        || (c >= '0' && c <= '9') || c == '_' || c == '.')) return false;
+            }
+            return true;
         }
         return false;
     }

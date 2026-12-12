@@ -17,6 +17,10 @@ final class ProfiledMetricsReader {
 
         /** Whole file; empty when missing or unreadable. */
         String whole(String path);
+
+        /** Optional native blocks; null preserves the existing reader. */
+        default String cpuBlock(ProfiledReadSpec.Spec spec, int coreCount) { return null; }
+        default String tailBlock(ProfiledReadSpec.Spec spec, int coreCount) { return null; }
     }
 
     private ProfiledMetricsReader() {
@@ -38,33 +42,38 @@ final class ProfiledMetricsReader {
                     .append(firstMatching(battery, spec.batteryCapacity, 2)).append('\n');
         }
 
-        out.append("__PROC_STAT__\n");
-        if (spec.cpuStat) {
-            String stat = files.whole("/proc/stat");
-            out.append(stat);
-            if (!stat.endsWith("\n")) out.append('\n');
-        }
-
-        out.append("__CPU_FREQ__\n");
-        java.util.Map<String, String> repeatedReads = null;
-        for (int i = 0; i < coreCount && i < spec.cpuFreq.size(); i++) {
-            String value = "-1";
-            for (String path : spec.cpuFreq.get(i)) {
-                String v;
-                if (spec.repeatedCpuFrequencyPaths.contains(path)) {
-                    if (repeatedReads == null) repeatedReads = new java.util.HashMap<>();
-                    v = repeatedReads.get(path);
-                    if (v == null) {
-                        v = files.firstLine(path);
-                        repeatedReads.put(path, v);
-                    }
-                } else v = files.firstLine(path);
-                if (positiveInteger(v)) {
-                    value = v;
-                    break;
-                }
+        String cpuBlock = files.cpuBlock(spec, coreCount);
+        if (cpuBlock != null) {
+            out.append(cpuBlock);
+        } else {
+            out.append("__PROC_STAT__\n");
+            if (spec.cpuStat) {
+                String stat = files.whole("/proc/stat");
+                out.append(stat);
+                if (!stat.endsWith("\n")) out.append('\n');
             }
-            out.append(value).append('\n');
+
+            out.append("__CPU_FREQ__\n");
+            java.util.Map<String, String> repeatedReads = null;
+            for (int i = 0; i < coreCount && i < spec.cpuFreq.size(); i++) {
+                String value = "-1";
+                for (String path : spec.cpuFreq.get(i)) {
+                    String v;
+                    if (spec.repeatedCpuFrequencyPaths.contains(path)) {
+                        if (repeatedReads == null) repeatedReads = new java.util.HashMap<>();
+                        v = repeatedReads.get(path);
+                        if (v == null) {
+                            v = files.firstLine(path);
+                            repeatedReads.put(path, v);
+                        }
+                    } else v = files.firstLine(path);
+                    if (positiveInteger(v)) {
+                        value = v;
+                        break;
+                    }
+                }
+                out.append(value).append('\n');
+            }
         }
 
         String gpuFreq = "-1";
@@ -80,25 +89,30 @@ final class ProfiledMetricsReader {
         out.append("__GPU_FREQ_BLOCK__\n").append(gpuFreq).append('\n')
                 .append(gpuFreqPath).append('\n');
 
-        out.append("__GPU_LOAD_BLOCK__\n");
-        for (String path : spec.gpuLoad) {
-            String v = files.firstLine(path);
-            if (!v.isEmpty()) out.append(v).append(' ').append(path).append('\n');
-        }
+        String tailBlock = files.tailBlock(spec, coreCount);
+        if (tailBlock != null) {
+            out.append(tailBlock);
+        } else {
+            out.append("__GPU_LOAD_BLOCK__\n");
+            for (String path : spec.gpuLoad) {
+                String v = files.firstLine(path);
+                if (!v.isEmpty()) out.append(v).append(' ').append(path).append('\n');
+            }
 
-        out.append("__THERMAL_BLOCK__\n");
-        java.util.Map<String, String> sharedTemps = spec.repeatedThermalPaths.isEmpty()
-                ? null : new java.util.HashMap<>();
-        appendTemps(out, "CPU", spec.cpuTemp, files, spec.repeatedThermalPaths, sharedTemps);
-        appendTemps(out, "GPU", spec.gpuTemp, files, spec.repeatedThermalPaths, sharedTemps);
-        appendTemps(out, "SOC", spec.socTemp, files, spec.repeatedThermalPaths, sharedTemps);
+            out.append("__THERMAL_BLOCK__\n");
+            java.util.Map<String, String> sharedTemps = spec.repeatedThermalPaths.isEmpty()
+                    ? null : new java.util.HashMap<>();
+            appendTemps(out, "CPU", spec.cpuTemp, files, spec.repeatedThermalPaths, sharedTemps);
+            appendTemps(out, "GPU", spec.gpuTemp, files, spec.repeatedThermalPaths, sharedTemps);
+            appendTemps(out, "SOC", spec.socTemp, files, spec.repeatedThermalPaths, sharedTemps);
 
-        out.append("__COOLING_BLOCK__\n");
-        for (ProfiledReadSpec.Cooling cooling : spec.cooling) {
-            String cur = files.firstLine(cooling.dir + "/cur_state");
-            String max = files.firstLine(cooling.dir + "/max_state");
-            if (!cur.isEmpty() && !max.isEmpty()) {
-                out.append(cooling.type).append(' ').append(cur).append(' ').append(max).append('\n');
+            out.append("__COOLING_BLOCK__\n");
+            for (ProfiledReadSpec.Cooling cooling : spec.cooling) {
+                String cur = files.firstLine(cooling.dir + "/cur_state");
+                String max = files.firstLine(cooling.dir + "/max_state");
+                if (!cur.isEmpty() && !max.isEmpty()) {
+                    out.append(cooling.type).append(' ').append(cur).append(' ').append(max).append('\n');
+                }
             }
         }
 

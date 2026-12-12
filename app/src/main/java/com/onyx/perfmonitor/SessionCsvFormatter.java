@@ -130,9 +130,10 @@ final class SessionCsvFormatter {
         row.append(',').append(quoteSafeText(sample.fpsSource));
 
         row.append(',').append('"');
-        for (int i = 0; i < sample.frameIntervalsMs.size(); i++) {
+        double[] rawIntervals = sample.frameIntervalsMs.rawArray();
+        for (int i = 0, n = sample.frameIntervalsMs.size(); i < n; i++) {
             if (i > 0) row.append(';');
-            FastDecimal.append(row, sample.frameIntervalsMs.get(i), 3);
+            FastDecimal.append(row, rawIntervals[i], 3);
         }
         row.append('"').append(',');
         if (sample.ramUsagePercent >= 0) {
@@ -191,7 +192,6 @@ final class SessionCsvFormatter {
 
         return output.toString();
     }
-
 
     /**
      * Quotes a CSV text cell and neutralizes spreadsheet formulas.

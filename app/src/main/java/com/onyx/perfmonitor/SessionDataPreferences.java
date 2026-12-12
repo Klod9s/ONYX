@@ -132,9 +132,7 @@ final class SessionDataPreferences {
         s.droppedFrameGaps = pacing ? source.droppedFrameGaps : 0;
         s.frameIntervalsMs.clear();
         if (pacing && copyIntervals) {
-            for (int i = 0; i < source.frameIntervalsMs.size(); i++) {
-                s.frameIntervalsMs.add(source.frameIntervalsMs.get(i));
-            }
+            s.frameIntervalsMs.addAllFrom(source.frameIntervalsMs);
         }
 
         s.currentMa = collection.has(MetricMask.BATTERY_CURRENT) ? source.currentMa : -1;

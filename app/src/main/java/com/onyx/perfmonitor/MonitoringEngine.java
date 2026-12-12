@@ -21,6 +21,8 @@ final class MonitoringEngine {
     private final android.content.SharedPreferences appSettings;
     private final HardwarePathProfileManager hardwareProfiles;
     private int profileGeneration = -1;
+    // Only report profile selection transitions; never log each sample or sensor path.
+    private final MetricProfileRoute profileRoute = new MetricProfileRoute();
     private final ProfiledMetricsScript.Cache profiledScripts = new ProfiledMetricsScript.Cache();
     private final BatteryCurrent batteryCurrent;
     private volatile IOnyxUserService shizukuService;
@@ -188,6 +190,9 @@ final class MonitoringEngine {
     private long thermalAttemptAt = -1, capacityAt = -1, legacyTempAt = -1, ramAt = -1;
     private int cachedSysfsCapacity = -1, observedBatteryLevel = -1;
     private double cachedLegacyTemp = -1, cachedRamPercent = -1, cachedRamGb = -1;
+    // Owned by the same serialized acquisition path as the RAM cache.
+    private android.app.ActivityManager ramManager;
+    private android.app.ActivityManager.MemoryInfo ramInfo;
     private int slowOwner = -1;
     private boolean slowReadsEnabled;
     private BatteryStateCache.State sampleBatteryState;
@@ -287,7 +292,13 @@ final class MonitoringEngine {
                 persistLearnedSentinels();
             }
         }
-        return hardwareProfiles.active(mode);
+        HardwarePathProfile active = hardwareProfiles.active(mode);
+        if (profileRoute.changed(mode, generation, active)) {
+            android.util.Log.i("OnyxMetricRoute", "mode=" + mode
+                    + " route=" + (active == null ? "legacy (no usable saved profile)" : "profiled")
+                    + " generation=" + generation);
+        }
+        return active;
     }
 
     /**
@@ -546,7 +557,7 @@ final class MonitoringEngine {
 
 
     static final class PendingFrameBuffer {
-        final java.util.ArrayList<Double> intervals = new java.util.ArrayList<>();
+        final SessionData.DoubleList intervals = new SessionData.DoubleList();
         double refreshPeriodMs = -1;
         boolean mixedRefreshPeriods = false;
         int droppedGaps = 0;
@@ -556,9 +567,20 @@ final class MonitoringEngine {
             if (batch == null || batch.isEmpty()) return;
 
             boolean hadIntervals = !intervals.isEmpty();
-            intervals.addAll(batch);
+            if (batch instanceof SessionData.FixedDoubleList) {
+                double[] raw = ((SessionData.FixedDoubleList) batch).rawArray();
+                intervals.addAllFrom(raw, raw.length);
+            } else if (batch instanceof SessionData.DoubleList) {
+                intervals.addAllFrom((SessionData.DoubleList) batch);
+            } else {
+                intervals.ensureCapacity(intervals.size() + batch.size());
+                for (int i = 0, n = batch.size(); i < n; i++) {
+                    Double v = batch.get(i);
+                    intervals.addDouble(v == null ? Double.NaN : v);
+                }
+            }
             if (intervals.size() > 20000) {
-                intervals.subList(0, intervals.size() - 20000).clear();
+                intervals.trimLeading(intervals.size() - 20000);
                 droppedGaps++;
             }
             boolean hasValidRefresh = Double.isFinite(batchRefreshMs) && batchRefreshMs > 0;
@@ -894,7 +916,7 @@ final class MonitoringEngine {
         synchronized (pendingFrames) {
             hadIntervals = !pendingFrames.intervals.isEmpty();
             // The sample owns its list; copy directly while the producer is locked.
-            if (hadIntervals) sample.frameIntervalsMs.addAll(pendingFrames.intervals);
+            if (hadIntervals) sample.frameIntervalsMs.addAllFrom(pendingFrames.intervals);
             batchRefreshMs = pendingFrames.refreshPeriodMs;
             mixed = pendingFrames.mixedRefreshPeriods;
             gaps = pendingFrames.droppedGaps;
@@ -1212,7 +1234,12 @@ final class MonitoringEngine {
                     ? cachedForegroundPackage : "";
         }
         if (!"ROOT".equals(mode) && !"SHIZUKU".equals(mode)) return "";
-        if ("SHIZUKU".equals(mode) && !hasLiveShizukuService()) return "";
+        // The metrics acquisition still pings the service and handles RemoteException.
+        // Avoid an extra synchronous Binder transaction solely for profile lookup.
+        if ("SHIZUKU".equals(mode)) {
+            IOnyxUserService service = shizukuService;
+            if (service == null || !service.asBinder().isBinderAlive()) return "";
+        }
         // Independently verify hidden profiles even if a missed event makes
         // the privileged task cache appear fresh.
         boolean hidden = OverlayProfileStore.resolveForeground(context,
@@ -1363,14 +1390,17 @@ final class MonitoringEngine {
             return;
         }
         try {
-            android.app.ActivityManager manager =
-                    (android.app.ActivityManager) context.getSystemService(
-                            Context.ACTIVITY_SERVICE);
-            if (manager == null) return;
-
-            android.app.ActivityManager.MemoryInfo memoryInfo =
-                    new android.app.ActivityManager.MemoryInfo();
-            manager.getMemoryInfo(memoryInfo);
+            if (ramManager == null) {
+                ramManager = (android.app.ActivityManager) context.getSystemService(
+                        Context.ACTIVITY_SERVICE);
+            }
+            if (ramManager == null) return;
+            if (ramInfo == null) ramInfo = new android.app.ActivityManager.MemoryInfo();
+            android.app.ActivityManager.MemoryInfo memoryInfo = ramInfo;
+            // Do not accept fields left over from a previous acquisition.
+            memoryInfo.totalMem = 0;
+            memoryInfo.availMem = -1;
+            ramManager.getMemoryInfo(memoryInfo);
 
             if (memoryInfo.totalMem <= 0 || memoryInfo.availMem < 0) return;
 
@@ -1621,13 +1651,20 @@ final class MonitoringEngine {
         boolean nothingToRead = profile != null
                 ? ProfiledReadSpec.EMPTY.equals(profileSpec)
                 : !readMask.needsSysfsMetrics();
-        String request = profile != null
-                ? "P\t" + profileSpec
-                : "M\t" + cachedGpuFreqPath + "\t" + cachedGpuLoadPath + "\t"
-                + cachedMaliPath + "\t" + (maliSearchCompleted ? "0" : "1")
-                + "\t" + readMask.bits;
-        String freqOutput = nothingToRead ? emptyProfiledReply()
-                : (helper == null ? null : helper.exec(request));
+        // No request construction (including the legacy path strings) on a no-read tick.
+        String freqOutput;
+        if (nothingToRead) {
+            freqOutput = emptyProfiledReply();
+        } else if (helper == null) {
+            freqOutput = null;
+        } else {
+            String request = profile != null
+                    ? "P\t" + profileSpec
+                    : "M\t" + cachedGpuFreqPath + "\t" + cachedGpuLoadPath + "\t"
+                    + cachedMaliPath + "\t" + (maliSearchCompleted ? "0" : "1")
+                    + "\t" + readMask.bits;
+            freqOutput = helper.exec(request);
+        }
         if (freqOutput == null || !freqOutput.contains("__END__")) {
             rootHelperFailed(helper, "no/short reply");
             return null;
@@ -2419,7 +2456,8 @@ final class MonitoringEngine {
                                     if (!current.getAsBoolean()) return null;
                                     long started = android.os.SystemClock.elapsedRealtime();
                                     try {
-                                        return WirelessAdbBackend.scanRead(context, scan, command);
+                                        return WirelessAdbBackend.scanGpuDiscovery(
+                                                context, scan, command, scanProfile);
                                     } finally {
                                         if (diagnostic) android.util.Log.d("OnyxWadbPerf",
                                                 "GPU discovery off sampler durationMs="
@@ -2453,6 +2491,7 @@ final class MonitoringEngine {
                             oldLoad, cachedGpuLoadPath, sample.gpuLoadPercent >= 0);
                     if (broadDiscovery && ((!oldFreq.isEmpty() && cachedGpuFreqPath.isEmpty())
                             || (!oldLoad.isEmpty() && cachedGpuLoadPath.isEmpty()))) {
+                        WirelessAdbBackend.invalidateGpuDiscovery(scan);
                         if (owner != 0) shizukuGpuDiscovery.retrySoon();
                         else lastGpuScanMs = 0;
                     }
@@ -2658,7 +2697,7 @@ final class MonitoringEngine {
                                 || (missing && (lastGpuScanMs == 0 || now - lastGpuScanMs >= 15_000)));
                         if (discoverGpu && missing) lastGpuScanMs = now;
                     } else {
-                        shizukuGpuDiscovery.scope(service, screen, owner, profileGeneration, gpuBits);
+                        shizukuGpuDiscovery.scopePreservingRetry(service, screen, owner, profileGeneration, gpuBits);
                         String discovered = shizukuGpuDiscovery.take();
                         if (screenSampling.accepts(screen) && OverlayMetricsStore.isCurrentGeneration(owner)
                                 && service == shizukuService && hardwareProfiles.generation() == profileGeneration) {
@@ -3551,43 +3590,123 @@ final class MonitoringEngine {
     }
 
     private static void parseThermalTemperatures(String raw, Sample sample,
-            SensorGlitchFilter cpuFilter, SensorGlitchFilter gpuFilter, SensorGlitchFilter socFilter) {
+                                                 SensorGlitchFilter cpuFilter,
+                                                 SensorGlitchFilter gpuFilter,
+                                                 SensorGlitchFilter socFilter) {
         if (raw == null || raw.isEmpty() || sample == null) return;
-        java.util.List<Double> cpuValues = new java.util.ArrayList<>();
-        java.util.List<String> cpuZones = new java.util.ArrayList<>();
-        java.util.List<Double> gpuValues = new java.util.ArrayList<>();
-        java.util.List<String> gpuZones = new java.util.ArrayList<>();
-        java.util.List<Double> socValues = null;
-        java.util.List<String> socZones = null;
-        for (String line : raw.split("\\r?\\n")) {
-            // "CPU <milliC>" (older output) or "CPU <milliC> <zone temp path>".
-            String[] parts = line.trim().split("\\s+");
-            if (parts.length != 2 && parts.length != 3) continue;
-            try {
-                double milliCelsius = Double.parseDouble(parts[1]);
-                if (!Double.isFinite(milliCelsius)
-                        || milliCelsius <= 0 || milliCelsius > 150000) continue;
-                double celsius = milliCelsius / 1000.0;
-                String zone = parts.length == 3 ? parts[2] : null;
-                if ("CPU".equals(parts[0])) {
-                    cpuValues.add(celsius);
-                    cpuZones.add(zone);
-                } else if ("GPU".equals(parts[0])) {
-                    gpuValues.add(celsius);
-                    gpuZones.add(zone);
-                } else if ("SOC".equals(parts[0]) && celsius >= 10 && celsius <= 125) {
-                    if (socValues == null) { socValues = new java.util.ArrayList<>(); socZones = new java.util.ArrayList<>(); }
-                    socValues.add(celsius); socZones.add(zone);
+        double[] cpuVals = new double[16];
+        String[] cpuZones = new String[16];
+        int cpuCount = 0;
+
+        double[] gpuVals = new double[8];
+        String[] gpuZones = new String[8];
+        int gpuCount = 0;
+
+        double[] socVals = null;
+        String[] socZones = null;
+        int socCount = 0;
+
+        int len = raw.length();
+        for (int lineStart = 0; lineStart < len; ) {
+            int lineEnd = raw.indexOf('\n', lineStart);
+            if (lineEnd < 0) lineEnd = len;
+            int s = lineStart;
+            int e = lineEnd;
+            lineStart = lineEnd + 1;
+
+            while (s < e && raw.charAt(s) <= ' ') s++;
+            while (e > s && raw.charAt(e - 1) <= ' ') e--;
+            if (e - s < 5) continue;
+
+            // Token 0: kind ("CPU", "GPU", or "SOC")
+            int t0End = s;
+            while (t0End < e && raw.charAt(t0End) > ' ') t0End++;
+            if (t0End - s != 3) continue;
+            int kind;
+            if (raw.regionMatches(s, "CPU", 0, 3)) kind = 0;
+            else if (raw.regionMatches(s, "GPU", 0, 3)) kind = 1;
+            else if (raw.regionMatches(s, "SOC", 0, 3)) kind = 2;
+            else continue;
+
+            // Token 1: milliCelsius
+            int t1Start = t0End;
+            while (t1Start < e && raw.charAt(t1Start) <= ' ') t1Start++;
+            if (t1Start >= e) continue;
+            int t1End = t1Start;
+            while (t1End < e && raw.charAt(t1End) > ' ') t1End++;
+
+            // Optional Token 2: zone path (reject > 3 tokens)
+            int t2Start = t1End;
+            while (t2Start < e && raw.charAt(t2Start) <= ' ') t2Start++;
+            String zone = null;
+            if (t2Start < e) {
+                int t2End = t2Start;
+                while (t2End < e && raw.charAt(t2End) > ' ') t2End++;
+                int extra = t2End;
+                while (extra < e && raw.charAt(extra) <= ' ') extra++;
+                if (extra < e) continue;
+                zone = raw.substring(t2Start, t2End);
+            }
+
+            double milliCelsius = parseThermalMilli(raw, t1Start, t1End);
+            if (!Double.isFinite(milliCelsius) || milliCelsius <= 0 || milliCelsius > 150000) continue;
+            double celsius = milliCelsius / 1000.0;
+
+            if (kind == 0) {
+                if (cpuCount == cpuVals.length) {
+                    cpuVals = java.util.Arrays.copyOf(cpuVals, cpuCount * 2);
+                    cpuZones = java.util.Arrays.copyOf(cpuZones, cpuCount * 2);
                 }
-            } catch (NumberFormatException ignored) {
+                cpuVals[cpuCount] = celsius;
+                cpuZones[cpuCount++] = zone;
+            } else if (kind == 1) {
+                if (gpuCount == gpuVals.length) {
+                    gpuVals = java.util.Arrays.copyOf(gpuVals, gpuCount * 2);
+                    gpuZones = java.util.Arrays.copyOf(gpuZones, gpuCount * 2);
+                }
+                gpuVals[gpuCount] = celsius;
+                gpuZones[gpuCount++] = zone;
+            } else if (celsius >= 10 && celsius <= 125) {
+                if (socVals == null) {
+                    socVals = new double[4];
+                    socZones = new String[4];
+                } else if (socCount == socVals.length) {
+                    socVals = java.util.Arrays.copyOf(socVals, socCount * 2);
+                    socZones = java.util.Arrays.copyOf(socZones, socCount * 2);
+                }
+                socVals[socCount] = celsius;
+                socZones[socCount++] = zone;
             }
         }
+
         sample.cpuTemperatureC = cpuFilter != null
-                ? cpuFilter.pick(cpuZones, cpuValues) : SensorGlitchFilter.max(cpuValues);
+                ? cpuFilter.pick(cpuZones, cpuVals, cpuCount) : SensorGlitchFilter.max(cpuVals, cpuCount);
         sample.gpuTemperatureC = gpuFilter != null
-                ? gpuFilter.pick(gpuZones, gpuValues) : SensorGlitchFilter.max(gpuValues);
-        if (socValues != null) sample.socTemperatureC = socFilter != null
-                ? socFilter.pick(socZones, socValues) : SensorGlitchFilter.max(socValues);
+                ? gpuFilter.pick(gpuZones, gpuVals, gpuCount) : SensorGlitchFilter.max(gpuVals, gpuCount);
+        if (socCount > 0) {
+            sample.socTemperatureC = socFilter != null
+                    ? socFilter.pick(socZones, socVals, socCount) : SensorGlitchFilter.max(socVals, socCount);
+        }
+    }
+
+    private static double parseThermalMilli(String s, int start, int end) {
+        long val = 0;
+        int i = start;
+        boolean neg = false;
+        if (i < end && s.charAt(i) == '-') { neg = true; i++; }
+        if (i >= end) return Double.NaN;
+        boolean fast = true;
+        for (; i < end; i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9' || val > 1_000_000_000L) { fast = false; break; }
+            val = val * 10 + (c - '0');
+        }
+        if (fast) return neg ? -(double) val : (double) val;
+        try {
+            return Double.parseDouble(s.substring(start, end));
+        } catch (NumberFormatException ignored) {
+            return Double.NaN;
+        }
     }
 
     private void applyThermalReading(String output, Sample sample, MetricMask readMask) {

@@ -9,75 +9,306 @@ import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.RandomAccess;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * One parsed ONYX session CSV: the readings plus info about where it came from.
- * Used by the analysis screen and (later) the compare screen.
+ * Used by the analysis screen and the compare screen.
  */
 public class SessionData {
 
+    /**
+     * Primitive-backed List<Double> to eliminate per-element Double boxing while
+     * preserving full List<Double> compatibility for callers, charts, and tests.
+     */
+    public static final class DoubleList extends AbstractList<Double> implements RandomAccess {
+        private static final double[] EMPTY = new double[0];
+        private double[] data = EMPTY;
+        private int size;
+
+        public DoubleList() {
+        }
+
+        DoubleList(int initialCapacity) {
+            if (initialCapacity > 0) data = new double[initialCapacity];
+        }
+
+        public void addDouble(double value) {
+            if (size == data.length) grow(size + 1);
+            data[size++] = value;
+            modCount++;
+        }
+
+        public double getDouble(int index) {
+            if (index < 0 || index >= size) {
+                throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
+            }
+            return data[index];
+        }
+
+        public double setDouble(int index, double value) {
+            if (index < 0 || index >= size) {
+                throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
+            }
+            double old = data[index];
+            data[index] = value;
+            return old;
+        }
+
+        /** Direct backing array for internal primitive loops; valid indices are [0, size()). */
+        double[] rawArray() {
+            return data;
+        }
+        void ensureCapacity(int minCapacity) {
+            if (minCapacity > data.length) grow(minCapacity);
+        }
+
+        void addAllFrom(double[] src, int count) {
+            if (src == null || count <= 0) return;
+            ensureCapacity(size + count);
+            System.arraycopy(src, 0, data, size, count);
+            size += count;
+            modCount++;
+        }
+
+        void addAllFrom(DoubleList src) {
+            if (src == null || src.size == 0) return;
+            addAllFrom(src.data, src.size);
+        }
+
+        void trimLeading(int dropCount) {
+            if (dropCount <= 0) return;
+            if (dropCount >= size) {
+                size = 0;
+            } else {
+                System.arraycopy(data, dropCount, data, 0, size - dropCount);
+                size -= dropCount;
+            }
+            modCount++;
+        }
+
+        @Override
+        public int size() {
+            return size;
+        }
+
+        @Override
+        public Double get(int index) {
+            return getDouble(index);
+        }
+
+        @Override
+        public Double set(int index, Double element) {
+            return setDouble(index, element == null ? Double.NaN : element);
+        }
+
+        @Override
+        public boolean add(Double element) {
+            addDouble(element == null ? Double.NaN : element);
+            return true;
+        }
+
+        @Override
+        public void add(int index, Double element) {
+            if (index < 0 || index > size) {
+                throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
+            }
+            if (size == data.length) grow(size + 1);
+            if (index < size) {
+                System.arraycopy(data, index, data, index + 1, size - index);
+            }
+            data[index] = element == null ? Double.NaN : element;
+            size++;
+            modCount++;
+        }
+
+        @Override
+        public Double remove(int index) {
+            if (index < 0 || index >= size) {
+                throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
+            }
+            double old = data[index];
+            int moved = size - index - 1;
+            if (moved > 0) System.arraycopy(data, index + 1, data, index, moved);
+            size--;
+            modCount++;
+            return old;
+        }
+
+        @Override
+        public void clear() {
+            size = 0;
+            modCount++;
+        }
+
+        private void grow(int minCapacity) {
+            int oldCap = data.length;
+            int newCap = oldCap == 0 ? 16 : (oldCap < 64 ? oldCap * 2 : oldCap + (oldCap >>> 1));
+            if (newCap < minCapacity) newCap = minCapacity;
+            data = Arrays.copyOf(data, newCap);
+        }
+    }
+
+    /** Read-only List<Double> backed directly by a primitive double[] without boxing on creation. */
+    static final class FixedDoubleList extends AbstractList<Double> implements RandomAccess {
+        private final double[] data;
+
+        FixedDoubleList(double[] data) {
+            this.data = data;
+        }
+
+        double[] rawArray() {
+            return data;
+        }
+
+        @Override
+        public int size() {
+            return data.length;
+        }
+
+        @Override
+        public Double get(int index) {
+            return data[index];
+        }
+    }
+
+
+    /** Primitive-backed List<Boolean> to avoid boxed Boolean arrays. */
+    static final class BooleanList extends AbstractList<Boolean> implements RandomAccess {
+        private static final boolean[] EMPTY = new boolean[0];
+        private boolean[] data = EMPTY;
+        private int size;
+
+        void addBoolean(boolean value) {
+            if (size == data.length) grow(size + 1);
+            data[size++] = value;
+            modCount++;
+        }
+
+        boolean getBoolean(int index) {
+            if (index < 0 || index >= size) {
+                throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
+            }
+            return data[index];
+        }
+
+        @Override
+        public int size() {
+            return size;
+        }
+
+        @Override
+        public Boolean get(int index) {
+            return getBoolean(index);
+        }
+
+        @Override
+        public boolean add(Boolean element) {
+            addBoolean(Boolean.TRUE.equals(element));
+            return true;
+        }
+
+        @Override
+        public Boolean set(int index, Boolean element) {
+            boolean old = getBoolean(index);
+            data[index] = Boolean.TRUE.equals(element);
+            return old;
+        }
+
+        @Override
+        public void clear() {
+            size = 0;
+            modCount++;
+        }
+
+        private void grow(int minCapacity) {
+            int oldCap = data.length;
+            int newCap = oldCap == 0 ? 16 : (oldCap < 64 ? oldCap * 2 : oldCap + (oldCap >>> 1));
+            if (newCap < minCapacity) newCap = minCapacity;
+            data = Arrays.copyOf(data, newCap);
+        }
+    }
+
     // ---------- Info about the session ----------
     public String fileName = "";
-    public String deviceName = "";      // empty = old session, device not recorded
+    public String deviceName = ""; // empty = old session, device not recorded
     public String androidVersion = "";
-    public String mode = "";            // ROOT / SHIZUKU / WADB / ANDROID / MIXED / RECOVERED
+    public String mode = ""; // ROOT / SHIZUKU / WADB / ANDROID / MIXED / RECOVERED
     public boolean imported = false;
-    public String originalName = "";    // original file name, for imported sessions
+    public String originalName = ""; // original file name, for imported sessions
     public long fileModifiedMs = 0;
-    public final java.util.Map<String, String> advancedMetadata = new java.util.LinkedHashMap<>();
+    public final Map<String, String> advancedMetadata = new LinkedHashMap<>();
     public final List<String> apps = new ArrayList<>();
     /** Per-row acquisition mode; empty for sessions that did not record it. */
     public final List<String> accessModes = new ArrayList<>();
-    final List<Boolean> preciseTime = new ArrayList<>();
-    final List<Boolean> sampleCaptureGap = new ArrayList<>();
+    final BooleanList preciseTime = new BooleanList();
+    final BooleanList sampleCaptureGap = new BooleanList();
 
     // ---------- Readings (one entry per sample, -1 = unavailable) ----------
-    public final List<Double> times = new ArrayList<>();
-    public final List<Double> fps = new ArrayList<>();
+    public final DoubleList times = new DoubleList();
+    public final DoubleList fps = new DoubleList();
     public final List<String> fpsSource = new ArrayList<>();
-    public final List<Double> current = new ArrayList<>();
-    public final List<Double> voltage = new ArrayList<>();
+    public final DoubleList current = new DoubleList();
+    public final DoubleList voltage = new DoubleList();
     // Signed power uses NaN for unavailable, because -1 W is a real reading.
-    public final List<Double> power = new ArrayList<>();
-    public final List<Double> battery = new ArrayList<>();
-    public final List<Double> secondsPerPercent = new ArrayList<>();
-    public final List<Double> temperature = new ArrayList<>();
+    public final DoubleList power = new DoubleList();
+    public final DoubleList battery = new DoubleList();
+    public final DoubleList secondsPerPercent = new DoubleList();
+    public final DoubleList temperature = new DoubleList();
     public final List<List<Double>> cpu = new ArrayList<>();
     public final List<List<Double>> cpuFreq = new ArrayList<>();
-    public final List<Double> gpuFreq = new ArrayList<>();
-    public final List<Double> gpuLoad = new ArrayList<>();
-    public final List<Double> averageFrameTime = new ArrayList<>();
-    public final List<Double> frameTimeStdDev = new ArrayList<>();
-    public final List<Double> stutterCount = new ArrayList<>();
+    public final DoubleList gpuFreq = new DoubleList();
+    public final DoubleList gpuLoad = new DoubleList();
+    public final DoubleList averageFrameTime = new DoubleList();
+    public final DoubleList frameTimeStdDev = new DoubleList();
+    public final DoubleList stutterCount = new DoubleList();
     boolean legacyStutterCountColumn = false;
-    public final List<Double> frameIntervalsMs = new ArrayList<>();
+    public final DoubleList frameIntervalsMs = new DoubleList();
 
     /** Number of SurfaceFlinger buffer/queue gaps where frame intervals were lost. */
     public int frameCaptureGapCount = 0;
     /** Indices in frameIntervalsMs where a capture gap broke frame continuity. */
-    public final java.util.Set<Integer> frameCaptureGapIndices = new java.util.HashSet<>();
+    public final Set<Integer> frameCaptureGapIndices = new HashSet<>();
 
-    public final List<Double> frameIntervalRefreshPeriodsMs = new ArrayList<>();
-    public final List<Double> ramUsage = new ArrayList<>();
-    public final List<Double> cpuTemperature = new ArrayList<>();
-    public final List<Double> gpuTemperature = new ArrayList<>();
-    public final List<Double> socTemperature = new ArrayList<>();
-    public final List<Double> socHotspotEstimate = new ArrayList<>();
-    public final List<Double> thermalStatus = new ArrayList<>();
-    public final List<Double> coolingDeviceActive = new ArrayList<>();
+    public final DoubleList frameIntervalRefreshPeriodsMs = new DoubleList();
+    public final DoubleList ramUsage = new DoubleList();
+    public final DoubleList cpuTemperature = new DoubleList();
+    public final DoubleList gpuTemperature = new DoubleList();
+    public final DoubleList socTemperature = new DoubleList();
+    public final DoubleList socHotspotEstimate = new DoubleList();
+    public final DoubleList thermalStatus = new DoubleList();
+    public final DoubleList coolingDeviceActive = new DoubleList();
+
+    private final DoubleList[] cpuCols = new DoubleList[CpuTopology.MAX_CORES];
+    private final DoubleList[] cpuFreqCols = new DoubleList[CpuTopology.MAX_CORES];
+    private int coreListCount = 0;
 
     private boolean foundReadingsMarker = false;
 
     private static final Pattern CPU_USAGE_HEADER = Pattern.compile("CPU (\\d+) \\(%\\)");
     private static final Pattern CPU_FREQUENCY_HEADER =
             Pattern.compile("CPU (\\d+) Frequency \\(MHz\\)");
+
+    private static final double[] POW10 = {
+            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
+            1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15
+    };
+
+    private static final ThreadLocal<SimpleDateFormat> NAME_DATE_FORMAT =
+            ThreadLocal.withInitial(() -> new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US));
 
     /**
      * Header column of each core beyond the legacy 8 (-1 = not in this file).
@@ -101,9 +332,15 @@ public class SessionData {
     }
 
     private void ensureCoreLists(int coreCount) {
-        while (cpu.size() < coreCount) {
-            cpu.add(new ArrayList<>());
-            cpuFreq.add(new ArrayList<>());
+        int target = Math.min(coreCount, CpuTopology.MAX_CORES);
+        while (coreListCount < target) {
+            DoubleList load = new DoubleList();
+            DoubleList freq = new DoubleList();
+            cpuCols[coreListCount] = load;
+            cpuFreqCols[coreListCount] = freq;
+            cpu.add(load);
+            cpuFreq.add(freq);
+            coreListCount++;
         }
     }
 
@@ -138,8 +375,18 @@ public class SessionData {
 
     private static int activeCores(List<List<Double>> series) {
         for (int core = series.size() - 1; core >= 0; core--) {
-            for (double value : series.get(core)) {
-                if (Double.isFinite(value) && value >= 0) return core + 1;
+            List<Double> list = series.get(core);
+            if (list instanceof DoubleList) {
+                DoubleList dl = (DoubleList) list;
+                double[] raw = dl.rawArray();
+                for (int i = 0, n = dl.size(); i < n; i++) {
+                    double value = raw[i];
+                    if (Double.isFinite(value) && value >= 0) return core + 1;
+                }
+            } else {
+                for (Double value : list) {
+                    if (value != null && Double.isFinite(value) && value >= 0) return core + 1;
+                }
             }
         }
         return 0;
@@ -210,9 +457,10 @@ public class SessionData {
             }
         }
 
+        int bufferBytes = metaOnly ? 2048 : 64 * 1024;
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(new FileInputStream(file),
-                        StandardCharsets.UTF_8), 64 * 1024)) {
+                        StandardCharsets.UTF_8), bufferBytes)) {
 
             String line;
             boolean inReadings = false;
@@ -225,8 +473,10 @@ public class SessionData {
             int socTempColumn = -1, socSourceColumn = -1;
             int accessModeColumn = -1;
 
-            List<String> rowColumns = new ArrayList<>(48);
-            StringBuilder cellBuf = new StringBuilder(128);
+            CsvRow row = metaOnly ? null : new CsvRow();
+            StringPool appPool = metaOnly ? null : new StringPool();
+            StringPool fpsSourcePool = metaOnly ? null : new StringPool();
+            AccessModePool accessModePool = metaOnly ? null : new AccessModePool();
 
             while ((line = reader.readLine()) != null) {
 
@@ -258,9 +508,9 @@ public class SessionData {
                     data.legacyStutterCountColumn = normalizedHeader.contains("stutter count")
                             || normalizedHeader.contains("stuttercount");
 
-                    List<String> headerColumns = parseCsvLine(line);
-                    for (int i = 0; i < headerColumns.size(); i++) {
-                        String name = headerColumns.get(i).trim();
+                    row.parse(line);
+                    for (int i = 0; i < row.size(); i++) {
+                        String name = row.getString(i).trim();
                         if ("Frame Refresh Period (ms)".equals(name)) {
                             frameRefreshPeriodColumn = i;
                         } else if ("Frame Capture Gaps".equals(name)) {
@@ -287,10 +537,11 @@ public class SessionData {
                     continue;
                 }
 
-                parseCsvLineInto(line, rowColumns, cellBuf);
-                data.addRow(rowColumns, hasSecondsPerPercentColumn,
-                        frameRefreshPeriodColumn, frameCaptureGapsColumn, timeMsColumn, powerValidColumn,
-                        socTempColumn, socSourceColumn, accessModeColumn);
+                row.parse(line);
+                data.addRow(row, hasSecondsPerPercentColumn,
+                        frameRefreshPeriodColumn, frameCaptureGapsColumn, timeMsColumn,
+                        powerValidColumn, socTempColumn, socSourceColumn, accessModeColumn,
+                        appPool, fpsSourcePool, accessModePool);
             }
 
             return data;
@@ -304,11 +555,14 @@ public class SessionData {
         }
     }
 
-    private void addRow(List<String> columns, boolean hasSecondsPerPercentColumn,
+    private void addRow(CsvRow row, boolean hasSecondsPerPercentColumn,
                         int frameRefreshPeriodColumn, int frameCaptureGapsColumn,
-                        int timeMsColumn, int powerValidColumn, int socTempColumn, int socSourceColumn,
-                        int accessModeColumn) {
-        if (columns.size() < 8) return;
+                        int timeMsColumn, int powerValidColumn, int socTempColumn,
+                        int socSourceColumn, int accessModeColumn,
+                        StringPool appPool, StringPool fpsSourcePool,
+                        AccessModePool accessModePool) {
+        int colCount = row.size();
+        if (colCount < 8) return;
 
         // Files without the drain column are one shorter from that point on;
         // files with the millisecond column are one longer from the start.
@@ -319,45 +573,47 @@ public class SessionData {
         // Prefer the millisecond value; MM:SS is whole seconds only and several
         // samples can share the same second.
         double timestamp = timeMsColumn >= 0
-                ? number(columns, timeMsColumn) / 1000.0
+                ? row.number(timeMsColumn) / 1000.0
                 : -1;
-        preciseTime.add(timeMsColumn >= 0 && timestamp >= 0 && Double.isFinite(timestamp));
-        if (timestamp < 0) timestamp = parseTime(columns.get(0));
-        times.add(timestamp);
-        apps.add(columns.get(1 + timeOffset));
-        accessModes.add(accessModeColumn >= 0 && accessModeColumn < columns.size()
-                ? SessionAccessModes.normalize(columns.get(accessModeColumn).trim()) : "");
-        sampleCaptureGap.add(frameCaptureGapsColumn >= 0 && number(columns, frameCaptureGapsColumn) > 0);
+        preciseTime.addBoolean(timeMsColumn >= 0 && timestamp >= 0 && Double.isFinite(timestamp));
+        if (timestamp < 0) timestamp = parseTime(row, 0);
+        times.addDouble(timestamp);
 
-        fps.add(number(columns, 2 + timeOffset));
-        fpsSource.add(columns.size() > 30 + offset ? columns.get(30 + offset) : "");
-        current.add(number(columns, 3 + timeOffset));
-        voltage.add(number(columns, 4 + timeOffset));
-        power.add(parsePower(columns, 5 + timeOffset, powerValidColumn));
-        battery.add(number(columns, 6 + timeOffset));
-        secondsPerPercent.add(hasSecondsPerPercentColumn
-                ? number(columns, 7 + timeOffset) : -1);
-        temperature.add(number(columns, 8 + offset));
+        apps.add(appPool.intern(row, 1 + timeOffset));
+        accessModes.add(accessModeColumn >= 0 && accessModeColumn < colCount
+                ? accessModePool.intern(row, accessModeColumn) : "");
+        sampleCaptureGap.addBoolean(frameCaptureGapsColumn >= 0 && row.number(frameCaptureGapsColumn) > 0);
+
+        fps.addDouble(row.number(2 + timeOffset));
+        fpsSource.add(colCount > 30 + offset ? fpsSourcePool.intern(row, 30 + offset) : "");
+        current.addDouble(row.number(3 + timeOffset));
+        voltage.addDouble(row.number(4 + timeOffset));
+        power.addDouble(parsePower(row, 5 + timeOffset, powerValidColumn));
+        battery.addDouble(row.number(6 + timeOffset));
+        secondsPerPercent.addDouble(hasSecondsPerPercentColumn
+                ? row.number(7 + timeOffset) : -1);
+        temperature.addDouble(row.number(8 + offset));
 
         for (int i = 0; i < CpuTopology.LEGACY_CORES; i++) {
-            cpu.get(i).add(number(columns, 9 + offset + i));
+            cpuCols[i].addDouble(row.number(9 + offset + i));
         }
         for (int i = 0; i < CpuTopology.LEGACY_CORES; i++) {
-            cpuFreq.get(i).add(number(columns, 17 + offset + i));
+            cpuFreqCols[i].addDouble(row.number(17 + offset + i));
         }
         // Cores beyond the legacy 8 (only present when the header names them).
-        for (int core = CpuTopology.LEGACY_CORES; core < cpu.size(); core++) {
-            cpu.get(core).add(number(columns, extraCpuColumn[core]));
-            cpuFreq.get(core).add(number(columns, extraCpuFreqColumn[core]));
+        for (int core = CpuTopology.LEGACY_CORES; core < coreListCount; core++) {
+            cpuCols[core].addDouble(row.number(extraCpuColumn[core]));
+            cpuFreqCols[core].addDouble(row.number(extraCpuFreqColumn[core]));
         }
 
-        gpuFreq.add(number(columns, 25 + offset));
-        gpuLoad.add(number(columns, 26 + offset));
-        averageFrameTime.add(number(columns, 27 + offset));
-        frameTimeStdDev.add(number(columns, 28 + offset));
-        stutterCount.add(number(columns, 29 + offset));
+        gpuFreq.addDouble(row.number(25 + offset));
+        gpuLoad.addDouble(row.number(26 + offset));
+        averageFrameTime.addDouble(row.number(27 + offset));
+        frameTimeStdDev.addDouble(row.number(28 + offset));
+        stutterCount.addDouble(row.number(29 + offset));
+
         if (frameCaptureGapsColumn >= 0) {
-            double gaps = number(columns, frameCaptureGapsColumn);
+            double gaps = row.number(frameCaptureGapsColumn);
             if (gaps > 0) {
                 frameCaptureGapCount += (int) Math.round(gaps);
                 if (!frameIntervalsMs.isEmpty()) {
@@ -365,135 +621,451 @@ public class SessionData {
                 }
             }
         }
-        if (columns.size() > 31 + offset) {
+        if (colCount > 31 + offset) {
             double refreshPeriod = frameRefreshPeriodColumn >= 0
-                    ? number(columns, frameRefreshPeriodColumn) : -1;
-            addFrameIntervals(columns.get(31 + offset), refreshPeriod);
+                    ? row.number(frameRefreshPeriodColumn) : -1;
+            addFrameIntervals(row, 31 + offset, refreshPeriod);
         }
-        ramUsage.add(number(columns, 32 + offset));
-        cpuTemperature.add(number(columns, 33 + offset));
-        gpuTemperature.add(number(columns, 34 + offset));
-        double soc = number(columns, socTempColumn);
-        String socSource = socSourceColumn >= 0 && socSourceColumn < columns.size()
-                ? columns.get(socSourceColumn).trim() : "";
-        socTemperature.add(soc > 0 && "sensor".equals(socSource) ? soc : -1);
-        socHotspotEstimate.add(soc > 0 && "estimated".equals(socSource) ? soc : -1);
-        thermalStatus.add(number(columns, 35 + offset));
-        coolingDeviceActive.add(number(columns, 36 + offset));
+
+        ramUsage.addDouble(row.number(32 + offset));
+        cpuTemperature.addDouble(row.number(33 + offset));
+        gpuTemperature.addDouble(row.number(34 + offset));
+
+        double soc = row.number(socTempColumn);
+        boolean hasSoc = soc > 0 && socSourceColumn >= 0 && socSourceColumn < colCount;
+        socTemperature.addDouble(hasSoc && row.equalsTrimmed(socSourceColumn, "sensor") ? soc : -1);
+        socHotspotEstimate.addDouble(hasSoc && row.equalsTrimmed(socSourceColumn, "estimated") ? soc : -1);
+
+        thermalStatus.addDouble(row.number(35 + offset));
+        coolingDeviceActive.addDouble(row.number(36 + offset));
     }
 
-    private void addFrameIntervals(String encoded, double refreshPeriodMs) {
-        if (encoded == null || encoded.isEmpty()) return;
+    private void addFrameIntervals(CsvRow row, int col, double refreshPeriodMs) {
+        CharSequence src;
+        int start, end;
+        if (!row.isEscaped(col)) {
+            src = row.line;
+            start = row.start(col);
+            end = row.end(col);
+        } else {
+            StringBuilder decoded = row.decodeIntoScratch(col);
+            src = decoded;
+            start = 0;
+            end = decoded.length();
+        }
+        if (start >= end) return;
 
-        int start = 0;
-        int len = encoded.length();
-        while (start <= len) {
-            int sep = encoded.indexOf(';', start);
-            int end = sep < 0 ? len : sep;
-            if (end > start) {
-                try {
-                    double interval = Double.parseDouble(
-                            encoded.substring(start, end).trim());
-                    if (Double.isFinite(interval) && interval > 0) {
-                        frameIntervalsMs.add(interval);
-                        frameIntervalRefreshPeriodsMs.add(refreshPeriodMs);
-                    }
-                } catch (NumberFormatException ignored) {
-                    // Ignore malformed interval values in imported or edited CSVs.
+        int pos = start;
+        while (pos <= end) {
+            int sep = indexOfChar(src, ';', pos, end);
+            int segEnd = sep < 0 ? end : sep;
+            if (segEnd > pos) {
+                double interval = parseFiniteDouble(src, pos, segEnd, -1);
+                if (interval > 0) {
+                    frameIntervalsMs.addDouble(interval);
+                    frameIntervalRefreshPeriodsMs.addDouble(refreshPeriodMs);
                 }
             }
             if (sep < 0) break;
-            start = sep + 1;
+            pos = sep + 1;
         }
     }
 
     private static String secondColumn(String line) {
-        List<String> columns = parseCsvLine(line);
-        return columns.size() > 1 ? columns.get(1).trim() : "";
+        CsvRow row = new CsvRow();
+        row.parse(line);
+        return row.size() > 1 ? row.getString(1).trim() : "";
     }
 
-    private static List<String> parseCsvLine(String line) {
-        List<String> result = new ArrayList<>();
-        parseCsvLineInto(line, result, new StringBuilder());
-        return result;
+    private static double parsePower(CsvRow row, int index, int validColumn) {
+        if (index < 0 || index >= row.size()) return Double.NaN;
+        double value = row.parseDoubleOr(index, Double.NaN);
+        if (!Double.isFinite(value)) return Double.NaN;
+        // Legacy files cannot distinguish a real -1 W from missing power.
+        if (validColumn < 0 || validColumn >= row.size()) {
+            return value == -1 ? Double.NaN : value;
+        }
+        return row.equalsTrimmed(validColumn, "1") ? value : Double.NaN;
     }
 
-    private static void parseCsvLineInto(String line, List<String> result, StringBuilder value) {
-        result.clear();
-        value.setLength(0);
-        boolean quoted = false;
+    private double parseTime(CsvRow row, int col) {
+        if (col >= 0 && col < row.size()) {
+            CharSequence src;
+            int start, end;
+            if (!row.isEscaped(col)) {
+                src = row.line;
+                start = row.start(col);
+                end = row.end(col);
+            } else {
+                StringBuilder decoded = row.decodeIntoScratch(col);
+                src = decoded;
+                start = 0;
+                end = decoded.length();
+            }
 
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
+            int c1 = indexOfChar(src, ':', start, end);
+            double seconds;
+            if (c1 < 0) {
+                seconds = parseFiniteDouble(src, start, end, Double.NaN);
+            } else {
+                int c2 = indexOfChar(src, ':', c1 + 1, end);
+                if (c2 < 0) {
+                    double m = parseFiniteDouble(src, start, c1, Double.NaN);
+                    double s = parseFiniteDouble(src, c1 + 1, end, Double.NaN);
+                    seconds = m * 60.0 + s;
+                } else {
+                    int c3 = indexOfChar(src, ':', c2 + 1, end);
+                    if (c3 < 0) {
+                        double h = parseFiniteDouble(src, start, c1, Double.NaN);
+                        double m = parseFiniteDouble(src, c1 + 1, c2, Double.NaN);
+                        double s = parseFiniteDouble(src, c2 + 1, end, Double.NaN);
+                        seconds = h * 3600.0 + m * 60.0 + s;
+                    } else {
+                        seconds = Double.NaN;
+                    }
+                }
+            }
+            if (Double.isFinite(seconds)) return seconds;
+        }
 
-            if (c == '"') {
-                if (quoted && i + 1 < line.length()
-                        && line.charAt(i + 1) == '"') {
-                    value.append('"');
+        return times.isEmpty() ? 0 : times.getDouble(times.size() - 1) + 1;
+    }
+
+    private static int indexOfChar(CharSequence s, char target, int start, int end) {
+        if (s instanceof String) {
+            int idx = ((String) s).indexOf(target, start);
+            return (idx >= 0 && idx < end) ? idx : -1;
+        }
+        for (int i = start; i < end; i++) {
+            if (s.charAt(i) == target) return i;
+        }
+        return -1;
+    }
+
+    private static boolean sliceEquals(CharSequence s, int start, int end, String target) {
+        int len = end - start;
+        if (len != target.length()) return false;
+        for (int i = 0; i < len; i++) {
+            if (s.charAt(start + i) != target.charAt(i)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Zero-allocation finite decimal parser for the common <=15-digit CSV case;
+     * falls back to Double.parseDouble for scientific notation or >15 digits.
+     */
+    private static double parseFiniteDouble(CharSequence s, int start, int end, double fallback) {
+        while (start < end && s.charAt(start) <= ' ') start++;
+        while (end > start && s.charAt(end - 1) <= ' ') end--;
+        if (start >= end) return fallback;
+
+        char first = s.charAt(start);
+        if ((first < '0' || first > '9') && first != '-' && first != '+' && first != '.') {
+            return fallback;
+        }
+
+        boolean negative = false;
+        int i = start;
+        if (first == '-') {
+            negative = true;
+            i++;
+        } else if (first == '+') {
+            i++;
+        }
+        if (i >= end) return fallback;
+
+        long mantissa = 0;
+        int sigDigits = 0;
+        int fracDigits = 0;
+        boolean seenDot = false;
+        boolean seenDigit = false;
+        boolean slow = false;
+
+        for (; i < end; i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') {
+                seenDigit = true;
+                int d = c - '0';
+                if (sigDigits > 0 || d != 0) {
+                    if (++sigDigits > 15) {
+                        slow = true;
+                        break;
+                    }
+                    mantissa = mantissa * 10 + d;
+                }
+                if (seenDot) {
+                    if (++fracDigits > 15) {
+                        slow = true;
+                        break;
+                    }
+                }
+            } else if (c == '.' && !seenDot) {
+                seenDot = true;
+            } else {
+                slow = true;
+                break;
+            }
+        }
+
+        if (!slow) {
+            if (!seenDigit) return fallback;
+            double value = fracDigits == 0 ? (double) mantissa : mantissa / POW10[fracDigits];
+            return negative ? -value : value;
+        }
+
+        try {
+            double parsed = Double.parseDouble(s.subSequence(start, end).toString());
+            return Double.isFinite(parsed) ? parsed : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    /** Zero-allocation slice view over one CSV line. */
+    private static final class CsvRow {
+        String line = "";
+        private int[] starts = new int[64];
+        private int[] ends = new int[64];
+        private boolean[] escaped = new boolean[64];
+        private int count;
+        private final StringBuilder scratch = new StringBuilder(128);
+
+        int size() {
+            return count;
+        }
+
+        int start(int col) {
+            return starts[col];
+        }
+
+        int end(int col) {
+            return ends[col];
+        }
+
+        boolean isEscaped(int col) {
+            return escaped[col];
+        }
+
+        void parse(String line) {
+            this.line = line;
+            count = 0;
+            int len = line.length();
+            int i = 0;
+            while (true) {
+                if (count == starts.length) grow();
+                if (i < len && line.charAt(i) == '"') {
+                    int fieldStart = i;
+                    int contentStart = i + 1;
+                    int q = line.indexOf('"', contentStart);
+                    if (q >= 0 && (q + 1 == len || line.charAt(q + 1) == ',')) {
+                        starts[count] = contentStart;
+                        ends[count] = q;
+                        escaped[count] = false;
+                        count++;
+                        if (q + 1 == len) break;
+                        i = q + 2;
+                        continue;
+                    }
+                    boolean inQuotes = true;
+                    i = contentStart;
+                    while (i < len) {
+                        char c = line.charAt(i);
+                        if (c == '"') {
+                            if (inQuotes && i + 1 < len && line.charAt(i + 1) == '"') {
+                                i += 2;
+                                continue;
+                            }
+                            inQuotes = !inQuotes;
+                        } else if (c == ',' && !inQuotes) {
+                            break;
+                        }
+                        i++;
+                    }
+                    starts[count] = fieldStart;
+                    ends[count] = i;
+                    escaped[count] = true;
+                    count++;
+                    if (i >= len) break;
                     i++;
                 } else {
-                    quoted = !quoted;
+                    int fieldStart = i;
+                    boolean hasQuote = false;
+                    while (i < len) {
+                        char c = line.charAt(i);
+                        if (c == ',') break;
+                        if (c == '"') {
+                            hasQuote = true;
+                            break;
+                        }
+                        i++;
+                    }
+                    if (!hasQuote) {
+                        starts[count] = fieldStart;
+                        ends[count] = i;
+                        escaped[count] = false;
+                        count++;
+                        if (i >= len) break;
+                        i++;
+                    } else {
+                        boolean inQuotes = false;
+                        i = fieldStart;
+                        while (i < len) {
+                            char c = line.charAt(i);
+                            if (c == '"') {
+                                if (inQuotes && i + 1 < len && line.charAt(i + 1) == '"') {
+                                    i += 2;
+                                    continue;
+                                }
+                                inQuotes = !inQuotes;
+                            } else if (c == ',' && !inQuotes) {
+                                break;
+                            }
+                            i++;
+                        }
+                        starts[count] = fieldStart;
+                        ends[count] = i;
+                        escaped[count] = true;
+                        count++;
+                        if (i >= len) break;
+                        i++;
+                    }
                 }
-            } else if (c == ',' && !quoted) {
-                result.add(value.toString());
-                value.setLength(0);
-            } else {
-                value.append(c);
             }
         }
 
-        result.add(value.toString());
-    }
-
-    private static double parsePower(List<String> columns, int index, int validColumn) {
-        if (index < 0 || index >= columns.size()) return Double.NaN;
-        try {
-            double value = Double.parseDouble(columns.get(index).trim());
-            if (!Double.isFinite(value)) return Double.NaN;
-            // Legacy files cannot distinguish a real -1 W from missing power.
-            if (validColumn < 0) return value == -1 ? Double.NaN : value;
-            // Some older or truncated rows may lack the appended flag.
-            if (validColumn >= columns.size()) return value == -1 ? Double.NaN : value;
-            return "1".equals(columns.get(validColumn).trim()) ? value : Double.NaN;
-        } catch (NumberFormatException e) { return Double.NaN; }
-    }
-
-    private static double number(List<String> columns, int index) {
-        if (index < 0 || index >= columns.size()) return -1;
-
-        try {
-            String value = columns.get(index).trim();
-            if (value.isEmpty()) return -1;
-
-            double parsed = Double.parseDouble(value);
-            return Double.isFinite(parsed) ? parsed : -1;
-        } catch (Exception e) {
-            return -1;
+        double number(int col) {
+            return parseDoubleOr(col, -1);
         }
-    }
 
-    private double parseTime(String value) {
-        try {
-            String[] parts = value.split(":");
-            double seconds;
-
-            if (parts.length == 3) {
-                seconds = Double.parseDouble(parts[0]) * 3600
-                        + Double.parseDouble(parts[1]) * 60
-                        + Double.parseDouble(parts[2]);
-            } else if (parts.length == 2) {
-                seconds = Double.parseDouble(parts[0]) * 60
-                        + Double.parseDouble(parts[1]);
-            } else {
-                seconds = Double.parseDouble(value);
+        double parseDoubleOr(int col, double fallback) {
+            if (col < 0 || col >= count) return fallback;
+            if (!escaped[col]) {
+                return parseFiniteDouble(line, starts[col], ends[col], fallback);
             }
-
-            if (Double.isFinite(seconds)) return seconds;
-        } catch (Exception ignored) {
-            // Fall through to a safe sequential timestamp.
+            StringBuilder decoded = decodeIntoScratch(col);
+            return parseFiniteDouble(decoded, 0, decoded.length(), fallback);
         }
 
-        return times.isEmpty() ? 0 : times.get(times.size() - 1) + 1;
+        boolean equalsTrimmed(int col, String expected) {
+            if (col < 0 || col >= count) return false;
+            CharSequence src;
+            int s, e;
+            if (!escaped[col]) {
+                src = line;
+                s = starts[col];
+                e = ends[col];
+            } else {
+                StringBuilder decoded = decodeIntoScratch(col);
+                src = decoded;
+                s = 0;
+                e = decoded.length();
+            }
+            while (s < e && src.charAt(s) <= ' ') s++;
+            while (e > s && src.charAt(e - 1) <= ' ') e--;
+            return sliceEquals(src, s, e, expected);
+        }
+
+        String getString(int col) {
+            if (col < 0 || col >= count) return "";
+            if (!escaped[col]) {
+                int s = starts[col], e = ends[col];
+                return s >= e ? "" : line.substring(s, e);
+            }
+            return decodeIntoScratch(col).toString();
+        }
+
+        StringBuilder decodeIntoScratch(int col) {
+            scratch.setLength(0);
+            int s = starts[col], e = ends[col];
+            boolean quoted = false;
+            for (int i = s; i < e; i++) {
+                char c = line.charAt(i);
+                if (c == '"') {
+                    if (quoted && i + 1 < e && line.charAt(i + 1) == '"') {
+                        scratch.append('"');
+                        i++;
+                    } else {
+                        quoted = !quoted;
+                    }
+                } else {
+                    scratch.append(c);
+                }
+            }
+            return scratch;
+        }
+
+        private void grow() {
+            int newCap = starts.length * 2;
+            starts = Arrays.copyOf(starts, newCap);
+            ends = Arrays.copyOf(ends, newCap);
+            escaped = Arrays.copyOf(escaped, newCap);
+        }
+    }
+
+    /** Deduplicates repeated per-row strings (app package, FPS source) without per-row allocations. */
+    private static final class StringPool {
+        private String last = "";
+        private final Map<String, String> cache = new HashMap<>(8);
+
+        String intern(CsvRow row, int col) {
+            if (col < 0 || col >= row.size()) return "";
+            if (!row.isEscaped(col)) {
+                int s = row.start(col), e = row.end(col);
+                if (s >= e) return "";
+                if (sliceEquals(row.line, s, e, last)) return last;
+                String value = row.line.substring(s, e);
+                String existing = cache.get(value);
+                if (existing != null) {
+                    last = existing;
+                    return existing;
+                }
+                if (cache.size() < 64) cache.put(value, value);
+                last = value;
+                return value;
+            }
+            String value = row.getString(col);
+            if (value.isEmpty()) return "";
+            if (value.equals(last)) return last;
+            String existing = cache.get(value);
+            if (existing != null) {
+                last = existing;
+                return existing;
+            }
+            if (cache.size() < 64) cache.put(value, value);
+            last = value;
+            return value;
+        }
+    }
+
+    /** Caches normalized Access Mode strings so identical consecutive rows allocate nothing. */
+    private static final class AccessModePool {
+        private String lastRaw = "";
+        private String lastNorm = "";
+
+        String intern(CsvRow row, int col) {
+            CharSequence src;
+            int s, e;
+            if (!row.isEscaped(col)) {
+                src = row.line;
+                s = row.start(col);
+                e = row.end(col);
+            } else {
+                StringBuilder decoded = row.decodeIntoScratch(col);
+                src = decoded;
+                s = 0;
+                e = decoded.length();
+            }
+            while (s < e && src.charAt(s) <= ' ') s++;
+            while (e > s && src.charAt(e - 1) <= ' ') e--;
+            if (s >= e) return "";
+            if (sliceEquals(src, s, e, lastRaw)) return lastNorm;
+            String raw = src.subSequence(s, e).toString();
+            String norm = SessionAccessModes.normalize(raw);
+            lastRaw = raw;
+            lastNorm = norm;
+            return norm;
+        }
     }
 
     private static final Pattern STAMP =
@@ -506,8 +1078,7 @@ public class SessionData {
         if (!m.find()) return null;
 
         try {
-            return new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
-                    .parse(m.group(1));
+            return NAME_DATE_FORMAT.get().parse(m.group(1));
         } catch (Exception e) {
             return null;
         }

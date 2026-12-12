@@ -159,13 +159,16 @@ final class WadbOfflineClient implements AutoCloseable {
         if (!WadbOfflineMain.valid(command)) throw new WadbRequestPolicy.LocalRejection("Unsupported offline command");
         WadbOfflineLane selected = WadbRequestPolicy.separateMetricsLane(
                 WadbRequestPolicy.isMetricsCommand(command), separateMetrics) ? metricsLane : lane;
-        return selected.call("Binder read", WadbRequestPolicy.REPLY_MS, () ->
+        java.util.concurrent.Callable<String> transaction = () ->
                 transact(WadbOfflineMain.READ, command, null, p -> {
                     String text = p.readString();
                     if (text == null || text.length() > WadbOfflineMain.MAX_CHARS)
                         throw new IOException("Invalid offline reply");
                     return text.trim();
-                }));
+                });
+        return selected == metricsLane
+                ? selected.callDraining("Binder read", WadbRequestPolicy.REPLY_MS, transaction)
+                : selected.call("Binder read", WadbRequestPolicy.REPLY_MS, transaction);
     }
     String scan(String command) throws Exception {
         if (closed || !alive()) throw new IOException("Offline helper unavailable");

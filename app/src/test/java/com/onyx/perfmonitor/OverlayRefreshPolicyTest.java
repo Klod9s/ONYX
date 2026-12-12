@@ -26,4 +26,31 @@ public class OverlayRefreshPolicyTest {
         assertEquals(7000L, OverlayRefreshPolicy.fallbackAt(2000, 1000, true, true, false, 0));
         assertEquals(4000L, OverlayRefreshPolicy.fallbackAt(2000, 1000, true, false, true, 2100));
     }
+
+    @Test public void successfulEventMovesFutureVisibleWatchdog() {
+        assertEquals(3500L, OverlayRefreshPolicy.afterVisibleRender(1500, 3000, 1500, false, 0));
+        assertEquals(3800L, OverlayRefreshPolicy.afterVisibleRender(1800, 3500, 1800, false, 0));
+    }
+
+    @Test public void graphDeadlineRemainsIndependentOfEventRefresh() {
+        assertEquals(2500L, OverlayRefreshPolicy.afterVisibleRender(1500, 2500, 1500, true, 2500));
+        assertEquals(3500L, OverlayRefreshPolicy.afterVisibleRender(1500, 2500, 1500, true, 5000));
+        assertEquals(1500L, OverlayRefreshPolicy.afterVisibleRender(1500, 2500, 1500, true, 1400));
+    }
+
+    @Test public void neverDisplaceImmediateOrMissingWatchdog() {
+        assertEquals(0L, OverlayRefreshPolicy.afterVisibleRender(1500, 0, 1500, false, 0));
+        assertEquals(1500L, OverlayRefreshPolicy.afterVisibleRender(1500, 1500, 1500, false, 0));
+        assertEquals(1400L, OverlayRefreshPolicy.afterVisibleRender(1500, 1400, 1500, false, 0));
+    }
+
+    @Test public void recordingStateStillRefreshesButMetadataDoesNot() {
+        assertEquals(true, OverlayRefreshPolicy.sessionPreferenceAffectsOverlay("recording"));
+        assertEquals(true, OverlayRefreshPolicy.sessionPreferenceAffectsOverlay("owner"));
+        assertEquals(true, OverlayRefreshPolicy.sessionPreferenceAffectsOverlay(null));
+        assertEquals(false, OverlayRefreshPolicy.sessionPreferenceAffectsOverlay("start_battery"));
+        assertEquals(false, OverlayRefreshPolicy.sessionPreferenceAffectsOverlay("end_battery"));
+        assertEquals(false, OverlayRefreshPolicy.sessionPreferenceAffectsOverlay("start_wall_ms"));
+        assertEquals(false, OverlayRefreshPolicy.sessionPreferenceAffectsOverlay("advanced_metadata"));
+    }
 }

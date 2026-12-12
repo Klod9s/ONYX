@@ -1,9 +1,6 @@
-
 package com.onyx.perfmonitor;
 
 import java.util.Arrays;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Holds one performance-monitoring sample.
@@ -30,6 +27,7 @@ final class Sample {
     boolean hasPower() {
         return Double.isFinite(power) && (power != -1 || powerValid);
     }
+
     double temperatureC;
     double ramUsagePercent = -1;
     double ramUsedGb = -1; // Display-only; not a new session CSV metric.
@@ -64,7 +62,7 @@ final class Sample {
     double frameTimeStdDevMs = -1;
     int stutterCount = -1; // Sampled median-based hitch count; legacy CSV column position.
     double frameRefreshPeriodMs = -1;
-    final List<Double> frameIntervalsMs = new ArrayList<>();
+    final SessionData.DoubleList frameIntervalsMs = new SessionData.DoubleList();
     int droppedFrameGaps = 0;
 
     Sample() {

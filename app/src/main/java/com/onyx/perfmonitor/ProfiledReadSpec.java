@@ -31,6 +31,7 @@ final class ProfiledReadSpec {
 
     static final class Spec {
         boolean cpuStat;
+        volatile NativeMetricBatch.Plan nativeBatchPlan;
         final List<List<String>> cpuFreq = new ArrayList<>();
         final java.util.Set<String> repeatedCpuFrequencyPaths = new java.util.HashSet<>();
         final List<String> gpuFreq = new ArrayList<>();

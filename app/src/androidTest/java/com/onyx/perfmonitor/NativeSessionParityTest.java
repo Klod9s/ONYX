@@ -1,0 +1,95 @@
+package com.onyx.perfmonitor;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Random;
+import java.util.Set;
+import static org.junit.Assert.*;
+
+/** Exercises the real packaged JNI library, not the JVM fallback. */
+@RunWith(AndroidJUnit4.class)
+public class NativeSessionParityTest {
+    @Test public void frameStatsMatchJava() {
+        assertTrue("Native library must load on the test device", OnyxNative.isAvailable());
+        Random random = new Random(20261212L);
+        for (int n : new int[]{1, 10, 999, 1000, 1001, 1500, 10000, 10001, 60000}) {
+            SessionData.DoubleList intervals = new SessionData.DoubleList();
+            SessionData.DoubleList refresh = new SessionData.DoubleList();
+            Set<Integer> gaps = new HashSet<>();
+            for (int i = 0; i < n; i++) {
+                double v = i % 113 == 0 ? 11000 : i % 97 == 0 ? Double.NaN
+                        : i % 89 == 0 ? -1 : i % 13 == 0 ? 50 : 8 + random.nextInt(8);
+                intervals.addDouble(v);
+                if (i < n - 1) refresh.addDouble(i % 7 == 0 ? -1 : i % 2 == 0 ? 8.0 : 16.0);
+                if (i > 0 && i % 3071 == 0) gaps.add(i);
+            }
+            for (double p : new double[]{0.01, 0.001, 1.0}) {
+                compare(intervals, refresh, gaps, p, p == 0.001 ? 10000 : 1000);
+            }
+        }
+        // Continuous windows, odd/even median, repeated boundaries and a capture gap.
+        for (int n : new int[]{1000, 1001, 2500, 10000, 20001}) {
+            SessionData.DoubleList iv = new SessionData.DoubleList();
+            SessionData.DoubleList rf = new SessionData.DoubleList();
+            for (int i = 0; i < n; i++) { iv.addDouble(i % 5 == 0 ? 12 : 8); rf.addDouble(8); }
+            Set<Integer> gaps = new HashSet<>();
+            if (n > 1500) gaps.add(1500);
+            compare(iv, rf, gaps, .01, 1000);
+            compare(iv, rf, gaps, .001, 10000);
+        }
+    }
+
+    private static void compare(SessionData.DoubleList iv, SessionData.DoubleList rf,
+                                Set<Integer> gaps, double p, int window) {
+        int[] g = new int[gaps.size()]; int i = 0;
+        for (int v : gaps) g[i++] = v;
+        double[] actual = OnyxNative.tryComputeFrameStats(iv.rawArray(), iv.size(),
+                rf.rawArray(), rf.size(), g, g.length, p, window);
+        assertNotNull("Native path must return results", actual);
+        FramePacingSummaryCalculator.Result f = FramePacingSummaryCalculator.calculate(iv, rf);
+        double[] expected = {f.averageFrameTimeMs, f.standardDeviationMs, f.hitchCount,
+                f.jankCount, f.bigJankCount, f.recordingGapCount, f.recordingGapDurationMs,
+                f.validIntervalCount, f.refreshRateIntervalCount,
+                FramePercentileCalculator.averageLowFps(iv, p),
+                FramePercentileCalculator.worstWindowedLowFps(iv, p, window, gaps)};
+        for (i = 0; i < expected.length; i++) {
+            double tolerance = i >= 2 && i <= 5 || i == 7 || i == 8 ? 0 : 1e-8;
+            assertEquals("n=" + iv.size() + " p=" + p + " field=" + i,
+                    expected[i], actual[i], tolerance);
+        }
+    }
+
+    @Test public void invalidJniLengthsReturnNull() {
+        assertTrue(OnyxNative.isAvailable());
+        assertNull(OnyxNative.computeFrameStats(new double[]{8}, 2, null, 0, null, 0, .01, 1000));
+        assertNull(OnyxNative.computeFrameStats(new double[]{8}, 1, new double[0], 1, null, 0, .01, 1000));
+        assertNull(OnyxNative.computeFrameStats(new double[]{8}, 1, null, 0, new int[0], 1, .01, 1000));
+    }
+
+    @Test public void quickSummaryMatchesJavaForModernAndLegacyCsv() throws Exception {
+        assertTrue(OnyxNative.isAvailable());
+        File dir = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getCacheDir();
+        for (boolean modern : new boolean[]{true, false}) {
+            File file = File.createTempFile("onyx-parity", ".csv", dir);
+            try {
+                String header = modern ? "Time,Time (ms),App,FPS,Current (mA),Voltage (V),Power (W),Battery (%),Temperature (°C)"
+                        : "Time,App,FPS,Current (mA),Voltage (V),Power (W),Battery (%),Temperature (°C)";
+                String rows = modern ? "00:00,0,\"app, name\",120,-100,4,-.4,90,35\n00:01,1250,app,60,-100,4,-.4,89,35\n00:02,2500,app,,0,4,0,,35\n"
+                        : "00:00,\"app, name\",120,-100,4,-.4,90,35\n00:01,app,60,-100,4,-.4,89,35\n00:02,app,,0,4,0,,35\n";
+                try (FileOutputStream out = new FileOutputStream(file)) {
+                    out.write(("SESSION INFO\n\nPERFORMANCE READINGS\n" + header + "\n" + rows).getBytes(StandardCharsets.UTF_8));
+                }
+                double[] nativeResult = OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath());
+                assertNotNull(nativeResult);
+                assertArrayEquals(new double[]{3, modern ? 2.5 : 2, 90, 90, 89}, nativeResult, 1e-9);
+                assertArrayEquals(SessionsAdapter.readQuickSummaryJava(file), nativeResult, 1e-9);
+            } finally { assertTrue(file.delete()); }
+        }
+    }
+}

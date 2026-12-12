@@ -1,0 +1,287 @@
+diff --git a/app/src/androidTest/java/com/onyx/perfmonitor/NativeSessionParityTest.java b/app/src/androidTest/java/com/onyx/perfmonitor/NativeSessionParityTest.java
+new file mode 100644
+index 0000000..5a7044c
+--- /dev/null
++++ b/app/src/androidTest/java/com/onyx/perfmonitor/NativeSessionParityTest.java
+@@ -0,0 +1,95 @@
++package com.onyx.perfmonitor;
++
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.nio.charset.StandardCharsets;
++import java.util.HashSet;
++import java.util.Random;
++import java.util.Set;
++import static org.junit.Assert.*;
++
++/** Exercises the real packaged JNI library, not the JVM fallback. */
++@RunWith(AndroidJUnit4.class)
++public class NativeSessionParityTest {
++    @Test public void frameStatsMatchJava() {
++        assertTrue("Native library must load on the test device", OnyxNative.isAvailable());
++        Random random = new Random(20261212L);
++        for (int n : new int[]{1, 10, 999, 1000, 1001, 1500, 10000, 10001, 60000}) {
++            SessionData.DoubleList intervals = new SessionData.DoubleList();
++            SessionData.DoubleList refresh = new SessionData.DoubleList();
++            Set<Integer> gaps = new HashSet<>();
++            for (int i = 0; i < n; i++) {
++                double v = i % 113 == 0 ? 11000 : i % 97 == 0 ? Double.NaN
++                        : i % 89 == 0 ? -1 : i % 13 == 0 ? 50 : 8 + random.nextInt(8);
++                intervals.addDouble(v);
++                if (i < n - 1) refresh.addDouble(i % 7 == 0 ? -1 : i % 2 == 0 ? 8.0 : 16.0);
++                if (i > 0 && i % 3071 == 0) gaps.add(i);
++            }
++            for (double p : new double[]{0.01, 0.001, 1.0}) {
++                compare(intervals, refresh, gaps, p, p == 0.001 ? 10000 : 1000);
++            }
++        }
++        // Continuous windows, odd/even median, repeated boundaries and a capture gap.
++        for (int n : new int[]{1000, 1001, 2500, 10000, 20001}) {
++            SessionData.DoubleList iv = new SessionData.DoubleList();
++            SessionData.DoubleList rf = new SessionData.DoubleList();
++            for (int i = 0; i < n; i++) { iv.addDouble(i % 5 == 0 ? 12 : 8); rf.addDouble(8); }
++            Set<Integer> gaps = new HashSet<>();
++            if (n > 1500) gaps.add(1500);
++            compare(iv, rf, gaps, .01, 1000);
++            compare(iv, rf, gaps, .001, 10000);
++        }
++    }
++
++    private static void compare(SessionData.DoubleList iv, SessionData.DoubleList rf,
++                                Set<Integer> gaps, double p, int window) {
++        int[] g = new int[gaps.size()]; int i = 0;
++        for (int v : gaps) g[i++] = v;
++        double[] actual = OnyxNative.tryComputeFrameStats(iv.rawArray(), iv.size(),
++                rf.rawArray(), rf.size(), g, g.length, p, window);
++        assertNotNull("Native path must return results", actual);
++        FramePacingSummaryCalculator.Result f = FramePacingSummaryCalculator.calculate(iv, rf);
++        double[] expected = {f.averageFrameTimeMs, f.standardDeviationMs, f.hitchCount,
++                f.jankCount, f.bigJankCount, f.recordingGapCount, f.recordingGapDurationMs,
++                f.validIntervalCount, f.refreshRateIntervalCount,
++                FramePercentileCalculator.averageLowFps(iv, p),
++                FramePercentileCalculator.worstWindowedLowFps(iv, p, window, gaps)};
++        for (i = 0; i < expected.length; i++) {
++            double tolerance = i >= 2 && i <= 5 || i == 7 || i == 8 ? 0 : 1e-8;
++            assertEquals("n=" + iv.size() + " p=" + p + " field=" + i,
++                    expected[i], actual[i], tolerance);
++        }
++    }
++
++    @Test public void invalidJniLengthsReturnNull() {
++        assertTrue(OnyxNative.isAvailable());
++        assertNull(OnyxNative.computeFrameStats(new double[]{8}, 2, null, 0, null, 0, .01, 1000));
++        assertNull(OnyxNative.computeFrameStats(new double[]{8}, 1, new double[0], 1, null, 0, .01, 1000));
++        assertNull(OnyxNative.computeFrameStats(new double[]{8}, 1, null, 0, new int[0], 1, .01, 1000));
++    }
++
++    @Test public void quickSummaryMatchesJavaForModernAndLegacyCsv() throws Exception {
++        assertTrue(OnyxNative.isAvailable());
++        File dir = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
++                .getTargetContext().getCacheDir();
++        for (boolean modern : new boolean[]{true, false}) {
++            File file = File.createTempFile("onyx-parity", ".csv", dir);
++            try {
++                String header = modern ? "Time,Time (ms),App,FPS,Current (mA),Voltage (V),Power (W),Battery (%),Temperature (°C)"
++                        : "Time,App,FPS,Current (mA),Voltage (V),Power (W),Battery (%),Temperature (°C)";
++                String rows = modern ? "00:00,0,\"app, name\",120,-100,4,-.4,90,35\n00:01,1250,app,60,-100,4,-.4,89,35\n00:02,2500,app,,0,4,0,,35\n"
++                        : "00:00,\"app, name\",120,-100,4,-.4,90,35\n00:01,app,60,-100,4,-.4,89,35\n00:02,app,,0,4,0,,35\n";
++                try (FileOutputStream out = new FileOutputStream(file)) {
++                    out.write(("SESSION INFO\n\nPERFORMANCE READINGS\n" + header + "\n" + rows).getBytes(StandardCharsets.UTF_8));
++                }
++                double[] nativeResult = OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath());
++                assertNotNull(nativeResult);
++                assertArrayEquals(new double[]{3, modern ? 2.5 : 2, 90, 90, 89}, nativeResult, 1e-9);
++                assertArrayEquals(SessionsAdapter.readQuickSummaryJava(file), nativeResult, 1e-9);
++            } finally { assertTrue(file.delete()); }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/onyx/perfmonitor/OnyxNative.java b/app/src/main/java/com/onyx/perfmonitor/OnyxNative.java
+index a9613fd..955070b 100644
+--- a/app/src/main/java/com/onyx/perfmonitor/OnyxNative.java
++++ b/app/src/main/java/com/onyx/perfmonitor/OnyxNative.java
+@@ -10,6 +10,11 @@ import java.io.File;
+  */
+ final class OnyxNative {
+     private static final boolean AVAILABLE = loadLibrary();
++    private static final java.util.concurrent.atomic.AtomicBoolean FRAME_USED =
++            new java.util.concurrent.atomic.AtomicBoolean();
++    private static final java.util.concurrent.atomic.AtomicBoolean SUMMARY_USED =
++            new java.util.concurrent.atomic.AtomicBoolean();
++    private static volatile boolean frameDisabled, summaryDisabled;
+ 
+     private OnyxNative() {
+     }
+@@ -91,6 +96,55 @@ final class OnyxNative {
+ 
+     static native String filterSfLayersFromFd(int fd, int timeoutMs, int maxBytes, int maxOutBytes);
+ 
++    // Guard session-only accelerators independently. Do not disable telemetry
++    // just because a session JNI symbol is missing or a call fails.
++    static double[] tryReadSessionQuickSummary(String path) {
++        if (!AVAILABLE || summaryDisabled) return null;
++        try {
++            double[] result = readSessionQuickSummary(path);
++            if (!finiteResult(result, 5) || result[0] <= 0) return null;
++            reportUsed(SUMMARY_USED, "session-summary");
++            return result;
++        } catch (LinkageError | RuntimeException failure) {
++            summaryDisabled = true;
++            reportFallback("session-summary", failure);
++            return null;
++        }
++    }
++
++    static double[] tryComputeFrameStats(double[] intervals, int count,
++            double[] refreshPeriods, int refreshCount, int[] gaps, int gapCount,
++            double percentile, int windowSize) {
++        if (!AVAILABLE || frameDisabled) return null;
++        try {
++            double[] result = computeFrameStats(intervals, count, refreshPeriods,
++                    refreshCount, gaps, gapCount, percentile, windowSize);
++            if (!finiteResult(result, 11)) return null;
++            reportUsed(FRAME_USED, "frame-stats");
++            return result;
++        } catch (LinkageError | RuntimeException failure) {
++            frameDisabled = true;
++            reportFallback("frame-stats", failure);
++            return null;
++        }
++    }
++
++    private static boolean finiteResult(double[] result, int length) {
++        if (result == null || result.length != length) return false;
++        for (double value : result) if (!Double.isFinite(value)) return false;
++        return true;
++    }
++
++    private static void reportUsed(java.util.concurrent.atomic.AtomicBoolean once, String operation) {
++        if (once.compareAndSet(false, true))
++            android.util.Log.i("OnyxNative", operation + " backend=rust");
++    }
++
++    private static void reportFallback(String operation, Throwable failure) {
++        android.util.Log.w("OnyxNative", operation + " backend=java: "
++                + failure.getClass().getSimpleName());
++    }
++
+     static native double[] readSessionQuickSummary(String path);
+ 
+     static native double[] computeFrameStats(
+diff --git a/rust/onyx-native/src/lib.rs b/rust/onyx-native/src/lib.rs
+index 4eae883..37484b8 100644
+--- a/rust/onyx-native/src/lib.rs
++++ b/rust/onyx-native/src/lib.rs
+@@ -1098,8 +1098,9 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
+     };
+     let win_step = (win / 2).max(1);
+ 
+-    let mut usable = Vec::new();
+-    if usable.try_reserve_exact(n).is_err() { return ptr::null_mut(); }
++    // Compact the JNI copy in place: write index never exceeds read index.
++    // This removes a second allocation proportional to the session length.
++    let mut valid_count = 0usize;
+     let Some(mut ring) = try_filled_vec(if do_windowed { win } else { 0 }, 0.0f64) else {
+         return ptr::null_mut();
+     };
+@@ -1156,7 +1157,8 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
+             continue;
+         }
+ 
+-        usable.push(v);
++        intervals[valid_count] = v;
++        valid_count += 1;
+         total += v;
+ 
+         if i < refresh.len() {
+@@ -1192,7 +1194,7 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
+         }
+     }
+ 
+-    let valid_count = usable.len();
++    let usable = &mut intervals[..valid_count];
+     let out: [jdouble; 11] = if valid_count == 0 {
+         [
+             -1.0,
+@@ -1210,28 +1212,37 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
+     } else {
+         let avg = total / valid_count as f64;
+         let mut sq_sum = 0.0f64;
+-        for &v in &usable {
++        for &v in usable.iter() {
+             let d = v - avg;
+             sq_sum += d * d;
+         }
+         let std_dev = (sq_sum / valid_count as f64).sqrt();
+ 
+-        usable.sort_unstable_by(|a, b| a.total_cmp(b));
+         let mid = valid_count / 2;
+-        let median = if valid_count % 2 == 0 {
+-            (usable[mid - 1] + usable[mid]) / 2.0
+-        } else {
+-            usable[mid]
++        let median = {
++            let (lower, middle, _) = usable.select_nth_unstable_by(mid, |a, b| a.total_cmp(b));
++            if valid_count % 2 == 0 {
++                // In the partition, the largest lower element is the other median.
++                let lower_median = lower.iter().copied().fold(0.0f64, f64::max);
++                (lower_median + *middle) / 2.0
++            } else {
++                *middle
++            }
+         };
+-
+         let hitch_threshold = median * HITCH_MULTIPLIER;
+-        let first_hitch = usable.partition_point(|&v| v <= hitch_threshold);
+-        let hitches = (valid_count - first_hitch) as f64;
++        let hitches = usable.iter().filter(|&&v| v > hitch_threshold).count() as f64;
+ 
+         let one_pct_low = if valid_count >= min_frames {
+             let k = ((valid_count as f64) * percentile).ceil() as usize;
++            let start = valid_count - k;
++            if start > 0 {
++                usable.select_nth_unstable_by(start, |a, b| a.total_cmp(b));
++            }
++            let slowest = &mut usable[start..];
++            // Only sort the selected tail; preserve Java's ascending-FPS sum order.
++            slowest.sort_unstable_by(|a, b| a.total_cmp(b));
+             let mut sum_fps = 0.0f64;
+-            for &v in usable[valid_count - k..].iter().rev() {
++            for &v in slowest.iter().rev() {
+                 sum_fps += 1000.0 / v;
+             }
+             sum_fps / k as f64
+diff --git a/app/src/main/java/com/onyx/perfmonitor/AnalysisContentBuilder.java b/app/src/main/java/com/onyx/perfmonitor/AnalysisContentBuilder.java
+--- a/app/src/main/java/com/onyx/perfmonitor/AnalysisContentBuilder.java
++++ b/app/src/main/java/com/onyx/perfmonitor/AnalysisContentBuilder.java
+@@ -84,7 +84,7 @@
+                         if (idx != null && idx >= 0) gaps[gapCount++] = idx;
+                     }
+                 }
+-                double[] stats = OnyxNative.computeFrameStats(
++                double[] stats = OnyxNative.tryComputeFrameStats(
+                         d.frameIntervalsMs.rawArray(), d.frameIntervalsMs.size(),
+                         d.frameIntervalRefreshPeriodsMs.rawArray(), d.frameIntervalRefreshPeriodsMs.size(),
+                         gaps, gapCount, 0.01, 1000);
+diff --git a/app/src/main/java/com/onyx/perfmonitor/SessionsAdapter.java b/app/src/main/java/com/onyx/perfmonitor/SessionsAdapter.java
+--- a/app/src/main/java/com/onyx/perfmonitor/SessionsAdapter.java
++++ b/app/src/main/java/com/onyx/perfmonitor/SessionsAdapter.java
+@@ -138,13 +138,13 @@
+     private static double[] readQuickSummary(File file) {
+         if (file == null || !file.isFile()) return null;
+         if (OnyxNative.isAvailable()) {
+-            double[] nativeResult = OnyxNative.readSessionQuickSummary(file.getAbsolutePath());
++            double[] nativeResult = OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath());
+             if (nativeResult != null && nativeResult.length == 5) return nativeResult;
+         }
+         return readQuickSummaryJava(file);
+     }
+ 
+-    private static double[] readQuickSummaryJava(File file) {
++    static double[] readQuickSummaryJava(File file) {
+         try (BufferedReader reader = new BufferedReader(
+                 new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8), 64 * 1024)) {
+             String line;

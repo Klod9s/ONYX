@@ -1,14 +1,14 @@
 package com.onyx.perfmonitor;
 
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
-
-import android.os.RemoteException;
-
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
+
+import android.os.RemoteException;
 
 public class ShizukuShellService extends IOnyxUserService.Stub {
     private static final long CLIENT_STARTUP_TIMEOUT_MS = 20_000;
@@ -133,26 +133,146 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         }
     }
 
+    private static volatile java.util.List<String> cachedBatterySupplies;
     private static volatile java.util.List<ThermalZoneEntry> cachedThermalZones;
     private static volatile java.util.List<CoolingDeviceEntry> cachedCoolingDevices;
+    private static volatile long lastBatteryScanMs = 0;
     private static volatile long lastThermalScanMs = 0;
     private static volatile long lastCoolingScanMs = 0;
     private static final long EMPTY_SCAN_RETRY_MS = 30_000;
 
     private static final ThreadLocal<SensorTextReader> sensorReader =
             ThreadLocal.withInitial(SensorTextReader::new);
+    private static final ThreadLocal<PersistentSysfsCache> javaFdCache =
+            ThreadLocal.withInitial(PersistentSysfsCache::new);
+
     private final ProfiledReadSpec.Cache profileSpecCache = new ProfiledReadSpec.Cache();
     private static final ProfiledMetricsReader.Files PROFILE_FILES = new ProfiledMetricsReader.Files() {
-            @Override
-            public String firstLine(String path) {
-                return readFirstLine(path);
-            }
+        @Override
+        public String firstLine(String path) {
+            return readFirstLine(path);
+        }
 
-            @Override
-            public String whole(String path) {
-                return readWhole(path);
+        @Override
+        public String whole(String path) {
+            return readWhole(path);
+        }
+
+        @Override
+        public String cpuBlock(ProfiledReadSpec.Spec spec, int coreCount) {
+            return NativeMetricBatch.readCpu(spec, coreCount);
+        }
+
+        @Override
+        public String tailBlock(ProfiledReadSpec.Spec spec, int coreCount) {
+            return NativeMetricBatch.readTail(spec, coreCount);
+        }
+    };
+
+    /**
+     * Pure-Java persistent FileDescriptor cache using Os.open + Os.pread at offset 0.
+     * Used whenever libonyx_native.so is unavailable; gracefully falls back to FileInputStream
+     * on plain JVM unit tests or unseekable vendor sysfs/proc drivers.
+     */
+    private static final class PersistentSysfsCache {
+        private static final int MAX_FDS = 48;
+        private static final boolean OS_AVAILABLE = checkOs();
+        private final byte[] buf = new byte[4096];
+        private final java.util.LinkedHashMap<String, FileDescriptor> fds =
+                new java.util.LinkedHashMap<>(32, 0.75f, true);
+        private final java.util.HashSet<String> noPread = new java.util.HashSet<>();
+
+        private static boolean checkOs() {
+            try {
+                int ignored = android.system.OsConstants.O_RDONLY;
+                return ignored >= 0;
+            } catch (Throwable ignored) {
+                return false;
             }
-        };
+        }
+
+        String read(String path, boolean firstLine, boolean procStatCpuRows) {
+            if (!OS_AVAILABLE || noPread.contains(path)) return null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                FileDescriptor fd = fds.get(path);
+                if (fd == null) {
+                    try {
+                        fd = android.system.Os.open(path,
+                                android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_CLOEXEC, 0);
+                    } catch (Throwable unavailable) {
+                        return "";
+                    }
+                    if (fds.size() >= MAX_FDS) {
+                        String oldest = fds.keySet().iterator().next();
+                        closeQuiet(fds.remove(oldest));
+                    }
+                    fds.put(path, fd);
+                }
+
+                try {
+                    int n = android.system.Os.pread(fd, buf, 0, buf.length, 0);
+                    if (n <= 0) return "";
+                    if (firstLine) {
+                        for (int i = 0; i < n; i++) {
+                            if (buf[i] == '\n' || buf[i] == '\r') {
+                                return new String(buf, 0, i, StandardCharsets.UTF_8).trim();
+                            }
+                        }
+                        if (n < buf.length) {
+                            return new String(buf, 0, n, StandardCharsets.UTF_8).trim();
+                        }
+                        // Unusually long single line: defer to streaming reader.
+                        return null;
+                    }
+                    if (procStatCpuRows) {
+                        int row = 0;
+                        while (row + 3 <= n) {
+                            if (buf[row] != 'c' || buf[row + 1] != 'p' || buf[row + 2] != 'u') {
+                                return new String(buf, 0, row, StandardCharsets.UTF_8);
+                            }
+                            int end = row + 3;
+                            while (end < n && buf[end] != '\n') end++;
+                            if (end == n) break;
+                            row = end + 1;
+                        }
+                        if (n < buf.length) return new String(buf, 0, n, StandardCharsets.UTF_8);
+                        return null;
+                    }
+                    if (n < buf.length) {
+                        return new String(buf, 0, n, StandardCharsets.UTF_8);
+                    }
+                    // Multi-chunk whole file: read remaining chunks via pread.
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(buf.length * 2);
+                    out.write(buf, 0, n);
+                    long offset = n;
+                    while (offset < 64 * 1024) {
+                        int more = android.system.Os.pread(fd, buf, 0, buf.length, offset);
+                        if (more <= 0) break;
+                        out.write(buf, 0, more);
+                        offset += more;
+                    }
+                    return new String(out.toByteArray(), StandardCharsets.UTF_8);
+                } catch (android.system.ErrnoException e) {
+                    closeQuiet(fds.remove(path));
+                    if (e.errno == android.system.OsConstants.ESPIPE
+                            || e.errno == android.system.OsConstants.EINVAL) {
+                        noPread.add(path);
+                        return null;
+                    }
+                    if (attempt == 1) return "";
+                } catch (Throwable ignored) {
+                    closeQuiet(fds.remove(path));
+                    return null;
+                }
+            }
+            return "";
+        }
+
+        private static void closeQuiet(FileDescriptor fd) {
+            if (fd == null) return;
+            try { android.system.Os.close(fd); } catch (Throwable ignored) {}
+        }
+    }
 
     /** Reads exactly the nodes of a saved hardware path profile; never lists or searches. */
     @Override
@@ -215,6 +335,12 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     }
 
     private static String readFirstLine(String path) {
+        if (OnyxNative.isAvailable()) {
+            String nativeVal = OnyxNative.readSysfsFirstLine(path);
+            if (nativeVal != null) return nativeVal;
+        }
+        String cached = javaFdCache.get().read(path, true, false);
+        if (cached != null) return cached;
         try (FileInputStream in = new FileInputStream(path)) {
             return sensorReader.get().read(in, true);
         } catch (Exception e) {
@@ -223,8 +349,17 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     }
 
     private static String readWhole(String path) {
+        boolean isProcStat = "/proc/stat".equals(path);
+        if (OnyxNative.isAvailable()) {
+            String nativeVal = isProcStat
+                    ? OnyxNative.readProcStatCpuRows()
+                    : OnyxNative.readSysfsWhole(path);
+            if (nativeVal != null) return nativeVal;
+        }
+        String cached = javaFdCache.get().read(path, false, isProcStat);
+        if (cached != null) return cached;
         try (FileInputStream in = new FileInputStream(path)) {
-            return "/proc/stat".equals(path) ? sensorReader.get().readCpuRows(in)
+            return isProcStat ? sensorReader.get().readCpuRows(in)
                     : sensorReader.get().read(in, false);
         } catch (Exception e) {
             return "";
@@ -246,18 +381,41 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return paths.toArray(new String[0]);
     }
 
+    private static java.util.List<String> batterySupplyPaths() {
+        java.util.List<String> supplies = cachedBatterySupplies;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (supplies == null && (lastBatteryScanMs == 0 || now - lastBatteryScanMs >= EMPTY_SCAN_RETRY_MS)) {
+            lastBatteryScanMs = now;
+            File[] dirs = new File("/sys/class/power_supply").listFiles();
+            if (dirs != null) {
+                java.util.Arrays.sort(dirs);
+                java.util.ArrayList<String> discovered = new java.util.ArrayList<>(2);
+                for (File p : dirs) {
+                    if ("Battery".equals(readFirstLine(p.getPath() + "/type"))) {
+                        discovered.add(p.getPath());
+                    }
+                }
+                if (!discovered.isEmpty()) {
+                    cachedBatterySupplies = discovered;
+                    supplies = discovered;
+                }
+            }
+        }
+        return supplies;
+    }
+
     /** Same marker format as the shell script. Returns null if a requested GPU node can't be read. */
     private static String readMetricsJava(String freqPath, String loadPath,
                                           String maliPath, MetricMask mask) {
         String gpuFreq = (mask.needsGpuFrequency() && !freqPath.isEmpty())
                 ? GpuFrequency.rawValue(GpuFrequency.structured(freqPath) ? readWhole(freqPath)
-                        : readFirstLine(freqPath), freqPath) : "";
+                : readFirstLine(freqPath), freqPath) : "";
         String gpuLoad = (mask.needsGpuUsage() && !loadPath.isEmpty())
                 ? readFirstLine(loadPath) : "";
 
         StringBuilder sb = new StringBuilder(8192);
 
-        // Battery: Battery-typed supply first, then bms and alternate current nodes.
+        // Battery: cached Battery-typed supplies first, then bms and alternate current nodes.
         sb.append("__BATTERY_BLOCK__\n");
         if (mask.needsBatterySysfs()) {
             boolean needCur = mask.needsBatteryCurrent();
@@ -265,17 +423,16 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
             boolean needCap = mask.needsBatteryLevel();
             String cur = "-", vol = "-", cap = "-";
             BatteryReadPolicy.CandidateReader battery = new BatteryReadPolicy.CandidateReader(PROFILE_FILES);
-            File[] supplies = new File("/sys/class/power_supply").listFiles();
+            java.util.List<String> supplies = batterySupplyPaths();
             if (supplies != null) {
-                java.util.Arrays.sort(supplies);
-                for (File p : supplies) {
-                    if (!"Battery".equals(readFirstLine(p.getPath() + "/type"))) continue;
+                for (int i = 0; i < supplies.size(); i++) {
+                    String base = supplies.get(i);
                     if (needCur && !BatteryReadPolicy.complete(cur, 0))
-                        cur = battery.select(cur, p.getPath() + "/current_now", 0);
+                        cur = battery.select(cur, base + "/current_now", 0);
                     if (needVol && !BatteryReadPolicy.complete(vol, 1))
-                        vol = battery.select(vol, p.getPath() + "/voltage_now", 1);
+                        vol = battery.select(vol, base + "/voltage_now", 1);
                     if (needCap && !BatteryReadPolicy.complete(cap, 2))
-                        cap = battery.select(cap, p.getPath() + "/capacity", 2);
+                        cap = battery.select(cap, base + "/capacity", 2);
                     if ((!needCur || BatteryReadPolicy.complete(cur, 0))
                             && (!needVol || BatteryReadPolicy.complete(vol, 1))
                             && (!needCap || BatteryReadPolicy.complete(cap, 2))) break;
@@ -297,28 +454,33 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
             sb.append(cur).append(' ').append(vol).append(' ').append(cap).append('\n');
         }
 
-        // CPU usage counters
-        sb.append("__PROC_STAT__\n");
-        if (mask.needsCpuUsage()) {
-            String stat = readWhole("/proc/stat");
-            sb.append(stat);
-            if (!stat.endsWith("\n")) sb.append('\n');
-        }
+        // Batch only the deterministic CPU reads. The covering-policy fallback
+        // remains lazy and legacy GPU/battery/thermal discovery stays unchanged.
+        if (!LegacyCpuBatch.append(sb, mask.needsCpuUsage(), mask.needsCpuFrequency(),
+                CpuTopology.coreCount(), () -> new CpuPolicyRead(
+                        ShizukuShellService::cpuPolicyPaths, ShizukuShellService::readFirstLine))) {
+            // CPU usage counters
+            sb.append("__PROC_STAT__\n");
+            if (mask.needsCpuUsage()) {
+                String stat = readWhole("/proc/stat");
+                sb.append(stat);
+                if (!stat.endsWith("\n")) sb.append('\n');
+            }
 
-        // CPU frequencies: scaling, then cpuinfo, then the covering policy.
-        sb.append("__CPU_FREQ__\n");
-        if (mask.needsCpuFrequency()) {
-            CpuPolicyRead fallback = null;
-            for (int i = 0, cores = CpuTopology.coreCount(); i < cores; i++) {
-                String base = "/sys/devices/system/cpu/cpu" + i + "/cpufreq/";
-                String v = readFirstLine(base + "scaling_cur_freq");
-                if (!usableFreq(v)) v = readFirstLine(base + "cpuinfo_cur_freq");
-                if (!usableFreq(v)) {
-                    if (fallback == null) fallback = new CpuPolicyRead(
-                            ShizukuShellService::cpuPolicyPaths, ShizukuShellService::readFirstLine);
-                    v = fallback.frequency(i);
+            // CPU frequencies: scaling, then cpuinfo, then the covering policy.
+            sb.append("__CPU_FREQ__\n");
+            if (mask.needsCpuFrequency()) {
+                CpuPolicyRead fallback = null;
+                for (int i = 0, cores = CpuTopology.coreCount(); i < cores; i++) {
+                    String v = readFirstLine(LegacyCpuFrequencyPaths.scaling(i));
+                    if (!usableFreq(v)) v = readFirstLine(LegacyCpuFrequencyPaths.cpuinfo(i));
+                    if (!usableFreq(v)) {
+                        if (fallback == null) fallback = new CpuPolicyRead(
+                                ShizukuShellService::cpuPolicyPaths, ShizukuShellService::readFirstLine);
+                        v = fallback.frequency(i);
+                    }
+                    sb.append(usableFreq(v) ? v : "-1").append('\n');
                 }
-                sb.append(usableFreq(v) ? v : "-1").append('\n');
             }
         }
 
@@ -451,13 +613,13 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append("fi; ")
                     .append("if [ -z \"$V\" ] || [ \"$V\" -le 0 ] 2>/dev/null; then ")
                     .append(" for P in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"$P\" ] || continue; ")
-                    .append("  RC=; IFS= read -r RC < \"$P/related_cpus\" 2>/dev/null; ")
-                    .append("  case \" $RC \" in *\" $i \"*) ;; *) continue;; esac; ")
-                    .append("  for N in scaling_cur_freq cpuinfo_cur_freq; do V=; ")
-                    .append("   [ -r \"$P/$N\" ] && V=$(cat \"$P/$N\" 2>/dev/null); ")
-                    .append("   case \"$V\" in \"\"|*[!0-9]*) V=;; esac; ")
-                    .append("   if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; ")
-                    .append("  if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; ")
+                    .append(" RC=; IFS= read -r RC < \"$P/related_cpus\" 2>/dev/null; ")
+                    .append(" case \" $RC \" in *\" $i \"*) ;; *) continue;; esac; ")
+                    .append(" for N in scaling_cur_freq cpuinfo_cur_freq; do V=; ")
+                    .append(" [ -r \"$P/$N\" ] && V=$(cat \"$P/$N\" 2>/dev/null); ")
+                    .append(" case \"$V\" in \"\"|*[!0-9]*) V=;; esac; ")
+                    .append(" if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; ")
+                    .append(" if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then break; fi; done; ")
                     .append("fi; ")
                     .append("if [ -n \"$V\" ] && [ \"$V\" -gt 0 ] 2>/dev/null; then echo \"$V\"; else echo -1; fi; ")
                     .append("done; ");
@@ -472,9 +634,9 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append(searchMali ? "[ 1 = 1 ]" : "[ 1 = 0 ]")
                     .append(" || [ \"$MALI_RETRY\" = 1 ]; }; then ")
                     .append(" if [ -d /sys/class/misc/mali0/device ]; then ")
-                    .append("  MALI_PATH='/sys/class/misc/mali0/device'; ")
+                    .append(" MALI_PATH='/sys/class/misc/mali0/device'; ")
                     .append(" else ")
-                    .append("  MALI_PATH=$(find /sys/devices/platform -maxdepth 8 -name '*.mali' -type d 2>/dev/null | head -n 1); ")
+                    .append(" MALI_PATH=$(find /sys/devices/platform -maxdepth 8 -name '*.mali' -type d 2>/dev/null | head -n 1); ")
                     .append(" fi; fi; ");
         }
 
@@ -491,38 +653,38 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append(" gf_read \"$CACHED_FREQ\"; GPU_FREQ=$R; FOUND_FREQ=\"$CACHED_FREQ\"; [ -n \"$R\" ] || FOUND_FREQ=none; ")
                     .append("elif [ -n \"$MALI_PATH\" ]; then ")
                     .append(" for F in \"$MALI_PATH\"/devfreq/cur_freq \"$MALI_PATH\"/devfreq/*/cur_freq; do ")
-                    .append("  if [ -r \"$F\" ]; then GPU_FREQ=$(cat \"$F\"); FOUND_FREQ=\"$F\"; break; fi; done; ")
+                    .append(" if [ -r \"$F\" ]; then GPU_FREQ=$(cat \"$F\"); FOUND_FREQ=\"$F\"; break; fi; done; ")
                     .append(" if [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/device/clock\" ]; then ")
-                    .append("  GPU_FREQ=$(cat \"$MALI_PATH/device/clock\"); FOUND_FREQ=\"$MALI_PATH/device/clock\"; ")
+                    .append(" GPU_FREQ=$(cat \"$MALI_PATH/device/clock\"); FOUND_FREQ=\"$MALI_PATH/device/clock\"; ")
                     .append(" elif [ \"$FOUND_FREQ\" = 'none' ] && [ -r \"$MALI_PATH/clock\" ]; then ")
-                    .append("  GPU_FREQ=$(cat \"$MALI_PATH/clock\"); FOUND_FREQ=\"$MALI_PATH/clock\"; fi; ")
+                    .append(" GPU_FREQ=$(cat \"$MALI_PATH/clock\"); FOUND_FREQ=\"$MALI_PATH/clock\"; fi; ")
                     .append("fi; ")
                     .append("if [ \"$FOUND_FREQ\" = 'none' ]; then ")
                     .append(" for D in /sys/class/devfreq/*; do ")
-                    .append("  [ -d \"$D\" ] || continue; N=${D##*/}; ")
-                    .append("  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; ")
-                    .append("  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); ")
-                    .append("  case \"$N\" in ").append(GpuDevfreqMatcher.shellCasePatterns())
+                    .append(" [ -d \"$D\" ] || continue; N=${D##*/}; ")
+                    .append(" if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; ")
+                    .append(" N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); ")
+                    .append(" case \"$N\" in ").append(GpuDevfreqMatcher.shellCasePatterns())
                     .append(") ;; *) continue;; esac; ")
-                    .append("  if [ -r \"$D/cur_freq\" ]; then ")
-                    .append("   GPU_FREQ=$(cat \"$D/cur_freq\"); FOUND_FREQ=\"$D/cur_freq\"; break; fi; done; ")
+                    .append(" if [ -r \"$D/cur_freq\" ]; then ")
+                    .append(" GPU_FREQ=$(cat \"$D/cur_freq\"); FOUND_FREQ=\"$D/cur_freq\"; break; fi; done; ")
                     .append("fi; ")
                     .append("if [ \"$FOUND_FREQ\" = 'none' ] && ")
                     .append(searchMali ? "[ 1 = 1 ]" : "[ 1 = 0 ]")
                     .append("; then ")
                     .append(" for F in $(find /sys/devices -maxdepth 8 -type f \\( -path '*/devfreq/cur_freq' -o -path '*/devfreq/*/cur_freq' \\) -print 2>/dev/null); do ")
-                    .append("  [ -r \"$F\" ] || continue; D=${F%/cur_freq}; N=${D##*/}; ")
-                    .append("  if [ \"$N\" = 'devfreq' ]; then P=${D%/devfreq}; N=${P##*/}; fi; ")
-                    .append("  if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; ")
-                    .append("  N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); ")
-                    .append("  case \"$N\" in *busmon*) continue;; esac; ")
-                    .append("  case \"$N\" in ").append(GpuDevfreqMatcher.shellCasePatterns())
+                    .append(" [ -r \"$F\" ] || continue; D=${F%/cur_freq}; N=${D##*/}; ")
+                    .append(" if [ \"$N\" = 'devfreq' ]; then P=${D%/devfreq}; N=${P##*/}; fi; ")
+                    .append(" if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; ")
+                    .append(" N=$(printf '%s' \"$N\" | tr '[:upper:]' '[:lower:]'); ")
+                    .append(" case \"$N\" in *busmon*) continue;; esac; ")
+                    .append(" case \"$N\" in ").append(GpuDevfreqMatcher.shellCasePatterns())
                     .append(") ;; *) continue;; esac; ")
-                    .append("  GPU_FREQ=$(cat \"$F\" 2>/dev/null); FOUND_FREQ=\"$F\"; break; done; ")
+                    .append(" GPU_FREQ=$(cat \"$F\" 2>/dev/null); FOUND_FREQ=\"$F\"; break; done; ")
                     .append("fi; ")
                     .append("if [ \"$FOUND_FREQ\" = 'none' ]; then ")
                     .append(" for F in ").append(GpuFrequency.fallbackPaths()).append("; do ")
-                    .append("  if [ -r \"$F\" ]; then gf_read \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; ")
+                    .append(" if [ -r \"$F\" ]; then gf_read \"$F\"; [ -n \"$R\" ] && { GPU_FREQ=$R; FOUND_FREQ=\"$F\"; break; }; fi; done; ")
                     .append("fi; ")
                     .append("echo __GPU_FREQ_BLOCK__; echo \"$GPU_FREQ\"; echo \"$FOUND_FREQ\"; ");
         } else {
@@ -536,22 +698,22 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append(" F=\"$1\"; [ -r \"$F\" ] || return; ")
                     .append(" V=$(cat \"$F\" 2>/dev/null) || return; [ -n \"$V\" ] || return; ")
                     .append(" if [ -n \"$GPU_LOAD_CANDIDATES\" ]; then ")
-                    .append("  GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}\n\"; fi; ")
+                    .append(" GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}\n\"; fi; ")
                     .append(" GPU_LOAD_CANDIDATES=\"${GPU_LOAD_CANDIDATES}${V} ${F}\"; ")
                     .append(" GPU_LOAD_ADDED=1; }; ")
                     .append("add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage; ")
                     .append("add_gpu_load_candidate /sys/class/kgsl/kgsl-3d0/gpubusy; ")
                     .append("if [ \"$GPU_LOAD_ADDED\" != 1 ]; then ")
                     .append(" for F in /sys/devices/platform/soc/*/kgsl/kgsl-3d0/gpubusy; do ")
-                    .append("  add_gpu_load_candidate \"$F\"; done; fi; ")
+                    .append(" add_gpu_load_candidate \"$F\"; done; fi; ")
                     .append("if [ -n \"$CACHED_LOAD\" ] && [ \"$CACHED_LOAD\" != \"/sys/class/kgsl/kgsl-3d0/gpubusy\" ]; then ")
                     .append(" add_gpu_load_candidate \"$CACHED_LOAD\"; fi; ")
                     .append("if [ -n \"$MALI_PATH\" ]; then ")
                     .append(" for F in \"$MALI_PATH\"/devfreq/load \"$MALI_PATH\"/devfreq/*/load ")
-                    .append("  \"$MALI_PATH\"/devfreq/utilisation \"$MALI_PATH\"/devfreq/*/utilisation ")
-                    .append("  \"$MALI_PATH\"/devfreq/utilization \"$MALI_PATH\"/devfreq/*/utilization ")
-                    .append("  \"$MALI_PATH\"/device/utilisation \"$MALI_PATH\"/device/utilization; do ")
-                    .append("  add_gpu_load_candidate \"$F\"; done; fi; ")
+                    .append(" \"$MALI_PATH\"/devfreq/utilisation \"$MALI_PATH\"/devfreq/*/utilisation ")
+                    .append(" \"$MALI_PATH\"/devfreq/utilization \"$MALI_PATH\"/devfreq/*/utilization ")
+                    .append(" \"$MALI_PATH\"/device/utilisation \"$MALI_PATH\"/device/utilization; do ")
+                    .append(" add_gpu_load_candidate \"$F\"; done; fi; ")
                     .append("for D in /sys/class/devfreq/*; do ")
                     .append(" [ -d \"$D\" ] || continue; N=${D##*/}; ")
                     .append(" if [ -r \"$D/name\" ]; then IFS= read -r N < \"$D/name\"; fi; ")
@@ -560,7 +722,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     .append(" case \"$N\" in ").append(GpuDevfreqMatcher.shellCasePatterns())
                     .append(") ;; *) continue;; esac; ")
                     .append(" for F in \"$D/load\" \"$D/utilisation\" \"$D/utilization\"; do ")
-                    .append("  add_gpu_load_candidate \"$F\"; done; done; ")
+                    .append(" add_gpu_load_candidate \"$F\"; done; done; ")
                     .append(searchMali ? "if [ 1 = 1 ]; then " : "if [ 1 = 0 ]; then ")
                     .append("for F in $(find /sys/devices -maxdepth 8 -type f \\( ")
                     .append(" -path '*/devfreq/load' -o -path '*/devfreq/utilisation' -o -path '*/devfreq/utilization' ")
@@ -633,7 +795,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     @Override
     public String getForegroundPackageForDisplay(int displayId, IOnyxTaskChangeCallback owner,
-            boolean useEvents, boolean notifyChanges, boolean forceFresh, boolean fallback) {
+                                                 boolean useEvents, boolean notifyChanges, boolean forceFresh, boolean fallback) {
         if (!fallback)
             return structuredForeground.readDisplayPackage(displayId, owner, useEvents, notifyChanges, forceFresh);
         String direct = windowForeground.readPackage(displayId);
@@ -706,8 +868,6 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return extractComponentReferences(dump);
     }
 
-
-
     @Override
     public String getWindowDump() throws RemoteException {
         String filter = " 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp|mFocusedWindow'";
@@ -717,8 +877,6 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return extractComponentReferences(run(new String[]{"sh", "-c", "dumpsys window" + filter},
                 5, 16 * 1024));
     }
-
-
 
     @Override
     public String getSurfaceFlingerDump() throws RemoteException {

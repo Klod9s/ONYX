@@ -30,9 +30,33 @@ final class ShizukuGpuDiscovery {
 
     synchronized void scope(Object nextService, Object nextScreen, int nextOwner,
                             int nextProfile, int nextBits) {
+        scopeInternal(nextService, nextScreen, nextOwner, nextProfile, nextBits, false);
+    }
+
+    /** Same Shizuku helper, display/screen lease, profile and metric demand:
+     * retain only completed retry timing, never an old owner's reply or ticket. */
+    synchronized void scopePreservingRetry(Object nextService, Object nextScreen, int nextOwner,
+                                           int nextProfile, int nextBits) {
+        scopeInternal(nextService, nextScreen, nextOwner, nextProfile, nextBits, true);
+    }
+
+    private void scopeInternal(Object nextService, Object nextScreen, int nextOwner,
+                               int nextProfile, int nextBits, boolean preserveRetry) {
         if (service == nextService && screen == nextScreen && owner == nextOwner
                 && profile == nextProfile && bits == nextBits) return;
+        boolean keep = preserveRetry && service != null && service == nextService
+                && screen == nextScreen && profile == nextProfile && bits == nextBits
+                && owner != 0 && nextOwner != 0 && owner != nextOwner
+                && ticket == null && completed == null && lastAttempt >= 0;
+        long previousAttempt = lastAttempt;
+        int previousAttempts = attempts;
+        long previousDelay = retryDelay;
         reset();
+        if (keep) {
+            lastAttempt = previousAttempt;
+            attempts = previousAttempts;
+            retryDelay = previousDelay;
+        }
         service = nextService;
         screen = nextScreen;
         owner = nextOwner;

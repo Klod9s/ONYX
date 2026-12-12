@@ -121,6 +121,24 @@ public class FpsDetector {
             this.droppedGapCount = droppedGapCount;
         }
 
+        Result(
+                double fps, String source, boolean pending,
+                double averageFrameTimeMs, double frameTimeStdDevMs,
+                int stutterCount, double frameRefreshPeriodMs,
+                double[] rawIntervals, int droppedGapCount) {
+            this.fps = fps;
+            this.source = source;
+            this.pending = pending;
+            this.averageFrameTimeMs = averageFrameTimeMs;
+            this.frameTimeStdDevMs = frameTimeStdDevMs;
+            this.stutterCount = stutterCount;
+            this.frameRefreshPeriodMs = frameRefreshPeriodMs;
+            this.frameIntervalsMs = (rawIntervals == null || rawIntervals.length == 0)
+                    ? Collections.emptyList()
+                    : new SessionData.FixedDoubleList(rawIntervals);
+            this.droppedGapCount = droppedGapCount;
+        }
+
         public boolean valid() {
             return fps >= 0;
         }
@@ -1120,12 +1138,14 @@ public class FpsDetector {
      * contribute the same frame twice. The first read after session start is
      * used only to establish a baseline, excluding frames from before recording.
      */
+    private static final double[] EMPTY_INTERVALS = new double[0];
+
     private static final class CapturedIntervals {
-        static final CapturedIntervals EMPTY = new CapturedIntervals(Collections.emptyList(), 0);
-        final List<Double> intervals;
+        static final CapturedIntervals EMPTY = new CapturedIntervals(EMPTY_INTERVALS, 0);
+        final double[] intervals;
         final int droppedGapCount;
 
-        CapturedIntervals(List<Double> intervals, int droppedGapCount) {
+        CapturedIntervals(double[] intervals, int droppedGapCount) {
             this.intervals = intervals;
             this.droppedGapCount = droppedGapCount;
         }
@@ -1166,20 +1186,26 @@ public class FpsDetector {
                 int insertionPoint = -previousIndex - 1;
                 if (insertionPoint >= presentCount) {
                     lastCapturedPresentationNs = latest;
-                    return new CapturedIntervals(Collections.emptyList(), droppedGaps);
+                    return new CapturedIntervals(EMPTY_INTERVALS, droppedGaps);
                 }
                 previousIndex = insertionPoint;
             }
         }
 
-        List<Double> intervals = new ArrayList<>(Math.max(0, presentCount - previousIndex - 1));
+        int maxCount = Math.max(0, presentCount - previousIndex - 1);
+        double[] intervals = maxCount == 0 ? EMPTY_INTERVALS : new double[maxCount];
+        int count = 0;
         for (int i = previousIndex + 1; i < presentCount; i++) {
             long deltaNs = presents[i] - presents[i - 1];
             double intervalMs = deltaNs / 1_000_000.0;
-            if (deltaNs > 0 && Double.isFinite(intervalMs)
-                    && intervalMs > 0) {
-                intervals.add(intervalMs);
+            if (deltaNs > 0 && Double.isFinite(intervalMs) && intervalMs > 0) {
+                intervals[count++] = intervalMs;
             }
+        }
+        if (count == 0) {
+            intervals = EMPTY_INTERVALS;
+        } else if (count < intervals.length) {
+            intervals = java.util.Arrays.copyOf(intervals, count);
         }
 
         lastCapturedPresentationNs = latest;

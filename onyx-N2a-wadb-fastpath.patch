@@ -1,0 +1,287 @@
+diff --git a/app/src/main/java/com/onyx/perfmonitor/WadbOfflineLane.java b/app/src/main/java/com/onyx/perfmonitor/WadbOfflineLane.java
+--- a/app/src/main/java/com/onyx/perfmonitor/WadbOfflineLane.java
++++ b/app/src/main/java/com/onyx/perfmonitor/WadbOfflineLane.java
+@@ -37,6 +37,17 @@
+     }
+ 
+     <T> T call(String operation, long timeout, Callable<T> task) throws Exception {
++        return callInternal(operation, timeout, task, false);
++    }
++
++    // The direct metrics consumer replaces the outer executor. Preserve the old
++    // drain-on-cancellation semantics here instead of interrupting native Binder.
++    <T> T callDraining(String operation, long timeout, Callable<T> task) throws Exception {
++        return callInternal(operation, timeout, task, true);
++    }
++
++    private <T> T callInternal(String operation, long timeout, Callable<T> task,
++                               boolean drainInterrupts) throws Exception {
+         long start = clock.getAsLong();
+         Future<T> future;
+         if (!busy.compareAndSet(false, true)) throw new IOException(name + " busy: " + operation);
+@@ -50,7 +61,7 @@
+             throw new IOException(name + " busy: " + operation, rejected);
+         }
+         try {
+-            T value = future.get(timeout, TimeUnit.MILLISECONDS);
++            T value = await(future, timeout, drainInterrupts);
+             long elapsed = clock.getAsLong() - start;
+             if (recoverOverrun && elapsed > timeout + 2000)
+                 throw new SchedulingGap(operation, elapsed);
+@@ -62,7 +73,7 @@
+                 // Only a successfully drained reply earns the recoverable result.
+                 // Do not queue retries or start another native Binder worker.
+                 try {
+-                    future.get(1000, TimeUnit.MILLISECONDS);
++                    await(future, 1000, drainInterrupts);
+                     throw new SchedulingGap(operation, clock.getAsLong() - start);
+                 } catch (TimeoutException stillBlocked) {
+                     future.cancel(true);
+@@ -92,5 +103,27 @@
+             if (elapsed >= 200) Log.w("OnyxWadb", name + " " + operation + " elapsed=" + elapsed + "ms");
+         }
+     }
++    private static <T> T await(Future<T> future, long timeoutMs, boolean drainInterrupts)
++            throws InterruptedException, ExecutionException, TimeoutException {
++        if (!drainInterrupts) return future.get(timeoutMs, TimeUnit.MILLISECONDS);
++        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
++        boolean interrupted = false;
++        try {
++            for (;;) {
++                long remaining = deadline - System.nanoTime();
++                if (remaining <= 0 && !future.isDone()) throw new TimeoutException();
++                try {
++                    return future.get(Math.max(0L, remaining), TimeUnit.NANOSECONDS);
++                } catch (InterruptedException cancellation) {
++                    // Keep the original absolute deadline; never start a second
++                    // transaction and never extend the wait on repeated interrupts.
++                    interrupted = true;
++                }
++            }
++        } finally {
++            if (interrupted) Thread.currentThread().interrupt();
++        }
++    }
++
+     @Override public void close() { executor.shutdownNow(); }
+ }
+diff --git a/app/src/main/java/com/onyx/perfmonitor/WadbOfflineClient.java b/app/src/main/java/com/onyx/perfmonitor/WadbOfflineClient.java
+--- a/app/src/main/java/com/onyx/perfmonitor/WadbOfflineClient.java
++++ b/app/src/main/java/com/onyx/perfmonitor/WadbOfflineClient.java
+@@ -159,13 +159,16 @@
+         if (!WadbOfflineMain.valid(command)) throw new WadbRequestPolicy.LocalRejection("Unsupported offline command");
+         WadbOfflineLane selected = WadbRequestPolicy.separateMetricsLane(
+                 WadbRequestPolicy.isMetricsCommand(command), separateMetrics) ? metricsLane : lane;
+-        return selected.call("Binder read", WadbRequestPolicy.REPLY_MS, () ->
++        java.util.concurrent.Callable<String> transaction = () ->
+                 transact(WadbOfflineMain.READ, command, null, p -> {
+                     String text = p.readString();
+                     if (text == null || text.length() > WadbOfflineMain.MAX_CHARS)
+                         throw new IOException("Invalid offline reply");
+                     return text.trim();
+-                }));
++                });
++        return selected == metricsLane
++                ? selected.callDraining("Binder read", WadbRequestPolicy.REPLY_MS, transaction)
++                : selected.call("Binder read", WadbRequestPolicy.REPLY_MS, transaction);
+     }
+     String scan(String command) throws Exception {
+         if (closed || !alive()) throw new IOException("Offline helper unavailable");
+diff --git a/app/src/main/java/com/onyx/perfmonitor/WirelessAdbBackend.java b/app/src/main/java/com/onyx/perfmonitor/WirelessAdbBackend.java
+--- a/app/src/main/java/com/onyx/perfmonitor/WirelessAdbBackend.java
++++ b/app/src/main/java/com/onyx/perfmonitor/WirelessAdbBackend.java
+@@ -80,4 +80,5 @@
+         final AtomicBoolean cancelled = new AtomicBoolean();
+         final WadbFpsProofCache fpsProofs = new WadbFpsProofCache();
+         final WadbForegroundProofCache foregroundProofs = new WadbForegroundProofCache();
++        final WadbDirectMetrics directMetrics = new WadbDirectMetrics();
+         boolean ready;
+@@ -526,22 +527,14 @@
+             final boolean measure = profiling;
+             final long startedNs = measure ? SystemClock.elapsedRealtimeNanos() : 0;
+             try {
+-                ObsoleteFpsProbeException.requireCurrent(current);
+-                synchronized (LOCK) {
+-                    if (!accepts(ticket)) throw new IOException("WADB sampling owner retired");
+-                }
+-                T value = read.get(channel);
+-                synchronized (LOCK) {
+-                    if (!accepts(ticket)) throw new IOException("WADB reply owner retired");
+-                }
+-                ObsoleteFpsProbeException.requireCurrent(current);
+-                return value;
+-            } catch (ObsoleteFpsProbeException | WadbRequestPolicy.LocalRejection | InterruptedException passThrough) {
+-                throw passThrough;
+-            } catch (Exception | LinkageError failure) {
+-                fail(transport, failure);
+-                if (failure instanceof Exception) throw (Exception) failure;
+-                throw new IOException("WADB request failed", failure);
++                return transport.directMetrics.run(() -> {
++                    ObsoleteFpsProbeException.requireCurrent(current);
++                    if (Thread.currentThread().isInterrupted())
++                        throw new InterruptedException("WADB consumer interrupted");
++                    synchronized (LOCK) {
++                        if (!accepts(ticket)) throw new IOException("WADB sampling owner retired");
++                    }
++                }, () -> read.get(channel), failure -> fail(transport, failure));
+             } finally {
+                 if (measure && profiling) {
+                     requestTimings.record("OnyxWadbPerf", "metrics/service",
+diff --git a/app/src/main/java/com/onyx/perfmonitor/WadbDirectMetrics.java b/app/src/main/java/com/onyx/perfmonitor/WadbDirectMetrics.java
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/java/com/onyx/perfmonitor/WadbDirectMetrics.java
+@@ -0,0 +1,40 @@
++package com.onyx.perfmonitor;
++
++import java.io.IOException;
++import java.util.concurrent.Callable;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.function.Consumer;
++
++/** Direct offline metrics only: one in-flight consumer per physical transport. */
++final class WadbDirectMetrics {
++    private final AtomicBoolean busy = new AtomicBoolean();
++
++    interface Check { void run() throws Exception; }
++
++    <T> T run(Check check, Callable<T> read, Consumer<Throwable> failureHandler) throws Exception {
++        check.run();
++        if (!busy.compareAndSet(false, true))
++            throw new WadbRequestPolicy.LocalRejection("Offline metrics already in flight");
++        try {
++            // Ownership can change while acquiring the admission gate.
++            check.run();
++            T value;
++            try {
++                value = read.call();
++            } catch (ObsoleteFpsProbeException | WadbRequestPolicy.LocalRejection expected) {
++                throw expected;
++            } catch (Exception | LinkageError failure) {
++                // Only a failure of the actual request can retire the transport.
++                failureHandler.accept(failure);
++                if (failure instanceof Exception) throw (Exception) failure;
++                throw new IOException("WADB request failed", failure);
++            }
++            // The Binder reply is drained. An obsolete owner or interrupted
++            // consumer must drop it, not tear down a successor's live helper.
++            check.run();
++            return value;
++        } finally {
++            busy.set(false);
++        }
++    }
++}
+diff --git a/app/src/test/java/com/onyx/perfmonitor/WadbDirectMetricsTest.java b/app/src/test/java/com/onyx/perfmonitor/WadbDirectMetricsTest.java
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/java/com/onyx/perfmonitor/WadbDirectMetricsTest.java
+@@ -0,0 +1,108 @@
++package com.onyx.perfmonitor;
++
++import org.junit.Test;
++import java.io.IOException;
++import java.util.concurrent.*;
++import java.util.concurrent.atomic.*;
++import static org.junit.Assert.*;
++
++public class WadbDirectMetricsTest {
++    @Test public void retiredOwnerAfterReplyDoesNotRetireTransport() throws Exception {
++        WadbDirectMetrics direct = new WadbDirectMetrics();
++        AtomicBoolean current = new AtomicBoolean(true);
++        AtomicInteger failures = new AtomicInteger();
++        try {
++            direct.run(() -> { if (!current.get()) throw new IOException("owner retired"); },
++                    () -> { current.set(false); return "old reply"; }, t -> failures.incrementAndGet());
++            fail("old reply published");
++        } catch (IOException expected) { assertEquals("owner retired", expected.getMessage()); }
++        assertEquals(0, failures.get());
++        assertEquals("new reply", direct.run(() -> {}, () -> "new reply", t -> failures.incrementAndGet()));
++    }
++
++    @Test public void overlappingMetricsAreRejectedWithoutTransportFailure() throws Exception {
++        WadbDirectMetrics direct = new WadbDirectMetrics();
++        AtomicInteger failures = new AtomicInteger();
++        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
++        ExecutorService worker = Executors.newSingleThreadExecutor();
++        try {
++            Future<String> first = worker.submit(() -> direct.run(() -> {}, () -> {
++                entered.countDown();
++                if (!release.await(3, TimeUnit.SECONDS)) throw new IOException("test deadline");
++                return "first";
++            }, t -> failures.incrementAndGet()));
++            assertTrue(entered.await(2, TimeUnit.SECONDS));
++            try {
++                direct.run(() -> {}, () -> { fail("overlap sent"); return "second"; },
++                        t -> failures.incrementAndGet());
++                fail("overlap accepted");
++            } catch (WadbRequestPolicy.LocalRejection expected) { }
++            release.countDown();
++            assertEquals("first", first.get(2, TimeUnit.SECONDS));
++            assertEquals(0, failures.get());
++        } finally { release.countDown(); worker.shutdownNow(); }
++    }
++
++    @Test public void actualRequestFailureStillReported() throws Exception {
++        WadbDirectMetrics direct = new WadbDirectMetrics();
++        AtomicInteger failures = new AtomicInteger();
++        IOException broken = new IOException("binder failed");
++        try {
++            direct.run(() -> {}, () -> { throw broken; }, t -> { assertSame(broken, t); failures.incrementAndGet(); });
++            fail("failure swallowed");
++        } catch (IOException expected) { assertSame(broken, expected); }
++        assertEquals(1, failures.get());
++        assertEquals("next", direct.run(() -> {}, () -> "next", t -> fail("unexpected failure")));
++    }
++
++    @Test public void interruptedConsumerDrainsThenDropsReply() throws Exception {
++        WadbDirectMetrics direct = new WadbDirectMetrics();
++        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
++        AtomicReference<Throwable> result = new AtomicReference<>();
++        AtomicBoolean binderInterrupted = new AtomicBoolean(), interruptRestored = new AtomicBoolean();
++        AtomicInteger failures = new AtomicInteger();
++        try (WadbOfflineLane lane = new WadbOfflineLane("test", true,
++                () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()))) {
++            Thread consumer = new Thread(() -> {
++                try {
++                    direct.run(() -> { if (Thread.currentThread().isInterrupted()) throw new InterruptedException(); },
++                            () -> lane.callDraining("test", 3000, () -> {
++                                entered.countDown();
++                                try { if (!release.await(2, TimeUnit.SECONDS)) throw new IOException("test deadline"); }
++                                catch (InterruptedException e) { binderInterrupted.set(true); throw e; }
++                                return "drained";
++                            }), t -> failures.incrementAndGet());
++                    result.set(new AssertionError("obsolete reply published"));
++                } catch (Throwable e) {
++                    result.set(e);
++                    interruptRestored.set(Thread.currentThread().isInterrupted());
++                }
++            });
++            consumer.start();
++            try {
++                assertTrue(entered.await(2, TimeUnit.SECONDS));
++                consumer.interrupt();
++                release.countDown();
++                consumer.join(4000);
++                assertFalse(consumer.isAlive());
++                assertTrue(result.get() instanceof InterruptedException);
++                assertTrue(interruptRestored.get());
++                assertFalse(binderInterrupted.get());
++                assertEquals(0, failures.get());
++                assertEquals("next", lane.callDraining("next", 1000, () -> "next"));
++            } finally { release.countDown(); consumer.join(4000); }
++        }
++    }
++
++    @Test public void actualBlockedRequestStillTimesOut() throws Exception {
++        CountDownLatch release = new CountDownLatch(1);
++        try (WadbOfflineLane lane = new WadbOfflineLane("test", false,
++                () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()))) {
++            try {
++                lane.callDraining("blocked", 30, () -> { release.await(); return "late"; });
++                fail("deadline bypassed");
++            } catch (IOException expected) { assertTrue(expected.getMessage().contains("timeout")); }
++            finally { release.countDown(); }
++        }
++    }
++}
