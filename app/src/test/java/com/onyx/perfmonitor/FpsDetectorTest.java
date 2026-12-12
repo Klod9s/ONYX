@@ -1394,4 +1394,36 @@ public class FpsDetectorTest {
     }
 
 
+    @Test public void idleMainLayerDoesNotHideActiveBrowserChild() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong hierarchyReads = new AtomicLong();
+        String pkg = "com.android.chrome";
+        String main = pkg + "/Main#9";
+        String child = pkg + "/ChromeChildSurface#14";
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean displayScoped() { return true; }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerLayers() { return main + "\n" + child; }
+            @Override public String surfaceFlingerLatency(String layer) {
+                if (child.equals(layer)) return latencyDump(clock, 0, 30);
+                if (main.equals(layer)) return latencyDump(clock, 2_000_000_000L, 30);
+                return "";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+            @Override public String renderingHierarchy() {
+                hierarchyReads.incrementAndGet();
+                return "RequestedLayerState{SurfaceView[com.android.chrome/Main](BLAST)#10 parentId=9}\n"
+                        + "RequestedLayerState{com.android.chrome/ChromeNativeWindowSurface#11 parentId=10}\n"
+                        + "RequestedLayerState{" + child + " parentId=11}";
+            }
+        };
+        FpsDetector.Result result = detector.detect(shell, pkg);
+        assertTrue(result.valid());
+        assertEquals(100.0, result.fps, .001);
+        assertEquals(1, hierarchyReads.get());
+        clock.addAndGet(500_000_000L);
+        assertEquals(100.0, detector.detect(shell, pkg).fps, .001);
+        assertEquals(1, hierarchyReads.get());
+    }
 }

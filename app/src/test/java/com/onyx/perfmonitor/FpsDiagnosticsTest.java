@@ -32,4 +32,16 @@ public class FpsDiagnosticsTest {
         assertEquals(Arrays.asList(blast, "VRI-com.tj.skyrim/.SkyrimActivity#3423"),
                 FpsDiagnostics.candidates(blast, global, "com.tj.skyrim"));
     }
+    @Test public void prefersVisibleBrowserChildrenOverContainersAndInputControls() {
+        String child = "com.android.chrome/ChromeChildSurface#14";
+        String video = "com.android.chrome/ChromeChildSurface#15";
+        String main = "com.android.chrome/Main#9";
+        String global = "RequestedLayerState{SurfaceView[com.android.chrome/Main](BLAST)#10 parentId=9}\n"
+                + "RequestedLayerState{com.android.chrome/ChromeNativeWindowSurface#11 parentId=10}\n"
+                + "RequestedLayerState{ChromeInputSurfaceControl#13 parentId=11}\n"
+                + "RequestedLayerState{" + child + " parentId=11}\n"
+                + "RequestedLayerState{" + video + " parentId=11 z=-1}";
+        assertEquals(Arrays.asList(child, video, main),
+                FpsDiagnostics.candidates(main + "\n" + child + "\n" + video, global, "com.android.chrome"));
+    }
 }

@@ -435,9 +435,12 @@ public class FpsDetector {
         int pacingMode = livePacingMode;
         shell.beginProbe(packageName == null ? "" : packageName);
         Result result = detectInternal(shell, packageName, pacingMode);
-        if (!result.valid() && !result.pending && shell.probeCurrent()
+        // An idle main window does not prove its independently rendered children
+        // are idle. Keep the normal idle reading if the bounded fallback misses.
+        if ((!result.valid() || result.fps == 0) && !result.pending && shell.probeCurrent()
                 && packageName != null && packageName.equals(pkg)) {
-            result = tryRenderingChild(shell, elapsedRealtime.getAsLong(), false);
+            Result child = tryRenderingChild(shell, elapsedRealtime.getAsLong(), false);
+            if (child.valid()) result = child;
         }
         if (!shell.probeCurrent()) {
             resetDetection();
@@ -1076,6 +1079,13 @@ public class FpsDetector {
                 candidates.removeIf(layer -> !scoped.contains(layer));
             }
             if (!shell.probeCurrent()) return NONE;
+            if (candidates.isEmpty()) {
+                // No proven rendering descendants: avoid repeated hierarchy
+                // dumps on ordinary idle apps. A foreground change resets this.
+                renderingChild = "";
+                renderingChildRetryAt = now + 15000;
+                return NONE;
+            }
             if (cached && candidates.contains(renderingChild)) {
                 Result result = readRenderingChild(shell, now, renderingChild);
                 if (result.valid()) {

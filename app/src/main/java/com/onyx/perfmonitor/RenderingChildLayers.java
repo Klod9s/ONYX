@@ -43,7 +43,9 @@ final class RenderingChildLayers {
             if (nodes.size() > 8192) return result;
         }
         for (Node node : nodes) {
-            if (owner.matcher(node.name).find() || excluded(node.name)) continue;
+            // Package-qualified custom children (e.g. browser content) need
+            // the same ancestry proof as anonymous scanout buffers.
+            if (excluded(node.name) || node.name.contains("SurfaceView")) continue;
             // A buffer layer may have its own synthetic background child, so
             // leaf-only filtering would discard legitimate scanout surfaces.
             Node ancestor = byId.get(node.parent);
@@ -69,7 +71,8 @@ final class RenderingChildLayers {
     private static boolean excluded(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.contains("cursor") || lower.contains("background")
-                || lower.contains("inputsink") || lower.contains("input consumer")
+                || lower.contains("inputsink") || lower.contains("inputsurfacecontrol")
+                || lower.contains("input consumer")
                 || lower.contains("leash") || lower.contains("splash")
                 || lower.contains("bounds") || lower.contains("dim layer")
                 || lower.contains("shadow") || lower.contains("decoration");

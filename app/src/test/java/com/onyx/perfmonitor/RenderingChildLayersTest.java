@@ -41,4 +41,24 @@ public class RenderingChildLayersTest {
                 "RequestedLayerState{x#1 parentId=2}\nRequestedLayerState{y#1 parentId=3}",
                 "app.gamenative").isEmpty());
     }
+    @Test public void includesPackageQualifiedBrowserChildrenButNotInputControls() {
+        String list = "RequestedLayerState{SurfaceView[com.android.chrome/Main](BLAST)#10 parentId=9}\n"
+                + "RequestedLayerState{com.android.chrome/ChromeNativeWindowSurface#11 parentId=10}\n"
+                + "RequestedLayerState{ChromeParentInputSurfaceControl#12 parentId=11}\n"
+                + "RequestedLayerState{ChromeInputSurfaceControl#13 parentId=11}\n"
+                + "RequestedLayerState{com.android.chrome/ChromeChildSurface#14 parentId=11}\n"
+                + "RequestedLayerState{com.android.chrome/ChromeChildSurface#15 parentId=11 z=-1}";
+        assertEquals(Arrays.asList("com.android.chrome/ChromeNativeWindowSurface#11",
+                "com.android.chrome/ChromeChildSurface#14", "com.android.chrome/ChromeChildSurface#15"),
+                RenderingChildLayers.candidates(list, "com.android.chrome"));
+    }
+
+    @Test public void includesAnonymousFacebookBufferWithProvenAncestry() {
+        String list = "RequestedLayerState{SurfaceView[com.facebook.katana/Main](BLAST)#10 parentId=9}\n"
+                + "RequestedLayerState{6188bb1#11 parentId=10}\n"
+                + "RequestedLayerState{[BBQ] 6188bb1#11#12 parentId=11}\n"
+                + "RequestedLayerState{[BBQ] unrelated#14 parentId=99}";
+        assertEquals(Arrays.asList("6188bb1#11", "[BBQ] 6188bb1#11#12"),
+                RenderingChildLayers.candidates(list, "com.facebook.katana"));
+    }
 }

@@ -79,9 +79,15 @@ public final class FpsDiagnostics {
         if (pkg == null || !pkg.matches("[A-Za-z0-9_.]+")) return new ArrayList<>();
         // Prefer custom rendering descendants so the report can actually
         // sample surfaces whose names omit the foreground package.
-        for (String child : RenderingChildLayers.candidates(global, pkg)) {
-            result.add(child);
-            if (result.size() >= 2) break;
+        List<String> children = RenderingChildLayers.candidates(global, pkg);
+        java.util.Set<String> scopedNames = new java.util.HashSet<>(
+                java.util.Arrays.asList(scoped == null ? new String[0] : scoped.split("\\n")));
+        for (boolean verified : new boolean[]{true, false}) {
+            for (String child : children) {
+                if (scopedNames.contains(child) != verified || !SurfaceFlingerBinderDump.safeLayer(child)) continue;
+                if (result.size() >= 2) break;
+                result.add(child);
+            }
         }
         for (String list : new String[]{scoped, global}) {
             if (list == null) continue;
