@@ -36,6 +36,9 @@ final class MonitoringEngine {
     private Object wadbForegroundToken;
     // Accessed only under foregroundLookupLock.
     private OverlayMetricsStore.DisplayScope wadbForegroundScope;
+    // A display change is a discontinuity, not an interval between games.
+    // Guarded by the engine monitor; consumed only by an accepted recording sample.
+    private boolean displayCaptureGap;
     private final ExperimentalForegroundTransport wadbDirectForeground =
             new ExperimentalForegroundTransport(message -> logBinderForeground("WADB", message));
     private final ExperimentalForegroundTransport wadbStructuredForeground =
@@ -82,10 +85,17 @@ final class MonitoringEngine {
         lastRegularForegroundCheckMs = 0;
         lastProfileLookupAttemptMs = 0;
         lastHiddenRecoveryMs = -1;
+        if (frameCaptureActive) {
+            ++frameCaptureEpoch;
+            frameCaptureStartNs = Long.MAX_VALUE;
+            frameCaptureRequested = true;
+            displayCaptureGap = true;
+        }
         setFpsPackage("");
         clearLiveFps();
         synchronized (pendingFrames) { pendingFrames.clear(); }
         foregroundScope = scope;
+        notifyAll();
     }
     private volatile long lastForegroundCheckMs = 0;
     private volatile long lastRegularForegroundCheckMs = 0;
@@ -353,6 +363,7 @@ final class MonitoringEngine {
     }
 
     synchronized void beginFrameCapture() {
+        displayCaptureGap = false;
         ++frameCaptureEpoch;
         synchronized (wadbRecordingGap) { wadbRecordingGap.reset(); }
         if ("WADB".equals(lastSamplingMode)) {
@@ -365,6 +376,7 @@ final class MonitoringEngine {
     }
 
     synchronized void endFrameCapture() {
+        displayCaptureGap = false;
         ++frameCaptureEpoch;
         if ("WADB".equals(lastSamplingMode)) {
             synchronized (pendingFrames) { pendingFrames.clear(); }
@@ -825,9 +837,8 @@ final class MonitoringEngine {
                                             && loopShell.probeCurrent()))) {
                                 if (r.valid()) {
                                     if ((!r.frameIntervalsMs.isEmpty() || r.droppedGapCount > 0)
-                                            && (!"WADB".equals(loopMode) || acceptsWadbCapture(
-                                                frameCaptureActive, frameCaptureRequested,
-                                                captureEpoch, frameCaptureEpoch))) {
+                                            && acceptsWadbCapture(frameCaptureActive, frameCaptureRequested,
+                                                captureEpoch, frameCaptureEpoch)) {
                                         synchronized (pendingFrames) {
                                             pendingFrames.add(
                                                     r.frameIntervalsMs,
@@ -973,7 +984,7 @@ final class MonitoringEngine {
         syncForegroundScope(sampleScope);
         if (mask == null) mask = MetricMask.ALL;
         String mode;
-        // Explicit opt-in for single-display monitoring, including recording.
+        // Explicit opt-in for WADB monitoring, including recording.
         // Default Root/Shizuku priority is unchanged when this option is off.
         Object wadbSampleToken = null;
         final boolean wadbSelected = android.os.Build.VERSION.SDK_INT >= 30
@@ -1216,6 +1227,16 @@ final class MonitoringEngine {
             sampleProfile.record(stage + "read", profilePrepared, profileRead);
             sampleProfile.record(stage + "finish", profileRead, profileEnd);
             sampleProfile.record(stage + "sample", profileStart, profileEnd);
+        }
+        if (validScope && recording && sample != null && outputMask.has(MetricMask.FRAME_PACING)) {
+            synchronized (this) {
+                if (sampleScope == OverlayMetricsStore.displayScope() && displayCaptureGap
+                        && frameCaptureActive && (ownerGeneration == 0
+                        || OverlayMetricsStore.isCurrentGeneration(ownerGeneration))) {
+                    sample.droppedFrameGaps++;
+                    displayCaptureGap = false;
+                }
+            }
         }
         return validScope ? sample : null;
     }
@@ -2193,13 +2214,15 @@ final class MonitoringEngine {
     }
 
     @androidx.annotation.RequiresApi(30)
-    private void requestWadbEager(Object token) {
+    private void requestWadbEager(Object token, OverlayMetricsStore.DisplayScope scope) {
+        if (scope != foregroundScope || scope != OverlayMetricsStore.displayScope()) return;
         final long epoch = eagerModeGeneration;
         final int owner = eagerOwnerGeneration;
         final long requested = android.os.SystemClock.elapsedRealtime();
         if (!eagerCurrent("WADB", epoch, owner)) return;
         eagerForeground.signal(() -> {
-            if (!eagerCurrent("WADB", epoch, owner)
+            if (scope != foregroundScope || scope != OverlayMetricsStore.displayScope()
+                    || !eagerCurrent("WADB", epoch, owner)
                     || android.os.SystemClock.elapsedRealtime() - requested > 3000)
                 return true;
             return refreshWadbForeground(0, -1, token, epoch, owner);
@@ -2250,39 +2273,52 @@ final class MonitoringEngine {
                         OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden,
                         lastHiddenRecoveryMs, now);
             if (scope.id >= 0) {
-                // A separate, scoped regular query. Never use phone foreground proofs or
-                // phone event results for an external display. The sampler also invokes
-                // this path for hidden profiles and recordings without FPS.
-                if (eager) return true;
+                // Global task events are hints only. Every read and fallback
+                // resolves the selected display; never accept phone focus here.
+                if (eager && (changedPolicy || !policy.eager)) return true;
                 if (changedPolicy) {
                     backend.taskNotifications(token, null);
-                    readWadbForegroundCurrent(backend, token, current,
-                            channel -> { channel.configureForeground(false); return ""; });
+                    readWadbForegroundCurrent(backend, token, current, channel -> {
+                        channel.configureForeground(false);
+                        channel.configureForeground(policy.events);
+                        return "";
+                    });
                     wadbForegroundScope = scope;
                     wadbForegroundToken = token;
                     wadbForegroundFlags = policy.flags();
                     wadbStructuredForeground.invalidate();
                     wadbDirectForeground.invalidate();
-                } else if (!hiddenRecovery && !foregroundDue(now, interval)) {
+                } else if (!eager && !hiddenRecovery && !foregroundDue(now, interval)) {
+                    backend.taskNotifications(token, policy.eager ? () -> requestWadbEager(token, scope) : null);
                     return true;
-                } else if (lastForegroundAttemptMs > 0 && now - lastForegroundAttemptMs < 400) {
+                } else if (!eager && lastForegroundAttemptMs > 0 && now - lastForegroundAttemptMs < 400) {
                     return true;
                 }
-                lastForegroundAttemptMs = now;
+                if (!eager) lastForegroundAttemptMs = now;
                 if (hiddenRecovery) lastHiddenRecoveryMs = now;
-                String pkg = readWadbForegroundCurrent(backend, token, current,
-                        c -> c.displayForeground(scope.id, hiddenRecovery));
-                if (!ForegroundLookupPolicy.realApp(pkg))
+                String pkg = "";
+                if (hiddenRecovery && policy.direct)
                     pkg = readWadbForegroundCurrent(backend, token, current,
-                            c -> c.displayForeground(scope.id, !hiddenRecovery));
-                if (!current.getAsBoolean() || !ForegroundLookupPolicy.realApp(pkg)) return true;
+                            c -> c.displayForeground(scope.id, true));
+                if (!ForegroundLookupPolicy.realApp(pkg) && policy.structured)
+                    pkg = readWadbForegroundCurrent(backend, token, current,
+                            c -> c.foregroundForDisplay(scope.id, policy,
+                                    changedPolicy || eager || hiddenRecovery, eager));
+                // Events do not run expensive window dumps. Regular safety
+                // polling handles unsupported listeners and unknown focus.
+                if (!eager && !ForegroundLookupPolicy.realApp(pkg))
+                    pkg = readWadbForegroundCurrent(backend, token, current,
+                            c -> c.displayForeground(scope.id, true));
+                if (!current.getAsBoolean()) return true;
+                backend.taskNotifications(token, policy.eager ? () -> requestWadbEager(token, scope) : null);
+                if (!ForegroundLookupPolicy.realApp(pkg)) return true;
                 boolean changed;
                 synchronized (this) {
                     if (!current.getAsBoolean()) return true;
                     changed = !pkg.equals(cachedForegroundPackage);
                     cachedForegroundPackage = pkg;
                     lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
-                    lastRegularForegroundCheckMs = lastForegroundCheckMs;
+                    if (!eager) lastRegularForegroundCheckMs = lastForegroundCheckMs;
                     setFpsPackage(pkg);
                 }
                 if (eagerOverlayActive && owner != 0 && current.getAsBoolean()) {
@@ -2290,19 +2326,25 @@ final class MonitoringEngine {
                     if (changed) updateFpsDemandForForeground("WADB", owner);
                 }
                 if (timingEnabled && changed)
-                    android.util.Log.i("OnyxBinderFG", "WADB display=" + scope.id + " pkg=" + pkg);
+                    android.util.Log.i("OnyxBinderFG", "WADB display=" + scope.id + " pkg=" + pkg
+                            + " source=" + (eager ? "scoped-event" : "scoped-regular"));
                 return true;
             }
             if (eager && (changedPolicy || !policy.eager)) return true;
             if (!eager) {
-                backend.taskNotifications(token, policy.eager ? () -> requestWadbEager(token) : null);
+                backend.taskNotifications(token, policy.eager ? () -> requestWadbEager(token, scope) : null);
                 if (!changedPolicy && !hiddenRecovery && !foregroundDue(now, interval)) return true;
                 if (!changedPolicy && lastForegroundAttemptMs > 0 && now - lastForegroundAttemptMs < 400)
                     return true;
             }
             if (changedPolicy) {
-                readWadbForegroundCurrent(backend, token, current,
-                        channel -> { channel.configureForeground(policy.events); return ""; });
+                backend.taskNotifications(token, null);
+                final boolean scopeChanged = wadbForegroundScope != scope;
+                readWadbForegroundCurrent(backend, token, current, channel -> {
+                    if (scopeChanged) channel.configureForeground(false);
+                    channel.configureForeground(policy.events);
+                    return "";
+                });
                 wadbForegroundToken = token;
                 wadbForegroundFlags = policy.flags();
                 wadbForegroundScope = scope;
@@ -2395,6 +2437,8 @@ final class MonitoringEngine {
                                 windowProof));
             }
             if (!current.getAsBoolean()) throw new ExperimentalForegroundTransport.Obsolete();
+            if (!eager) backend.taskNotifications(token,
+                    policy.eager ? () -> requestWadbEager(token, scope) : null);
             if (timingEnabled && (wadbForegroundLogAt < 0 || now - wadbForegroundLogAt >= 3000
                     || (ForegroundLookupPolicy.realApp(pkg) && !pkg.equals(cachedForegroundPackage)))) {
                 wadbForegroundLogAt = now;

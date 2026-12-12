@@ -109,7 +109,13 @@ final class StructuredForegroundQuery {
     /** The WADB helper is process-local and has exactly one listener subscriber.
      * Do not depend on the remote Shizuku ownership ABI for that subscriber. */
     String readWadbPackage(IOnyxTaskChangeCallback callback, boolean notify, boolean fresh) {
-        return readPackage(true, false, callback, fresh, null, -1, true, notify);
+        return readWadbPackageForDisplay(-1, callback, notify, fresh);
+    }
+
+    String readWadbPackageForDisplay(int displayId, IOnyxTaskChangeCallback callback,
+                                    boolean notify, boolean fresh) {
+        if (displayId < -1) return error("invalid display");
+        return readPackage(true, false, callback, fresh, null, displayId, true, notify);
     }
 
     private String readPackage(boolean useEvents, boolean rootFocus, IOnyxTaskChangeCallback callback,

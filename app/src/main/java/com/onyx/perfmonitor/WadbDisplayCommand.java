@@ -20,6 +20,13 @@ final class WadbDisplayCommand {
                     && (command.charAt(end + 1) == 'T' || command.charAt(end + 1) == 'F')
                     && validId(command.substring(2, end));
         }
+        if (command.startsWith("WDFG\t")) {
+            int end = command.length() - 3;
+            return end > 5 && command.charAt(end) == '\t'
+                    && command.charAt(end + 1) == 'W'
+                    && "EQVW".indexOf(command.charAt(end + 2)) >= 0
+                    && validId(command.substring(5, end));
+        }
         if (command.startsWith("WDS\t")) return validId(command.substring(4));
         if (command.startsWith("WDC\t")) {
             int end = command.length() - 2;
@@ -37,6 +44,12 @@ final class WadbDisplayCommand {
 
     static String foreground(int id, boolean fallback) {
         return "D:" + checked(id) + ":" + (fallback ? "F" : "T");
+    }
+
+    static String eventForeground(int id, String command) {
+        String request = "WDFG\t" + checked(id) + "\t" + command;
+        if (!valid(request)) throw new IllegalArgumentException("Invalid display event command");
+        return request;
     }
 
     static String stack(int id) { return "WDS\t" + checked(id); }

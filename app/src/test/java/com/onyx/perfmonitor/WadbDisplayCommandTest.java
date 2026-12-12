@@ -22,6 +22,18 @@ public class WadbDisplayCommandTest {
             assertFalse(String.valueOf(invalid), WadbDisplayCommand.valid(invalid));
     }
 
+    @Test public void scopedEventCommandsNeverUseGlobalFocus() {
+        for (String command : new String[]{"WE", "WQ", "WV", "WW"}) {
+            String wire = WadbDisplayCommand.eventForeground(7, command);
+            assertEquals("WDFG\t7\t" + command, wire);
+            assertTrue(WadbDisplayCommand.valid(wire));
+            assertTrue(WadbOfflineMain.valid(wire));
+        }
+        for (String bad : new String[]{"WDFG\t-1\tWQ", "WDFG\t2147483648\tWQ",
+                "WDFG\t7\tOFF", "WDFG\t7\tT", "WDFG\t7\tWQ\textra", "WDFG\t7;id\tWQ"})
+            assertFalse(bad, WadbDisplayCommand.valid(bad));
+    }
+
     @Test public void boundsIdsToNonnegativeInts() {
         assertTrue(WadbDisplayCommand.validId("2147483647"));
         assertFalse(WadbDisplayCommand.validId("2147483648"));

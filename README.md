@@ -508,7 +508,7 @@ ONYX can monitor games on external displays, including Samsung DeX.
 | **Root** | Implemented; virtual-display regression tested, actual Samsung DeX hardware verification pending. |
 | **Wireless ADB** | Experimental; display-scoped foreground and FPS monitoring implemented. Normal phone monitoring tested; actual Samsung DeX hardware verification pending. |
 
-WADB currently uses periodic foreground lookup on external displays. App switching may respond more slowly than on the default phone display.
+WADB uses display-scoped foreground queries with task-event refresh where supported, plus periodic verification and scoped fallback polling. Actual external-display switching, recovery and recording still require Samsung DeX hardware validation.
 
 Open **Settings → Floating Overlay → Overlay display** to choose a display.
 

@@ -89,16 +89,23 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     }
 
     String foreground(WirelessAdbForegroundPolicy policy, boolean fresh) throws Exception {
+        return foregroundForDisplay(-1, policy, fresh, false);
+    }
+
+    String foregroundForDisplay(int displayId, WirelessAdbForegroundPolicy policy,
+                                boolean fresh, boolean eventOnly) throws Exception {
         String command = policy.command(fresh);
         if (command.isEmpty()) return "";
-        if (!policy.events) return request("T", null);
+        String plain = displayId < 0 ? "T" : WadbDisplayCommand.foreground(displayId, false);
+        if (!policy.events) return eventOnly ? "" : request(plain, null);
         long now = SystemClock.elapsedRealtime();
-        if (now < eventRetryAt) return request("T", null);
+        if (now < eventRetryAt) return eventOnly ? "" : request(plain, null);
 
         if (offline != null && !eventAttempted)
             offline.events(() -> { Runnable signal = taskSignal; if (signal != null) signal.run(); });
         eventAttempted = true;
-        String raw = request("WFG\t" + command, null);
+        String raw = request(displayId < 0 ? "WFG\t" + command
+                : WadbDisplayCommand.eventForeground(displayId, command), null);
         WirelessAdbForegroundPolicy.EventReply reply =
                 WirelessAdbForegroundPolicy.parseEventReply(raw);
         boolean usable = reply != null
@@ -116,7 +123,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
             eventRetryAt = now + WirelessAdbForegroundPolicy.EVENT_RETRY_MS;
         // If the helper returned a valid fresh task even without a listener,
         // use it. Otherwise keep the proven plain structured path available.
-        return usable ? reply.result : request("T", null);
+        return usable ? reply.result : eventOnly ? "" : request(plain, null);
     }
 
     WirelessAdbHelperChannel(AdbStream stream, BooleanSupplier cancelled, java.net.Socket socket) {

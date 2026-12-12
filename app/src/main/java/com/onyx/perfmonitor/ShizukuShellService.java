@@ -812,6 +812,11 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     boolean wadbListenerActive() { return structuredForeground.wadbListenerActive(); }
 
+    String getWadbForegroundPackageForDisplay(int displayId, IOnyxTaskChangeCallback callback,
+                                             boolean notify, boolean fresh) {
+        return structuredForeground.readWadbPackageForDisplay(displayId, callback, notify, fresh);
+    }
+
     String getWadbForegroundPackage(IOnyxTaskChangeCallback callback, boolean notify, boolean fresh) {
         return structuredForeground.readWadbPackage(callback, notify, fresh);
     }

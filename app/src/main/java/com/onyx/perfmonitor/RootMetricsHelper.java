@@ -266,6 +266,14 @@ public final class RootMetricsHelper {
                         "V".equals(command) || "W".equals(command), "F".equals(command));
             }
             if (WadbDisplayCommand.valid(line)) {
+                if (line.startsWith("WDFG\t")) {
+                    int separator = line.lastIndexOf('\t');
+                    int id = Integer.parseInt(line.substring(5, separator));
+                    char command = line.charAt(separator + 2);
+                    String pkg = service.getWadbForegroundPackageForDisplay(id, taskCallback,
+                            command == 'Q' || command == 'W', command == 'V' || command == 'W');
+                    return WirelessAdbForegroundPolicy.eventReply(service.wadbListenerActive(), pkg);
+                }
                 if (line.startsWith("WDS\t"))
                     return service.getDisplayLayerStack(Integer.parseInt(line.substring(4)));
                 if (line.startsWith("WDC\t")) {
