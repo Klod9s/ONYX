@@ -28,6 +28,48 @@ ONYX uses the Apache-2.0 option for its modified copy of libadb's PairingConnect
 
 For binary distribution, include these notices and applicable license texts with the release, provide corresponding source and build instructions, and ensure users can rebuild with a modified LGPL library. Verify the packaged native libraries and their notices against the actual release artifacts before distribution. Re-run the Gradle release runtime license report to refresh the full inventory.
 
+## Native Rust engine (v1.8.4)
+
+The native engine is built from [rust/onyx-native](rust/onyx-native/) and its pinned [Cargo.lock](rust/onyx-native/Cargo.lock). The following inventory was checked against the maintainer's locked Cargo metadata and the repository lockfile. The scope column describes the resolved dependency graph for Android cross-compilation, not a symbol-level inspection of the stripped shared libraries. Build-time crates run on the host; Windows-only crates are not Android target runtime dependencies.
+
+| Crate | Version | Declared license | Scope |
+|---|---|---|---|
+| [bytes](https://docs.rs/crate/bytes/1.12.2/source/) | 1.12.2 | MIT | Android runtime |
+| [cesu8](https://docs.rs/crate/cesu8/1.1.0/source/) | 1.1.0 | Apache-2.0 OR MIT | Android runtime |
+| [cfg-if](https://docs.rs/crate/cfg-if/1.0.5/source/) | 1.0.5 | MIT OR Apache-2.0 | Android runtime |
+| [combine](https://docs.rs/crate/combine/4.6.10/source/) | 4.6.10 | MIT | Android runtime |
+| [jni](https://docs.rs/crate/jni/0.21.1/source/) | 0.21.1 | MIT OR Apache-2.0 | Android runtime |
+| [jni-sys](https://docs.rs/crate/jni-sys/0.3.1/source/) | 0.3.1 | MIT OR Apache-2.0 | Android runtime |
+| [jni-sys](https://docs.rs/crate/jni-sys/0.4.1/source/) | 0.4.1 | MIT OR Apache-2.0 | Android runtime |
+| [jni-sys-macros](https://docs.rs/crate/jni-sys-macros/0.4.1/source/) | 0.4.1 | MIT OR Apache-2.0 | Build-time |
+| [libc](https://docs.rs/crate/libc/0.2.191/source/) | 0.2.191 | MIT OR Apache-2.0 | Android runtime |
+| [log](https://docs.rs/crate/log/0.4.35/source/) | 0.4.35 | MIT OR Apache-2.0 | Android runtime |
+| [memchr](https://docs.rs/crate/memchr/2.8.4/source/) | 2.8.4 | Unlicense OR MIT | Android runtime |
+| [proc-macro2](https://docs.rs/crate/proc-macro2/1.0.107/source/) | 1.0.107 | MIT OR Apache-2.0 | Build-time |
+| [quote](https://docs.rs/crate/quote/1.0.47/source/) | 1.0.47 | MIT OR Apache-2.0 | Build-time |
+| [same-file](https://docs.rs/crate/same-file/1.0.6/source/) | 1.0.6 | Unlicense OR MIT | Build-time |
+| [syn](https://docs.rs/crate/syn/2.0.119/source/) | 2.0.119 | MIT OR Apache-2.0 | Build-time |
+| [thiserror](https://docs.rs/crate/thiserror/1.0.69/source/) | 1.0.69 | MIT OR Apache-2.0 | Android runtime |
+| [thiserror-impl](https://docs.rs/crate/thiserror-impl/1.0.69/source/) | 1.0.69 | MIT OR Apache-2.0 | Build-time |
+| [unicode-ident](https://docs.rs/crate/unicode-ident/1.0.27/source/) | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | Build-time |
+| [walkdir](https://docs.rs/crate/walkdir/2.5.1/source/) | 2.5.1 | Unlicense OR MIT | Build-time |
+| [winapi-util](https://docs.rs/crate/winapi-util/0.1.11/source/) | 0.1.11 | Unlicense OR MIT | Windows only |
+| [windows-link](https://docs.rs/crate/windows-link/0.2.1/source/) | 0.2.1 | MIT OR Apache-2.0 | Windows only |
+| [windows-sys](https://docs.rs/crate/windows-sys/0.45.0/source/) | 0.45.0 | MIT OR Apache-2.0 | Windows only |
+| [windows-sys](https://docs.rs/crate/windows-sys/0.61.2/source/) | 0.61.2 | MIT OR Apache-2.0 | Windows only |
+| [windows-targets](https://docs.rs/crate/windows-targets/0.42.2/source/) | 0.42.2 | MIT OR Apache-2.0 | Windows only |
+| [windows_aarch64_gnullvm](https://docs.rs/crate/windows_aarch64_gnullvm/0.42.2/source/) | 0.42.2 | MIT OR Apache-2.0 | Windows only |
+| [windows_aarch64_msvc](https://docs.rs/crate/windows_aarch64_msvc/0.42.2/source/) | 0.42.2 | MIT OR Apache-2.0 | Windows only |
+| [windows_i686_gnu](https://docs.rs/crate/windows_i686_gnu/0.42.2/source/) | 0.42.2 | MIT OR Apache-2.0 | Windows only |
+| [windows_i686_msvc](https://docs.rs/crate/windows_i686_msvc/0.42.2/source/) | 0.42.2 | MIT OR Apache-2.0 | Windows only |
+| [windows_x86_64_gnu](https://docs.rs/crate/windows_x86_64_gnu/0.42.2/source/) | 0.42.2 | MIT OR Apache-2.0 | Windows only |
+| [windows_x86_64_gnullvm](https://docs.rs/crate/windows_x86_64_gnullvm/0.42.2/source/) | 0.42.2 | MIT OR Apache-2.0 | Windows only |
+| [windows_x86_64_msvc](https://docs.rs/crate/windows_x86_64_msvc/0.42.2/source/) | 0.42.2 | MIT OR Apache-2.0 | Windows only |
+
+The declared licenses are permissive. For dual-licensed dependencies, the MIT option can be used; preserve the upstream copyright notices and applicable license texts. Unicode-3.0 is an additional requirement for unicode-ident, not an alternative to MIT or Apache-2.0. The first-party onyx-native crate is covered by the repository's GPL-3.0-or-later license.
+
+The inventory records crate metadata, not a substitute for the original license files. Retain the exact upstream license and notice files from the locked crates, plus applicable Rust toolchain/runtime notices, with binary distributions. Native license text collection must be completed before release. Do not infer that a crate is present in the APK merely because it appears in Cargo.lock.
+
 ## Apache License 2.0
 
 The following release-runtime components declare Apache License 2.0. The complete license text is included below. Source: https://www.apache.org/licenses/LICENSE-2.0.txt

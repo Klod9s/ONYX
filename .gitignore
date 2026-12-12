@@ -95,3 +95,7 @@ app/release/
 /release/
 
 rust/onyx-native/target/
+
+# Local native license audit exports (may contain machine-specific paths)
+/rust/onyx-native/native-dependencies.json
+/native-license-files.zip

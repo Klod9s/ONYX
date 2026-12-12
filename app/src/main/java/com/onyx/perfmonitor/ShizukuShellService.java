@@ -192,7 +192,9 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         }
 
         String read(String path, boolean firstLine, boolean procStatCpuRows) {
-            if (!OS_AVAILABLE || noPread.contains(path)) return null;
+            // O_CLOEXEC is exposed by Android's public Java API starting at 27.
+            // On API 26 use the existing streaming FileInputStream fallback.
+            if (android.os.Build.VERSION.SDK_INT < 27 || !OS_AVAILABLE || noPread.contains(path)) return null;
             for (int attempt = 0; attempt < 2; attempt++) {
                 FileDescriptor fd = fds.get(path);
                 if (fd == null) {
