@@ -199,6 +199,18 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
                 path.matches("[A-Za-z0-9_./,-]+") && !path.contains("..")));
     }
 
+    String displayForeground(int id, boolean fallback) throws Exception {
+        return request(WadbDisplayCommand.foreground(id, fallback), null);
+    }
+
+    String displayLayerStack(int id) throws Exception {
+        return request(WadbDisplayCommand.stack(id), null);
+    }
+
+    String displayComposition(int stack, boolean direct) throws Exception {
+        return request(WadbDisplayCommand.composition(stack, direct), null);
+    }
+
     String foregroundFallback() throws Exception { return request("F", null); }
     String foregroundLegacy() throws Exception { return request("WF", null); }
     String legacyLayers() throws Exception { return request("WL", null); }

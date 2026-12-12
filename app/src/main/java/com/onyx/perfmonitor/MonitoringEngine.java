@@ -34,6 +34,8 @@ final class MonitoringEngine {
     private long wadbForegroundLogAt = -1;
     private int wadbForegroundFlags = -1;
     private Object wadbForegroundToken;
+    // Accessed only under foregroundLookupLock.
+    private OverlayMetricsStore.DisplayScope wadbForegroundScope;
     private final ExperimentalForegroundTransport wadbDirectForeground =
             new ExperimentalForegroundTransport(message -> logBinderForeground("WADB", message));
     private final ExperimentalForegroundTransport wadbStructuredForeground =
@@ -649,6 +651,7 @@ final class MonitoringEngine {
             FpsDetector.Shell shizukuShellAdapter = null;
             FpsDetector.Shell wadbShellAdapter = null;
             Object wadbAdapterToken = null;
+            OverlayMetricsStore.DisplayScope wadbAdapterScope = null;
             long wadbResultLogAt = -1;
             IOnyxUserService adapterService = null;
             long adapterServiceEpoch = -1;
@@ -732,12 +735,14 @@ final class MonitoringEngine {
                         } else if ("ROOT".equals(loopMode)) {
                             loopShell = rootShellAdapter;
                         } else if ("WADB".equals(loopMode) && android.os.Build.VERSION.SDK_INT >= 30
-                                && wadb != null && wadb.ready() && probeScope.id < 0) {
+                                && wadb != null && wadb.ready()) {
                             Object token = wadb.readyToken();
                             if (token != null) {
-                                if (wadbShellAdapter == null || wadbAdapterToken != token) {
-                                    wadbShellAdapter = wadbFpsShell(generation, token);
+                                if (wadbShellAdapter == null || wadbAdapterToken != token
+                                        || wadbAdapterScope != probeScope) {
+                                    wadbShellAdapter = wadbFpsShell(generation, token, probeScope);
                                     wadbAdapterToken = token;
+                                    wadbAdapterScope = probeScope;
                                 }
                                 loopShell = wadbShellAdapter;
                             }
@@ -2219,7 +2224,7 @@ final class MonitoringEngine {
             final int owner = eagerOwnerGeneration;
             final OverlayMetricsStore.DisplayScope scope = foregroundScope;
             final ScreenSamplingState.Snapshot screen = screenSampling.snapshot();
-            if (scope.id >= 0 || screen.suspended || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))
+            if (screen.suspended || (owner != 0 && !OverlayMetricsStore.isCurrentGeneration(owner))
                     || (eager && !eagerCurrent("WADB", epoch, eventOwner))) return true;
             long now = android.os.SystemClock.elapsedRealtime();
             WirelessAdbForegroundPolicy policy = wadbForegroundPolicy(owner);
@@ -2236,13 +2241,58 @@ final class MonitoringEngine {
                     && policy.flags() == wadbForegroundPolicy(owner).flags()
                     && (!eager || eagerCurrent("WADB", epoch, eventOwner));
             if (!current.getAsBoolean()) return true;
-            boolean changedPolicy = wadbForegroundToken != token || wadbForegroundFlags != policy.flags();
+            boolean changedPolicy = wadbForegroundToken != token || wadbForegroundFlags != policy.flags()
+                    || wadbForegroundScope != scope;
             // A missed event or a stale resumed task must not trap an overlay
             // in an auto-hidden profile, even with its FPS worker parked.
             boolean hiddenRecovery = !eager && eagerOverlayActive && profileLookupRequired
                     && ForegroundLookupPolicy.hiddenRecoveryDue(
                         OverlayProfileStore.resolveForeground(context, OverlayProfileStore.currentPackage()).hidden,
                         lastHiddenRecoveryMs, now);
+            if (scope.id >= 0) {
+                // A separate, scoped regular query. Never use phone foreground proofs or
+                // phone event results for an external display. The sampler also invokes
+                // this path for hidden profiles and recordings without FPS.
+                if (eager) return true;
+                if (changedPolicy) {
+                    backend.taskNotifications(token, null);
+                    readWadbForegroundCurrent(backend, token, current,
+                            channel -> { channel.configureForeground(false); return ""; });
+                    wadbForegroundScope = scope;
+                    wadbForegroundToken = token;
+                    wadbForegroundFlags = policy.flags();
+                    wadbStructuredForeground.invalidate();
+                    wadbDirectForeground.invalidate();
+                } else if (!hiddenRecovery && !foregroundDue(now, interval)) {
+                    return true;
+                } else if (lastForegroundAttemptMs > 0 && now - lastForegroundAttemptMs < 400) {
+                    return true;
+                }
+                lastForegroundAttemptMs = now;
+                if (hiddenRecovery) lastHiddenRecoveryMs = now;
+                String pkg = readWadbForegroundCurrent(backend, token, current,
+                        c -> c.displayForeground(scope.id, hiddenRecovery));
+                if (!ForegroundLookupPolicy.realApp(pkg))
+                    pkg = readWadbForegroundCurrent(backend, token, current,
+                            c -> c.displayForeground(scope.id, !hiddenRecovery));
+                if (!current.getAsBoolean() || !ForegroundLookupPolicy.realApp(pkg)) return true;
+                boolean changed;
+                synchronized (this) {
+                    if (!current.getAsBoolean()) return true;
+                    changed = !pkg.equals(cachedForegroundPackage);
+                    cachedForegroundPackage = pkg;
+                    lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
+                    lastRegularForegroundCheckMs = lastForegroundCheckMs;
+                    setFpsPackage(pkg);
+                }
+                if (eagerOverlayActive && owner != 0 && current.getAsBoolean()) {
+                    OverlayMetricsStore.publishDisplayForeground(owner, scope, pkg);
+                    if (changed) updateFpsDemandForForeground("WADB", owner);
+                }
+                if (timingEnabled && changed)
+                    android.util.Log.i("OnyxBinderFG", "WADB display=" + scope.id + " pkg=" + pkg);
+                return true;
+            }
             if (eager && (changedPolicy || !policy.eager)) return true;
             if (!eager) {
                 backend.taskNotifications(token, policy.eager ? () -> requestWadbEager(token) : null);
@@ -2255,6 +2305,7 @@ final class MonitoringEngine {
                         channel -> { channel.configureForeground(policy.events); return ""; });
                 wadbForegroundToken = token;
                 wadbForegroundFlags = policy.flags();
+                wadbForegroundScope = scope;
                 wadbStructuredForeground.invalidate();
                 wadbDirectForeground.invalidate();
                 if (timingEnabled) android.util.Log.d("OnyxWadbFps", "foreground settings direct="
@@ -2514,7 +2565,8 @@ final class MonitoringEngine {
     }
 
     @androidx.annotation.RequiresApi(30)
-    private FpsDetector.Shell wadbFpsShell(long generation, Object token) {
+    private FpsDetector.Shell wadbFpsShell(long generation, Object token,
+                                            OverlayMetricsStore.DisplayScope scope) {
         final WirelessAdbBackend backend = wadb;
         final FpsProbeStats stats = new FpsProbeStats();
         final ExperimentalLatencyTransport latency = new ExperimentalLatencyTransport(
@@ -2532,9 +2584,11 @@ final class MonitoringEngine {
             private String probePackage = "";
             private long probePackageEpoch;
             {
-                WadbFpsProofCache.Access proofs = backend.fpsProofs(token, this::probeCurrent);
-                latency.setHandoffProofs(proofs);
-                counter.setHandoffProofs(proofs);
+                if (scope.id < 0) {
+                    WadbFpsProofCache.Access proofs = backend.fpsProofs(token, this::probeCurrent);
+                    latency.setHandoffProofs(proofs);
+                    counter.setHandoffProofs(proofs);
+                }
             }
             @Override public void beginProbe(String pkg) {
                 probePackage = pkg;
@@ -2545,6 +2599,7 @@ final class MonitoringEngine {
                         && "WADB".equals(lastSamplingMode)
                         && probePackage.equals(fpsPackage)
                         && probePackageEpoch == fpsPackageEpoch
+                        && scope == foregroundScope && scope == OverlayMetricsStore.displayScope()
                         && backend.readyToken() == token;
             }
             private <T> T readCurrent(WirelessAdbBackend.Read<T> request) throws Exception {
@@ -3928,6 +3983,7 @@ final class MonitoringEngine {
             private long lastStackRefresh = -1;
 
             @Override public void beginProbe(String pkg) {
+                base.beginProbe(pkg);
                 snapshot = null; // One fresh counter/discovery dump per detect pass, not a time-based guess.
                 if (!pkg.equals(probePackage)) {
                     probePackage = pkg;
@@ -3945,6 +4001,13 @@ final class MonitoringEngine {
                 if ("ROOT".equals(mode)) {
                     stack = DisplayComposition.layerStack(fpsRootShell.exec(
                             "dumpsys display 2>/dev/null | grep 'DisplayInfo{'"), displayId);
+                } else if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
+                    WirelessAdbBackend backend = wadb;
+                    Object token = backend == null ? null : backend.readyToken();
+                    if (token == null || !base.probeCurrent()) return -1;
+                    String value = backend.read(token, base::probeCurrent, c -> c.displayLayerStack(displayId));
+                    if (value != null && WadbDisplayCommand.validId(value))
+                        stack = Integer.parseInt(value);
                 } else if (service != null) {
                     String value = service.getDisplayLayerStack(displayId);
                     if (value != null && value.matches("[0-9]{1,10}"))
@@ -3981,6 +4044,12 @@ final class MonitoringEngine {
                             base.probeStats().add(FpsProbeStats.Event.COMPOSITION_FALLBACK);
                             value = DisplayComposition.selectOrError(base.surfaceFlingerDump(), target);
                         }
+                    } else if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
+                        WirelessAdbBackend backend = wadb;
+                        Object token = backend == null ? null : backend.readyToken();
+                        if (token != null && base.probeCurrent())
+                            value = backend.read(token, base::probeCurrent,
+                                    c -> c.displayComposition(target, directBinderFpsEnabled()));
                     } else if (service != null) {
                         value = service.getDisplayComposition(target, directBinderFpsEnabled());
                     }
@@ -4011,6 +4080,7 @@ final class MonitoringEngine {
             }
 
             @Override public boolean displayScoped() { return true; }
+            @Override public boolean probeCurrent() { return base.probeCurrent(); }
             @Override public boolean preferSharedLayerDiscovery() { return true; }
             @Override public FpsProbeStats probeStats() { return base.probeStats(); }
             @Override public String surfaceFlingerDump() throws Exception { return composition(); }

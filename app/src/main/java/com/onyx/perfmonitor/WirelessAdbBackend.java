@@ -70,7 +70,7 @@ final class WirelessAdbBackend {
     }
 
     static boolean selectedForDisplay(Context context) {
-        return requested(context) && OverlayMetricsStore.displayScope().id < 0
+        return requested(context)
                 && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .getBoolean("access_picker_wadb", true);
     }

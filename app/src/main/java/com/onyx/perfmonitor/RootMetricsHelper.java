@@ -265,6 +265,15 @@ public final class RootMetricsHelper {
                         notify ? taskCallback : null, events, notify,
                         "V".equals(command) || "W".equals(command), "F".equals(command));
             }
+            if (WadbDisplayCommand.valid(line)) {
+                if (line.startsWith("WDS\t"))
+                    return service.getDisplayLayerStack(Integer.parseInt(line.substring(4)));
+                if (line.startsWith("WDC\t")) {
+                    int separator = line.lastIndexOf('\t');
+                    return service.getDisplayComposition(Integer.parseInt(line.substring(4, separator)),
+                            line.charAt(separator + 1) == '1');
+                }
+            }
             if (line.equals("PING")) return "OK";
             if (line.equals("F")) return service.getForegroundPackageDirect(true);
             if (line.equals("T")) return service.getForegroundPackageStructured();
