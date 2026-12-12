@@ -1104,7 +1104,11 @@ public class FpsDetector {
                     renderingChildShell = shell;
                     renderingChildCheckedAt = now;
                     quietUntil = 0;
-                    Log.i("OnyxBinderFPS", "Rendering child selected: pkg=" + pkg + " layer=" + layer);
+                    // Optional platform logging must never invalidate a measured
+                    // result (including local JVM tests with stub Android APIs).
+                    try {
+                        Log.i("OnyxBinderFPS", "Rendering child selected: pkg=" + pkg + " layer=" + layer);
+                    } catch (RuntimeException | LinkageError ignored) {}
                     return result;
                 }
             }

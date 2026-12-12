@@ -169,6 +169,7 @@ public final class FpsDiagnostics {
         if (displayId < 0) return "Invalid logical display ID";
         StringBuilder out = new StringBuilder("ONYX FPS DIAGNOSTICS\nLogical display ID: ").append(displayId)
                 .append("\nPrivileged uid: ").append(android.os.Process.myUid())
+                .append("\nFPS candidate revision: rendering-children-v2")
                 .append("\nRead-only snapshots; no TimeStats enable/clear and no global FPS attributed to DeX.\n");
         try {
             SurfaceFlingerBinderDump direct = new SurfaceFlingerBinderDump();
