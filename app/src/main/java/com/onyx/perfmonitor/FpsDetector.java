@@ -46,7 +46,7 @@ public class FpsDetector {
         default boolean probeCurrent() { return true; }
         default boolean displayScoped() { return false; }
         // Hierarchy is needed only when normal FPS discovery fails.
-        default String renderingHierarchy() throws Exception { return surfaceFlingerLayers(); }
+        default String renderingHierarchy() throws Exception { return ""; }
         default void beginProbe(String pkg) {}
         default FpsProbeStats probeStats() { return null; }
 

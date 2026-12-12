@@ -892,6 +892,12 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                 COMMAND_TIMEOUT_SECONDS, MAX_OUTPUT_CHARS);
     }
 
+    // Explicit fallback only: normal direct and legacy lists deliberately
+    // omit generic child names. Preserve parent IDs in this separate read.
+    @Override public String getRenderingHierarchy() {
+        return run(new String[]{"dumpsys", "SurfaceFlinger", "--list"}, 2, 100 * 1024);
+    }
+
     private final SurfaceFlingerBinderDump binderDump = new SurfaceFlingerBinderDump();
 
     // Heavy composition dumps must not hold the regular latency transport's lock.

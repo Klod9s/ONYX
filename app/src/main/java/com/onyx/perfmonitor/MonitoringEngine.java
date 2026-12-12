@@ -2580,6 +2580,9 @@ final class MonitoringEngine {
             @Override public boolean preferSharedLayerDiscovery() { return true; }
             @Override public boolean fastStartupRecovery() { return true; }
             @Override public String surfaceFlingerDump() { return ""; } // compact counter below
+            @Override public String renderingHierarchy() throws Exception {
+                return readCurrent(WirelessAdbHelperChannel::renderingHierarchy);
+            }
             private long lastLayerLog = -1, lastLatencyLog = -1;
             private String probePackage = "";
             private long probePackageEpoch;
@@ -4121,6 +4124,10 @@ final class MonitoringEngine {
                 message -> logBinderFps("ROOT", generation, message));
         return new FpsDetector.Shell() {
             @Override public FpsProbeStats probeStats() { return stats; }
+            @Override public String renderingHierarchy() throws Exception {
+                return sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null");
+            }
+
             @Override public String surfaceFlingerDump() throws Exception {
                 return timedRead("OnyxFpsPerf", "ROOT/counter-dump", () -> {
                     String out = sh.exec("dumpsys SurfaceFlinger 2>/dev/null");
@@ -4207,6 +4214,10 @@ final class MonitoringEngine {
             @Override public FpsProbeStats probeStats() { return stats; }
             private boolean directListVerified;
             private long directListRetryAt;
+
+            @Override public String renderingHierarchy() throws Exception {
+                return service.getRenderingHierarchy();
+            }
 
             @Override public String surfaceFlingerDump() throws Exception {
                 return timedRead("OnyxFpsPerf", "SHIZUKU/counter-dump", service::getSurfaceFlingerDump);

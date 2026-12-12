@@ -378,6 +378,7 @@ public final class WadbOfflineMain {
             case "F":
             case "WF":
             case "WL":
+            case "WHL":
             case "WTS":
                 return true;
             default:

@@ -5,7 +5,7 @@ import static org.junit.Assert.*;
 
 public class WadbOfflineProtocolTest {
     @Test public void productionReadsAreAllowed() {
-        for (String command : new String[]{"PING", "T", "F", "WF", "WL", "WTS",
+        for (String command : new String[]{"PING", "T", "F", "WF", "WL", "WHL", "WTS",
                 "WFG\tWQ", "WFG\tWW", "WFG\tOFF", "H\tS", "H\tC\tcom.example.game",
                 "L\tSurfaceView[com.example.game](BLAST)#42", "WT\tapp#42", "WC\tcom.example.game",
                 "P\tCS;GF:/sys/class/kgsl/kgsl-3d0/gpuclk", "M\t\t\t\t0\t1"})
@@ -42,6 +42,14 @@ public class WadbOfflineProtocolTest {
         assertEquals(0, MonitoringEngine.missingGpuBits(frequency | load, "/sys/freq", "/sys/load"));
         assertEquals(0, MonitoringEngine.missingGpuBits(MetricMask.CPU_USAGE, "", ""));
         assertEquals(0, MonitoringEngine.missingGpuBits(load, "", "/sys/load"));
+    }
+
+    @Test public void fpsDiagnosticIsRestrictedToScanLane() {
+        assertTrue(WadbOfflineMain.validScan("WFD\t0"));
+        assertTrue(WadbOfflineMain.validScan("WFD\t7"));
+        assertFalse(WadbOfflineMain.valid("WFD\t0"));
+        for (String invalid : new String[]{"WFD", "WFD\t-1", "WFD\t2147483648", "WFD\t0\t1", "WFD\t0;id"})
+            assertFalse(invalid, WadbOfflineMain.validScan(invalid));
     }
 
     @Test public void scannerHasSeparateAllowlist() {

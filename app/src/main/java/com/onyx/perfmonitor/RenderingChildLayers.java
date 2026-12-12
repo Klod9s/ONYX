@@ -56,7 +56,7 @@ final class RenderingChildLayers {
                 }
                 ancestor = byId.get(ancestor.parent);
             }
-            if (belongs && node.layer().length() <= 4096
+            if (belongs && node.layer().length() <= 512
                     && node.name.indexOf('\t') < 0 && node.name.indexOf('\r') < 0
                     && node.name.indexOf('\0') < 0 && !node.name.startsWith("-")) {
                 result.add(node.layer());

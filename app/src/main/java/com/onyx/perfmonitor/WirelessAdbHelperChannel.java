@@ -214,6 +214,7 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
     String foregroundFallback() throws Exception { return request("F", null); }
     String foregroundLegacy() throws Exception { return request("WF", null); }
     String legacyLayers() throws Exception { return request("WL", null); }
+    String renderingHierarchy() throws Exception { return request("WHL", null); }
     String legacyLatency(String layer) throws Exception {
         if (!validLayer(layer)) throw new WadbRequestPolicy.LocalRejection("Invalid SurfaceFlinger layer");
         return request("WT\t" + layer, null);
