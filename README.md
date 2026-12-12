@@ -13,7 +13,7 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 [![Shizuku](https://img.shields.io/badge/Shizuku-Supported-475569?style=flat-square)](https://shizuku.rikka.app/)
 ![ROOT](https://img.shields.io/badge/ROOT-Supported-475569?style=flat-square)
 ![WADB](https://img.shields.io/badge/Offline%20WADB-Supported-475569?style=flat-square)
-![DeX](https://img.shields.io/badge/Samsung%20DeX-Verified-475569?style=flat-square)
+![DeX](https://img.shields.io/badge/Samsung%20DeX-Shizuku%20verified-475569?style=flat-square)
 [![AI-Assisted](https://img.shields.io/badge/Development-AI--Assisted-536dfe?style=flat-square)](#development--ai-transparency)
 [![Downloads](https://img.shields.io/github/downloads/Klod9s/ONYX/total?style=flat-square&label=Downloads)](https://github.com/Klod9s/ONYX/releases)
 
@@ -33,7 +33,9 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 | :-- | :-- |
 | ⚡ **Live monitoring** | See FPS, frame times, CPU/GPU usage, temperatures, RAM and battery power in real time. |
 | 🔌 **Offline Wireless ADB** | Monitor without root, Shizuku or a continuous Wi-Fi connection. Root and Shizuku are also supported. |
-| 🖥️ **Samsung DeX** | Monitor games on supported external displays. Verified on the Galaxy S25 Ultra with Shizuku. |
+| 🖥️ **Samsung DeX** | Monitor supported external displays with Root, Shizuku or experimental Wireless ADB. Verified on the Galaxy S25 Ultra with Shizuku. |
+| 🚀 **Lightweight native engine** | Rust/JNI-assisted sensor reads, FPS parsing and session analysis, with Java fallbacks. |
+| 🕹️ **Windows emulator compatibility** | Discover custom rendering surfaces automatically; Winlator and GameNative FPS tested on Honor 400 Pro with WADB. |
 | 🎨 **Overlay Builder** | Design your own overlay from scratch with custom metrics, fonts, images, icons and layouts. |
 | 📊 **Detailed analysis** | Understand FPS stability, jank, hitches, frame pacing, frequency residency and power efficiency. |
 | ⏺️ **Recording & comparison** | Record gameplay performance, explore interactive charts, compare sessions and export results. |
@@ -168,7 +170,7 @@ Wireless ADB uses Android's local encrypted ADB connection for setup, then close
 
 > Keep USB debugging enabled during use. To revoke access, stop the helper or disable USB debugging in Android settings. Authenticated USB debugging disable callbacks provide prompt shutdown where available; a read-only watchdog remains the fallback. OEM suspension can delay detection. Persistence and offline behavior may vary by device.
 >
-> Wireless ADB is optional and currently limited to live monitoring on the default phone display. Use ROOT or Shizuku for live external-display monitoring. Available metrics depend on the device and shell permissions.
+> Wireless ADB is optional. Live external-display monitoring is implemented experimentally; actual Samsung DeX testing with WADB is still pending. Shizuku is the hardware-verified DeX option. Available metrics depend on the device and shell permissions.
 
 </details>
 
@@ -205,7 +207,7 @@ Having trouble with ONYX? Find your problem below and try the suggested fix.
 | **WADB stops working when Wi-Fi is off** | Keep **USB debugging** enabled. Before turning off Wi-Fi, wait until WADB is ready. If it disconnects, turn Wi-Fi and Wireless debugging back on and use Start or Retry connection. |
 | **Battery power is too high or too low** | Follow the [battery reading fix](#battery-current-calibration) below. |
 | **A stat is missing from a recorded session** | Go to **Settings → Data and Analysis → Data Collection** and enable the stat before recording. Use Device Check to make sure it is supported. |
-| **Overlay is on the wrong screen** | Go to **Settings → Floating Overlay → Overlay display** and choose Automatic or the correct display. Use Root or Shizuku for external displays such as Samsung DeX. |
+| **Overlay is on the wrong screen** | Go to **Settings → Floating Overlay → Overlay display** and choose Automatic or the correct display. For Samsung DeX, Shizuku is verified; Root is supported and WADB is experimental. |
 
 > **Still seeing -- instead of a number?** It means ONYX couldn't read that stat, not that its value is zero. Some stats are unavailable on certain phones or access methods. Some apps also block overlays.
 
@@ -500,7 +502,13 @@ ONYX can monitor games on external displays, including Samsung DeX.
 - Move the overlay between displays and keep separate overlay positions.
 - Record performance while switching displays.
 
-Samsung DeX FPS monitoring has been confirmed on the **Galaxy S25 Ultra (Android 17, Shizuku)**. External-display monitoring requires Root or Shizuku; live Wireless ADB monitoring is currently limited to the phone display.
+| Access method | External-display support |
+| :-- | :-- |
+| **Shizuku** | Verified on Galaxy S25 Ultra (Android 17, Samsung DeX). |
+| **Root** | Implemented; virtual-display regression tested, actual Samsung DeX hardware verification pending. |
+| **Wireless ADB** | Experimental; display-scoped foreground and FPS monitoring implemented. Normal phone monitoring tested; actual Samsung DeX hardware verification pending. |
+
+WADB currently uses periodic foreground lookup on external displays. App switching may respond more slowly than on the default phone display.
 
 Open **Settings → Floating Overlay → Overlay display** to choose a display.
 
@@ -514,15 +522,33 @@ If FPS is unavailable or incorrect, use **Settings → Advanced → Diagnostics 
 </details>
 
 
+## Emulator compatibility
+
+ONYX measures frames presented by Android rendering surfaces, including custom descendants of an app's SurfaceView. Winlator and GameNative FPS detection were tested using WADB on an Honor 400 Pro. Compatibility can vary by emulator, renderer, device and game. Reported FPS represents presented Android frames, which may differ from the Windows game's internal render rate. If FPS is unavailable, generate an FPS diagnostic report while the game is running.
+
 ## Performance by design
 
 A performance monitor should have as little impact as possible on the performance it measures.
 
 ONYX collects only the readings it needs, avoids repeated sensor reads, reduces unnecessary screen updates and pauses sampling when the screen is off. It uses several FPS detection methods to improve compatibility and reports unavailable readings instead of substituting the screen's refresh rate for game FPS.
 
-### Measured battery overhead
+### Native performance improvements (v1.8.4)
 
-**Only 16–24 mA of additional average current draw during idle monitoring with session recording enabled.**
+ONYX now uses a hybrid Java and Rust/JNI engine on supported ARM devices. Native code accelerates selected hot paths while Java fallbacks preserve compatibility where native acceleration is unavailable.
+
+- **Lower monitoring overhead:** cached sensor file handles, batched CPU and selected hardware reads, and fewer redundant metric and foreground requests.
+- **Faster FPS parsing:** streaming SurfaceFlinger processing avoids unnecessary full-dump allocations.
+- **Faster session analysis:** primitive frame data, optimized CSV summaries and percentile calculations reduce loading work and memory allocations.
+- **Smoother UI:** reduced redundant overlay refreshes and more efficient loading of large recordings.
+- **Broader FPS compatibility:** on-demand rendering-child discovery can locate custom game surfaces that omit the foreground package name, without changing the normal successful FPS path.
+
+Early development comparisons against v1.8.3 showed lower combined app/helper CPU usage and memory use in tested configurations, and noticeably faster large-session loading. Results vary with enabled metrics, access mode, sensor pruning and workload. **Final controlled CPU, RAM and battery comparisons for v1.8.4 will be published after release; no fixed percentage reduction is claimed yet.**
+
+### Historical battery overhead (v1.8.1)
+
+**Previous development build: 16–24 mA of additional average current draw during idle monitoring with session recording enabled.**
+
+These measurements predate the native optimization overhaul and are retained for historical reference, not presented as v1.8.4 results.
 
 Measured on the development test device using DevCheck's battery charge counter. Each run lasted 30 minutes with the phone idle. The baseline had no active ONYX monitoring. All three active runs included session recording.
 
@@ -544,10 +570,11 @@ For a 5,000 mAh battery, this measured extra current corresponds to roughly **0.
 
 | Layer | Optimization |
 | :-- | :-- |
-| **FPS & foreground detection** | Verified direct Binder transports, structured queries, adaptive polling, event-driven refresh and periodic display-composition revalidation. |
-| **Hardware sampling** | Collect only demanded metrics at independent acquisition intervals; reuse battery and thermal-status events and sensor reads within an acquisition; optionally prune unsupported hardware paths. |
+| **FPS & foreground detection** | Verified direct Binder transports, structured queries, adaptive polling, event-driven refresh where supported, native streaming parsing, bounded custom rendering-child discovery and periodic display-composition revalidation. |
+| **Hardware sampling** | Collect only demanded metrics at independent acquisition intervals; reuse battery and thermal-status events and sensor reads within an acquisition; cache native sensor handles and batch supported reads; optionally prune unsupported hardware paths. |
 | **Rendering** | Event-driven overlay refresh and window recovery, with bounded safety checks. Reuse render snapshots, formatted text, primitive graph history, graph paths, decoded images and frame masks. Skip unchanged metric publications and mirror dashboard samples on publication. |
 | **Recording** | Reuse sample and CSV buffers and collection masks, serialize frame intervals directly, batch writes and recover complete records after interrupted saves. |
+| **Session analysis** | Native-assisted CSV summaries and frame-pacing statistics, primitive frame data and efficient percentile selection, with Java fallback. |
 | **Lifecycle** | Persistent privileged helpers, bounded retries, idle-aware FPS waits, lazy preview loading and screen-off sampling suspension. Offline WADB metric lanes isolate hardware reads from FPS and foreground requests. Network-aware latency probing, access/profile events and device-check completion callbacks avoid redundant polling. |
 
 <sub>Available optimizations depend on Android version, privileges and device compatibility. Numerical power and CPU overhead comparisons require controlled, reproducible tests.</sub>
@@ -606,7 +633,7 @@ Expand any section for full feature descriptions, metric formulas, compatibility
 - **Auto-hide:** hide the overlay on selected apps and avoid collecting metrics needed only by the hidden overlay. Active session recording continues according to its collection settings while the screen is on.
 - **Full opacity mode:** use the whole overlay as the touch area at full window opacity. Touch-through locking and independent interaction areas are unavailable in this mode; the saved lock preference is retained for use when leaving this mode. Each app profile can inherit the global setting or select its own interaction mode.
 
-Per-app profiles and auto-hide require a supported privileged access method for foreground-app detection. Wireless ADB supports these features on the default phone display.
+Per-app profiles and auto-hide require a supported privileged access method for foreground-app detection. Wireless ADB is tested on the default phone display; external-display behavior is experimental.
 
 
 
@@ -801,7 +828,7 @@ Open **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Re
 ### Display & FPS Diagnostics
 
 - Open **Settings → Advanced → Diagnostics** for display and FPS diagnostic reports.
-- FPS Diagnostics supports ROOT, Shizuku and Wireless ADB, including isolated diagnostic probes for an external display even when live WADB monitoring is limited to the phone.
+- FPS Diagnostics supports ROOT, Shizuku and Wireless ADB, including isolated diagnostic probes for an external display. WADB diagnostics can reuse a retained helper without opening a new wireless connection.
 - Choose the affected display, start the five-second countdown and return to the game. Keep it focused during capture.
 - Inspect foreground/layer discovery, SurfaceFlinger latency and counter sources, and available TimeStats information without changing monitoring settings.
 - Return to ONYX and select **View Latest FPS Report** to review, copy or save the report. Reports are generated on demand, not uploaded automatically.
