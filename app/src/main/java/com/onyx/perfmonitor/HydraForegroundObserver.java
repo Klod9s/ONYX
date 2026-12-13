@@ -24,6 +24,7 @@ final class HydraForegroundObserver {
     private volatile SharedForegroundObservation latest;
     // Guarded by this; expires once per unknown burst, not once per callback.
     private long transitionDeadlineMs;
+    private Runnable transitionExpiry;
     private long events,invalid,localQueries,agreements,disagreements,allLocalReads;
     private String lastLogged="";
     HydraForegroundObserver(Context context,Runnable changed){
@@ -33,6 +34,10 @@ final class HydraForegroundObserver {
         SharedForegroundObservation value=latest;
         return wanted&&link!=null&&value!=null&&value.fresh(SystemClock.elapsedRealtime())?value:null;
     }
+    // Called under this monitor. A recovered transition must not wake the main thread later.
+    private void cancelTransitionExpiry(){
+        if(transitionExpiry!=null){main.removeCallbacks(transitionExpiry);transitionExpiry=null;}
+    }
     synchronized boolean transitionPending(){
         return wanted&&link!=null&&latest!=null&&latest.transientUnknown
                 &&transitionDeadlineMs>SystemClock.elapsedRealtime();
@@ -40,7 +45,7 @@ final class HydraForegroundObserver {
     synchronized void setWanted(boolean next){
         if(wanted==next)return;
         wanted=next;
-        if(!next){latest=null;transitionDeadlineMs=0;}
+        if(!next){latest=null;transitionDeadlineMs=0;cancelTransitionExpiry();}
         main.post(this::reconcile);
     }
     private final BroadcastReceiver ready=new BroadcastReceiver(){
@@ -102,7 +107,7 @@ final class HydraForegroundObserver {
     }
     private void disconnect(){
         Link old;
-        synchronized(this){old=link;link=null;latest=null;transitionDeadlineMs=0;}
+        synchronized(this){old=link;link=null;latest=null;transitionDeadlineMs=0;cancelTransitionExpiry();}
         if(old==null)return;
         changed.run();
         if(old.bound)try{context.unbindService(old);}catch(RuntimeException ignored){}
@@ -130,18 +135,24 @@ final class HydraForegroundObserver {
                     transitionDeadlineMs=next.transitionDeadline(previous,priorDeadline,now);
                     latest=next;events++;if(!next.valid)invalid++;
                     notify=next.shouldNotify(previous,now)||(priorDeadline!=0&&transitionDeadlineMs==0);
+                    if(transitionDeadlineMs==0)cancelTransitionExpiry();
                     if(transitionDeadlineMs>now){
                         notify=false;
                         if(priorDeadline==0){
                             final long deadline=transitionDeadlineMs;
-                            main.postDelayed(()->{
-                                synchronized(HydraForegroundObserver.this){
-                                    if(link!=Link.this||!wanted||transitionDeadlineMs!=deadline
-                                            ||latest==null||!latest.transientUnknown)return;
+                            transitionExpiry=new Runnable(){
+                                @Override public void run(){
+                                    synchronized(HydraForegroundObserver.this){
+                                        if(transitionExpiry!=this||link!=Link.this||!wanted
+                                                ||transitionDeadlineMs!=deadline
+                                                ||latest==null||!latest.transientUnknown)return;
+                                        transitionExpiry=null;
+                                    }
+                                    // Force fallback even if no further event arrives.
+                                    changed.run();
                                 }
-                                // Force the normal fallback lane even if no further event arrives.
-                                changed.run();
-                            },deadline-now);
+                            };
+                            main.postDelayed(transitionExpiry,deadline-now);
                         }
                     }
                     String state=next.valid?"valid "+next.pkg:"invalid";
