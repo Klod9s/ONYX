@@ -48,7 +48,7 @@ final class CustomOverlayLayout {
                 : id == SOC_TEMP ? OverlayMetricsStore.SOC_TEMP_INDEX
                 : id == CHARGING_STATUS ? OverlayMetricsStore.CHARGING_STATUS_INDEX : READING_INDEX[id];
     }
-    static String previewValue(int id) { if (id == SESSION_DURATION) return "00:12:34"; if (id == SCREEN_REFRESH_RATE) return "120 Hz"; if (id == BATTERY_CURRENT) return "-850 mA"; if (id == NETWORK_LATENCY) return "24 ms"; if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
+    static String previewValue(int id) { if (id == SESSION_DURATION) return SessionDuration.format(754); if (id == SCREEN_REFRESH_RATE) return "120 Hz"; if (id == BATTERY_CURRENT) return "-850 mA"; if (id == NETWORK_LATENCY) return "24 ms"; if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
     static boolean isStatus(int id) { return id == RECORDING_STATUS || id == CHARGING_STATUS; }
     static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
             MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
