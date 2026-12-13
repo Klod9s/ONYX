@@ -3,14 +3,11 @@ package com.onyx.perfmonitor;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.Signature;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Binder;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import java.io.File;
@@ -41,18 +38,8 @@ public final class SharedSessionProvider extends ContentProvider {
         // UID is the security principal: do not admit a shared-UID package set.
         if(packages==null || packages.length!=1 || !HYDRA.equals(packages[0])
                 || context.checkCallingPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED
-                || pm.checkSignatures(uid,android.os.Process.myUid())!=PackageManager.SIGNATURE_MATCH)
+                || !CompanionTrust.trusted(context,HYDRA))
             throw new SecurityException("ONYX companion signature required");
-        if(Build.VERSION.SDK_INT>=28){
-            try{
-                PackageInfo own=pm.getPackageInfo(context.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
-                Signature[] signers=own.signingInfo==null?null:own.signingInfo.getApkContentsSigners();
-                if(signers==null || signers.length==0)throw new SecurityException("Missing signing identity");
-                for(Signature signer:signers)
-                    if(!pm.hasSigningCertificate(uid,signer.toByteArray(),PackageManager.CERT_INPUT_RAW_X509))
-                        throw new SecurityException("Companion signing certificate mismatch");
-            }catch(PackageManager.NameNotFoundException e){throw new SecurityException("Signing identity unavailable",e);}
-        }
     }
 
     private static List<String> route(Uri uri){
