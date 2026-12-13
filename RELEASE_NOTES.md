@@ -10,6 +10,10 @@ ONYX now includes companion integration with [HYDRA](https://github.com/Klod9s/H
 - **Optimized transitions:** Brief explicitly classified fullscreen task races have a bounded 150 ms ownership grace, avoiding unnecessary detector reactivation. Resolved transitions cancel the expiry callback. Invalid package data is never confirmed.
 - **Independent monitoring:** FPS, sensor telemetry, overlay profiles and session recording continue to use their own existing logic. ONYX does not launch HYDRA for sharing. External displays retain independent foreground detection.
 
+## Overlay Builder
+
+- Added an optional **Session duration** text element (HH:MM:SS) for app-owned and overlay-owned recordings. It uses the recording's monotonic clock, resets to zero when idle, and shares the existing visible overlay refresh scheduler. No new hardware metric is requested. Existing saved and imported layouts keep the element disabled by default. Device regression pending.
+
 ## Compatibility and validation
 
 - ONYX remains standalone and supports Root, Shizuku and built-in Wireless ADB. HYDRA requires root; installing it is optional.
