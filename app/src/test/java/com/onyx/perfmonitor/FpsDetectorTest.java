@@ -1565,4 +1565,39 @@ public class FpsDetectorTest {
                 + "Input list\n";
         assertEquals("", DisplayComposition.selectSingleStack(dump));
     }
+
+    @Test public void childReappearingInSameForegroundRecoversWithoutPackageSwitch() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong phase = new AtomicLong(1);
+        String pkg = "com.example.feed";
+        String main = pkg + "/Main#9";
+        String video = "[BBQ] video#14";
+        String replacement = "[BBQ] video#15";
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean displayScoped() { return true; }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerLayers() {
+                return main + (phase.get() == 1 ? "\n" + video : phase.get() == 2 ? "" : "\n" + replacement);
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                if (phase.get() == 1 && video.equals(layer)
+                        || phase.get() == 3 && replacement.equals(layer)) return latencyDump(clock, 0, 30);
+                return main.equals(layer) ? latencyDump(clock, 2_000_000_000L, 30) : "";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+            @Override public String renderingHierarchy() {
+                if (phase.get() == 2) return "";
+                return "RequestedLayerState{SurfaceView[com.example.feed/Main](BLAST)#10 parentId=9}\n"
+                        + "RequestedLayerState{" + (phase.get() == 1 ? video : replacement) + " parentId=10}";
+            }
+        };
+        assertEquals(100, detector.detect(shell, pkg).fps, .001);
+        phase.set(2);
+        clock.addAndGet(1_000_000_000L);
+        assertTrue(detector.detect(shell, pkg).fps <= 0);
+        phase.set(3);
+        clock.addAndGet(2_000_000_000L);
+        assertEquals(100, detector.detect(shell, pkg).fps, .001);
+    }
 }

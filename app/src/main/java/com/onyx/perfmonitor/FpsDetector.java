@@ -318,6 +318,8 @@ public class FpsDetector {
     private Shell renderingChildShell;
     private final RenderingChildCounter childCounter = new RenderingChildCounter();
     private long renderingChildCheckedAt = -1, renderingChildRetryAt = 0;
+    private boolean childSeenInForeground, childPreviousActive;
+    private long childLastDiscoveryAt = -1;
     private long otherLayerCheckMs = 0;
     private long otherLookupFailMs = 0;
 
@@ -387,6 +389,8 @@ public class FpsDetector {
         childCounter.reset();
         renderingChildCheckedAt = -1;
         renderingChildRetryAt = 0;
+        childSeenInForeground = childPreviousActive = false;
+        childLastDiscoveryAt = -1;
 
         lastSfLayer = "";
         lastSfTime = 0;
@@ -439,6 +443,14 @@ public class FpsDetector {
         Result result = detectInternal(shell, packageName, pacingMode);
         // An idle main window does not prove its independently rendered children
         // are idle. Keep the normal idle reading if the bounded fallback misses.
+        boolean active = result.valid() && result.fps > 0;
+        if (!active && !result.pending && childPreviousActive && childLastDiscoveryAt >= 0) {
+            // A UI scroll just ended. A new embedded video can appear without
+            // a package change. Permit one bounded child-only rediscovery.
+            renderingChildRetryAt = Math.min(renderingChildRetryAt,
+                    Math.max(elapsedRealtime.getAsLong(), childLastDiscoveryAt + 2000));
+        }
+        if (!result.pending) childPreviousActive = active;
         if ((!result.valid() || result.fps == 0) && !result.pending && shell.probeCurrent()
                 && packageName != null && packageName.equals(pkg)) {
             Result child = tryRenderingChild(shell, elapsedRealtime.getAsLong(), false);
@@ -525,6 +537,8 @@ public class FpsDetector {
             childCounter.reset();
             renderingChildRetryAt = 0;
             renderingChildCheckedAt = -1;
+            childSeenInForeground = childPreviousActive = false;
+            childLastDiscoveryAt = -1;
         }
         boolean discovery = discoveryPending;
         discoveryPending = false;
@@ -1065,7 +1079,7 @@ public class FpsDetector {
         if (!cached && now < renderingChildRetryAt) return NONE;
         try {
             if (cached && childCounter.active() && now - renderingChildCheckedAt < 5000) {
-                Result verified = readChildCounters(shell, now, null);
+                Result verified = readChildCounters(shell, now, null, null);
                 if (verified != null) return verified;
                 // Counter transport unavailable: retain the established latency fallback.
                 childCounter.reset();
@@ -1077,15 +1091,30 @@ public class FpsDetector {
                 renderingChildRetryAt = 0;
                 return NONE;
             }
-            if (!cached) renderingChildRetryAt = now + 5000;
+            childLastDiscoveryAt = now;
+            if (!cached) renderingChildRetryAt = now + (childSeenInForeground ? 2000 : 5000);
             java.util.List<String> candidates = RenderingChildLayers.candidates(
                     shell.renderingHierarchy(), pkg);
+            String compact = null;
             if (shell.displayScoped()) {
                 // The global hierarchy proves ancestry, not display membership.
                 // Require the exact buffer-backed layer in scoped composition.
                 java.util.Set<String> scoped = new java.util.HashSet<>(
                         java.util.Arrays.asList(shell.surfaceFlingerLayers().split("\\n")));
                 candidates.removeIf(layer -> !scoped.contains(layer));
+            } else if (!candidates.isEmpty()) {
+                // Feed apps can retain detached child surfaces in the global list.
+                // Prefer only currently composed buffers when the phone dump
+                // proves one stack; preserve legacy behavior if unavailable.
+                try {
+                    compact = DisplayComposition.selectSingleStack(shell.surfaceFlingerDump());
+                    if (!compact.isEmpty()) {
+                        java.util.Set<String> visible = new java.util.HashSet<>(
+                                java.util.Arrays.asList(DisplayComposition.layers(compact).split("\\n")));
+                        candidates.removeIf(layer -> !visible.contains(layer));
+                    }
+                } catch (InterruptedException interrupted) { throw interrupted; }
+                catch (Exception | LinkageError ignored) { compact = null; }
             }
             if (!shell.probeCurrent()) return NONE;
             if (candidates.isEmpty()) {
@@ -1093,13 +1122,14 @@ public class FpsDetector {
                 // dumps on ordinary idle apps. A foreground change resets this.
                 renderingChild = "";
                 childCounter.reset();
-                renderingChildRetryAt = now + 15000;
+                renderingChildRetryAt = now + (childSeenInForeground ? 2000 : 15000);
                 return NONE;
             }
+            childSeenInForeground = true;
             // Only ambiguous, display-verified multi-child rendering needs buffer
             // verification. Normal FPS methods and single-child latency are unchanged.
             if (candidates.size() > 1) {
-                Result verified = readChildCounters(shell, now, candidates);
+                Result verified = readChildCounters(shell, now, candidates, compact);
                 if (verified != null) {
                     renderingChildCheckedAt = now;
                     return verified;
@@ -1114,7 +1144,7 @@ public class FpsDetector {
                 }
             }
             renderingChild = "";
-            renderingChildRetryAt = now + 5000;
+            renderingChildRetryAt = now + 2000;
             int attempts = 0;
             for (String layer : candidates) {
                 if (++attempts > 3 || !shell.probeCurrent()) break;
@@ -1140,10 +1170,13 @@ public class FpsDetector {
     }
 
     // Null means the scoped counter format is unavailable, not an idle result.
-    private Result readChildCounters(Shell shell, long now, List<String> candidates) throws Exception {
+    private Result readChildCounters(Shell shell, long now, List<String> candidates, String compact) throws Exception {
         if (candidates == null && !childCounter.due(now)) return childCounter.result();
-        String snapshot = shell.surfaceFlingerDump(); // scoped cache or ordinary phone dump
-        if (!shell.displayScoped()) snapshot = DisplayComposition.selectSingleStack(snapshot);
+        String snapshot = compact;
+        if (snapshot == null) {
+            snapshot = shell.surfaceFlingerDump(); // scoped cache or ordinary phone dump
+            if (!shell.displayScoped()) snapshot = DisplayComposition.selectSingleStack(snapshot);
+        }
         if (!shell.probeCurrent()) return NONE;
         long finished = elapsedRealtime.getAsLong();
         Result result = childCounter.sample(snapshot, candidates, renderingChild, finished, maxDisplayFps);
