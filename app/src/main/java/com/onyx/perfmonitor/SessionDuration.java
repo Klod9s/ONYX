@@ -12,7 +12,7 @@ final class SessionDuration {
     static String format(long seconds) {
         seconds = Math.max(0, seconds);
         long hours = seconds / 3600, minutes = seconds / 60 % 60, remainder = seconds % 60;
-        return two(hours) + ":" + two(minutes) + ":" + two(remainder);
+        return (hours > 0 ? two(hours) + ":" : "") + two(minutes) + ":" + two(remainder);
     }
     private static String two(long n) { return n < 10 ? "0" + n : Long.toString(n); }
 }
