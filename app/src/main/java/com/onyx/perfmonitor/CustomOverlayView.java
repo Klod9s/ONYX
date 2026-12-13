@@ -118,6 +118,15 @@ final class CustomOverlayView extends View {
     private String[] readings;
     private String internetLatency = "-- ms";
     private String displayRefreshRate = "-- Hz";
+    private long durationSeconds;
+    private String sessionDuration = "00:00:00";
+
+    void setSessionDuration(long seconds) {
+        if (durationSeconds == seconds) return;
+        durationSeconds = seconds;
+        sessionDuration = SessionDuration.format(seconds);
+        if (layout != null && layout.elements[CustomOverlayLayout.SESSION_DURATION].enabled) invalidate();
+    }
 
     void setDisplayRefreshRate(String value) {
         if (java.util.Objects.equals(displayRefreshRate, value)) return;
@@ -911,6 +920,7 @@ final class CustomOverlayView extends View {
                 }
             } else {
                 String value = CustomOverlayLayout.isTextLabel(i) ? e.label
+                        : i == CustomOverlayLayout.SESSION_DURATION ? (editor ? CustomOverlayLayout.previewValue(i) : sessionDuration)
                         : i == CustomOverlayLayout.SCREEN_REFRESH_RATE ? (editor ? CustomOverlayLayout.previewValue(i) : displayRefreshRate)
                         : i == CustomOverlayLayout.NETWORK_LATENCY ? (editor ? "24 ms" : internetLatency)
                         : editor ? (i == CustomOverlayLayout.RAM && ramGb ? "6.2 GB" : CustomOverlayLayout.previewValue(i))
