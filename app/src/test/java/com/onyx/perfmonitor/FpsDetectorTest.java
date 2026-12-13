@@ -1426,4 +1426,89 @@ public class FpsDetectorTest {
         assertEquals(100.0, detector.detect(shell, pkg).fps, .001);
         assertEquals(1, hierarchyReads.get());
     }
+
+    @Test public void multipleVerifiedChildrenUseExactBufferRatesAndKeepActiveChild() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong videoFrames = new AtomicLong(100);
+        AtomicLong compositorFrames = new AtomicLong(200);
+        String pkg = "com.android.chrome";
+        String main = pkg + "/Main#9";
+        String video = pkg + "/ChromeChildSurface#14";
+        String compositor = pkg + "/ChromeChildSurface#15";
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean displayScoped() { return true; }
+            @Override public String surfaceFlingerDump() {
+                return "Layer [0] " + main + "\nframe=5\n"
+                        + "Layer [0] " + video + "\nframe=" + videoFrames.get() + "\n"
+                        + "Layer [0] " + compositor + "\nframe=" + compositorFrames.get() + "\n";
+            }
+            @Override public String surfaceFlingerLayers() { return main + "\n" + video + "\n" + compositor; }
+            @Override public String surfaceFlingerLatency(String layer) {
+                return main.equals(layer) ? latencyDump(clock, 2_000_000_000L, 30)
+                        : latencyDump(clock, 0, 30);
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+            @Override public String renderingHierarchy() {
+                return "RequestedLayerState{SurfaceView[com.android.chrome/Main](BLAST)#10 parentId=9}\n"
+                        + "RequestedLayerState{" + video + " parentId=10}\n"
+                        + "RequestedLayerState{" + compositor + " parentId=10}";
+            }
+        };
+        assertTrue(detector.detect(shell, pkg).pending);
+        clock.addAndGet(1_000_000_000L);
+        videoFrames.addAndGet(30);
+        FpsDetector.Result result = detector.detect(shell, pkg);
+        assertEquals(30, result.fps, .001);
+        assertEquals("SF Child Counter", result.source);
+        assertTrue(result.frameIntervalsMs.isEmpty());
+        clock.addAndGet(1_000_000_000L);
+        videoFrames.addAndGet(30);
+        compositorFrames.addAndGet(120);
+        assertEquals(30, detector.detect(shell, pkg).fps, .001);
+        clock.addAndGet(1_000_000_000L);
+        compositorFrames.addAndGet(120);
+        assertEquals(120, detector.detect(shell, pkg).fps, .001);
+    }
+
+    @Test public void childCounterRejectsUnscopedMissingOrResetCounters() {
+        RenderingChildCounter counter = new RenderingChildCounter();
+        List<String> names = java.util.Arrays.asList("video#1", "ui#2");
+        assertTrue(counter.sample("Layer [0] video#1\nframe=10\nLayer [0] ui#2\nframe=10\n",
+                names, "video#1", 1000, 120).pending);
+        assertTrue(counter.sample("Layer [0] video#1\nframe=1\nLayer [0] ui#2\nframe=10\n",
+                null, "", 2000, 120).pending);
+        assertEquals(0, counter.sample("Layer [0] video#1\nframe=1\nLayer [0] ui#2\nframe=10\n",
+                null, "", 3000, 120).fps, .001);
+        assertTrue(counter.sample("Layer [0] video#1\nframe=31\nLayer [0] ui#20\nframe=100\n",
+                null, "", 4000, 120) == null);
+    }
+
+    @Test public void activeNormalLatencyNeverEntersChildCounterDiscovery() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong hierarchyReads = new AtomicLong();
+        AtomicLong counterReads = new AtomicLong();
+        String pkg = "com.example.game";
+        String main = "SurfaceView[" + pkg + "/Main](BLAST)#1";
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean displayScoped() { return true; }
+            @Override public String surfaceFlingerDump() {
+                counterReads.incrementAndGet();
+                return "";
+            }
+            @Override public String surfaceFlingerLayers() { return main; }
+            @Override public String surfaceFlingerLatency(String layer) { return latencyDump(clock, 0, 30); }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+            @Override public String renderingHierarchy() {
+                hierarchyReads.incrementAndGet();
+                return "";
+            }
+        };
+        assertEquals(100, detector.detect(shell, pkg).fps, .001);
+        clock.addAndGet(1_000_000_000L);
+        assertEquals(100, detector.detect(shell, pkg).fps, .001);
+        assertEquals(0, hierarchyReads.get());
+        assertEquals(0, counterReads.get());
+    }
 }

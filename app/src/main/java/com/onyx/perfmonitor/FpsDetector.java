@@ -316,6 +316,7 @@ public class FpsDetector {
     private String otherLayerName = "";
     private String renderingChild = "";
     private Shell renderingChildShell;
+    private final RenderingChildCounter childCounter = new RenderingChildCounter();
     private long renderingChildCheckedAt = -1, renderingChildRetryAt = 0;
     private long otherLayerCheckMs = 0;
     private long otherLookupFailMs = 0;
@@ -383,6 +384,7 @@ public class FpsDetector {
         otherLookupFailMs = 0;
         renderingChild = "";
         renderingChildShell = null;
+        childCounter.reset();
         renderingChildCheckedAt = -1;
         renderingChildRetryAt = 0;
 
@@ -440,7 +442,7 @@ public class FpsDetector {
         if ((!result.valid() || result.fps == 0) && !result.pending && shell.probeCurrent()
                 && packageName != null && packageName.equals(pkg)) {
             Result child = tryRenderingChild(shell, elapsedRealtime.getAsLong(), false);
-            if (child.valid()) result = child;
+            if (child.valid() || child.pending) result = child;
         }
         if (!shell.probeCurrent()) {
             resetDetection();
@@ -513,13 +515,14 @@ public class FpsDetector {
 
         if (renderingChildShell == shell && !renderingChild.isEmpty()) {
             Result child = tryRenderingChild(shell, now, true);
-            if (child.valid()) return child;
+            if (child.valid() || child.pending) return child;
             // A replaced or inactive child must not suppress ordinary detection.
             discoveryPending = true;
             quietUntil = 0;
         } else if (renderingChildShell != shell) {
             renderingChild = "";
             renderingChildShell = shell;
+            childCounter.reset();
             renderingChildRetryAt = 0;
             renderingChildCheckedAt = -1;
         }
@@ -1061,6 +1064,12 @@ public class FpsDetector {
         if (!shell.probeCurrent()) return NONE;
         if (!cached && now < renderingChildRetryAt) return NONE;
         try {
+            if (cached && childCounter.active() && now - renderingChildCheckedAt < 5000) {
+                Result verified = readChildCounters(shell, now, null);
+                if (verified != null) return verified;
+                // Counter transport unavailable: retain the established latency fallback.
+                childCounter.reset();
+            }
             if (cached && now - renderingChildCheckedAt < 5000) {
                 Result result = readRenderingChild(shell, now, renderingChild);
                 if (result.valid()) return result;
@@ -1083,9 +1092,20 @@ public class FpsDetector {
                 // No proven rendering descendants: avoid repeated hierarchy
                 // dumps on ordinary idle apps. A foreground change resets this.
                 renderingChild = "";
+                childCounter.reset();
                 renderingChildRetryAt = now + 15000;
                 return NONE;
             }
+            // Only ambiguous, display-verified multi-child rendering needs buffer
+            // verification. Normal FPS methods and single-child latency are unchanged.
+            if (shell.displayScoped() && candidates.size() > 1) {
+                Result verified = readChildCounters(shell, now, candidates);
+                if (verified != null) {
+                    renderingChildCheckedAt = now;
+                    return verified;
+                }
+            }
+            childCounter.reset();
             if (cached && candidates.contains(renderingChild)) {
                 Result result = readRenderingChild(shell, now, renderingChild);
                 if (result.valid()) {
@@ -1117,6 +1137,28 @@ public class FpsDetector {
         }
         renderingChild = "";
         return NONE;
+    }
+
+    // Null means the scoped counter format is unavailable, not an idle result.
+    private Result readChildCounters(Shell shell, long now, List<String> candidates) throws Exception {
+        if (candidates == null && !childCounter.due(now)) return childCounter.result();
+        String snapshot = shell.surfaceFlingerDump(); // existing per-probe scoped composition cache
+        if (!shell.probeCurrent()) return NONE;
+        long finished = elapsedRealtime.getAsLong();
+        Result result = childCounter.sample(snapshot, candidates, renderingChild, finished, maxDisplayFps);
+        if (result == null) return null;
+        if (result.valid() && result.fps == 0) {
+            // All verified children stopped. Give normal foreground detection
+            // a chance to recover rather than pinning an inactive child.
+            renderingChild = "";
+            renderingChildRetryAt = now + 1000;
+            childCounter.reset();
+            return NONE;
+        }
+        renderingChild = childCounter.selected();
+        renderingChildShell = shell;
+        quietUntil = 0;
+        return result;
     }
 
     private Result readRenderingChild(Shell shell, long now, String layer) throws Exception {
