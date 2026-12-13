@@ -130,6 +130,8 @@ final class MonitoringEngine {
     // Only the foreground lookup lane may change ownership. Other readers use
     // the volatile lease solely to decide whether to enter that lane.
     private volatile HydraLease hydraLease;
+    private long hydraRetryAt;
+    private long hydraLocalQueriesAtHandoff;
     private static final class HydraLease {
         final String mode;
         final Object transport;
@@ -3130,7 +3132,7 @@ final class MonitoringEngine {
     }
 
     private boolean hydraPreferred(){
-        return hydraLease!=null||hydraObservation(foregroundScope,eagerOwnerGeneration)!=null;
+        return hydraLease!=null;
     }
 
     private String activeHydraPackage(){
@@ -3168,7 +3170,8 @@ final class MonitoringEngine {
         shizukuStructuredForeground.invalidate();shizukuForegroundTransport.invalidate();
         wadbStructuredForeground.invalidate();wadbDirectForeground.invalidate();
         wadbForegroundToken=null;wadbForegroundFlags=-1;wadbForegroundScope=null;
-        android.util.Log.i("OnyxHydraFG","Local foreground detection restored");
+        android.util.Log.i("OnyxHydraFG","Local foreground detection restored; localQueriesDuringLease="
+                +Math.max(0,hydraForeground.localQueryCount()-hydraLocalQueriesAtHandoff));
     }
 
     private boolean useHydraForeground(String mode,Object transport,OverlayMetricsStore.DisplayScope scope,
@@ -3179,7 +3182,12 @@ final class MonitoringEngine {
         if(observation==null||transport==null||!screenSampling.accepts(screen)||!mode.equals(lastSamplingMode)){
             retireHydraLease();return false;
         }
+        if(old!=null&&old.observation==observation&&observation.pkg.equals(cachedForegroundPackage))return true;
         if(old==null){
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(now<hydraRetryAt)return false;
+            // Bound failed transport handoffs to the existing query cadence.
+            hydraRetryAt=now+3000;
             try{if(!suspend.run())return false;}
             catch(Exception|LinkageError failure){return false;}
             observation=hydraObservation(scope,owner);
@@ -3191,6 +3199,7 @@ final class MonitoringEngine {
                 lastForegroundAttemptMs=0;lastRegularForegroundCheckMs=0;
                 return false;
             }
+            hydraLocalQueriesAtHandoff=hydraForeground.localQueryCount();
             android.util.Log.i("OnyxHydraFG","Shared foreground selected mode="+mode+" display="+scope.id);
         }
         boolean changed;
@@ -3208,9 +3217,9 @@ final class MonitoringEngine {
             lastForegroundCheckMs=observation.observedMs;
             wakeForegroundUntilMs=0;
             hydraLease=new HydraLease(mode,transport,scope,owner,observation);
-            if(fpsRunning&&fpsDemand.snapshot().needed)setFpsPackage(observation.pkg);
+            if((changed||old==null)&&fpsRunning&&fpsDemand.snapshot().needed)setFpsPackage(observation.pkg);
         }
-        if(eagerOverlayActive&&screenSampling.accepts(screen)&&owner==eagerOwnerGeneration){
+        if((changed||old==null)&&eagerOverlayActive&&screenSampling.accepts(screen)&&owner==eagerOwnerGeneration){
             OverlayMetricsStore.publishDisplayForeground(owner,scope,observation.pkg);
             if(changed)updateFpsDemandForForeground(mode,owner);
         }
@@ -3221,6 +3230,11 @@ final class MonitoringEngine {
         SharedForegroundObservation observation=hydraObservation(foregroundScope,eagerOwnerGeneration);
         HydraLease lease=hydraLease;
         if(lease!=null||observation!=null){
+            if(lease==null&&now<hydraRetryAt){
+                long checked=eagerEnabled()?lastRegularForegroundCheckMs:lastForegroundCheckMs;
+                return ForegroundLookupPolicy.due(cachedForegroundPackage,checked,now,interval)
+                        ||ForegroundLookupPolicy.wakeRecoveryDue(cachedForegroundPackage,wakeForegroundUntilMs,lastWakeForegroundAttemptMs,now);
+            }
             if(lease==null||observation==null||lease.observation!=observation
                     ||!lease.matches(lastSamplingMode,localForegroundTransport(lastSamplingMode),
                         foregroundScope,eagerOwnerGeneration))return true;
