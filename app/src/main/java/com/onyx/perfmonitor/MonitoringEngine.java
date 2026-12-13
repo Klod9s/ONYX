@@ -3119,7 +3119,8 @@ final class MonitoringEngine {
     private SharedForegroundObservation hydraObservation(OverlayMetricsStore.DisplayScope scope,int owner) {
         if(scope.id>0||scope!=OverlayMetricsStore.displayScope()||owner==0
                 ||!OverlayMetricsStore.isCurrentGeneration(owner)||!eagerNeedsForeground||isScreenSuspended())return null;
-        return hydraForeground.current();
+        SharedForegroundObservation observation=hydraForeground.current();
+        return observation!=null&&observation.usableFor(scope.id,android.os.SystemClock.elapsedRealtime())?observation:null;
     }
 
     private Object localForegroundTransport(String mode){
