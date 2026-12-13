@@ -41,7 +41,17 @@ final class HydraForegroundObserver {
         @Override public void onReceive(Context c,Intent i){
             if(!wanted)return;
             if(STOPPED.equals(i.getAction()))disconnect();
-            else if(READY.equals(i.getAction())&&link==null)connect();
+            else if(READY.equals(i.getAction())){
+                // A non-auto-create bind made before HYDRA started can be pending
+                // without delivering onServiceConnected. READY is a new lifecycle
+                // edge, so replace that pending bind instead of ignoring the edge.
+                Link pending=link;
+                if(pending!=null&&!pending.subscribed)disconnect();
+                if(link==null){
+                    Log.i("OnyxHydraFG","HYDRA ready; connecting");
+                    connect();
+                }
+            }
         }
     };
     private void reconcile(){
