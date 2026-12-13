@@ -6,6 +6,7 @@ on:
       - master
       - experimental/wadb-offline-helper
       - native-optimization
+      - p11-optimization
   pull_request:
     branches:
       - master

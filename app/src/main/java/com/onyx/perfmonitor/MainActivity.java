@@ -1283,19 +1283,12 @@ public class MainActivity extends Activity {
                 String stamp = new SimpleDateFormat(
                         "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
                 String baseName = "session_" + stamp;
-                sessionFile = new File(getFilesDir(), baseName + ".csv");
-
-                // Reserve a unique filename so a second session in the same
-                // second cannot overwrite an existing recording.
-                int suffix = 1;
-                while (!sessionFile.createNewFile()) {
-                    sessionFile = new File(
-                            getFilesDir(), baseName + "-" + suffix++ + ".csv");
+                sessionFile = SessionPublication.stage(getFilesDir());
+                try (java.io.Writer writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
+                        new FileOutputStream(sessionFile), StandardCharsets.UTF_8))) {
+                    writer.write(sessionCsv);
                 }
-
-                try (FileOutputStream out = new FileOutputStream(sessionFile)) {
-                    out.write(sessionCsv.getBytes(StandardCharsets.UTF_8));
-                }
+                SessionPublication.publish(sessionFile, baseName);
                 saved = true;
             } catch (Exception e) {
                 if (sessionFile != null) {

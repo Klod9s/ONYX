@@ -53,7 +53,9 @@ public class OverlaySessionRecorderInstrumentedTest {
         sample.battery = 81;
         sample.thermalStatus = ThermalStatusReader.MODERATE;
         sample.coolingDeviceActive = ThermalCoolingReader.ACTIVE;
+        sample.timeMs = 987654321L;
         recorder.append(sample, "ROOT");
+        assertEquals(987654321L, sample.timeMs);
         recorder.finish();
 
         assertFalse(recorder.isRecording());

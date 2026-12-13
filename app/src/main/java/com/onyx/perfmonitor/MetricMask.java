@@ -48,7 +48,8 @@ final class MetricMask {
     }
 
     MetricMask or(MetricMask other) {
-        return other == null ? this : new MetricMask(bits | other.bits);
+        if (other == null || (bits | other.bits) == bits) return this;
+        return (bits | other.bits) == other.bits ? other : new MetricMask(bits | other.bits);
     }
 
     // ---- derived needs (what a source has to read to serve the flags) ----

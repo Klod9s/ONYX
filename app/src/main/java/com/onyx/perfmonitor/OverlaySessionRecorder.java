@@ -146,7 +146,11 @@ final class OverlaySessionRecorder {
         return activeRecorder == this && prefs.getBoolean("recording", false);
     }
 
-    synchronized boolean append(Sample sample, String mode) {
+    boolean append(Sample sample, String mode) {
+        return append(sample, mode, MetricMask.fromCollectionSettings(context));
+    }
+
+    synchronized boolean append(Sample sample, String mode, MetricMask collection) {
         if (sample == null || !isRecording()) return true;
         if (writeFailed) return false;
         long startElapsed = prefs.getLong("start_elapsed_ms", -1);
@@ -155,7 +159,7 @@ final class OverlaySessionRecorder {
                 : Math.max(0, System.currentTimeMillis() - prefs.getLong(
                 "start_wall_ms",
                 prefs.getLong("start_ms", System.currentTimeMillis())));
-        sample.timeMs = elapsed;
+        double drain = sample.secondsPerPercent;
 
         if (previousSampleTime >= 0 && previousBattery >= 0
                 && previousBattery <= 100 && sample.battery >= 0
@@ -163,13 +167,12 @@ final class OverlaySessionRecorder {
             int drop = previousBattery - sample.battery;
             long interval = elapsed - previousSampleTime;
             if (drop > 0 && interval > 0) {
-                sample.secondsPerPercent = (interval / 1000.0) / drop;
+                drain = (interval / 1000.0) / drop;
             }
         }
         previousSampleTime = elapsed;
         previousBattery = sample.battery;
 
-        MetricMask collection = MetricMask.fromCollectionSettings(context);
         boolean batEnabled = collection.has(MetricMask.BATTERY_LEVEL);
         boolean batValid = sample.battery >= 0 && sample.battery <= 100;
         boolean updateStart = batEnabled && batValid && cachedStartBattery < 0;
@@ -194,6 +197,9 @@ final class OverlaySessionRecorder {
             }
             boolean pacing = collection.has(MetricMask.FRAME_PACING);
             SessionDataPreferences.copyForSession(sample, collection, sessionSample, false);
+            // The original sample has already been published to live readers.
+            sessionSample.timeMs = elapsed;
+            if (collection.has(MetricMask.BATTERY_DRAIN)) sessionSample.secondsPerPercent = drain;
             // Production samples carry their acquisition mode. The caller's
             // mode is only a compatibility fallback for an untagged sample.
             if (SessionAccessModes.normalize(sessionSample.accessMode).isEmpty())
@@ -298,24 +304,24 @@ final class OverlaySessionRecorder {
             String baseName,
             String meta,
             boolean validateBeforeDelete) {
-        File destination = null;
+        try {
+            return finalizeRowsFile(rows, filesDir, baseName, meta,
+                    validateBeforeDelete ? scanRows(rows) : null);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static boolean finalizeRowsFile(File rows, File filesDir, String baseName,
+                                    String meta, RecoveryScan scan) {
         File staging = null;
         try {
             if (filesDir == null) {
                 throw new java.io.IOException("Session directory unavailable.");
             }
-            long completeBytes = validateBeforeDelete ? completeRowsLength(rows) : rows.length();
+            long completeBytes = scan != null ? scan.completeBytes : rows.length();
             if (completeBytes <= 0) return false;
-            destination = new File(filesDir, baseName + ".csv");
-            int suffix = 1;
-            while (!destination.createNewFile()) {
-                if (!destination.exists() || suffix > 999999) {
-                    throw new java.io.IOException("Could not reserve session filename.");
-                }
-                destination = new File(filesDir, baseName + "-" + suffix++ + ".csv");
-            }
-
-            staging = new File(filesDir, destination.getName() + ".tmp");
+            staging = SessionPublication.stage(filesDir);
             try (BufferedOutputStream out = new BufferedOutputStream(
                     new FileOutputStream(staging, false), 8192)) {
                 out.write(meta.getBytes(StandardCharsets.UTF_8));
@@ -332,30 +338,35 @@ final class OverlaySessionRecorder {
                 out.flush();
             }
 
-            if (destination.exists() && !destination.delete()) {
-                throw new java.io.IOException("Could not replace reserved destination.");
-            }
-            if (!staging.renameTo(destination)) {
-                throw new java.io.IOException("Could not finalize session file.");
-            }
+            if (scan != null && SessionData.load(staging) == null) return false;
+            SessionPublication.publish(staging, baseName);
             staging = null;
-            if (validateBeforeDelete && SessionData.load(destination) == null) {
-                destination.delete();
-                return false;
-            }
             rows.delete();
             return true;
         } catch (Exception ignored) {
-            if (staging != null) staging.delete();
-            if (destination != null && destination.length() == 0) destination.delete();
             return false;
+        } finally {
+            if (staging != null) staging.delete();
         }
+    }
+
+    static final class RecoveryScan {
+        long completeBytes = -1;
+        long lastTimeMs = -1;
     }
 
     /** Recovery only: locate the last newline outside a quoted CSV field.
      * Keep the original file untouched until a valid recovered session is saved. */
     static long completeRowsLength(File rows) throws IOException {
-        long position = 0, end = 0, records = 0;
+        return scanRows(rows).completeBytes;
+    }
+
+    static RecoveryScan scanRows(File rows) throws IOException {
+        RecoveryScan result = new RecoveryScan();
+        long position = 0, records = 0;
+        int field = 0;
+        long elapsed = 0;
+        boolean digits = false;
         boolean quoted = false;
         try (FileInputStream input = new FileInputStream(rows)) {
             byte[] buffer = new byte[8192];
@@ -367,13 +378,31 @@ final class OverlaySessionRecorder {
                     // A doubled quote toggles twice, leaving the quoted state intact.
                     if (value == '"') quoted = !quoted;
                     else if (value == '\n' && !quoted) {
-                        end = position;
-                        records++;
+                        if (++records >= 2) {
+                            result.completeBytes = position;
+                            if (field >= 2 && digits && elapsed >= 0) result.lastTimeMs = elapsed;
+                        }
+                        field = 0;
+                        elapsed = 0;
+                        digits = false;
+                    } else if (!quoted && field < 2) {
+                        // Recorder writes MM:SS,elapsedMs,"app",... . Commit
+                        // the timestamp only at a complete CSV record boundary.
+                        if (value == ',') field++;
+                        else if (field == 1) {
+                            int digit = value - '0';
+                            if (digit < 0 || digit > 9 || elapsed > (Long.MAX_VALUE - digit) / 10)
+                                elapsed = -1;
+                            else if (elapsed >= 0) {
+                                elapsed = elapsed * 10 + digit;
+                                digits = true;
+                            }
+                        }
                     }
                 }
             }
         }
-        return records >= 2 ? end : -1; // Header alone is not a recoverable session.
+        return result;
     }
 
     /** Copies characters into a reusable array instead of allocating a String and byte[] per row. */
@@ -393,14 +422,9 @@ final class OverlaySessionRecorder {
     static void appendRow(StringBuilder row, Sample s, java.util.List<Double> intervals) {
         row.setLength(0);
         SessionCsvFormatter.appendElapsed(row, s.timeMs);
-        row.append(',').append(s.timeMs).append(',').append('"');
-        String app = s.app == null ? "Unknown" : s.app;
-        for (int i = 0; i < app.length(); i++) {
-            char c = app.charAt(i);
-            if (c == '"') row.append('"');
-            row.append(c);
-        }
-        row.append('"').append(',');
+        row.append(',').append(s.timeMs).append(',');
+        SessionCsvFormatter.appendSafeText(row, s.app == null ? "Unknown" : s.app);
+        row.append(',');
         SessionCsvFormatter.appendBasicMetrics(row, s);
         SessionCsvFormatter.appendCoreCells(row, s.cpu, 0, CpuTopology.LEGACY_CORES);
         SessionCsvFormatter.appendCoreCells(row, s.cpuFreqMHz, 0, CpuTopology.LEGACY_CORES);
