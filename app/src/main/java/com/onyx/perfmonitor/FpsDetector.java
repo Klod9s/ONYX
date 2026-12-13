@@ -321,6 +321,8 @@ public class FpsDetector {
     // Other SurfaceView latency state
     private String otherLayerName = "";
     private String renderingChild = "";
+    // Last-resort visible app window, separate from child and normal FPS caches.
+    private String renderingWindow = "";
     private Shell renderingChildShell;
     private final RenderingChildCounter childCounter = new RenderingChildCounter();
     private long renderingChildCheckedAt = -1, renderingChildRetryAt = 0;
@@ -391,6 +393,7 @@ public class FpsDetector {
         otherLayerCheckMs = 0;
         otherLookupFailMs = 0;
         renderingChild = "";
+        renderingWindow = "";
         renderingChildShell = null;
         childCounter.reset();
         renderingChildCheckedAt = -1;
@@ -450,6 +453,7 @@ public class FpsDetector {
         // An idle main window does not prove its independently rendered children
         // are idle. Keep the normal idle reading if the bounded fallback misses.
         boolean active = result.valid() && result.fps > 0;
+        if (active) renderingWindow = "";
         if (!active && !result.pending && childPreviousActive && childLastDiscoveryAt >= 0) {
             // A UI scroll just ended. A new embedded video can appear without
             // a package change. Permit one bounded child-only rediscovery.
@@ -539,6 +543,7 @@ public class FpsDetector {
             quietUntil = 0;
         } else if (renderingChildShell != shell) {
             renderingChild = "";
+            renderingWindow = "";
             renderingChildShell = shell;
             childCounter.reset();
             renderingChildRetryAt = 0;
@@ -1082,8 +1087,16 @@ public class FpsDetector {
 
     private Result tryRenderingChild(Shell shell, long now, boolean cached) {
         if (!shell.probeCurrent()) return NONE;
-        if (!cached && now < renderingChildRetryAt) return NONE;
         try {
+            if (!cached && now < renderingChildRetryAt) {
+                if (renderingWindow.isEmpty()) return NONE;
+                Result result = readRenderingChild(shell, now, renderingWindow);
+                if (result.valid() && result.fps > 0) return result;
+                renderingWindow = "";
+                return NONE;
+            }
+            // Refresh display membership on the existing bounded discovery cadence.
+            renderingWindow = "";
             if (cached && childCounter.active() && now - renderingChildCheckedAt < 5000) {
                 Result verified = readChildCounters(shell, now, null, null);
                 if (verified != null) return verified;
@@ -1102,11 +1115,13 @@ public class FpsDetector {
             java.util.List<String> candidates = RenderingChildLayers.candidates(
                     shell.renderingHierarchy(), pkg);
             String compact = null;
+            java.util.Set<String> visible = java.util.Collections.emptySet();
             if (shell.displayScoped()) {
                 // The global hierarchy proves ancestry, not display membership.
                 // Require the exact buffer-backed layer in scoped composition.
                 java.util.Set<String> scoped = new java.util.HashSet<>(
                         java.util.Arrays.asList(shell.surfaceFlingerLayers().split("\\n")));
+                visible = scoped;
                 candidates.removeIf(layer -> !scoped.contains(layer));
             } else if (!candidates.isEmpty()) {
                 // Feed apps can retain detached child surfaces in the global list.
@@ -1115,9 +1130,10 @@ public class FpsDetector {
                 try {
                     compact = shell.renderingChildComposition();
                     if (!DisplayComposition.failed(compact) && !compact.isEmpty()) {
-                        java.util.Set<String> visible = new java.util.HashSet<>(
+                        java.util.Set<String> composed = new java.util.HashSet<>(
                                 java.util.Arrays.asList(DisplayComposition.layers(compact).split("\\n")));
-                        candidates.removeIf(layer -> !visible.contains(layer));
+                        visible = composed;
+                        candidates.removeIf(layer -> !composed.contains(layer));
                     }
                 } catch (InterruptedException interrupted) { throw interrupted; }
                 catch (Exception | LinkageError ignored) { compact = null; }
@@ -1168,10 +1184,29 @@ public class FpsDetector {
                     return result;
                 }
             }
+            // An embedded SurfaceView may remain composed while the app window
+            // renders its own UI. Only after every established child source
+            // fails, try a package-owned, display-verified VRI buffer. Do not
+            // promote it into the child cache: normal/child sources keep priority.
+            int windows = 0;
+            for (String layer : visible) {
+                if (!layer.startsWith("VRI-" + pkg + "/")) continue;
+                if (++windows > 2 || !shell.probeCurrent()) break;
+                Result result = readRenderingChild(shell, now, layer);
+                if (result.valid() && result.fps > 0) {
+                    renderingWindow = layer;
+                    quietUntil = 0;
+                    try {
+                        Log.i("OnyxBinderFPS", "Rendering window recovery: pkg=" + pkg + " layer=" + layer);
+                    } catch (RuntimeException | LinkageError ignored) {}
+                    return result;
+                }
+            }
         } catch (Exception | LinkageError failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
         }
         renderingChild = "";
+        renderingWindow = "";
         return NONE;
     }
 

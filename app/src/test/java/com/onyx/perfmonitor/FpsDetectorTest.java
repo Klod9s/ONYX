@@ -1649,4 +1649,86 @@ public class FpsDetectorTest {
     }
 
 
+
+    @Test public void inactiveSurfaceHierarchyRecoversVisibleVriAndReturnsToChild() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong phase = new AtomicLong(0);
+        AtomicLong compositionReads = new AtomicLong();
+        String pkg = "com.brave.browser";
+        String vri = "VRI-" + pkg + "/com.google.android.apps.chrome.Main#77886";
+        String sv = "SurfaceView[" + pkg + "/com.google.android.apps.chrome.Main]#77890";
+        String blast = "SurfaceView[" + pkg + "/com.google.android.apps.chrome.Main](BLAST)#77891";
+        String child = pkg + "/ChromeChildSurface#77896";
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerLayers() {
+                return sv + "\n" + blast + "\n" + vri + "\n" + child;
+            }
+            @Override public String renderingChildComposition() {
+                compositionReads.incrementAndGet();
+                return "Layer [0] " + vri + "\nframe=461\nLayer [0] " + child + "\nframe=102\n";
+            }
+            @Override public String renderingHierarchy() {
+                return "RequestedLayerState{" + blast + " parentId=77890}\n"
+                        + "RequestedLayerState{" + pkg + "/ChromeNativeWindowSurface#77893 parentId=77891}\n"
+                        + "RequestedLayerState{" + child + " parentId=77893}";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                if (vri.equals(layer) && phase.get() == 0) return latencyDump(clock, 0, 30);
+                if (child.equals(layer) && phase.get() == 1) return latencyDump(clock, 0, 30);
+                return "10000000\n";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertEquals(100, detector.detect(shell, pkg).fps, .001);
+        assertEquals(1, compositionReads.get());
+        clock.addAndGet(500_000_000L);
+        assertEquals(100, detector.detect(shell, pkg).fps, .001);
+        assertEquals(1, compositionReads.get()); // Cached VRI; no fresh composition.
+        phase.set(1);
+        clock.addAndGet(2_000_000_000L);
+        assertEquals(100, detector.detect(shell, pkg).fps, .001);
+        phase.set(2);
+        clock.addAndGet(2_000_000_000L);
+        assertTrue(detector.detect(shell, pkg).fps <= 0);
+    }
+
+    @Test public void vriRecoveryRequiresExactPackageAndCompositionMembership() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong vriReads = new AtomicLong();
+        String pkg = "com.example.browser";
+        String vri = "VRI-" + pkg + "/Main#9";
+        String other = "VRI-" + pkg + ".other/Main#19";
+        String sv = "SurfaceView[" + pkg + "/Main]#10";
+        String blast = "SurfaceView[" + pkg + "/Main](BLAST)#11";
+        String child = pkg + "/Render#14";
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean preferSharedLayerDiscovery() { return true; }
+            @Override public String surfaceFlingerDump() { return ""; }
+            @Override public String surfaceFlingerLayers() {
+                return sv + "\n" + blast + "\n" + vri + "\n" + other;
+            }
+            @Override public String renderingChildComposition() {
+                return "Layer [0] " + other + "\nframe=30\nLayer [0] " + child + "\nframe=20\n";
+            }
+            @Override public String renderingHierarchy() {
+                return "RequestedLayerState{" + blast + " parentId=10}\n"
+                        + "RequestedLayerState{" + child + " parentId=11}";
+            }
+            @Override public String surfaceFlingerLatency(String layer) {
+                if (layer.startsWith("VRI-")) {
+                    vriReads.incrementAndGet();
+                    return latencyDump(clock, 0, 30);
+                }
+                return "10000000\n";
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+        };
+        assertTrue(detector.detect(shell, pkg).fps <= 0);
+        assertEquals(0, vriReads.get());
+    }
+
 }
