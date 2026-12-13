@@ -38,7 +38,8 @@ public final class SharedSessionProvider extends ContentProvider {
         int uid=Binder.getCallingUid();
         PackageManager pm=context.getPackageManager();
         String[] packages=pm.getPackagesForUid(uid);
-        if(packages==null || !Arrays.asList(packages).contains(HYDRA)
+        // UID is the security principal: do not admit a shared-UID package set.
+        if(packages==null || packages.length!=1 || !HYDRA.equals(packages[0])
                 || context.checkCallingPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED
                 || pm.checkSignatures(uid,android.os.Process.myUid())!=PackageManager.SIGNATURE_MATCH)
             throw new SecurityException("ONYX companion signature required");
@@ -85,6 +86,13 @@ public final class SharedSessionProvider extends ContentProvider {
         return n;
     }
 
+    private static final class IndexRow {
+        final String id;
+        final long modified,size;
+        IndexRow(File file){
+            id=file.getName();modified=file.lastModified();size=file.length();
+        }
+    }
     @Override public Cursor query(Uri uri,String[] projection,String selection,String[] selectionArgs,String sortOrder){
         enforceCompanion();
         List<String> segments=route(uri);
@@ -98,15 +106,19 @@ public final class SharedSessionProvider extends ContentProvider {
         MatrixCursor result=new MatrixCursor(labeled?LABELED_COLUMNS:COLUMNS,limit);
         File[] all=getContext().getFilesDir().listFiles((dir,name)->SessionFileManager.isSafeSessionFilename(name));
         if(all==null)throw new IllegalStateException("Session directory unavailable");
-        List<File> visible=new ArrayList<>();
+        List<IndexRow> visible=new ArrayList<>();
         for(File candidate:all){
-            try{visible.add(resolve(candidate.getName()));}catch(IOException ignored){}
+            try{
+                IndexRow row=new IndexRow(resolve(candidate.getName()));
+                if(row.size>0&&row.modified>0)visible.add(row);
+            }catch(IOException ignored){}
         }
-        visible.sort(Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));
+        // Sort immutable observations, not filesystem properties that may change mid-sort.
+        visible.sort(Comparator.comparingLong((IndexRow row)->row.modified).reversed().thenComparing(row->row.id));
         for(int i=offset;i<visible.size() && i-offset<limit;i++){
-            File file=visible.get(i);
-            if(labeled)result.addRow(new Object[]{file.getName(),file.lastModified(),file.length(),SessionLabels.get(getContext(),file.getName())});
-            else result.addRow(new Object[]{file.getName(),file.lastModified(),file.length()});
+            IndexRow row=visible.get(i);
+            if(labeled)result.addRow(new Object[]{row.id,row.modified,row.size,SessionLabels.get(getContext(),row.id)});
+            else result.addRow(new Object[]{row.id,row.modified,row.size});
         }
         return result;
     }
@@ -115,8 +127,21 @@ public final class SharedSessionProvider extends ContentProvider {
         enforceCompanion();
         List<String> segments=route(uri);
         if(segments.size()!=3 || !"r".equals(mode))throw new SecurityException("Read-only session files");
-        try{return ParcelFileDescriptor.open(resolve(segments.get(2)),ParcelFileDescriptor.MODE_READ_ONLY);}
-        catch(IOException e){throw new FileNotFoundException("Session unavailable");}
+        // Do not follow a substituted symlink between path validation and open.
+        java.io.FileDescriptor raw=null;
+        try{
+            File file=resolve(segments.get(2));
+            raw=android.system.Os.open(file.getPath(),android.system.OsConstants.O_RDONLY
+                    |android.system.OsConstants.O_NOFOLLOW|android.system.OsConstants.O_NONBLOCK
+                    |android.system.OsConstants.O_CLOEXEC,0);
+            android.system.StructStat stat=android.system.Os.fstat(raw);
+            if(!android.system.OsConstants.S_ISREG(stat.st_mode)||stat.st_size<=0)
+                throw new IOException("Not a regular session");
+            return ParcelFileDescriptor.dup(raw);
+        }catch(IOException|android.system.ErrnoException e){throw new FileNotFoundException("Session unavailable");}
+        finally{
+            if(raw!=null)try{android.system.Os.close(raw);}catch(android.system.ErrnoException ignored){}
+        }
     }
 
     @Override public String getType(Uri uri){
