@@ -1317,7 +1317,7 @@ final class CustomOverlayEditor {
                 "Processor clock speed", "Graphics clock speed"};
         if (id == CustomOverlayLayout.SESSION_DURATION)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
-                    "Elapsed recording time; resets to zero when idle",
+                    "Elapsed recording time; expands to hours when needed",
                     CustomOverlayLayout.previewValue(id), R.drawable.ic_builder_clock, blue, false);
         if (id == CustomOverlayLayout.SCREEN_REFRESH_RATE)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
