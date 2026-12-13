@@ -437,7 +437,7 @@ Keep monitoring even with Wi-Fi off. See the [Wireless ADB guide](#offline-wirel
 
 ## Overlay Builder
 
-Add **Session duration** from the Overlay Builder metric picker to display the active recording's elapsed time (HH:MM:SS). It is optional, supports normal text styling, and resets to zero when idle.
+Add **Session duration** from the Overlay Builder metric picker to display the active recording's elapsed time (MM:SS, automatically expanding to HH:MM:SS after one hour). It is optional, supports normal text styling, and resets to zero when idle.
 
 Build an overlay that looks and works the way you want, from a simple FPS counter to a complete hardware monitoring panel.
 
