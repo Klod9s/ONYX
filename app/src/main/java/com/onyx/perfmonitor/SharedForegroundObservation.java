@@ -11,7 +11,8 @@ final class SharedForegroundObservation {
             String pkg,boolean valid,boolean interactive,boolean locked){
         this.generation=generation;this.sequence=sequence;this.observedMs=observedMs;
         this.displayId=displayId;this.pkg=pkg;
-        this.transientUnknown=!valid&&interactive&&!locked&&displayId==-1&&"".equals(pkg);
+        // Only an explicitly classified event race may defer fallback; legacy -1 is hard invalid.
+        this.transientUnknown=!valid&&interactive&&!locked&&displayId==-2&&"".equals(pkg);
         this.valid=valid&&interactive&&!locked&&displayId==0&&pkg!=null&&pkg.length()<=255
                 &&pkg.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")&&!"com.android.systemui".equals(pkg);
     }
