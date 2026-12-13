@@ -1668,7 +1668,8 @@ public class FpsDetectorTest {
             }
             @Override public String renderingChildComposition() {
                 compositionReads.incrementAndGet();
-                return "Layer [0] " + vri + "\nframe=461\nLayer [0] " + child + "\nframe=102\n";
+                return "Layer [0] " + vri + "\nframe=461\n"
+                        + (phase.get() == 3 ? "" : "Layer [0] " + child + "\nframe=102\n");
             }
             @Override public String renderingHierarchy() {
                 return "RequestedLayerState{" + blast + " parentId=77890}\n"
@@ -1676,7 +1677,8 @@ public class FpsDetectorTest {
                         + "RequestedLayerState{" + child + " parentId=77893}";
             }
             @Override public String surfaceFlingerLatency(String layer) {
-                if (vri.equals(layer) && phase.get() == 0) return latencyDump(clock, 0, 30);
+                if (vri.equals(layer) && (phase.get() == 0 || phase.get() == 3))
+                    return latencyDump(clock, 0, 30);
                 if (child.equals(layer) && phase.get() == 1) return latencyDump(clock, 0, 30);
                 return "10000000\n";
             }
@@ -1693,6 +1695,9 @@ public class FpsDetectorTest {
         phase.set(2);
         clock.addAndGet(2_000_000_000L);
         assertTrue(detector.detect(shell, pkg).fps <= 0);
+        phase.set(3);
+        clock.addAndGet(3_000_000_000L);
+        assertEquals(100, detector.detect(shell, pkg).fps, .001);
     }
 
     @Test public void vriRecoveryRequiresExactPackageAndCompositionMembership() {

@@ -1114,6 +1114,7 @@ public class FpsDetector {
             if (!cached) renderingChildRetryAt = now + (childSeenInForeground ? 2000 : 5000);
             java.util.List<String> candidates = RenderingChildLayers.candidates(
                     shell.renderingHierarchy(), pkg);
+            boolean hadRenderingHierarchy = !candidates.isEmpty();
             String compact = null;
             java.util.Set<String> visible = java.util.Collections.emptySet();
             if (shell.displayScoped()) {
@@ -1139,7 +1140,7 @@ public class FpsDetector {
                 catch (Exception | LinkageError ignored) { compact = null; }
             }
             if (!shell.probeCurrent()) return NONE;
-            if (candidates.isEmpty()) {
+            if (candidates.isEmpty() && (!hadRenderingHierarchy || visible.isEmpty())) {
                 // No proven rendering descendants: avoid repeated hierarchy
                 // dumps on ordinary idle apps. A foreground change resets this.
                 renderingChild = "";

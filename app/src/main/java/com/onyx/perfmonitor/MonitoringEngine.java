@@ -4284,9 +4284,40 @@ final class MonitoringEngine {
             @Override public FpsProbeStats probeStats() { return stats; }
             private boolean directListVerified;
             private long directListRetryAt;
+            private int childStack = -1;
+            private long childStackAt = -1;
+            private boolean childCompositionReported;
 
             @Override public String renderingHierarchy() throws Exception {
                 return service.getRenderingHierarchy();
+            }
+
+            // The generic Shizuku dump is capped at 100 KiB. On larger dumps
+            // the composition section can be missing. Use the same privileged
+            // compact parser as the scoped-display adapter instead.
+            @Override public String renderingChildComposition() throws Exception {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (childStackAt < 0 || now - childStackAt >= (childStack < 0 ? 2000 : 10000)) {
+                    childStackAt = now;
+                    childStack = -1;
+                    String value = service.getDisplayLayerStack(android.view.Display.DEFAULT_DISPLAY);
+                    if (WadbDisplayCommand.validId(value)) childStack = Integer.parseInt(value);
+                }
+                if (childStack >= 0) {
+                    final int stack = childStack;
+                    String compact = timedRead("OnyxFpsPerf", "SHIZUKU/child-composition",
+                            () -> service.getDisplayComposition(stack, directBinderFpsEnabled()));
+                    if (!DisplayComposition.failed(compact) && !compact.isEmpty()) {
+                        if (!childCompositionReported) {
+                            childCompositionReported = true;
+                            logBinderFps("SHIZUKU", generation, "Verified compact child composition stack=" + stack);
+                        }
+                        return compact;
+                    }
+                    childStack = -1;
+                    childStackAt = android.os.SystemClock.elapsedRealtime();
+                }
+                return FpsDetector.Shell.super.renderingChildComposition();
             }
 
             @Override public String surfaceFlingerDump() throws Exception {
