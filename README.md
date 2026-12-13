@@ -40,6 +40,7 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 | 📊 **Detailed analysis** | Understand FPS stability, jank, hitches, frame pacing, frequency residency and power efficiency. |
 | ⏺️ **Recording & comparison** | Record gameplay performance, explore interactive charts, compare sessions and export results. |
 | 🎮 **Per-app profiles** | Automatically change overlay layouts, position and visibility for different apps. |
+| 🐉 **Optional HYDRA companion** | Share foreground detection on eligible displays and expose read-only recordings to HYDRA's Advisor. |
 | ✨ **Three UI styles** | Choose Original ONYX, Material 3 or Minimal with Light and Dark modes. |
 | 🛠️ **Hardware diagnostics** | Find supported sensors, troubleshoot missing readings and reduce unnecessary sensor reads. |
 | 📦 **Backup & sharing** | Back up your settings and recordings or share custom overlay layouts. |
@@ -526,6 +527,21 @@ If FPS is unavailable or incorrect, use **Settings → Advanced → Diagnostics 
 
 ONYX measures frames presented by Android rendering surfaces, including custom descendants of an app's SurfaceView. Winlator and GameNative FPS detection were tested using WADB on an Honor 400 Pro. Compatibility can vary by emulator, renderer, device and game. Reported FPS represents presented Android frames, which may differ from the Windows game's internal render rate. If FPS is unavailable, generate an FPS diagnostic report while the game is running.
 
+## HYDRA companion integration
+
+[HYDRA](https://github.com/Klod9s/HYDRA) is an independent, root-only kernel manager. ONYX works normally without HYDRA, and does not require root when used with Shizuku or WADB.
+
+With compatible, trusted signed builds installed on the same device:
+
+- **Shared session history:** HYDRA's Advisor reads ONYX recordings on demand through a protected, read-only provider. ONYX remains the source of truth; no duplicate synchronized database or public storage is needed.
+- **Shared foreground detection:** When HYDRA automatic profiles and eligible ONYX monitoring are active, ONYX can reuse authenticated HYDRA foreground observations and suspend redundant local foreground queries. FPS measurement, overlay configuration, telemetry and recording remain independent.
+- **Safe fallback:** ONYX restores independent detection if HYDRA stops, the Binder connection dies, observations become stale or the display is unsupported. A bounded 150 ms ownership grace applies only to explicitly classified fullscreen transition races, not to screen locks or general invalid observations.
+- **No required companion:** ONYX never starts HYDRA simply to share foreground information, and the integration does not add another persistent detector or grant additional hardware access.
+
+Root + Root integration passed development-device tests for rapid switching, profile delay/restoration, force-stop fallback and reconnection; screen lock/unlock and session recording were also verified by the tester. ONYX Shizuku/WADB companion regression is pending. DeX and other external-display monitoring retain independent detection. Companion sharing requires matching or explicitly trusted signing certificates and platform-supported permissions.
+
+See [draft release notes](RELEASE_NOTES.md). Controlled combined power measurements are deferred until after release; no battery-saving figure is claimed.
+
 ## Performance by design
 
 A performance monitor should have as little impact as possible on the performance it measures.
@@ -543,6 +559,10 @@ ONYX now uses a hybrid Java and Rust/JNI engine on supported ARM devices. Native
 - **Broader FPS compatibility:** on-demand rendering-child discovery can locate custom game surfaces that omit the foreground package name, without changing the normal successful FPS path.
 
 Early development comparisons against v1.8.3 showed lower combined app/helper CPU usage and memory use in tested configurations, and noticeably faster large-session loading. Results vary with enabled metrics, access mode, sensor pruning and workload. **Final controlled CPU, RAM and battery comparisons for v1.8.4 will be published after release; no fixed percentage reduction is claimed yet.**
+
+### Optional shared foreground detection (v1.9.0)
+
+When both ONYX and HYDRA are active in an eligible configuration, ONYX can reuse HYDRA's existing foreground detector rather than maintain duplicate foreground lookups. The shared source is event-driven and uses the existing helper lifecycle, with authenticated observations and automatic independent fallback. Root-mode development logs showed zero counted local queries during valid shared leases; this is functional evidence, not a controlled CPU or battery comparison.
 
 ### Historical battery overhead (v1.8.1)
 
