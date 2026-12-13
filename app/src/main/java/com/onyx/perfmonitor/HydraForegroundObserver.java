@@ -26,13 +26,15 @@ final class HydraForegroundObserver {
     HydraForegroundObserver(Context context,Runnable changed){
         this.context=context.getApplicationContext();this.changed=changed;
     }
-    SharedForegroundObservation current(){
+    synchronized SharedForegroundObservation current(){
         SharedForegroundObservation value=latest;
         return wanted&&link!=null&&value!=null&&value.fresh(SystemClock.elapsedRealtime())?value:null;
     }
     synchronized void setWanted(boolean next){
         if(wanted==next)return;
-        wanted=next;main.post(this::reconcile);
+        wanted=next;
+        if(!next)latest=null;
+        main.post(this::reconcile);
     }
     private final BroadcastReceiver ready=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
@@ -79,7 +81,8 @@ final class HydraForegroundObserver {
         }catch(RuntimeException e){disconnect();Log.w("OnyxHydraFG","Bridge bind unavailable",e);}
     }
     private void disconnect(){
-        Link old=link;link=null;latest=null;
+        Link old;
+        synchronized(this){old=link;link=null;latest=null;}
         if(old==null)return;
         changed.run();
         if(old.bound)try{context.unbindService(old);}catch(RuntimeException ignored){}
@@ -103,12 +106,12 @@ final class HydraForegroundObserver {
                     if(link!=Link.this||!wanted||!next.newerThan(latest,SystemClock.elapsedRealtime()))return;
                     SharedForegroundObservation previous=latest;
                     notify=previous==null||previous.valid!=next.valid||!java.util.Objects.equals(previous.pkg,next.pkg)
-                            ||!previous.fresh(SystemClock.elapsedRealtime());
+                            ||(next.valid&&!previous.fresh(SystemClock.elapsedRealtime()));
                     latest=next;events++;if(!next.valid)invalid++;
                     String state=next.valid?"valid "+next.pkg:"invalid";
                     if(!state.equals(lastLogged)){
                         lastLogged=state;
-                        Log.i("OnyxHydraFG","Shadow "+state+" display="+display+" sequence="+sequence+" events="+events);
+                        Log.i("OnyxHydraFG","Observation "+state+" display="+display+" sequence="+sequence+" events="+events);
                     }
                 }
                 if(notify)changed.run();
@@ -137,6 +140,7 @@ final class HydraForegroundObserver {
         @Override public void onBindingDied(ComponentName name){lost(true);}
         @Override public void onNullBinding(ComponentName name){lost(false);}
     }
+    synchronized long localQueryCount(){return localQueries;}
     synchronized void localRead(String pkg,int scope){
         if(!wanted||link==null)return;
         localQueries++;
