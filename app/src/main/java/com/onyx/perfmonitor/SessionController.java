@@ -101,7 +101,7 @@ final class SessionController {
         activity.sessionMetadata = SessionMetadata.capture(activity);
 
         activity.monitoringEngine.resetCpuBaseline();
-        activity.monitoringEngine.resetSessionClock();
+        long startedAt = activity.monitoringEngine.resetSessionClock();
         if (SessionDataPreferences.framePacingEnabled(activity)) {
             activity.monitoringEngine.beginFrameCapture();
         }
@@ -113,6 +113,7 @@ final class SessionController {
                 .edit()
                 .putBoolean("recording", true)
                 .putString("owner", FloatingFpsService.SESSION_OWNER_APP)
+                .putLong("start_elapsed_ms", startedAt)
                 .apply();
 
         runOnUi(() -> {
