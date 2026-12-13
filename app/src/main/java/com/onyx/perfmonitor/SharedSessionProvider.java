@@ -120,13 +120,13 @@ public final class SharedSessionProvider extends ContentProvider {
             File file=resolve(segments.get(2));
             int flags=android.system.OsConstants.O_RDONLY
                     |android.system.OsConstants.O_NOFOLLOW|android.system.OsConstants.O_NONBLOCK;
-            if(android.os.Build.VERSION.SDK_INT>=27)flags|=android.system.OsConstants.O_CLOEXEC;
+            // Android's Linux UAPI defines O_CLOEXEC as octal 02000000
+            // (asm-generic/fcntl.h, including the supported ARM and x86 ABIs).
+            // API 26 supports the kernel flag but lacks the public Java constant.
+            // Open with close-on-exec atomically; no later fcntl call is needed.
+            flags|=android.os.Build.VERSION.SDK_INT>=27
+                    ?android.system.OsConstants.O_CLOEXEC:02000000;
             raw=android.system.Os.open(file.getPath(),flags,0);
-            // API 26 lacks the public O_CLOEXEC constant; set the descriptor flag
-            // explicitly before duplicating it or returning it to the caller.
-            if(android.os.Build.VERSION.SDK_INT<27)
-                android.system.Os.fcntlInt(raw,android.system.OsConstants.F_SETFD,
-                        android.system.OsConstants.FD_CLOEXEC);
             android.system.StructStat stat=android.system.Os.fstat(raw);
             if(!android.system.OsConstants.S_ISREG(stat.st_mode)||stat.st_size<=0)
                 throw new IOException("Not a regular session");
