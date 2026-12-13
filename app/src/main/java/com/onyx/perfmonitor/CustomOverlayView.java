@@ -119,7 +119,7 @@ final class CustomOverlayView extends View {
     private String internetLatency = "-- ms";
     private String displayRefreshRate = "-- Hz";
     private long durationSeconds;
-    private String sessionDuration = "00:00:00";
+    private String sessionDuration = SessionDuration.format(0);
 
     void setSessionDuration(long seconds) {
         if (durationSeconds == seconds) return;
