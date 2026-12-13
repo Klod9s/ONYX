@@ -25,6 +25,24 @@ public class SharedForegroundObservationTest {
         assertTrue(event(1,6,5500,0,"com.game.app",true).shouldNotify(lost,5500));
         assertTrue(event(1,7,17200,0,"com.game.app",true).shouldNotify(heartbeat,17200));
     }
+    @Test public void ambiguousTransitionCanOnlyDeferOwnershipOnce(){
+        SharedForegroundObservation first=event(1,1,100,0,"com.game.app",true);
+        SharedForegroundObservation unknown=event(1,2,120,-1,"",false);
+        long deadline=unknown.transitionDeadline(first,0,120);
+        assertEquals(270L,deadline);
+        assertFalse(unknown.usableFor(0,120));
+        SharedForegroundObservation repeated=event(1,3,250,-1,"",false);
+        assertEquals(deadline,repeated.transitionDeadline(unknown,deadline,250));
+        assertEquals(deadline,repeated.transitionDeadline(unknown,deadline,300));
+        assertEquals(0L,unknown.transitionDeadline(null,0,120));
+        assertEquals(0L,unknown.transitionDeadline(first,0,13000));
+        assertEquals(0L,event(1,4,260,0,"com.home.app",true).transitionDeadline(repeated,deadline,260));
+        assertEquals(0L,new SharedForegroundObservation(1,4,260,-1,"",false,false,false)
+                .transitionDeadline(repeated,deadline,260));
+        assertEquals(0L,new SharedForegroundObservation(1,4,260,-1,"",false,true,true)
+                .transitionDeadline(repeated,deadline,260));
+        assertEquals(0L,event(1,4,260,2,"",false).transitionDeadline(repeated,deadline,260));
+    }
     @Test public void rejectsStaleAndWrongDisplay(){
         SharedForegroundObservation first=event(1,1,100,0,"com.game.app",true);
         assertTrue(first.newerThan(null,100));
