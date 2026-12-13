@@ -538,7 +538,7 @@ With compatible, trusted signed builds installed on the same device:
 - **Safe fallback:** ONYX restores independent detection if HYDRA stops, the Binder connection dies, observations become stale or the display is unsupported. A bounded 150 ms ownership grace applies only to explicitly classified fullscreen transition races, not to screen locks or general invalid observations.
 - **No required companion:** ONYX never starts HYDRA simply to share foreground information, and the integration does not add another persistent detector or grant additional hardware access.
 
-Root + Root integration passed development-device tests for rapid switching, profile delay/restoration, force-stop fallback and reconnection; screen lock/unlock and session recording were also verified by the tester. ONYX Shizuku/WADB companion regression is pending. DeX and other external-display monitoring retain independent detection. Companion sharing requires matching or explicitly trusted signing certificates and platform-supported permissions.
+Root + Root integration passed development-device tests for rapid switching, profile delay/restoration, force-stop fallback and reconnection; screen lock/unlock and session recording were also verified by the tester. Shizuku and WADB companion sharing, redundant listener release, fallback and reconnection also passed development-device testing. DeX and other external-display monitoring retain independent detection. Companion sharing requires matching or explicitly trusted signing certificates and platform-supported permissions.
 
 See [draft release notes](RELEASE_NOTES.md). Controlled combined power measurements are deferred until after release; no battery-saving figure is claimed.
 
