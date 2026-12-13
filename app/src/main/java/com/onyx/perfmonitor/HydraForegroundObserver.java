@@ -46,7 +46,13 @@ final class HydraForegroundObserver {
         if(wanted==next)return;
         wanted=next;
         if(!next){latest=null;transitionDeadlineMs=0;cancelTransitionExpiry();}
-        main.post(this::reconcile);
+        // A fast off/on can finish before either main-thread message runs.
+        // Retire the old subscription even when wanted is already true again.
+        Link retiring=next?null:link;
+        main.post(()->{
+            if(retiring!=null && link==retiring)disconnect();
+            reconcile();
+        });
     }
     private final BroadcastReceiver ready=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
@@ -74,8 +80,8 @@ final class HydraForegroundObserver {
                             PERMISSION,null,androidx.core.content.ContextCompat.RECEIVER_EXPORTED);
                     registered=true;
                 }catch(RuntimeException e){Log.w("OnyxHydraFG","Ready receiver unavailable",e);}
-                connect();
             }
+            connect();
         }else{
             disconnect();
             if(registered){context.unregisterReceiver(ready);registered=false;}
@@ -113,8 +119,17 @@ final class HydraForegroundObserver {
         if(old.bound)try{context.unbindService(old);}catch(RuntimeException ignored){}
         if(old.source!=null)runRpc(()->{try{old.source.unsubscribe(old.callback);}catch(Exception ignored){}});
     }
-    private static void runRpc(Runnable r){
-        Thread worker=new Thread(r,"OnyxHydraForegroundRPC");worker.setDaemon(true);worker.start();
+    // Preserve subscribe/unsubscribe ordering during reconnects. The worker
+    // expires when idle. A stalled peer cannot grow an unbounded backlog.
+    private final java.util.concurrent.ThreadPoolExecutor rpc=new java.util.concurrent.ThreadPoolExecutor(
+            0,1,10,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<>(16),
+            r->{Thread t=new Thread(r,"OnyxHydraForegroundRPC");t.setDaemon(true);return t;});
+    private void runRpc(Runnable r){
+        try{rpc.execute(r);}
+        catch(java.util.concurrent.RejectedExecutionException busy){
+            // The existing connection deadline retires an unconfirmed binding.
+            Log.w("OnyxHydraFG","Bridge queue full; using local foreground detection");
+        }
     }
     private final class Link implements ServiceConnection {
         final int uid;
@@ -170,6 +185,7 @@ final class HydraForegroundObserver {
             final IForegroundSource remote=IForegroundSource.Stub.asInterface(binder);source=remote;
             runRpc(()->{
                 try{
+                    if(link!=this||!wanted)return;
                     if(remote.protocolVersion()!=1)throw new IllegalStateException("Protocol mismatch");
                     if(link!=this||!wanted)return;
                     remote.subscribe(callback);

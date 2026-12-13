@@ -1,6 +1,8 @@
 package com.onyx.perfmonitor;
 
 final class SharedForegroundObservation {
+    private static final java.util.regex.Pattern PACKAGE =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+");
     static final long MAX_AGE_MS=12000;
     static final long TRANSITION_GRACE_MS=150;
     final long generation,sequence,observedMs;
@@ -14,7 +16,7 @@ final class SharedForegroundObservation {
         // Only an explicitly classified event race may defer fallback; legacy -1 is hard invalid.
         this.transientUnknown=!valid&&interactive&&!locked&&displayId==-2&&"".equals(pkg);
         this.valid=valid&&interactive&&!locked&&displayId==0&&pkg!=null&&pkg.length()<=255
-                &&pkg.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")&&!"com.android.systemui".equals(pkg);
+                &&PACKAGE.matcher(pkg).matches()&&!"com.android.systemui".equals(pkg);
     }
     boolean newerThan(SharedForegroundObservation previous,long now){
         return generation>0&&sequence>0&&observedMs>=0&&observedMs<=now
