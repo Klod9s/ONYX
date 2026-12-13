@@ -33,6 +33,8 @@ final class MetricTokens {
     // limit excludes all trailing whitespace, so a separator implies a next token.
     boolean hasMore() { return next < limit; }
 
+    boolean endsWithPercent() { return end > start && raw.charAt(end - 1) == '%'; }
+
     String value() { return raw.substring(start, end); }
 
     boolean is(String value) {

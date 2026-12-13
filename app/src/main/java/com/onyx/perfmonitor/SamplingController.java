@@ -154,7 +154,9 @@ final class SamplingController {
                     if (OverlayMetricsStore.acceptsDisplaySample(sample)) {
                         if (recording && activity.running && !activity.isOverlaySession()) {
                             P9Profile.Stamp recordStart = P9Profile.mark(activity.monitoringEngine.profilingEnabled());
-                            if (!activity.samples.isEmpty()) {
+                            Sample sessionSample = new Sample();
+                            SessionDataPreferences.copyForSession(sample, collection, sessionSample, true);
+                            if (collection.has(MetricMask.BATTERY_DRAIN) && !activity.samples.isEmpty()) {
                                 Sample previous = activity.samples.get(
                                         activity.samples.size() - 1);
 
@@ -168,13 +170,11 @@ final class SamplingController {
 
                                 if (previousBatteryValid && currentBatteryValid
                                         && drop > 0 && elapsed > 0) {
-                                    sample.secondsPerPercent =
+                                    sessionSample.secondsPerPercent =
                                             (elapsed / 1000.0) / drop;
                                 }
                             }
 
-                            Sample sessionSample = new Sample();
-                            SessionDataPreferences.copyForSession(sample, collection, sessionSample, true);
                             activity.sessionAccessModes.observe(sessionSample,
                                     collection.has(MetricMask.FRAME_PACING));
                             activity.samples.add(sessionSample);

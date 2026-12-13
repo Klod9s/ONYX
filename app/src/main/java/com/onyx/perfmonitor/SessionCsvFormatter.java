@@ -95,8 +95,9 @@ final class SessionCsvFormatter {
         StringBuilder row = csv;
 
         appendElapsed(row, sample.timeMs);
-        row.append(',').append(sample.timeMs).append(',')
-                .append(quoteSafeText(sample.app)).append(',');
+        row.append(',').append(sample.timeMs).append(',');
+        appendSafeText(row, sample.app);
+        row.append(',');
         appendBasicMetrics(row, sample);
 
         appendCoreCells(row, sample.cpu, 0, CpuTopology.LEGACY_CORES);
@@ -127,7 +128,8 @@ final class SessionCsvFormatter {
             row.append(sample.stutterCount);
         }
 
-        row.append(',').append(quoteSafeText(sample.fpsSource));
+        row.append(',');
+        appendSafeText(row, sample.fpsSource);
 
         row.append(',').append('"');
         double[] rawIntervals = sample.frameIntervalsMs.rawArray();
@@ -199,6 +201,13 @@ final class SessionCsvFormatter {
      * spreadsheet applications; CSV quoting alone does not prevent execution.
      */
     static String quoteSafeText(String value) {
+        StringBuilder out = new StringBuilder();
+        appendSafeText(out, value);
+        return out.toString();
+    }
+
+    static void appendSafeText(StringBuilder out, String value) {
+        out.append('"');
         String safe = value == null ? "" : value;
         int first = 0;
         while (first < safe.length()
@@ -212,13 +221,18 @@ final class SessionCsvFormatter {
             if (initial == '=' || initial == '+' || initial == '-'
                     || initial == '@'
                     || Character.isISOControl(safe.charAt(0))) {
-                safe = "'" + safe;
+                out.append('\'');
             }
         } else if (!safe.isEmpty() && Character.isISOControl(safe.charAt(0))) {
-            safe = "'" + safe;
+            out.append('\'');
         }
 
-        return "\"" + safe.replace("\"", "\"\"") + "\"";
+        int from = 0;
+        for (int i = safe.indexOf('"'); i >= 0; i = safe.indexOf('"', from)) {
+            out.append(safe, from, i + 1).append('"');
+            from = i + 1;
+        }
+        out.append(safe, from, safe.length()).append('"');
     }
 
     static void appendElapsed(StringBuilder row, long milliseconds) {

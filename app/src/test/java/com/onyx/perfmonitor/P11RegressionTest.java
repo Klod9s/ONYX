@@ -57,4 +57,14 @@ public class P11RegressionTest {
         assertSame(MetricMask.ALL, MetricMask.ALL.or(fps));
         assertEquals(MetricMask.FPS | MetricMask.RAM, fps.or(new MetricMask(MetricMask.RAM)).bits);
     }
+    @Test public void bothWritersEscapeNamesAndKeepFormulaLikeTextInert() {
+        Sample sample = new Sample();
+        sample.app = " =\"Game\"";
+        StringBuilder app = new StringBuilder(), overlay = new StringBuilder();
+        SessionCsvFormatter.appendSample(app, sample);
+        OverlaySessionRecorder.appendRow(overlay, sample);
+        String prefix = "00:00,0,\"' =\"\"Game\"\"\",";
+        assertTrue(app.toString().startsWith(prefix));
+        assertTrue(overlay.toString().startsWith(prefix));
+    }
 }

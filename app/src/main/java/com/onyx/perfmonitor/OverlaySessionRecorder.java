@@ -422,14 +422,9 @@ final class OverlaySessionRecorder {
     static void appendRow(StringBuilder row, Sample s, java.util.List<Double> intervals) {
         row.setLength(0);
         SessionCsvFormatter.appendElapsed(row, s.timeMs);
-        row.append(',').append(s.timeMs).append(',').append('"');
-        String app = s.app == null ? "Unknown" : s.app;
-        for (int i = 0; i < app.length(); i++) {
-            char c = app.charAt(i);
-            if (c == '"') row.append('"');
-            row.append(c);
-        }
-        row.append('"').append(',');
+        row.append(',').append(s.timeMs).append(',');
+        SessionCsvFormatter.appendSafeText(row, s.app == null ? "Unknown" : s.app);
+        row.append(',');
         SessionCsvFormatter.appendBasicMetrics(row, s);
         SessionCsvFormatter.appendCoreCells(row, s.cpu, 0, CpuTopology.LEGACY_CORES);
         SessionCsvFormatter.appendCoreCells(row, s.cpuFreqMHz, 0, CpuTopology.LEGACY_CORES);

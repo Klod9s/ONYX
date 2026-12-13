@@ -3920,10 +3920,10 @@ final class MonitoringEngine {
     static double parseGpuLoadPercent(String raw) {
         MetricTokens tokens = new MetricTokens(raw);
         if (!tokens.advance()) return -1;
-        String first = tokens.value();
-        boolean percent = first.endsWith("%");
+        boolean percent = tokens.endsWithPercent();
         double busy;
         if (percent) {
+            String first = tokens.value();
             try { busy = Double.parseDouble(first.substring(0, first.length() - 1)); }
             catch (NumberFormatException invalid) { return -1; }
         } else {
