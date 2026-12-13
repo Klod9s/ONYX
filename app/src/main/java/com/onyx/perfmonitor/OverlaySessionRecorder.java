@@ -41,6 +41,12 @@ final class OverlaySessionRecorder {
     private int unflushedRows = 0;
     private boolean writeFailed;
 
+    // Nonblocking UI read; caller also verifies the shared owner and completed start.
+    long activeStartElapsedMs() {
+        return activeRecorder == this && prefs.getBoolean("recording", false)
+                ? prefs.getLong("start_elapsed_ms", -1) : -1;
+    }
+
     static boolean isRecordingInProcess() {
         return activeInProcess;
     }
