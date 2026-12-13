@@ -53,12 +53,6 @@ final class SessionDeleteController {
             undoBar.setPadding(activity.dp(14), 0, activity.dp(4), 0);
             undoBar.setElevation(activity.dp(8));
 
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Color.rgb(42, 52, 68));
-            bg.setCornerRadius(activity.dp(10));
-            bg.setStroke(activity.dp(1), Color.rgb(52, 66, 90));
-            undoBar.setBackground(bg);
-
             undoText = activity.text("", 14, false, Color.WHITE);
             undoBar.addView(undoText, new LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -74,7 +68,23 @@ final class SessionDeleteController {
         int count = pendingDeletes.size();
         undoText.setText(count == 1
                 ? "Session deleted" : count + " sessions deleted");
-        undoAction.setTextColor(activity.getAppAccentColor());
+        // Reapply the active palette when the cached bar is shown again.
+        // Minimal uses the same neutral surface and outline as its other cards.
+        if (activity.isMinimalUi()) {
+            undoBar.setBackground(AppUiStyle.minimalSurface(activity, activity.dp(10), activity.dp(1)));
+            undoBar.setElevation(0);
+            undoText.setTextColor(AppUiStyle.foreground(activity));
+            undoAction.setTextColor(AppUiStyle.foreground(activity));
+        } else {
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.rgb(42, 52, 68));
+            bg.setCornerRadius(activity.dp(10));
+            bg.setStroke(activity.dp(1), Color.rgb(52, 66, 90));
+            undoBar.setBackground(bg);
+            undoBar.setElevation(activity.dp(8));
+            undoText.setTextColor(Color.WHITE);
+            undoAction.setTextColor(activity.getAppAccentColor());
+        }
 
         if (undoBar.getParent() == null) {
             android.widget.FrameLayout.LayoutParams lp =
