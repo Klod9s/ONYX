@@ -2312,7 +2312,9 @@ public class AnalysisContentBuilder {
                 if (!started) continue;
                 cachedLinePaths[s] = path;
 
-                if (!minimal && series.size() == 1) {
+                // All themes use the same cached area fade for single-series
+                // charts. Minimal's accent is already black or white.
+                if (series.size() == 1) {
                     Path fill = new Path(path);
                     fill.lineTo(lastX, chartBottom);
                     fill.lineTo(firstX, chartBottom);
