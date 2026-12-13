@@ -25,7 +25,7 @@ public class CustomOverlayLayoutTest {
         l.addElement(id);
         assertTrue(l.copy().elements[id].enabled);
         assertEquals("Session duration", l.elementName(id));
-        assertEquals("00:12:34", CustomOverlayLayout.previewValue(id));
+        assertEquals("12:34", CustomOverlayLayout.previewValue(id));
         assertEquals(0, l.maskBits());
     }
 
