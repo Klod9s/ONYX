@@ -2627,6 +2627,32 @@ final class MonitoringEngine {
             @Override public String renderingHierarchy() throws Exception {
                 return readCurrent(WirelessAdbHelperChannel::renderingHierarchy);
             }
+
+            // Used only by the child-surface fallback on a single-display phone.
+            // Multi-display adapters use their own verified composition snapshot.
+            private int childStack = -1;
+            private long childStackAt = -1;
+            @Override public String renderingChildComposition() throws Exception {
+                if (scope.id >= 0 || !probeCurrent()) return "";
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (childStackAt < 0 || now - childStackAt >= (childStack < 0 ? 2000 : 10000)) {
+                    childStackAt = now;
+                    childStack = -1;
+                    String value = readCurrent(c -> c.displayLayerStack(android.view.Display.DEFAULT_DISPLAY));
+                    if (!probeCurrent() || !WadbDisplayCommand.validId(value)) return "";
+                    childStack = Integer.parseInt(value);
+                }
+                if (childStack < 0 || !probeCurrent()) return "";
+                final int stack = childStack;
+                String value = readCurrent(c -> c.displayComposition(stack, directBinderFpsEnabled()));
+                if (!probeCurrent()) return "";
+                if (DisplayComposition.failed(value) || value.isEmpty()) {
+                    childStack = -1;
+                    childStackAt = android.os.SystemClock.elapsedRealtime();
+                    return "";
+                }
+                return value;
+            }
             private long lastLayerLog = -1, lastLatencyLog = -1;
             private String probePackage = "";
             private long probePackageEpoch;

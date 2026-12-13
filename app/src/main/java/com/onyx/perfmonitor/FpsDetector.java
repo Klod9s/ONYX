@@ -47,6 +47,12 @@ public class FpsDetector {
         default boolean displayScoped() { return false; }
         // Hierarchy is needed only when normal FPS discovery fails.
         default String renderingHierarchy() throws Exception { return ""; }
+        // Dedicated, compact composition for the child-only fallback. Ordinary
+        // WADB sampling intentionally has no full SurfaceFlinger dump transport.
+        default String renderingChildComposition() throws Exception {
+            String dump = surfaceFlingerDump();
+            return displayScoped() ? dump : DisplayComposition.selectSingleStack(dump);
+        }
         default void beginProbe(String pkg) {}
         default FpsProbeStats probeStats() { return null; }
 
@@ -1107,8 +1113,8 @@ public class FpsDetector {
                 // Prefer only currently composed buffers when the phone dump
                 // proves one stack; preserve legacy behavior if unavailable.
                 try {
-                    compact = DisplayComposition.selectSingleStack(shell.surfaceFlingerDump());
-                    if (!compact.isEmpty()) {
+                    compact = shell.renderingChildComposition();
+                    if (!DisplayComposition.failed(compact) && !compact.isEmpty()) {
                         java.util.Set<String> visible = new java.util.HashSet<>(
                                 java.util.Arrays.asList(DisplayComposition.layers(compact).split("\\n")));
                         candidates.removeIf(layer -> !visible.contains(layer));
@@ -1174,8 +1180,10 @@ public class FpsDetector {
         if (candidates == null && !childCounter.due(now)) return childCounter.result();
         String snapshot = compact;
         if (snapshot == null) {
-            snapshot = shell.surfaceFlingerDump(); // scoped cache or ordinary phone dump
-            if (!shell.displayScoped()) snapshot = DisplayComposition.selectSingleStack(snapshot);
+            try {
+                snapshot = shell.renderingChildComposition();
+            } catch (InterruptedException interrupted) { throw interrupted; }
+            catch (Exception | LinkageError unavailable) { return null; }
         }
         if (!shell.probeCurrent()) return NONE;
         long finished = elapsedRealtime.getAsLong();
