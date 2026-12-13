@@ -1511,4 +1511,58 @@ public class FpsDetectorTest {
         assertEquals(0, hierarchyReads.get());
         assertEquals(0, counterReads.get());
     }
+    @Test public void ordinaryPhoneAdapterVerifiesChildBuffersWithoutChangingScope() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        AtomicLong videoFrames = new AtomicLong(100);
+        AtomicLong compositorFrames = new AtomicLong(200);
+        String pkg = "com.android.chrome";
+        String main = pkg + "/Main#9";
+        String video = pkg + "/ChromeChildSurface#14";
+        String compositor = pkg + "/ChromeChildSurface#15";
+        FpsDetector detector = detectorAt(clock);
+        FpsDetector.Shell shell = new FpsDetector.Shell() {
+            @Override public boolean displayScoped() { return false; }
+            @Override public String surfaceFlingerDump() {
+                return "Composition list (top to bottom)\nLayerStack=7\n"
+                        + "  Layer [9] " + main + "\n    visible reason= buffer=1 frame=5\n"
+                        + "  Layer [14] " + video + "\n    visible reason= buffer=2 frame=" + videoFrames.get() + "\n"
+                        + "  Layer [15] " + compositor + "\n    visible reason= buffer=3 frame=" + compositorFrames.get() + "\n"
+                        + "Input list\n";
+            }
+            @Override public String surfaceFlingerLayers() { return main + "\n" + video + "\n" + compositor; }
+            @Override public String surfaceFlingerLatency(String layer) {
+                return main.equals(layer) ? latencyDump(clock, 2_000_000_000L, 30)
+                        : latencyDump(clock, 0, 30);
+            }
+            @Override public String surfaceFlingerTimeStatsDump() { return ""; }
+            @Override public String renderingHierarchy() {
+                return "RequestedLayerState{SurfaceView[com.android.chrome/Main](BLAST)#10 parentId=9}\n"
+                        + "RequestedLayerState{" + video + " parentId=10}\n"
+                        + "RequestedLayerState{" + compositor + " parentId=10}";
+            }
+        };
+        assertTrue(detector.detect(shell, pkg).pending);
+        clock.addAndGet(1_000_000_000L);
+        videoFrames.addAndGet(30);
+        FpsDetector.Result result = detector.detect(shell, pkg);
+        assertEquals(30, result.fps, .001);
+        assertEquals("SF Child Counter", result.source);
+        assertTrue(result.frameIntervalsMs.isEmpty());
+        clock.addAndGet(1_000_000_000L);
+        videoFrames.addAndGet(30);
+        compositorFrames.addAndGet(120);
+        assertEquals(30, detector.detect(shell, pkg).fps, .001);
+        clock.addAndGet(1_000_000_000L);
+        compositorFrames.addAndGet(120);
+        assertEquals(120, detector.detect(shell, pkg).fps, .001);
+    }
+
+
+    @Test public void ordinaryPhoneChildCounterRejectsAmbiguousDisplayStacks() {
+        String dump = "Composition list (top to bottom)\nLayerStack=0\n"
+                + "Layer [14] video#14\nvisible reason= buffer=2 frame=30\n"
+                + "LayerStack=6\nLayer [15] other#15\nvisible reason= buffer=3 frame=30\n"
+                + "Input list\n";
+        assertEquals("", DisplayComposition.selectSingleStack(dump));
+    }
 }

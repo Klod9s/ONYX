@@ -1098,7 +1098,7 @@ public class FpsDetector {
             }
             // Only ambiguous, display-verified multi-child rendering needs buffer
             // verification. Normal FPS methods and single-child latency are unchanged.
-            if (shell.displayScoped() && candidates.size() > 1) {
+            if (candidates.size() > 1) {
                 Result verified = readChildCounters(shell, now, candidates);
                 if (verified != null) {
                     renderingChildCheckedAt = now;
@@ -1142,7 +1142,8 @@ public class FpsDetector {
     // Null means the scoped counter format is unavailable, not an idle result.
     private Result readChildCounters(Shell shell, long now, List<String> candidates) throws Exception {
         if (candidates == null && !childCounter.due(now)) return childCounter.result();
-        String snapshot = shell.surfaceFlingerDump(); // existing per-probe scoped composition cache
+        String snapshot = shell.surfaceFlingerDump(); // scoped cache or ordinary phone dump
+        if (!shell.displayScoped()) snapshot = DisplayComposition.selectSingleStack(snapshot);
         if (!shell.probeCurrent()) return NONE;
         long finished = elapsedRealtime.getAsLong();
         Result result = childCounter.sample(snapshot, candidates, renderingChild, finished, maxDisplayFps);
@@ -1155,8 +1156,15 @@ public class FpsDetector {
             childCounter.reset();
             return NONE;
         }
+        String previousChild = renderingChild;
         renderingChild = childCounter.selected();
         renderingChildShell = shell;
+        if (result.pending || !renderingChild.equals(previousChild)) {
+            try {
+                Log.i("OnyxBinderFPS", "Child counter: pkg=" + pkg + " scoped="
+                        + shell.displayScoped() + " layer=" + renderingChild + " fps=" + result.fps);
+            } catch (RuntimeException | LinkageError ignored) {}
+        }
         quietUntil = 0;
         return result;
     }

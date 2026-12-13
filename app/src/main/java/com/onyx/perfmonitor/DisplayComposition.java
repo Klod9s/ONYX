@@ -27,6 +27,33 @@ final class DisplayComposition {
         return -1;
     }
 
+    // The ordinary phone adapter is deliberately unscoped. For child counters
+    // only, accept a raw composition dump if it proves a single layer stack.
+    // Never assume stack 0 or combine counters from different displays.
+    static String selectSingleStack(String dump) {
+        if (failed(dump)) return "";
+        boolean composition = false;
+        int stack = -1;
+        for (String raw : dump.split("\\n")) {
+            String line = raw.trim();
+            if (!composition) {
+                if (COMPOSITION_HEADER.matcher(line).matches()) composition = true;
+                continue;
+            }
+            if (line.startsWith("Input list") || line.startsWith("Layer hierarchy")
+                    || line.startsWith("Display identification")) break;
+            if (!line.startsWith("LayerStack")) continue;
+            Matcher m = STACK.matcher(line);
+            if (!m.matches()) return "";
+            try {
+                int found = Integer.parseInt(m.group(1));
+                if (stack >= 0 && stack != found) return "";
+                stack = found;
+            } catch (NumberFormatException ignored) { return ""; }
+        }
+        return stack < 0 ? "" : select(dump, stack);
+    }
+
     static String select(String dump, int stack) {
         String result = selectOrError(dump, stack);
         return failed(result) ? "" : result;
