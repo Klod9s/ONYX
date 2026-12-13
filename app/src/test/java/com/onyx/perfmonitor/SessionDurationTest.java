@@ -5,8 +5,12 @@ import static org.junit.Assert.*;
 
 public class SessionDurationTest {
     @Test public void formatsHoursMinutesAndSeconds() {
-        assertEquals("00:00:00", SessionDuration.format(0));
-        assertEquals("00:12:34", SessionDuration.format(754));
+        assertEquals("00:00", SessionDuration.format(0));
+        assertEquals("00:00", SessionDuration.format(-1));
+        assertEquals("00:09", SessionDuration.format(9));
+        assertEquals("01:00", SessionDuration.format(60));
+        assertEquals("12:34", SessionDuration.format(754));
+        assertEquals("59:59", SessionDuration.format(3599));
         assertEquals("01:00:00", SessionDuration.format(3600));
         assertEquals("100:00:01", SessionDuration.format(360001));
     }
