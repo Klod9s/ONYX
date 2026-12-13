@@ -1,3 +1,5 @@
+import java.util.Locale
+
 plugins {
     alias(libs.plugins.android.application)
     id("com.github.jk1.dependency-license-report") version "3.1.5"
@@ -18,9 +20,10 @@ val licenseAuditConfiguration = providers.gradleProperty("licenseAuditConfigurat
     .get()
 
 // Public SHA-256 certificate digest of the companion APK, not a signing secret.
+// Default is HYDRA's verified release signer; override for local testing if necessary.
 val companionPin = providers.gradleProperty("HYDRA_CERT_SHA256")
     .orElse(providers.environmentVariable("HYDRA_CERT_SHA256"))
-    .orElse("").get().trim().replace(":", "").uppercase(java.util.Locale.ROOT)
+    .orElse("E0DB6E2AC24D70F186D60C580D823ECC57B565BF922C1315739208AAAF0C16EE").get().trim().replace(":", "").uppercase(Locale.ROOT)
 require(companionPin.isEmpty() || companionPin.matches(Regex("[0-9A-F]{64}"))) {
     "HYDRA_CERT_SHA256 must be a SHA-256 signing certificate digest (64 hex digits)."
 }
