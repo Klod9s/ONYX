@@ -7,13 +7,15 @@ import android.util.Log;
 import com.hydra.companion.IForegroundCallback;
 import com.hydra.companion.IForegroundSource;
 
-/** Observation only: never starts HYDRA or suppresses local detection. */
+/** Authenticated, event-driven source. Never starts HYDRA or performs foreground queries. */
 final class HydraForegroundObserver {
     private static final String HYDRA="com.hydra.kernelmanager";
     private static final String PERMISSION=HYDRA+".permission.READ_FOREGROUND";
     private static final String READY=HYDRA+".FOREGROUND_READY";
     private static final String SERVICE=HYDRA+".profiles.ForegroundBridgeService";
     private final Context context;
+    private final Runnable changed;
+    private static final long CONNECT_TIMEOUT_MS=3000;
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile boolean wanted;
     private boolean registered;
@@ -21,7 +23,13 @@ final class HydraForegroundObserver {
     private volatile SharedForegroundObservation latest;
     private long events,invalid,localQueries,agreements,disagreements;
     private String lastLogged="";
-    HydraForegroundObserver(Context context){this.context=context.getApplicationContext();}
+    HydraForegroundObserver(Context context,Runnable changed){
+        this.context=context.getApplicationContext();this.changed=changed;
+    }
+    SharedForegroundObservation current(){
+        SharedForegroundObservation value=latest;
+        return wanted&&link!=null&&value!=null&&value.fresh(SystemClock.elapsedRealtime())?value:null;
+    }
     synchronized void setWanted(boolean next){
         if(wanted==next)return;
         wanted=next;main.post(this::reconcile);
@@ -65,11 +73,15 @@ final class HydraForegroundObserver {
             // No BIND_AUTO_CREATE: the source must already be running.
             next.bound=context.bindService(intent,next,Context.BIND_WAIVE_PRIORITY);
             if(!next.bound){link=null;latest=null;try{context.unbindService(next);}catch(RuntimeException ignored){}}
+            else main.postDelayed(()->{
+                if(link==next&&!next.subscribed){disconnect();Log.w("OnyxHydraFG","Subscription deadline expired");}
+            },CONNECT_TIMEOUT_MS);
         }catch(RuntimeException e){disconnect();Log.w("OnyxHydraFG","Bridge bind unavailable",e);}
     }
     private void disconnect(){
         Link old=link;link=null;latest=null;
         if(old==null)return;
+        changed.run();
         if(old.bound)try{context.unbindService(old);}catch(RuntimeException ignored){}
         if(old.source!=null)runRpc(()->{try{old.source.unsubscribe(old.callback);}catch(Exception ignored){}});
     }
@@ -80,13 +92,18 @@ final class HydraForegroundObserver {
         final int uid;
         boolean bound;
         volatile IForegroundSource source;
+        volatile boolean subscribed;
         final IForegroundCallback callback=new IForegroundCallback.Stub(){
             @Override public void onObservation(long generation,long sequence,long at,int display,String pkg,
                     boolean valid,boolean interactive,boolean locked){
                 if(Binder.getCallingUid()!=uid||link!=Link.this||!wanted)return;
                 SharedForegroundObservation next=new SharedForegroundObservation(generation,sequence,at,display,pkg,valid,interactive,locked);
+                boolean notify;
                 synchronized(HydraForegroundObserver.this){
                     if(link!=Link.this||!wanted||!next.newerThan(latest,SystemClock.elapsedRealtime()))return;
+                    SharedForegroundObservation previous=latest;
+                    notify=previous==null||previous.valid!=next.valid||!java.util.Objects.equals(previous.pkg,next.pkg)
+                            ||!previous.fresh(SystemClock.elapsedRealtime());
                     latest=next;events++;if(!next.valid)invalid++;
                     String state=next.valid?"valid "+next.pkg:"invalid";
                     if(!state.equals(lastLogged)){
@@ -94,6 +111,7 @@ final class HydraForegroundObserver {
                         Log.i("OnyxHydraFG","Shadow "+state+" display="+display+" sequence="+sequence+" events="+events);
                     }
                 }
+                if(notify)changed.run();
             }
         };
         Link(int uid){this.uid=uid;}
@@ -106,20 +124,24 @@ final class HydraForegroundObserver {
                     if(link!=this||!wanted)return;
                     remote.subscribe(callback);
                     if(link!=this||!wanted)remote.unsubscribe(callback);
-                    else Log.i("OnyxHydraFG","Authenticated HYDRA protocol v1; observing only");
+                    else {subscribed=true;Log.i("OnyxHydraFG","Authenticated HYDRA protocol v1");}
                 }catch(Exception e){main.post(()->{if(link==this)disconnect();});Log.w("OnyxHydraFG","Subscribe failed",e);}
             });
         }
-        private void lost(){if(link==this){disconnect();Log.i("OnyxHydraFG","Publisher disconnected; local detection unchanged");}}
-        @Override public void onServiceDisconnected(ComponentName name){lost();}
-        @Override public void onBindingDied(ComponentName name){lost();}
-        @Override public void onNullBinding(ComponentName name){lost();}
+        private void lost(boolean retry){if(link==this){
+            disconnect();Log.i("OnyxHydraFG","Publisher disconnected");
+            // One event-driven rebind attempt, never a repeating reconnect loop.
+            if(retry)main.postDelayed(()->{if(wanted&&link==null)connect();},500);
+        }}
+        @Override public void onServiceDisconnected(ComponentName name){lost(true);}
+        @Override public void onBindingDied(ComponentName name){lost(true);}
+        @Override public void onNullBinding(ComponentName name){lost(false);}
     }
     synchronized void localRead(String pkg,int scope){
         if(!wanted||link==null)return;
         localQueries++;
         SharedForegroundObservation observed=latest;
-        if(observed==null||!observed.fresh(SystemClock.elapsedRealtime())||scope!=0)return;
+        if(observed==null||!observed.fresh(SystemClock.elapsedRealtime())||scope>0)return;
         if(observed.pkg.equals(pkg))agreements++;
         else disagreements++;
     }
