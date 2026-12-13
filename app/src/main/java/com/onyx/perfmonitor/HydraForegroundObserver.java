@@ -12,6 +12,7 @@ final class HydraForegroundObserver {
     private static final String HYDRA="com.hydra.kernelmanager";
     private static final String PERMISSION=HYDRA+".permission.READ_FOREGROUND";
     private static final String READY=HYDRA+".FOREGROUND_READY";
+    private static final String STOPPED=HYDRA+".FOREGROUND_STOPPED";
     private static final String SERVICE=HYDRA+".profiles.ForegroundBridgeService";
     private final Context context;
     private final Runnable changed;
@@ -21,7 +22,7 @@ final class HydraForegroundObserver {
     private boolean registered;
     private volatile Link link;
     private volatile SharedForegroundObservation latest;
-    private long events,invalid,localQueries,agreements,disagreements;
+    private long events,invalid,localQueries,agreements,disagreements,allLocalReads;
     private String lastLogged="";
     HydraForegroundObserver(Context context,Runnable changed){
         this.context=context.getApplicationContext();this.changed=changed;
@@ -38,14 +39,17 @@ final class HydraForegroundObserver {
     }
     private final BroadcastReceiver ready=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
-            if(wanted&&READY.equals(i.getAction())&&link==null)connect();
+            if(!wanted)return;
+            if(STOPPED.equals(i.getAction()))disconnect();
+            else if(READY.equals(i.getAction())&&link==null)connect();
         }
     };
     private void reconcile(){
         if(wanted){
             if(!registered){
                 try{
-                    androidx.core.content.ContextCompat.registerReceiver(context,ready,new IntentFilter(READY),
+                    IntentFilter lifecycle=new IntentFilter(READY);lifecycle.addAction(STOPPED);
+                    androidx.core.content.ContextCompat.registerReceiver(context,ready,lifecycle,
                             PERMISSION,null,androidx.core.content.ContextCompat.RECEIVER_EXPORTED);
                     registered=true;
                 }catch(RuntimeException e){Log.w("OnyxHydraFG","Ready receiver unavailable",e);}
@@ -140,8 +144,9 @@ final class HydraForegroundObserver {
         @Override public void onBindingDied(ComponentName name){lost(true);}
         @Override public void onNullBinding(ComponentName name){lost(false);}
     }
-    synchronized long localQueryCount(){return localQueries;}
+    synchronized long localQueryCount(){return allLocalReads;}
     synchronized void localRead(String pkg,int scope){
+        allLocalReads++;
         if(!wanted||link==null)return;
         localQueries++;
         SharedForegroundObservation observed=latest;
