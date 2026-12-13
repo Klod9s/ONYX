@@ -129,7 +129,7 @@ final class HydraForegroundObserver {
                     long priorDeadline=transitionDeadlineMs;
                     transitionDeadlineMs=next.transitionDeadline(previous,priorDeadline,now);
                     latest=next;events++;if(!next.valid)invalid++;
-                    notify=next.shouldNotify(previous,now)||(priorDeadline>now&&transitionDeadlineMs==0);
+                    notify=next.shouldNotify(previous,now)||(priorDeadline!=0&&transitionDeadlineMs==0);
                     if(transitionDeadlineMs>now){
                         notify=false;
                         if(priorDeadline==0){
