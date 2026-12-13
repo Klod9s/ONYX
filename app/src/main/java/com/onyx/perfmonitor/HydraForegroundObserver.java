@@ -22,6 +22,8 @@ final class HydraForegroundObserver {
     private boolean registered;
     private volatile Link link;
     private volatile SharedForegroundObservation latest;
+    // Guarded by this; expires once per unknown burst, not once per callback.
+    private long transitionDeadlineMs;
     private long events,invalid,localQueries,agreements,disagreements,allLocalReads;
     private String lastLogged="";
     HydraForegroundObserver(Context context,Runnable changed){
@@ -31,10 +33,14 @@ final class HydraForegroundObserver {
         SharedForegroundObservation value=latest;
         return wanted&&link!=null&&value!=null&&value.fresh(SystemClock.elapsedRealtime())?value:null;
     }
+    synchronized boolean transitionPending(){
+        return wanted&&link!=null&&latest!=null&&latest.transientUnknown
+                &&transitionDeadlineMs>SystemClock.elapsedRealtime();
+    }
     synchronized void setWanted(boolean next){
         if(wanted==next)return;
         wanted=next;
-        if(!next)latest=null;
+        if(!next){latest=null;transitionDeadlineMs=0;}
         main.post(this::reconcile);
     }
     private final BroadcastReceiver ready=new BroadcastReceiver(){
@@ -96,7 +102,7 @@ final class HydraForegroundObserver {
     }
     private void disconnect(){
         Link old;
-        synchronized(this){old=link;link=null;latest=null;}
+        synchronized(this){old=link;link=null;latest=null;transitionDeadlineMs=0;}
         if(old==null)return;
         changed.run();
         if(old.bound)try{context.unbindService(old);}catch(RuntimeException ignored){}
@@ -117,10 +123,27 @@ final class HydraForegroundObserver {
                 SharedForegroundObservation next=new SharedForegroundObservation(generation,sequence,at,display,pkg,valid,interactive,locked);
                 boolean notify;
                 synchronized(HydraForegroundObserver.this){
-                    if(link!=Link.this||!wanted||!next.newerThan(latest,SystemClock.elapsedRealtime()))return;
+                    long now=SystemClock.elapsedRealtime();
+                    if(link!=Link.this||!wanted||!next.newerThan(latest,now))return;
                     SharedForegroundObservation previous=latest;
-                    notify=next.shouldNotify(previous,SystemClock.elapsedRealtime());
+                    long priorDeadline=transitionDeadlineMs;
+                    transitionDeadlineMs=next.transitionDeadline(previous,priorDeadline,now);
                     latest=next;events++;if(!next.valid)invalid++;
+                    notify=next.shouldNotify(previous,now)||(priorDeadline>now&&transitionDeadlineMs==0);
+                    if(transitionDeadlineMs>now){
+                        notify=false;
+                        if(priorDeadline==0){
+                            final long deadline=transitionDeadlineMs;
+                            main.postDelayed(()->{
+                                synchronized(HydraForegroundObserver.this){
+                                    if(link!=Link.this||!wanted||transitionDeadlineMs!=deadline
+                                            ||latest==null||!latest.transientUnknown)return;
+                                }
+                                // Force the normal fallback lane even if no further event arrives.
+                                changed.run();
+                            },deadline-now);
+                        }
+                    }
                     String state=next.valid?"valid "+next.pkg:"invalid";
                     if(!state.equals(lastLogged)){
                         lastLogged=state;
