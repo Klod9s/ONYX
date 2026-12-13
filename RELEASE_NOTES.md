@@ -12,7 +12,7 @@ ONYX now includes companion integration with [HYDRA](https://github.com/Klod9s/H
 
 ## Overlay Builder
 
-- Added an optional **Session duration** text element (HH:MM:SS) for app-owned and overlay-owned recordings. It uses the recording's monotonic clock, resets to zero when idle, and shares the existing visible overlay refresh scheduler. No new hardware metric is requested. Existing saved and imported layouts keep the element disabled by default. Device regression pending.
+- Added an optional **Session duration** text element (MM:SS, expanding to HH:MM:SS after one hour) for app-owned and overlay-owned recordings. It uses the recording's monotonic clock, resets to zero when idle, and shares the existing visible overlay refresh scheduler. No new hardware metric is requested. Existing saved and imported layouts keep the element disabled by default. Device regression pending.
 
 ## Compatibility and validation
 
