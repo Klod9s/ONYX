@@ -14,7 +14,7 @@ ONYX now includes companion integration with [HYDRA](https://github.com/Klod9s/H
 
 - ONYX remains standalone and supports Root, Shizuku and built-in Wireless ADB. HYDRA requires root; installing it is optional.
 - Root-mode shared detection has been tested on the development device, including rapid app switching, automatic subscription and reconnection, profile restoration and force-stop fallback. Screen lock/unlock and session recording were verified by the tester.
-- Shizuku and WADB companion regression is pending. Companion features require compatible trusted signing certificates and Android permissions.
+- Shizuku and WADB companion sharing, redundant listener release, fallback and reconnection passed development-device testing. Companion features require compatible trusted signing certificates and Android permissions.
 - Zero local foreground queries were counted during valid shared leases in development logs. This is not a controlled power benchmark. Combined battery and CPU benchmarks are deferred; no fixed improvement percentage is claimed.
 
 ## Existing performance features
@@ -23,4 +23,4 @@ The existing hybrid Java/Rust monitoring engine, sensor pruning, rendering-child
 
 ## Before publishing
 
-Complete pending companion regression, review the release build and signing checks, and confirm the signed APK and release assets. This is a draft, not a published GitHub release.
+Review the release build and signing checks, confirm any remaining device-specific regression coverage, and confirm the signed APK and release assets. This is a draft, not a published GitHub release.
