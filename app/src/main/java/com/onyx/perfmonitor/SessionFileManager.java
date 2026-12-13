@@ -10,6 +10,9 @@ import java.util.List;
 /** File-system operations for saved session history. */
 final class SessionFileManager {
 
+    private static final java.util.regex.Pattern SESSION_NAME =
+            java.util.regex.Pattern.compile("session_(?:imported_)?[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{1,6})?\\.csv");
+
     private SessionFileManager() {
     }
 
@@ -28,7 +31,7 @@ final class SessionFileManager {
     static boolean isSafeSessionFilename(String filename) {
         return filename != null
                 && filename.length() <= 96
-                && filename.matches("session_(?:imported_)?[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{1,6})?\\.csv");
+                && SESSION_NAME.matcher(filename).matches();
     }
 
     private static File resolveSessionFile(File filesDir, String filename)
@@ -67,21 +70,21 @@ final class SessionFileManager {
 
         List<SessionItem> items = new ArrayList<>();
         if (files != null) {
-            java.util.Arrays.sort(files,
-                    (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
             for (File file : files) {
+                long modified = file.lastModified();
                 SessionData meta = SessionData.readMeta(context, file);
                 long when = meta != null
-                        ? meta.sessionDate().getTime() : file.lastModified();
+                        ? meta.sessionDate().getTime() : modified;
                 items.add(new SessionItem(
                         file.getName(),
-                        file.lastModified(),
+                        modified,
                         when,
                         meta != null ? meta.deviceLabel() : "Unknown device",
                         meta != null && meta.imported,
                         meta != null ? meta.originalName : ""));
             }
         }
+        items.sort((a, b) -> Long.compare(b.lastModified, a.lastModified));
         return items;
     }
 
@@ -126,17 +129,7 @@ final class SessionFileManager {
                     "yyyy-MM-dd_HH-mm-ss", java.util.Locale.US)
                     .format(new java.util.Date());
             String baseName = "session_imported_" + stamp;
-            dest = resolveSessionFile(filesDir, baseName + ".csv");
-            int suffix = 1;
-            while (!dest.createNewFile()) {
-                if (!dest.exists() || suffix > 999999) {
-                    throw new java.io.IOException(
-                            "Could not reserve an import filename.");
-                }
-                dest = resolveSessionFile(
-                        filesDir, baseName + "-" + suffix++ + ".csv");
-            }
-
+            dest = SessionPublication.stage(filesDir);
             try (java.io.InputStream input = resolver.openInputStream(uri)) {
                 copyImportStream(input, dest);
             }
@@ -147,16 +140,13 @@ final class SessionFileManager {
                                 + "or too large for this device");
             }
 
-            metadata.edit()
-                    .putString(dest.getName() + ".original", original)
-                    .putLong(dest.getName() + ".imported_at",
-                            System.currentTimeMillis())
-                    .apply();
-
             long originalTimestamp = getOriginalSessionTimestamp(original);
-            if (originalTimestamp >= 0) {
-                dest.setLastModified(originalTimestamp);
-            }
+            if (originalTimestamp >= 0) dest.setLastModified(originalTimestamp);
+            File published = SessionPublication.publish(dest, baseName);
+            metadata.edit()
+                    .putString(published.getName() + ".original", original)
+                    .putLong(published.getName() + ".imported_at", System.currentTimeMillis())
+                    .apply();
 
             return new ImportResult(true, "Session imported");
         } catch (ImportTooLargeException e) {
@@ -478,7 +468,13 @@ final class SessionFileManager {
 
         String stamp = extractRecoveryStamp(filename);
         String baseName = "session_" + stamp;
-        long lastTimeMs = readLastRowTimeMs(recoveryFile);
+        OverlaySessionRecorder.RecoveryScan scan;
+        try {
+            scan = OverlaySessionRecorder.scanRows(recoveryFile);
+        } catch (java.io.IOException error) {
+            return false;
+        }
+        long lastTimeMs = scan.lastTimeMs;
 
         String summary = lastTimeMs >= 0
                 ? String.format(java.util.Locale.US,
@@ -498,7 +494,7 @@ final class SessionFileManager {
                 "\"\n\nPERFORMANCE READINGS\n";
 
         return OverlaySessionRecorder.finalizeRowsFile(
-                recoveryFile, filesDir, baseName, meta, true);
+                recoveryFile, filesDir, baseName, meta, scan);
     }
 
     private static String extractRecoveryStamp(String filename) {
@@ -512,35 +508,4 @@ final class SessionFileManager {
                 "yyyy-MM-dd_HH-mm-ss", java.util.Locale.US)
                 .format(new java.util.Date());
     }
-
-    private static long readLastRowTimeMs(File recoveryFile) {
-        long lastTimeMs = -1L;
-        try (java.io.BufferedReader reader = new java.io.BufferedReader(
-                new java.io.InputStreamReader(
-                        new java.io.FileInputStream(recoveryFile),
-                        java.nio.charset.StandardCharsets.UTF_8))) {
-            // Skip CSV header line.
-            reader.readLine();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.isEmpty()) continue;
-                // Column 0 is MM:SS, column 1 is elapsed timeMs (both before quoted app name).
-                String[] prefix = line.split(",", 3);
-                if (prefix.length >= 2) {
-                    try {
-                        long parsed = Long.parseLong(prefix[1].trim());
-                        if (parsed >= 0) {
-                            lastTimeMs = parsed;
-                        }
-                    } catch (NumberFormatException ignored) {
-                        // Ignore truncated trailing lines from an abrupt kill.
-                    }
-                }
-            }
-        } catch (java.io.IOException ignored) {
-            return -1L;
-        }
-        return lastTimeMs;
-    }
 }
-

@@ -18,7 +18,7 @@ final class MetricTokens {
         limit = hi;
     }
 
-    private static boolean space(char c) {
+    static boolean space(char c) {
         return c == ' ' || (c >= '\t' && c <= '\r');
     }
 
@@ -29,6 +29,9 @@ final class MetricTokens {
         end = next;
         return start < end;
     }
+
+    // limit excludes all trailing whitespace, so a separator implies a next token.
+    boolean hasMore() { return next < limit; }
 
     String value() { return raw.substring(start, end); }
 

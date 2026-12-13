@@ -3918,56 +3918,28 @@ final class MonitoringEngine {
     }
 
     static double parseGpuLoadPercent(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return -1;
-        return parseGpuLoadTokens(raw.trim().split("\\s+"));
-    }
-
-    private static double parseGpuLoadTokens(String[] parts) {
-        try {
-            if (parts.length == 3 && "%".equals(parts[1])) {
-                // Direct percentage followed by a separate percent symbol and source path.
-                double load = Double.parseDouble(parts[0]);
-                if (Double.isFinite(load) && load >= 0 && load <= 100) {
-                    return load;
-                }
-            } else if (parts.length == 3) {
-                // Busy/total counters followed by source path.
-                double busy = Double.parseDouble(parts[0]);
-                double total = Double.parseDouble(parts[1]);
-
-                if (!Double.isFinite(busy) || !Double.isFinite(total) || busy < 0) {
-                    return -1;
-                }
-
-                if (total == -1 && busy <= 100) return busy;
-                if (total > 0) return Math.max(0, Math.min(100, busy / total * 100.0));
-
-            } else if (parts.length == 2) {
-                // Direct percentage followed by source path.
-                String value = parts[0];
-                if (value.endsWith("%")) {
-                    value = value.substring(0, value.length() - 1);
-                }
-
-                double load = Double.parseDouble(value);
-                if (Double.isFinite(load) && load >= 0 && load <= 100) {
-                    return load;
-                }
-
-            } else if (parts.length == 1 && parts[0].endsWith("%")) {
-                // Standalone percentage with an explicit percent symbol.
-                double load = Double.parseDouble(
-                        parts[0].substring(0, parts[0].length() - 1));
-
-                if (Double.isFinite(load) && load >= 0 && load <= 100) {
-                    return load;
-                }
-            }
-        } catch (NumberFormatException ignored) {
-            // Unsupported or malformed driver output.
+        MetricTokens tokens = new MetricTokens(raw);
+        if (!tokens.advance()) return -1;
+        String first = tokens.value();
+        boolean percent = first.endsWith("%");
+        double busy;
+        if (percent) {
+            try { busy = Double.parseDouble(first.substring(0, first.length() - 1)); }
+            catch (NumberFormatException invalid) { return -1; }
+        } else {
+            busy = tokens.number();
         }
-
-        return -1;
+        if (!Double.isFinite(busy) || busy < 0) return -1;
+        boolean second = tokens.advance();
+        if (!second) return percent && busy <= 100 ? busy : -1;
+        // A single value with an optional percent sign followed by a source path.
+        if (!tokens.hasMore()) return busy <= 100 ? busy : -1;
+        if (percent) return -1;
+        boolean separatePercent = tokens.is("%");
+        double total = separatePercent ? -1 : tokens.number();
+        if (!tokens.advance() || tokens.hasMore() || !Double.isFinite(total)) return -1;
+        if (total == -1 && busy <= 100) return busy;
+        return total > 0 ? Math.max(0, Math.min(100, busy / total * 100.0)) : -1;
     }
 
     static final class GpuLoadReading {
@@ -3981,19 +3953,19 @@ final class MonitoringEngine {
     }
 
     private static final java.util.regex.Pattern GPU_LOAD_LINES = java.util.regex.Pattern.compile("\\R");
-    private static final java.util.regex.Pattern GPU_LOAD_TOKENS = java.util.regex.Pattern.compile("\\s+");
-
     static GpuLoadReading selectGpuLoad(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return null;
-        for (String line : GPU_LOAD_LINES.split(raw)) {
-            String candidate = line.trim();
-            if (candidate.isEmpty()) continue;
-            String[] parts = GPU_LOAD_TOKENS.split(candidate);
-            if (parts.length < 2) continue;
-            String path = parts[parts.length - 1];
-            if (!path.startsWith("/sys/")) continue;
-            double percent = parseGpuLoadTokens(parts);
-            if (percent >= 0) return new GpuLoadReading(candidate, path, percent);
+        if (raw == null || raw.isEmpty()) return null;
+        java.util.regex.Matcher lines = GPU_LOAD_LINES.matcher(raw);
+        int start = 0;
+        while (start < raw.length()) {
+            int end = lines.find() ? lines.start() : raw.length();
+            String candidate = raw.substring(start, end).trim();
+            start = end == raw.length() ? end : lines.end();
+            int path = candidate.length();
+            while (path > 0 && !MetricTokens.space(candidate.charAt(path - 1))) path--;
+            if (path == 0 || !candidate.startsWith("/sys/", path)) continue;
+            double percent = parseGpuLoadPercent(candidate);
+            if (percent >= 0) return new GpuLoadReading(candidate, candidate.substring(path), percent);
         }
         return null;
     }

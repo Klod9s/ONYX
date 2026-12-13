@@ -223,6 +223,7 @@ public class FloatingFpsService extends Service {
     }
     private volatile boolean serviceDestroyed = false;
     private int recordingRequestGeneration; // Main thread only.
+    private long nextSampleErrorLogMs; // Sampling executor only.
     private int activeRecordingRequestGeneration; // Sampling executor only.
     private static final OverlayRecordingStartState RECORDING_START =
             new OverlayRecordingStartState();
@@ -265,11 +266,12 @@ public class FloatingFpsService extends Service {
                                 && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE));
                         boolean interactive = screenInteractive;
                         ScreenSamplingState.Snapshot screen = monitoringEngine.screenSampleToken();
-                        MetricMask mask = MetricMask.resolve(
-                                FloatingFpsService.this,
-                                interactive && OverlayMetricsStore.isMonitorVisible(),
-                                recording,
-                                false);
+                        // Read collection settings once per tick. The engine may
+                        // add overlay-only metrics, which must never enter the CSV.
+                        MetricMask collection = recording
+                                ? MetricMask.fromCollectionSettings(FloatingFpsService.this) : MetricMask.NONE;
+                        MetricMask mask = interactive && OverlayMetricsStore.isMonitorVisible()
+                                ? MetricMask.ALL : collection;
                         Sample sample = monitoringEngine.sample(recording, mask, interactive, generation);
                         if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())
                                 && (!backgroundShizukuBound || !monitoringEngine.hasLiveShizukuService())) {
@@ -285,14 +287,14 @@ public class FloatingFpsService extends Service {
                         boolean accepted = sample != null && monitoringEngine.acceptsScreenSample(screen)
                                 && overlayMetricsStore.publishOwnedSample(
                                 sample, monitoringEngine.getMonitoringMode(), generation);
-                        if (accepted && OverlayMetricsStore.acceptsDisplaySample(sample)
+                        if (accepted && recording && OverlayMetricsStore.acceptsDisplaySample(sample)
                                 && OverlayMetricsStore.isCurrentGeneration(generation)
                                 && sessionPrefs.getBoolean("recording", false)
                                 && SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))
                                 && sessionRecorder != null && sessionRecorder.isRecording()) {
                             final int request = activeRecordingRequestGeneration;
                             P9Profile.Stamp recordingStart = P9Profile.mark(monitoringEngine.profilingEnabled());
-                            boolean appended = sessionRecorder.append(sample, monitoringEngine.getMonitoringMode());
+                            boolean appended = sessionRecorder.append(sample, monitoringEngine.getMonitoringMode(), collection);
                             if (recordingStart != null)
                                 runtimeProfile.record(monitoringEngine.getMonitoringMode() + "/overlay/record",
                                         recordingStart, P9Profile.mark(true));
@@ -311,8 +313,11 @@ public class FloatingFpsService extends Service {
                                 });
                             }
                         }
-                    } catch (RuntimeException ignored) {
-                        // Keep the sampling loop alive after an individual failure.
+                    } catch (RuntimeException error) {
+                        if (sampleStartMs >= nextSampleErrorLogMs) {
+                            nextSampleErrorLogMs = sampleStartMs + 60_000L;
+                            android.util.Log.w("ONYX_SAMPLE", "Overlay sampling failed", error);
+                        }
                     } finally {
                         lastBackgroundSampleFinishMs = android.os.SystemClock.elapsedRealtime();
                         if (!OverlayMetricsStore.isCurrentGeneration(generation)) {

@@ -383,14 +383,16 @@ final class AppBackup {
                     if (++suffix > 999999) throw new IOException("No session filename");
                 } while (destination.exists());
             }
-            if (!destination.createNewFile()) throw new IOException("Could not reserve session");
+            File staging = SessionPublication.stage(c.getFilesDir());
             boolean done = false;
             try {
-                try (InputStream in = new FileInputStream(source); OutputStream out = new FileOutputStream(destination)) {
+                try (InputStream in = new FileInputStream(source); OutputStream out = new FileOutputStream(staging)) {
                     copy(in, out, SessionFileManager.MAX_IMPORT_BYTES);
                 }
                 JSONObject info = sessions.getJSONObject(name);
-                destination.setLastModified(info.getLong("modified"));
+                staging.setLastModified(info.getLong("modified"));
+                String filename = destination.getName();
+                destination = SessionPublication.publish(staging, filename.substring(0, filename.length() - 4));
                 String original = info.getString("original");
                 long importedAt = info.getLong("imported_at");
                 if (!original.isEmpty() || !destination.getName().equals(name))
@@ -398,7 +400,7 @@ final class AppBackup {
                             .putLong(destination.getName() + ".imported_at", importedAt > 0 ? importedAt : System.currentTimeMillis()).apply();
                 done = true; restored++;
                 sessionIndex.add(destination);
-            } finally { if (!done) destination.delete(); }
+            } finally { if (!done) staging.delete(); }
         }
         requireIdle(c);
         SharedPreferences.Editor ae = app(c).edit(), oe = overlay(c).edit();

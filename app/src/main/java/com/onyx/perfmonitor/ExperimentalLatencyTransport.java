@@ -96,7 +96,7 @@ final class ExperimentalLatencyTransport {
     private static final java.util.regex.Pattern SPARSE_HEADER =
             java.util.regex.Pattern.compile("[0-9]+");
     private static final java.util.regex.Pattern SPARSE_ROW =
-            java.util.regex.Pattern.compile("-?[0-9]+\\s+-?[0-9]+\\s+-?[0-9]+");
+            java.util.regex.Pattern.compile("(-?[0-9]+)\\s+(-?[0-9]+)\\s+(-?[0-9]+)");
     private FpsProbeStats stats;
     private final java.util.LinkedHashMap<String, SparseProof> sparseProofs =
             new java.util.LinkedHashMap<>(MAX_VERIFIED_LAYERS, .75f, true);
@@ -445,9 +445,18 @@ final class ExperimentalLatencyTransport {
         }
     }
 
+    // SurfaceFlinger usually ends a reply with a newline. Avoid copying the
+    // entire dump just to check a prefix or whether the response is blank.
+    private static int firstNonBlank(String raw) {
+        int start = 0;
+        while (start < raw.length() && raw.charAt(start) <= ' ') start++;
+        return start;
+    }
+
     private static String error(String raw) {
         if (raw == null) return "direct transport returned null";
-        if (raw.trim().startsWith(ERROR_PREFIX)) return raw.trim().substring(ERROR_PREFIX.length());
+        int start = firstNonBlank(raw);
+        if (raw.startsWith(ERROR_PREFIX, start)) return raw.trim().substring(ERROR_PREFIX.length());
         if (raw.contains("permission")) return "direct dump permission denied";
         return null;
     }
@@ -457,47 +466,63 @@ final class ExperimentalLatencyTransport {
     // Missing/malformed output, positive timestamps and overflow never qualify.
     static long zeroPresentationHeader(String raw, LatencyTimestampBuffer buffer) {
         if (raw == null || raw.isEmpty() || raw.length() > 64 * 1024) return -1;
-        String[] lines = raw.trim().split("\\r?\\n");
-        if (lines.length == 0 || !SPARSE_HEADER.matcher(lines[0].trim()).matches()) return -1;
+        long header = sparseHeader(raw, true);
+        if (header < 0) return -1;
+        buffer.parse(raw);
+        return buffer.size == 0 ? header : -1;
+    }
+
+    // Reuse one matcher for all rows. No line arrays or per-column regex splits.
+    private static long sparseHeader(String raw, boolean zeroOnly) {
+        int start = firstNonBlank(raw);
+        int end = raw.indexOf('\n', start);
+        if (end < 0) end = raw.length();
+        int right = end;
+        while (right > start && raw.charAt(right - 1) <= ' ') right--;
+        if (!SPARSE_HEADER.matcher(raw).region(start, right).matches()) return -1;
         try {
-            long header = Long.parseLong(lines[0].trim());
-            if (header != 0 && (header < 1_000_000 || header > 100_000_000)) return -1;
-            boolean rowSeen = false;
-            for (int i = 1; i < lines.length; i++) {
-                String line = lines[i].trim();
-                if (line.isEmpty()) continue;
-                if (!SPARSE_ROW.matcher(line).matches()) return -1;
-                String[] columns = line.split("\\s+");
-                Long.parseLong(columns[0]);
-                long present = Long.parseLong(columns[1]);
-                Long.parseLong(columns[2]);
-                if (present != 0 && present != Long.MAX_VALUE) return -1;
-                rowSeen = true;
+            long header = zeroOnly ? Long.parseLong(raw.substring(start, right)) : 1;
+            if (zeroOnly && header != 0 && (header < 1_000_000 || header > 100_000_000)) return -1;
+            java.util.regex.Matcher row = SPARSE_ROW.matcher(raw);
+            boolean seen = false;
+            while (end < raw.length()) {
+                start = end + 1;
+                end = raw.indexOf('\n', start);
+                if (end < 0) end = raw.length();
+                while (start < end && raw.charAt(start) <= ' ') start++;
+                if (start == end) continue;
+                right = end;
+                while (raw.charAt(right - 1) <= ' ') right--;
+                if (!row.region(start, right).matches()) return -1;
+                if (zeroOnly) {
+                    // Short signed decimal fields cannot overflow. Keep full
+                    // range checks for long fields including both sentinels.
+                    for (int i = 1; i <= 3; i++) {
+                        int from = row.start(i), to = row.end(i);
+                        if (to - from > 18) {
+                            long v = Long.parseLong(raw.substring(from, to));
+                            if (i == 2 && v != 0 && v != Long.MAX_VALUE) return -1;
+                        } else if (i == 2) {
+                            if (raw.charAt(from) == '-') from++;
+                            while (from < to) if (raw.charAt(from++) != '0') return -1;
+                        }
+                    }
+                }
+                seen = true;
             }
-            if (header == 0 && !rowSeen) return -1;
-            buffer.parse(raw);
-            return buffer.size == 0 ? header : -1;
+            return header == 0 && !seen ? -1 : header;
         } catch (NumberFormatException ignored) { return -1; }
     }
 
     private static boolean sparseShape(String raw, LatencyTimestampBuffer buffer) {
-        if (raw == null || raw.trim().isEmpty() || raw.contains("permission")
-                || raw.contains("does not exist") || raw.contains(ERROR_PREFIX)) return false;
-        // A parser ignoring malformed lines is not evidence that a layer is
-        // idle. Only accept the actual latency wire format for sparse reuse.
-        String[] lines = raw.trim().split("\\r?\\n");
-        if (lines.length == 0 || !SPARSE_HEADER.matcher(lines[0].trim()).matches()) return false;
-        for (int i = 1; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (!line.isEmpty() && !SPARSE_ROW.matcher(line).matches())
-                return false;
-        }
+        if (raw == null || raw.contains("permission") || raw.contains("does not exist")
+                || raw.contains(ERROR_PREFIX) || sparseHeader(raw, false) < 0) return false;
         buffer.parse(raw);
         return buffer.refreshPeriodMs > 0 && buffer.size < 2;
     }
 
     private static boolean valid(String raw, LatencyTimestampBuffer buffer) {
-        if (raw == null || raw.trim().isEmpty() || raw.contains("permission")
+        if (raw == null || firstNonBlank(raw) == raw.length() || raw.contains("permission")
                 || raw.contains("does not exist") || raw.contains(ERROR_PREFIX)) return false;
         buffer.parse(raw);
         return buffer.size >= 2 && buffer.refreshPeriodMs > 0
