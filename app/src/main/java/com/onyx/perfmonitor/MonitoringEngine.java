@@ -3136,6 +3136,12 @@ final class MonitoringEngine {
         return hydraLease!=null;
     }
 
+    private boolean hydraTransitionPending(OverlayMetricsStore.DisplayScope scope,int owner){
+        return (scope.id==-1||scope.id==0)&&scope==OverlayMetricsStore.displayScope()
+                &&owner!=0&&OverlayMetricsStore.isCurrentGeneration(owner)
+                &&eagerNeedsForeground&&!isScreenSuspended()&&hydraForeground.transitionPending();
+    }
+
     private String activeHydraPackage(){
         HydraLease lease=hydraLease;
         SharedForegroundObservation observation=hydraObservation(foregroundScope,eagerOwnerGeneration);
@@ -3180,7 +3186,13 @@ final class MonitoringEngine {
         SharedForegroundObservation observation=hydraObservation(scope,owner);
         HydraLease old=hydraLease;
         if(old!=null&&!old.matches(mode,transport,scope,owner)){retireHydraLease();old=null;}
-        if(observation==null||transport==null||!screenSampling.accepts(screen)||!mode.equals(lastSamplingMode)){
+        if(transport==null||!screenSampling.accepts(screen)||!mode.equals(lastSamplingMode)){
+            retireHydraLease();return false;
+        }
+        if(observation==null){
+            // Keep only detector ownership during a short ambiguous transition.
+            // Do not publish a package, refresh the cache timestamp or retarget FPS.
+            if(old!=null&&hydraTransitionPending(scope,owner))return true;
             retireHydraLease();return false;
         }
         if(old!=null&&old.observation==observation&&observation.pkg.equals(cachedForegroundPackage))return true;
@@ -3212,7 +3224,10 @@ final class MonitoringEngine {
             }
             // Recheck the exact snapshot after any potentially blocking handoff.
             observation=hydraObservation(scope,owner);
-            if(observation==null){retireHydraLease();return false;}
+            if(observation==null){
+                if(old!=null&&hydraTransitionPending(scope,owner))return true;
+                retireHydraLease();return false;
+            }
             changed=!observation.pkg.equals(cachedForegroundPackage);
             cachedForegroundPackage=observation.pkg;
             lastForegroundCheckMs=observation.observedMs;
@@ -3230,6 +3245,9 @@ final class MonitoringEngine {
     private boolean foregroundDue(long now, long interval) {
         SharedForegroundObservation observation=hydraObservation(foregroundScope,eagerOwnerGeneration);
         HydraLease lease=hydraLease;
+        if(observation==null&&lease!=null&&lease.matches(lastSamplingMode,
+                localForegroundTransport(lastSamplingMode),foregroundScope,eagerOwnerGeneration)
+                &&hydraTransitionPending(foregroundScope,eagerOwnerGeneration))return false;
         if(lease!=null||observation!=null){
             if(lease==null&&now<hydraRetryAt){
                 long checked=eagerEnabled()?lastRegularForegroundCheckMs:lastForegroundCheckMs;
