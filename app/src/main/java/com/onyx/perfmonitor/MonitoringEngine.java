@@ -378,10 +378,11 @@ final class MonitoringEngine {
         cpuUsageTracker.reset();
     }
 
-    void resetSessionClock() {
+    long resetSessionClock() {
         startElapsedMs = android.os.SystemClock.elapsedRealtime();
         lastCoolingReading = null;
         lastCoolingReadMs = 0;
+        return startElapsedMs;
     }
 
     synchronized void beginFrameCapture() {
