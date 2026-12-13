@@ -580,6 +580,7 @@ public class FloatingFpsService extends Service {
     private volatile long nextGraphAt;
     private long lastSafetyRefreshAt;
     private long scheduledFallbackAt;
+    private long nextSessionDurationAt; // main thread; shares the existing visible watchdog
 
     private final ForegroundRefreshCoalescer sampleRefresh = new ForegroundRefreshCoalescer(
             task -> handler.postAtTime(task, OverlayRefreshPolicy.eventAt(
@@ -613,6 +614,7 @@ public class FloatingFpsService extends Service {
         }
         lastEventRenderAt = now;
         try {
+            updateSessionDurationElement();
             String[] readings = readOverlayValues();
             String latency = internetLatency.value();
             boolean graphDue = graphEnabled && nextGraphAt != 0 && now >= nextGraphAt;
@@ -633,6 +635,7 @@ public class FloatingFpsService extends Service {
                 long after = android.os.SystemClock.uptimeMillis();
                 long deadline = OverlayRefreshPolicy.afterVisibleRender(after,
                         scheduledFallbackAt, lastSafetyRefreshAt, graphEnabled, nextGraphAt);
+                if (deadline > after) deadline = durationDeadline(deadline);
                 if (deadline != scheduledFallbackAt) postFallbackAt(deadline);
             }
             if (renderStart != null) runtimeProfile.record("overlay/event"
@@ -656,8 +659,9 @@ public class FloatingFpsService extends Service {
         boolean fresh = !foreground.pkg.isEmpty() && foreground.timestamp > 0 && age >= 0 && age <= 3000;
         if (!hidden && graphEnabled && nextGraphAt == 0)
             nextGraphAt = now + OverlayRefreshPolicy.GRAPH_MS;
-        postFallbackAt(OverlayRefreshPolicy.fallbackAt(now, lastSafetyRefreshAt,
-                hidden, fresh, graphEnabled, nextGraphAt));
+        long deadline = OverlayRefreshPolicy.fallbackAt(now, lastSafetyRefreshAt,
+                hidden, fresh, graphEnabled, nextGraphAt);
+        postFallbackAt(hidden ? deadline : durationDeadline(deadline));
     }
 
     private void cancelFallback() {
@@ -696,6 +700,8 @@ public class FloatingFpsService extends Service {
                 // safety timer must not duplicate it unless a graph point is due.
                 boolean graphDue = !confirmedHiddenWindow() && graphEnabled
                         && nextGraphAt != 0 && now >= nextGraphAt;
+                // A duration-only deadline updates text, not the hardware/graph refresh.
+                updateSessionDurationElement();
                 if (!confirmedHiddenWindow() && !graphDue
                         && lastSafetyRefreshAt != 0
                         && now - lastSafetyRefreshAt < OverlayRefreshPolicy.VISIBLE_FALLBACK_MS) return;
@@ -1751,6 +1757,36 @@ public class FloatingFpsService extends Service {
         customOverlayView.setDisplayRefreshRate(cachedDisplayRefreshRate);
     }
 
+    private boolean hasSessionDurationElement() {
+        return customOverlayView != null && currentCustomLayout != null
+                && currentCustomLayout.elements[CustomOverlayLayout.SESSION_DURATION].enabled;
+    }
+
+    private long durationDeadline(long fallback) {
+        if (!hasSessionDurationElement() || nextSessionDurationAt == 0
+                || confirmedHiddenWindow() || !screenInteractive) return fallback;
+        return Math.min(fallback, nextSessionDurationAt);
+    }
+
+    private void updateSessionDurationElement() {
+        nextSessionDurationAt = 0;
+        if (!hasSessionDurationElement() || !screenInteractive || confirmedHiddenWindow()) return;
+        long start = -1;
+        if (sessionPrefs.getBoolean("recording", false)) {
+            String owner = sessionPrefs.getString("owner", SESSION_OWNER_NONE);
+            if (SESSION_OWNER_APP.equals(owner)) {
+                start = sessionPrefs.getLong("start_elapsed_ms", -1);
+            } else if (SESSION_OWNER_OVERLAY.equals(owner) && sessionRecorder != null
+                    && !hasPendingRecordingStart()) {
+                start = sessionRecorder.activeStartElapsedMs();
+            }
+        }
+        long elapsedNow = android.os.SystemClock.elapsedRealtime();
+        customOverlayView.setSessionDuration(SessionDuration.seconds(start, elapsedNow));
+        long delay = SessionDuration.nextDelay(start, elapsedNow);
+        if (delay > 0) nextSessionDurationAt = android.os.SystemClock.uptimeMillis() + delay;
+    }
+
     private void refreshCustomOverlay(CustomOverlayLayout layout, String[] readings, boolean addToGraph) {
         int style = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         int scale = effectiveOverlay.getInt("overlay_scale", 100);
@@ -1787,6 +1823,9 @@ public class FloatingFpsService extends Service {
         updateDisplayRefreshRateElement();
         customOverlayView.setReadings(readings, frameHistory, graphChanged);
         restoreOverlayVisibility();
+        updateSessionDurationElement();
+        if (nextSessionDurationAt != 0 && (scheduledFallbackAt == 0
+                || nextSessionDurationAt < scheduledFallbackAt)) scheduleOverlayRefresh();
     }
 
     private boolean setProfileWindowHidden(boolean hidden) {
@@ -3276,7 +3315,14 @@ public class FloatingFpsService extends Service {
                                 monitoringEngine.beginFrameCapture();
                             }
                         } finally {
-                            handler.post(() -> completeRecordingStart(startToken));
+                            handler.post(() -> {
+                                completeRecordingStart(startToken);
+                                if (hasSessionDurationElement() && attached && screenInteractive && !serviceDestroyed
+                                        && requestGeneration == recordingRequestGeneration) {
+                                    updateSessionDurationElement();
+                                    scheduleOverlayRefresh();
+                                }
+                            });
                         }
                     }
                 } else {
