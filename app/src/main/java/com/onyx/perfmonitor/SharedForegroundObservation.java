@@ -19,4 +19,9 @@ final class SharedForegroundObservation {
                         &&observedMs>=previous.observedMs));
     }
     boolean fresh(long now){return valid&&now>=observedMs&&now-observedMs<=MAX_AGE_MS;}
+    boolean usableFor(int scope,long now){return (scope==-1||scope==0)&&fresh(now);}
+    boolean shouldNotify(SharedForegroundObservation previous,long now){
+        return previous==null||previous.valid!=valid||!java.util.Objects.equals(previous.pkg,pkg)
+                ||(valid&&!previous.fresh(now));
+    }
 }
