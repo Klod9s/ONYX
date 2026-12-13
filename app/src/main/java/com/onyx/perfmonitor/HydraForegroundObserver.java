@@ -109,8 +109,7 @@ final class HydraForegroundObserver {
                 synchronized(HydraForegroundObserver.this){
                     if(link!=Link.this||!wanted||!next.newerThan(latest,SystemClock.elapsedRealtime()))return;
                     SharedForegroundObservation previous=latest;
-                    notify=previous==null||previous.valid!=next.valid||!java.util.Objects.equals(previous.pkg,next.pkg)
-                            ||(next.valid&&!previous.fresh(SystemClock.elapsedRealtime()));
+                    notify=next.shouldNotify(previous,SystemClock.elapsedRealtime());
                     latest=next;events++;if(!next.valid)invalid++;
                     String state=next.valid?"valid "+next.pkg:"invalid";
                     if(!state.equals(lastLogged)){
