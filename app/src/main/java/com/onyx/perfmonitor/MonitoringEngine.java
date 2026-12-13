@@ -130,7 +130,7 @@ final class MonitoringEngine {
     // Only the foreground lookup lane may change ownership. Other readers use
     // the volatile lease solely to decide whether to enter that lane.
     private volatile HydraLease hydraLease;
-    private long hydraRetryAt;
+    private volatile long hydraRetryAt;
     private long hydraLocalQueriesAtHandoff;
     private static final class HydraLease {
         final String mode;
@@ -3163,7 +3163,7 @@ final class MonitoringEngine {
     // verify immediately on loss; never carry a shared lease into another display.
     private void retireHydraLease(){
         if(hydraLease==null)return;
-        hydraLease=null;
+        hydraLease=null;hydraRetryAt=0;
         lastForegroundCheckMs=0;lastRegularForegroundCheckMs=0;lastForegroundAttemptMs=0;
         lastProfileLookupAttemptMs=0;lastHiddenRecoveryMs=-1;
         rootStructuredForeground.invalidate();rootForegroundTransport.invalidate();
