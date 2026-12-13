@@ -220,6 +220,22 @@ public class CustomOverlayArchiveInstrumentedTest {
         assertFalse(restored.elements[CustomOverlayLayout.RECORDING_STATUS].statusVisible(false));
     }
 
+    @Test public void durationRoundTripsAndOlderArchivesKeepItDisabled() throws Exception {
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        int id = CustomOverlayLayout.SESSION_DURATION;
+        source.addElement(id);
+        source.elements[id].prefix = "TIME ";
+        byte[] archive = CustomOverlayArchive.exportLayout(context(), source, "default", false);
+        CustomOverlayLayout restored = CustomOverlayArchive.read(context(), new ByteArrayInputStream(archive)).layout;
+        assertTrue(source.sameContent(restored));
+        source.elements[id].enabled = false;
+        source.elements[id].prefix = "";
+        JSONObject data = CustomOverlayStore.encode(new CustomOverlayLayout(0));
+        org.json.JSONArray array = data.getJSONArray("elements");
+        array.remove(id);
+        assertFalse(CustomOverlayArchive.validateLayout(data).elements[id].enabled);
+    }
+
     @Test public void preStatusArchiveDefaultsToDisabledIndicator() throws Exception {
         CustomOverlayLayout source = new CustomOverlayLayout(0);
         org.json.JSONObject data = CustomOverlayStore.encode(source);

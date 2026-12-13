@@ -9,7 +9,7 @@ final class CustomOverlayLayout {
             CORE_FREQ_START = CORE_USAGE_START + CpuTopology.MAX_CORES,
             CORE_LABEL_START = CORE_FREQ_START + CpuTopology.MAX_CORES,
             NETWORK_LATENCY = CORE_LABEL_START + CpuTopology.MAX_CORES, BATTERY_CURRENT = NETWORK_LATENCY + 1,
-            SCREEN_REFRESH_RATE = BATTERY_CURRENT + 1, COUNT = SCREEN_REFRESH_RATE + 1;
+            SCREEN_REFRESH_RATE = BATTERY_CURRENT + 1, SESSION_DURATION = SCREEN_REFRESH_RATE + 1, COUNT = SESSION_DURATION + 1;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -48,7 +48,7 @@ final class CustomOverlayLayout {
                 : id == SOC_TEMP ? OverlayMetricsStore.SOC_TEMP_INDEX
                 : id == CHARGING_STATUS ? OverlayMetricsStore.CHARGING_STATUS_INDEX : READING_INDEX[id];
     }
-    static String previewValue(int id) { if (id == SCREEN_REFRESH_RATE) return "120 Hz"; if (id == BATTERY_CURRENT) return "-850 mA"; if (id == NETWORK_LATENCY) return "24 ms"; if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
+    static String previewValue(int id) { if (id == SESSION_DURATION) return SessionDuration.format(754); if (id == SCREEN_REFRESH_RATE) return "120 Hz"; if (id == BATTERY_CURRENT) return "-850 mA"; if (id == NETWORK_LATENCY) return "24 ms"; if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
     static boolean isStatus(int id) { return id == RECORDING_STATUS || id == CHARGING_STATUS; }
     static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
             MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
@@ -308,6 +308,7 @@ final class CustomOverlayLayout {
         if (id == NETWORK_LATENCY) return "Internet latency";
         if (id == BATTERY_CURRENT) return "Battery current";
         if (id == SCREEN_REFRESH_RATE) return "Screen refresh rate";
+        if (id == SESSION_DURATION) return "Session duration";
         if (isCoreLabel(id)) return "Core " + (id - CORE_LABEL_START) + " label";
         if (isCoreMetric(id)) return "Core " + coreIndex(id) + (isCoreUsage(id) ? " usage" : " frequency");
         if (!isLabel(id)) return NAMES[id];
@@ -606,6 +607,7 @@ final class CustomOverlayLayout {
             if (isCoreLabel(i)) e.label = "C" + (i - CORE_LABEL_START);
             if (i == NETWORK_LATENCY || i == BATTERY_CURRENT || i == SCREEN_REFRESH_RATE) { e.width = 60; e.height = 16; e.prefix = ""; }
             if (isIcon(i)) { e.width = 12; e.height = 12; e.size = 12; }
+            if (i == SESSION_DURATION) { e.width = 64; e.height = 16; e.size = 11; }
             if (i == CUSTOM_FRAME) e.imageFit = IMAGE_FREE;
             if (i == RECORDING_STATUS) { e.width = e.height = 10; e.size = 10; }
             if (i == CHARGING_STATUS) { e.width = 66; e.height = 14; e.size = 10; e.recordingColor = 0xff65d6a5; }

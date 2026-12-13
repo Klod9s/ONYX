@@ -17,6 +17,18 @@ public class CustomOverlayLayoutTest {
         assertEquals(0, l.maskBits());
     }
 
+    @Test public void durationIsOptInAndDoesNotRequestHardwareReads() {
+        CustomOverlayLayout l = new CustomOverlayLayout(0);
+        int id = CustomOverlayLayout.SESSION_DURATION;
+        assertFalse(l.elements[id].enabled);
+        for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;
+        l.addElement(id);
+        assertTrue(l.copy().elements[id].enabled);
+        assertEquals("Session duration", l.elementName(id));
+        assertEquals("12:34", CustomOverlayLayout.previewValue(id));
+        assertEquals(0, l.maskBits());
+    }
+
     @Test public void labelsDoNotRequestHardwareReads() {
         CustomOverlayLayout l = new CustomOverlayLayout(0);
         for (CustomOverlayLayout.Element e : l.elements) e.enabled = false;

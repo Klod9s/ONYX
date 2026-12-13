@@ -127,6 +127,26 @@ final class MonitoringEngine {
     private long fullWindowFallbackUntilMs;
     private final EagerForegroundWorker eagerForeground = new EagerForegroundWorker();
     private final HydraForegroundObserver hydraForeground;
+    // Only the foreground lookup lane may change ownership. Other readers use
+    // the volatile lease solely to decide whether to enter that lane.
+    private volatile HydraLease hydraLease;
+    private volatile long hydraRetryAt;
+    private long hydraLocalQueriesAtHandoff;
+    private static final class HydraLease {
+        final String mode;
+        final Object transport;
+        final OverlayMetricsStore.DisplayScope scope;
+        final int owner;
+        final SharedForegroundObservation observation;
+        HydraLease(String mode,Object transport,OverlayMetricsStore.DisplayScope scope,int owner,
+                   SharedForegroundObservation observation){
+            this.mode=mode;this.transport=transport;this.scope=scope;this.owner=owner;this.observation=observation;
+        }
+        boolean matches(String mode,Object transport,OverlayMetricsStore.DisplayScope scope,int owner){
+            return this.mode.equals(mode)&&this.transport==transport&&this.scope==scope&&this.owner==owner;
+        }
+    }
+    private interface SuspendForeground { boolean run() throws Exception; }
     private volatile int eagerOwnerGeneration;
     private volatile long eagerLastSampleMs;
     private volatile boolean eagerOverlayActive;
@@ -257,7 +277,7 @@ final class MonitoringEngine {
 
     MonitoringEngine(Context context) {
         this.context = context.getApplicationContext();
-        this.hydraForeground = new HydraForegroundObserver(this.context);
+        this.hydraForeground = new HydraForegroundObserver(this.context,this::requestHydraRefresh);
         this.thermalStatusSource = ThermalStatusReader.source(this.context);
         this.appSettings = this.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
         this.hardwareProfiles = HardwarePathProfileManager.get(this.context);
@@ -358,10 +378,11 @@ final class MonitoringEngine {
         cpuUsageTracker.reset();
     }
 
-    void resetSessionClock() {
+    long resetSessionClock() {
         startElapsedMs = android.os.SystemClock.elapsedRealtime();
         lastCoolingReading = null;
         lastCoolingReadMs = 0;
+        return startElapsedMs;
     }
 
     synchronized void beginFrameCapture() {
@@ -1260,6 +1281,7 @@ final class MonitoringEngine {
         }
         if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
             refreshWadbForeground(1000, -1);
+            String shared=activeHydraPackage();if(!shared.isEmpty())return shared;
             return android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs <= 5000
                     && ForegroundLookupPolicy.realApp(cachedForegroundPackage)
                     ? cachedForegroundPackage : "";
@@ -1283,6 +1305,7 @@ final class MonitoringEngine {
             lastProfileLookupAttemptMs = now;
             refreshForeground(mode, mainRootShell, shizukuService, 1500, -1);
         }
+        String shared=activeHydraPackage();if(!shared.isEmpty())return shared;
         return android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs <= 5000
                 && OverlayProfileStore.validPackage(cachedForegroundPackage)
                 ? cachedForegroundPackage : "";
@@ -2221,7 +2244,7 @@ final class MonitoringEngine {
 
     @androidx.annotation.RequiresApi(30)
     private void requestWadbEager(Object token, OverlayMetricsStore.DisplayScope scope) {
-        if (scope != foregroundScope || scope != OverlayMetricsStore.displayScope()) return;
+        if (scope != foregroundScope || scope != OverlayMetricsStore.displayScope() || hydraPreferred()) return;
         final long epoch = eagerModeGeneration;
         final int owner = eagerOwnerGeneration;
         final long requested = android.os.SystemClock.elapsedRealtime();
@@ -2270,6 +2293,12 @@ final class MonitoringEngine {
                     && policy.flags() == wadbForegroundPolicy(owner).flags()
                     && (!eager || eagerCurrent("WADB", epoch, eventOwner));
             if (!current.getAsBoolean()) return true;
+            if(useHydraForeground("WADB",token,scope,owner,screen,()->{
+                backend.taskNotifications(token,null);
+                readWadbForegroundCurrent(backend,token,current,channel->{channel.configureForeground(false);return "";});
+                wadbForegroundToken=null;wadbForegroundFlags=-1;wadbForegroundScope=null;
+                return current.getAsBoolean();
+            }))return true;
             boolean changedPolicy = wadbForegroundToken != token || wadbForegroundFlags != policy.flags()
                     || wadbForegroundScope != scope;
             // A missed event or a stale resumed task must not trap an overlay
@@ -3088,7 +3117,149 @@ final class MonitoringEngine {
         refreshForeground(mode, sh, service, interval, generation, false, 0, 0);
     }
 
+    private SharedForegroundObservation hydraObservation(OverlayMetricsStore.DisplayScope scope,int owner) {
+        if(scope.id>0||scope!=OverlayMetricsStore.displayScope()||owner==0
+                ||!OverlayMetricsStore.isCurrentGeneration(owner)||!eagerNeedsForeground||isScreenSuspended())return null;
+        SharedForegroundObservation observation=hydraForeground.current();
+        return observation!=null&&observation.usableFor(scope.id,android.os.SystemClock.elapsedRealtime())?observation:null;
+    }
+
+    private Object localForegroundTransport(String mode){
+        if("ROOT".equals(mode))return rootHelperReady?rootHelperShell:null;
+        if("SHIZUKU".equals(mode))return shizukuService;
+        if("WADB".equals(mode)&&android.os.Build.VERSION.SDK_INT>=30){
+            WirelessAdbBackend backend=wadb;return backend==null?null:backend.readyToken();
+        }
+        return null;
+    }
+
+    private boolean hydraPreferred(){
+        return hydraLease!=null;
+    }
+
+    private boolean hydraTransitionPending(OverlayMetricsStore.DisplayScope scope,int owner){
+        return (scope.id==-1||scope.id==0)&&scope==OverlayMetricsStore.displayScope()
+                &&owner!=0&&OverlayMetricsStore.isCurrentGeneration(owner)
+                &&eagerNeedsForeground&&!isScreenSuspended()&&hydraForeground.transitionPending();
+    }
+
+    private String activeHydraPackage(){
+        HydraLease lease=hydraLease;
+        SharedForegroundObservation observation=hydraObservation(foregroundScope,eagerOwnerGeneration);
+        return lease!=null&&observation!=null&&lease.matches(lastSamplingMode,
+                localForegroundTransport(lastSamplingMode),foregroundScope,eagerOwnerGeneration)
+                &&observation.pkg.equals(cachedForegroundPackage)?observation.pkg:"";
+    }
+
+    private void requestHydraRefresh(){
+        final int owner=eagerOwnerGeneration;
+        final long epoch=eagerModeGeneration;
+        final String mode=lastSamplingMode;
+        if(owner==0||!eagerNeedsForeground||isScreenSuspended())return;
+        eagerForeground.signal(()->{
+            if(owner!=eagerOwnerGeneration||epoch!=eagerModeGeneration||!mode.equals(lastSamplingMode)
+                    ||!OverlayMetricsStore.isCurrentGeneration(owner)||isScreenSuspended())return true;
+            if("WADB".equals(mode)&&android.os.Build.VERSION.SDK_INT>=30)
+                return refreshWadbForeground(0,-1,null,0,0);
+            if("ROOT".equals(mode)||"SHIZUKU".equals(mode))
+                return refreshForeground(mode,mainRootShell,shizukuService,0,-1,false,0,0);
+            return true;
+        });
+    }
+
+    // Runs only under foregroundLookupLock. Force the existing local path to
+    // verify immediately on loss; never carry a shared lease into another display.
+    private void retireHydraLease(){
+        if(hydraLease==null)return;
+        hydraLease=null;hydraRetryAt=0;
+        lastForegroundCheckMs=0;lastRegularForegroundCheckMs=0;lastForegroundAttemptMs=0;
+        lastProfileLookupAttemptMs=0;lastHiddenRecoveryMs=-1;
+        rootStructuredForeground.invalidate();rootForegroundTransport.invalidate();
+        shizukuStructuredForeground.invalidate();shizukuForegroundTransport.invalidate();
+        wadbStructuredForeground.invalidate();wadbDirectForeground.invalidate();
+        wadbForegroundToken=null;wadbForegroundFlags=-1;wadbForegroundScope=null;
+        android.util.Log.i("OnyxHydraFG","Local foreground detection restored; localQueriesDuringLease="
+                +Math.max(0,hydraForeground.localQueryCount()-hydraLocalQueriesAtHandoff));
+    }
+
+    private boolean useHydraForeground(String mode,Object transport,OverlayMetricsStore.DisplayScope scope,
+            int owner,ScreenSamplingState.Snapshot screen,SuspendForeground suspend){
+        SharedForegroundObservation observation=hydraObservation(scope,owner);
+        HydraLease old=hydraLease;
+        if(old!=null&&!old.matches(mode,transport,scope,owner)){retireHydraLease();old=null;}
+        if(transport==null||!screenSampling.accepts(screen)||!mode.equals(lastSamplingMode)){
+            retireHydraLease();return false;
+        }
+        if(observation==null){
+            // Keep only detector ownership during a short ambiguous transition.
+            // Do not publish a package, refresh the cache timestamp or retarget FPS.
+            if(old!=null&&hydraTransitionPending(scope,owner))return true;
+            retireHydraLease();return false;
+        }
+        if(old!=null&&old.observation==observation&&observation.pkg.equals(cachedForegroundPackage))return true;
+        if(old==null){
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(now<hydraRetryAt)return false;
+            // Bound failed transport handoffs to the existing query cadence.
+            hydraRetryAt=now+3000;
+            try{if(!suspend.run())return false;}
+            catch(Exception|LinkageError failure){return false;}
+            observation=hydraObservation(scope,owner);
+            if(observation==null||!screenSampling.accepts(screen)||!mode.equals(lastSamplingMode)
+                    ||transport!=localForegroundTransport(mode)){
+                // A WADB OFF command may already have retired the old listener.
+                wadbForegroundToken=null;wadbForegroundFlags=-1;wadbForegroundScope=null;
+                rootStructuredForeground.invalidate();shizukuStructuredForeground.invalidate();
+                lastForegroundAttemptMs=0;lastRegularForegroundCheckMs=0;
+                return false;
+            }
+            hydraLocalQueriesAtHandoff=hydraForeground.localQueryCount();
+            android.util.Log.i("OnyxHydraFG","Shared foreground selected mode="+mode+" display="+scope.id);
+        }
+        boolean changed;
+        synchronized(this){
+            if(!screenSampling.accepts(screen)||owner!=eagerOwnerGeneration
+                    ||scope!=OverlayMetricsStore.displayScope()||!mode.equals(lastSamplingMode)
+                    ||!OverlayMetricsStore.isCurrentGeneration(owner)){
+                retireHydraLease();return false;
+            }
+            // Recheck the exact snapshot after any potentially blocking handoff.
+            observation=hydraObservation(scope,owner);
+            if(observation==null){
+                if(old!=null&&hydraTransitionPending(scope,owner))return true;
+                retireHydraLease();return false;
+            }
+            changed=!observation.pkg.equals(cachedForegroundPackage);
+            cachedForegroundPackage=observation.pkg;
+            lastForegroundCheckMs=observation.observedMs;
+            wakeForegroundUntilMs=0;
+            hydraLease=new HydraLease(mode,transport,scope,owner,observation);
+            if((changed||old==null)&&fpsRunning&&fpsDemand.snapshot().needed)setFpsPackage(observation.pkg);
+        }
+        if((changed||old==null)&&eagerOverlayActive&&screenSampling.accepts(screen)&&owner==eagerOwnerGeneration){
+            OverlayMetricsStore.publishDisplayForeground(owner,scope,observation.pkg);
+            if(changed)updateFpsDemandForForeground(mode,owner);
+        }
+        return true;
+    }
+
     private boolean foregroundDue(long now, long interval) {
+        SharedForegroundObservation observation=hydraObservation(foregroundScope,eagerOwnerGeneration);
+        HydraLease lease=hydraLease;
+        if(observation==null&&lease!=null&&lease.matches(lastSamplingMode,
+                localForegroundTransport(lastSamplingMode),foregroundScope,eagerOwnerGeneration)
+                &&hydraTransitionPending(foregroundScope,eagerOwnerGeneration))return false;
+        if(lease!=null||observation!=null){
+            if(lease==null&&now<hydraRetryAt){
+                long checked=eagerEnabled()?lastRegularForegroundCheckMs:lastForegroundCheckMs;
+                return ForegroundLookupPolicy.due(cachedForegroundPackage,checked,now,interval)
+                        ||ForegroundLookupPolicy.wakeRecoveryDue(cachedForegroundPackage,wakeForegroundUntilMs,lastWakeForegroundAttemptMs,now);
+            }
+            if(lease==null||observation==null||lease.observation!=observation
+                    ||!lease.matches(lastSamplingMode,localForegroundTransport(lastSamplingMode),
+                        foregroundScope,eagerOwnerGeneration))return true;
+            return false;
+        }
         // An eager publication must never postpone the independent verification loop.
         long checked = eagerEnabled() ? lastRegularForegroundCheckMs : lastForegroundCheckMs;
         return ForegroundLookupPolicy.wakeRecoveryDue(cachedForegroundPackage,
@@ -3148,7 +3319,7 @@ final class MonitoringEngine {
     private void requestEagerRefresh(String mode, RootShell helper, IOnyxUserService service) {
         long epoch = eagerModeGeneration;
         int owner = eagerOwnerGeneration;
-        if (!eagerCurrent(mode, epoch, owner)) return;
+        if (!eagerCurrent(mode, epoch, owner)||hydraPreferred()) return;
         long requested = android.os.SystemClock.elapsedRealtime();
         eagerForeground.signal(() -> {
             if (!eagerCurrent(mode, epoch, owner)
@@ -3199,6 +3370,18 @@ final class MonitoringEngine {
             if (generation >= 0 && !isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return true;
             ScreenSamplingState.Snapshot screen = screenSampling.snapshot();
             if (screen.suspended) return true;
+            if(useHydraForeground(mode,localForegroundTransport(mode),queryScope,queryOwner,screen,()->{
+                if("ROOT".equals(mode)){
+                    RootShell helper=rootHelperReady?rootHelperShell:null;
+                    // Existing plain structured query retires the root legacy listener.
+                    return helper!=null&&ForegroundLookupPolicy.realApp(helper.execForeground("T"));
+                }
+                if("SHIZUKU".equals(mode)&&service!=null){
+                    releaseShizukuEvents(false);
+                    return true;
+                }
+                return false;
+            }))return true;
             if (screen != foregroundScreen) {
                 // A cached task may predate the sleep interval. Force the first
                 // post-wake verification instead of trusting a stale task cache.
