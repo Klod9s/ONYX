@@ -68,6 +68,41 @@ final class RenderingChildLayers {
         return result;
     }
 
+    /**
+     * Narrow hint for an embedded underlay: two visible, ancestry-verified
+     * siblings of the exact same name, one at z=-1 and one at default z=0.
+     * Relative-Z nodes or ambiguous siblings do not establish this relationship.
+     * The caller still has to prove activity with actual buffer deltas.
+     */
+    static Map<String, String> underlayPairs(String raw, List<String> visibleChildren) {
+        Map<String, String> pairs = new HashMap<>();
+        if (raw == null || raw.length() > 512 * 1024 || visibleChildren.size() < 2) return pairs;
+        Map<String, String> normal = new HashMap<>(), under = new HashMap<>();
+        java.util.Set<String> ambiguous = new java.util.HashSet<>();
+        java.util.Set<String> visible = new java.util.HashSet<>(visibleChildren);
+        for (String line : raw.split("\n")) {
+            Matcher m = NODE.matcher(line.trim());
+            if (!m.matches()) continue;
+            String name = m.group(1), layer = name + "#" + m.group(2);
+            if (!visible.contains(layer)) continue;
+            String flags = line.substring(line.indexOf(" parentId=") + " parentId=".length());
+            if (flags.contains("relativeParentId=")) continue;
+            Matcher z = Pattern.compile("(?:^| )z=(-?\\d+)(?: |\\})").matcher(flags);
+            String depth = z.find() ? z.group(1) : "0";
+            if (!"0".equals(depth) && !"-1".equals(depth)) continue;
+            String key = m.group(3) + "\t" + name;
+            Map<String, String> target = "-1".equals(depth) ? under : normal;
+            String previous = target.putIfAbsent(key, layer);
+            if (previous != null && !previous.equals(layer)) ambiguous.add(key);
+        }
+        for (Map.Entry<String, String> entry : under.entrySet()) {
+            String key = entry.getKey(), sibling = normal.get(key);
+            if (sibling != null && !ambiguous.contains(key) && !sibling.equals(entry.getValue()))
+                pairs.put(entry.getValue(), sibling);
+        }
+        return pairs;
+    }
+
     private static boolean excluded(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.contains("cursor") || lower.contains("background")

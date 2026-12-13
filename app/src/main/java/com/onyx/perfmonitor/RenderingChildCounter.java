@@ -20,6 +20,9 @@ final class RenderingChildCounter {
     private long sampledAt = -1;
     private String selected = "";
     private FpsDetector.Result result;
+    private Map<String, String> underlayPairs = java.util.Collections.emptyMap();
+    private String challenger = "";
+    private int challengerSamples;
 
     void reset() {
         baseline.clear();
@@ -27,6 +30,13 @@ final class RenderingChildCounter {
         sampledAt = -1;
         selected = "";
         result = null;
+        underlayPairs = java.util.Collections.emptyMap();
+        clearChallenger();
+    }
+
+    private void clearChallenger() {
+        challenger = "";
+        challengerSamples = 0;
     }
 
     boolean active() { return sampledAt >= 0 && result != null; }
@@ -36,6 +46,11 @@ final class RenderingChildCounter {
 
     FpsDetector.Result sample(String compact, List<String> candidates, String preferred,
                               long now, double maxFps) {
+        return sample(compact, candidates, preferred, now, maxFps, null);
+    }
+
+    FpsDetector.Result sample(String compact, List<String> candidates, String preferred,
+                              long now, double maxFps, Map<String, String> pairs) {
         if (candidates != null) {
             List<String> next = new ArrayList<>(candidates.subList(0, Math.min(MAX_CHILDREN, candidates.size())));
             if (!names.equals(next)) {
@@ -44,11 +59,16 @@ final class RenderingChildCounter {
                 names = next;
             }
         }
+        if (pairs != null && !underlayPairs.equals(pairs)) {
+            underlayPairs = new HashMap<>(pairs);
+            clearChallenger();
+        }
         Map<String, Long> current = exactCounters(compact, names);
         if (current.size() < 2) { reset(); return null; }
         if (!due(now) && current.containsKey(selected)) return result;
         long elapsed = now - sampledAt;
         if (!active() || elapsed <= 0 || elapsed > MAX_GAP_MS) {
+            clearChallenger();
             baseline.clear();
             baseline.putAll(current);
             sampledAt = now;
@@ -68,10 +88,36 @@ final class RenderingChildCounter {
         baseline.putAll(current);
         sampledAt = now;
 
-        // Keep a continuously advancing child even if a sibling has a faster
-        // transient burst. Switch only when the current child ceases advancing.
+        // Keep the active child across transient sibling bursts, except when
+        // a verified same-name underlay sustains its own distinctly slower
+        // cadence. This lets newly playing content replace the compositor.
         Double rate = rates.get(selected);
+        String candidateUnderlay = "";
+        if (rate != null && rate > 0) {
+            for (String name : names) {
+                Double candidate = rates.get(name);
+                if (selected.equals(underlayPairs.get(name)) && candidate != null
+                        && candidate > 0 && candidate <= rate * 0.8) {
+                    candidateUnderlay = name;
+                    break;
+                }
+            }
+        }
+        if (candidateUnderlay.isEmpty()) {
+            clearChallenger();
+        } else {
+            if (!candidateUnderlay.equals(challenger)) {
+                challenger = candidateUnderlay;
+                challengerSamples = 0;
+            }
+            if (++challengerSamples >= 2) {
+                selected = challenger;
+                rate = rates.get(selected);
+                clearChallenger();
+            }
+        }
         if (rate == null || rate <= 0) {
+            clearChallenger();
             selected = "";
             for (String name : names) {
                 Double candidate = rates.get(name);

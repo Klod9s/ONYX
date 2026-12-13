@@ -1736,4 +1736,61 @@ public class FpsDetectorTest {
         assertEquals(0, vriReads.get());
     }
 
+
+    @Test public void verifiedUnderlayTakesOverAlreadyActiveCompositorWithoutAppSwitch() {
+        String pkg = "com.brave.browser";
+        String compositor = pkg + "/ChromeChildSurface#36888";
+        String video = pkg + "/ChromeChildSurface#36889";
+        String hierarchy = "RequestedLayerState{SurfaceView[" + pkg + "/Main](BLAST)#36882 parentId=36881}\n"
+                + "RequestedLayerState{" + pkg + "/ChromeNativeWindowSurface#36885 parentId=36882}\n"
+                + "RequestedLayerState{" + video + " parentId=36885 z=-1}\n"
+                + "RequestedLayerState{" + compositor + " parentId=36885}";
+        List<String> names = RenderingChildLayers.candidates(hierarchy, pkg);
+        // Composition has removed the non-buffer native container.
+        names.removeIf(name -> !name.equals(compositor) && !name.equals(video));
+        java.util.Map<String, String> pairs = RenderingChildLayers.underlayPairs(hierarchy, names);
+        assertEquals(java.util.Collections.singletonMap(video, compositor), pairs);
+        RenderingChildCounter counter = new RenderingChildCounter();
+        assertTrue(counter.sample(childPair(compositor, 100, video, 0), names, compositor,
+                1000, 120, pairs).pending);
+        assertEquals(120, counter.sample(childPair(compositor, 220, video, 0), null, "",
+                2000, 120).fps, .001);
+        // One brief sibling burst does not override the compositor.
+        assertEquals(120, counter.sample(childPair(compositor, 340, video, 30), null, "",
+                3000, 120).fps, .001);
+        assertEquals(120, counter.sample(childPair(compositor, 460, video, 30), null, "",
+                4000, 120).fps, .001);
+        assertEquals(120, counter.sample(childPair(compositor, 580, video, 60), null, "",
+                5000, 120, pairs).fps, .001);
+        assertEquals(30, counter.sample(childPair(compositor, 700, video, 90), null, "",
+                6000, 120).fps, .001);
+        assertEquals(video, counter.selected());
+        assertEquals(30, counter.sample(childPair(compositor, 820, video, 120), null, "",
+                7000, 120).fps, .001);
+        assertEquals(120, counter.sample(childPair(compositor, 940, video, 120), null, "",
+                8000, 120).fps, .001);
+        assertEquals(compositor, counter.selected());
+    }
+
+    @Test public void unrelatedAndInvisibleChildrenDoNotEstablishUnderlayPreference() {
+        String a = "com.example.app/Render#10", b = "com.example.app/Render#11";
+        List<String> names = java.util.Arrays.asList(a, b);
+        String normal = "RequestedLayerState{" + a + " parentId=9}\n";
+        assertTrue(RenderingChildLayers.underlayPairs(normal
+                + "RequestedLayerState{" + b + " parentId=8 z=-1}", names).isEmpty());
+        assertTrue(RenderingChildLayers.underlayPairs(normal
+                + "RequestedLayerState{" + b + " parentId=9 relativeParentId=10 z=-1}", names).isEmpty());
+        assertTrue(RenderingChildLayers.underlayPairs(normal
+                + "RequestedLayerState{" + b + " parentId=9 z=-1}",
+                java.util.Collections.singletonList(a)).isEmpty());
+        assertTrue(RenderingChildLayers.underlayPairs(normal
+                + "RequestedLayerState{" + b + " parentId=9 z=-1}\n"
+                + "RequestedLayerState{com.example.app/Render#12 parentId=9 z=-1}",
+                java.util.Arrays.asList(a, b, "com.example.app/Render#12")).isEmpty());
+    }
+
+    private static String childPair(String a, long countA, String b, long countB) {
+        return "Layer [0] " + a + "\nframe=" + countA + "\nLayer [0] " + b + "\nframe=" + countB + "\n";
+    }
+
 }

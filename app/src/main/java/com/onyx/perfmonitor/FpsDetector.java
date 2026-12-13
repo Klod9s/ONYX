@@ -1098,7 +1098,7 @@ public class FpsDetector {
             // Refresh display membership on the existing bounded discovery cadence.
             renderingWindow = "";
             if (cached && childCounter.active() && now - renderingChildCheckedAt < 5000) {
-                Result verified = readChildCounters(shell, now, null, null);
+                Result verified = readChildCounters(shell, now, null, null, null);
                 if (verified != null) return verified;
                 // Counter transport unavailable: retain the established latency fallback.
                 childCounter.reset();
@@ -1112,8 +1112,8 @@ public class FpsDetector {
             }
             childLastDiscoveryAt = now;
             if (!cached) renderingChildRetryAt = now + (childSeenInForeground ? 2000 : 5000);
-            java.util.List<String> candidates = RenderingChildLayers.candidates(
-                    shell.renderingHierarchy(), pkg);
+            String hierarchy = shell.renderingHierarchy();
+            java.util.List<String> candidates = RenderingChildLayers.candidates(hierarchy, pkg);
             boolean hadRenderingHierarchy = !candidates.isEmpty();
             String compact = null;
             java.util.Set<String> visible = java.util.Collections.emptySet();
@@ -1152,7 +1152,8 @@ public class FpsDetector {
             // Only ambiguous, display-verified multi-child rendering needs buffer
             // verification. Normal FPS methods and single-child latency are unchanged.
             if (candidates.size() > 1) {
-                Result verified = readChildCounters(shell, now, candidates, compact);
+                Result verified = readChildCounters(shell, now, candidates, compact,
+                        RenderingChildLayers.underlayPairs(hierarchy, candidates));
                 if (verified != null) {
                     renderingChildCheckedAt = now;
                     return verified;
@@ -1212,7 +1213,8 @@ public class FpsDetector {
     }
 
     // Null means the scoped counter format is unavailable, not an idle result.
-    private Result readChildCounters(Shell shell, long now, List<String> candidates, String compact) throws Exception {
+    private Result readChildCounters(Shell shell, long now, List<String> candidates, String compact,
+                                     java.util.Map<String, String> underlayPairs) throws Exception {
         if (candidates == null && !childCounter.due(now)) return childCounter.result();
         String snapshot = compact;
         if (snapshot == null) {
@@ -1223,7 +1225,7 @@ public class FpsDetector {
         }
         if (!shell.probeCurrent()) return NONE;
         long finished = elapsedRealtime.getAsLong();
-        Result result = childCounter.sample(snapshot, candidates, renderingChild, finished, maxDisplayFps);
+        Result result = childCounter.sample(snapshot, candidates, renderingChild, finished, maxDisplayFps, underlayPairs);
         if (result == null) return null;
         if (result.valid() && result.fps == 0) {
             // All verified children stopped. Give normal foreground detection
