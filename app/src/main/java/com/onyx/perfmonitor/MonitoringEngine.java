@@ -126,6 +126,7 @@ final class MonitoringEngine {
     private String lastForegroundAttemptMode = "";
     private long fullWindowFallbackUntilMs;
     private final EagerForegroundWorker eagerForeground = new EagerForegroundWorker();
+    private final HydraForegroundObserver hydraForeground;
     private volatile int eagerOwnerGeneration;
     private volatile long eagerLastSampleMs;
     private volatile boolean eagerOverlayActive;
@@ -256,6 +257,7 @@ final class MonitoringEngine {
 
     MonitoringEngine(Context context) {
         this.context = context.getApplicationContext();
+        this.hydraForeground = new HydraForegroundObserver(this.context);
         this.thermalStatusSource = ThermalStatusReader.source(this.context);
         this.appSettings = this.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
         this.hardwareProfiles = HardwarePathProfileManager.get(this.context);
@@ -457,6 +459,7 @@ final class MonitoringEngine {
         eagerLastSampleMs = 0;
         setFpsDemandLocked(false, android.os.SystemClock.elapsedRealtime());
         if (suspended) {
+            hydraForeground.setWanted(false);
             BatteryStateCache.release(this);
             ThermalStatusReader.release(this);
             if (android.os.Build.VERSION.SDK_INT >= 30 && wadb != null) wadb.suspend();
@@ -1116,6 +1119,8 @@ final class MonitoringEngine {
         updateFpsDemandForSample(baseMask, mask, profileLookupRequired,
                 resolvedPackage, observedPackage, mode, ownerGeneration, screen);
         eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
+        hydraForeground.setWanted(ownerGeneration!=0 && OverlayMetricsStore.isCurrentGeneration(ownerGeneration)
+                && eagerNeedsForeground && sampleScope.id<=0 && !"ANDROID".equals(mode));
         if (frameCaptureStopRequested) {
             fpsDetector.endFrameCapture();
             frameCaptureStopRequested = false;
@@ -1846,6 +1851,7 @@ final class MonitoringEngine {
     }
 
     void stopOwnedSampling() {
+        hydraForeground.setWanted(false);
         BatteryStateCache.release(this);
         ThermalStatusReader.release(this);
         shizukuGpuDiscovery.reset();
@@ -2311,6 +2317,7 @@ final class MonitoringEngine {
                             c -> c.displayForeground(scope.id, true));
                 if (!current.getAsBoolean()) return true;
                 backend.taskNotifications(token, policy.eager ? () -> requestWadbEager(token, scope) : null);
+                hydraForeground.localRead(pkg,scope.id);
                 if (!ForegroundLookupPolicy.realApp(pkg)) return true;
                 boolean changed;
                 synchronized (this) {
@@ -2446,6 +2453,7 @@ final class MonitoringEngine {
                         + (ForegroundLookupPolicy.realApp(pkg) ? pkg : "(unavailable)")
                         + " owner=" + owner + " scope=" + scope.id);
             }
+            hydraForeground.localRead(pkg,scope.id);
             if (!ForegroundLookupPolicy.realApp(pkg)) return true;
             boolean changed;
             synchronized (this) {
@@ -3314,6 +3322,7 @@ final class MonitoringEngine {
                     // The normal lookup loop will retry.
                 }
             }
+            hydraForeground.localRead(pkg,queryScope.id);
             boolean changed;
             synchronized (this) {
                 if (queryScope != OverlayMetricsStore.displayScope()

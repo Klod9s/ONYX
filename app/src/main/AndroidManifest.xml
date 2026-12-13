@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <uses-permission android:name="com.hydra.kernelmanager.permission.READ_FOREGROUND" />
     <permission android:name="com.onyx.perfmonitor.permission.READ_SESSIONS"
         android:protectionLevel="${companionProtection}"
         android:knownCerts="@string/companion_cert_sha256" />
