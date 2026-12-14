@@ -11,8 +11,7 @@ final class SamplingController {
     private final P9Profile uiProfile = new P9Profile();
     private boolean busy;
     private int lastBatterySessionId = -1;
-    private int lastBatteryPercent = -1;
-    private long lastBatteryChangeTimeMs = -1;
+    private final BatteryDrainTracker batteryDrain = new BatteryDrainTracker();
     private boolean screenInteractive = true;
     private boolean screenReceiverRegistered;
     private android.hardware.display.DisplayManager displayManager;
@@ -162,25 +161,12 @@ final class SamplingController {
                             SessionDataPreferences.copyForSession(sample, collection, sessionSample, true);
                             if (lastBatterySessionId != currentSessionId) {
                                 lastBatterySessionId = currentSessionId;
-                                lastBatteryPercent = -1;
-                                lastBatteryChangeTimeMs = -1;
+                                batteryDrain.reset();
                             }
-                            if (sample.battery >= 0 && sample.battery <= 100) {
-                                if (lastBatteryPercent < 0) {
-                                    lastBatteryPercent = sample.battery;
-                                    lastBatteryChangeTimeMs = sample.timeMs;
-                                } else if (sample.battery != lastBatteryPercent) {
-                                    if (collection.has(MetricMask.BATTERY_DRAIN)) {
-                                        int drop = lastBatteryPercent - sample.battery;
-                                        long elapsed = sample.timeMs - lastBatteryChangeTimeMs;
-                                        if (drop > 0 && elapsed > 0) {
-                                            sessionSample.secondsPerPercent =
-                                                    (elapsed / 1000.0) / drop;
-                                        }
-                                    }
-                                    lastBatteryPercent = sample.battery;
-                                    lastBatteryChangeTimeMs = sample.timeMs;
-                                }
+                            double drain = batteryDrain.observe(sample.battery, sample.timeMs,
+                                    sessionSample.secondsPerPercent);
+                            if (collection.has(MetricMask.BATTERY_DRAIN)) {
+                                sessionSample.secondsPerPercent = drain;
                             }
 
                             activity.sessionAccessModes.observe(sessionSample,
