@@ -157,6 +157,7 @@ public class FpsDetector {
     private static final int M_COUNTER = 2;
     private static final int M_LATENCY = 3;
     private static final int M_TIMESTATS = 4;
+    private static final int[] PROBE_METHODS = {M_BLAST, M_LATENCY, M_COUNTER, M_TIMESTATS};
 
     private static final long LAYER_CACHE_MS = 30000;
     // How often to retry a layer lookup that found nothing. Without this, an app
@@ -586,7 +587,7 @@ public class FpsDetector {
         }
         if (discovery) nextRecoveryDiscoveryAt = now + RECOVERY_DISCOVERY_MS;
 
-        int[] methods = {M_BLAST, M_LATENCY, M_COUNTER, M_TIMESTATS};
+        int[] methods = PROBE_METHODS;
         Result idleResult = null;
         Result pendingCounter = null;
         DiscoveryPass pass = new DiscoveryPass(shell, elapsedRealtime);
@@ -1073,8 +1074,9 @@ public class FpsDetector {
         }
         long latest = presents[presentCount - 1];
 
-        // Ignore stale timestamps.
-        if (nanoTime.getAsLong() - latest > 1_000_000_000L) {
+        // Ignore stale or future timestamps.
+        long age = nanoTime.getAsLong() - latest;
+        if (age < 0 || age > 1_000_000_000L) {
             // Idle, or the layer was swapped. Re-check the layer at most once per second.
             long due = now - LAYER_CACHE_MS + 1000;
             if (blastOnly) blastLayerCheckMs = Math.min(blastLayerCheckMs, due);
@@ -1121,7 +1123,7 @@ public class FpsDetector {
                 // The global hierarchy proves ancestry, not display membership.
                 // Require the exact buffer-backed layer in scoped composition.
                 java.util.Set<String> scoped = new java.util.HashSet<>(
-                        java.util.Arrays.asList(shell.surfaceFlingerLayers().split("\\n")));
+                        java.util.Arrays.asList(shell.surfaceFlingerLayers().split("\n")));
                 visible = scoped;
                 candidates.removeIf(layer -> !scoped.contains(layer));
             } else if (!candidates.isEmpty()) {
@@ -1132,7 +1134,7 @@ public class FpsDetector {
                     compact = shell.renderingChildComposition();
                     if (!DisplayComposition.failed(compact) && !compact.isEmpty()) {
                         java.util.Set<String> composed = new java.util.HashSet<>(
-                                java.util.Arrays.asList(DisplayComposition.layers(compact).split("\\n")));
+                                java.util.Arrays.asList(DisplayComposition.layers(compact).split("\n")));
                         visible = composed;
                         candidates.removeIf(layer -> !composed.contains(layer));
                     }

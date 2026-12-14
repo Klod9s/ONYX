@@ -153,6 +153,9 @@ public final class OnyxPairingConnection implements Closeable {
         // To ensure the connection is not stolen while we do the PAKE, append the exported key material from the
         // tls connection to the password.
         byte[] keyMaterial = exportKeyingMaterial(sslSocket, EXPORT_KEY_SIZE);
+        if (keyMaterial == null) {
+            throw new IOException("Unable to export TLS keying material.");
+        }
         byte[] passwordBytes = new byte[mPswd.length + keyMaterial.length];
         System.arraycopy(mPswd, 0, passwordBytes, 0, mPswd.length);
         System.arraycopy(keyMaterial, 0, passwordBytes, mPswd.length, keyMaterial.length);

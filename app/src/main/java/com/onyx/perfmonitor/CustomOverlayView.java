@@ -28,6 +28,8 @@ final class CustomOverlayView extends View {
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float cachedGlowTop = Float.NaN, cachedGlowBottom = Float.NaN;
     private int cachedGraphColor;
+    private android.graphics.LinearGradient cachedGraphGradient;
+    private final android.graphics.Matrix graphGradientMatrix = new android.graphics.Matrix();
     static final int GRAPH_CAPACITY = 60;
     private final android.graphics.drawable.Drawable[] icons = new android.graphics.drawable.Drawable[8];
     private final int[] iconColors = new int[8];
@@ -1229,13 +1231,21 @@ final class CustomOverlayView extends View {
         if (minY < bottom) {
             float glowEnd = range == 20f ? Math.min(bottom, minY + 16f) : bottom;
             int glowColor = (color & 0x00ffffff) | (range == 20f ? 0xaf000000 : 0x5a000000);
-            if (minY != cachedGlowTop || glowEnd != cachedGlowBottom || glowColor != cachedGraphColor) {
-                fillPaint.setShader(new android.graphics.LinearGradient(0, minY, 0, glowEnd,
+            if (cachedGraphGradient == null || glowColor != cachedGraphColor) {
+                cachedGraphGradient = new android.graphics.LinearGradient(0, 0, 0, 1,
                         glowColor, color & 0x00ffffff,
-                        android.graphics.Shader.TileMode.CLAMP));
+                        android.graphics.Shader.TileMode.CLAMP);
+                fillPaint.setShader(cachedGraphGradient);
+                cachedGraphColor = glowColor;
+                cachedGlowTop = Float.NaN;
+                cachedGlowBottom = Float.NaN;
+            }
+            if (minY != cachedGlowTop || glowEnd != cachedGlowBottom) {
+                graphGradientMatrix.setScale(1f, Math.max(0.001f, glowEnd - minY));
+                graphGradientMatrix.postTranslate(0f, minY);
+                cachedGraphGradient.setLocalMatrix(graphGradientMatrix);
                 cachedGlowTop = minY;
                 cachedGlowBottom = glowEnd;
-                cachedGraphColor = glowColor;
             }
             c.drawPath(graphFill, fillPaint);
         }
@@ -1446,7 +1456,7 @@ final class CustomOverlayView extends View {
                     frameStartScale = frame.scalePercent;
                     startX = frame.width; startY = frame.height;
                     listener.beginDrag();
-                    getParent().requestDisallowInterceptTouchEvent(true);
+                    setParentInterceptDisallowed(true);
                     return true;
                 }
                 if (isCropping()) {
@@ -1465,7 +1475,7 @@ final class CustomOverlayView extends View {
                     startImageWidth = backgroundImageRect.width();
                     startImageHeight = backgroundImageRect.height();
                     listener.beginDrag();
-                    getParent().requestDisallowInterceptTouchEvent(true);
+                    setParentInterceptDisallowed(true);
                     return true;
                 }
                 if (!panning) {
@@ -1499,7 +1509,7 @@ final class CustomOverlayView extends View {
                     }
                 }
                 lastTouchX = event.getX(); lastTouchY = event.getY();
-                getParent().requestDisallowInterceptTouchEvent(true);
+                setParentInterceptDisallowed(true);
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
@@ -1591,11 +1601,16 @@ final class CustomOverlayView extends View {
                 dragging = panning = draggingBackground = draggingFrame = false;
                 resizeCorner = -1;
                 invalidate();
-                getParent().requestDisallowInterceptTouchEvent(false);
+                setParentInterceptDisallowed(false);
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) performClick();
                 return true;
             default: return true;
         }
+    }
+
+    private void setParentInterceptDisallowed(boolean disallow) {
+        android.view.ViewParent parent = getParent();
+        if (parent != null) parent.requestDisallowInterceptTouchEvent(disallow);
     }
 
     @Override public boolean performClick() { super.performClick(); return true; }

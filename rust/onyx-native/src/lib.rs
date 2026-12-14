@@ -415,11 +415,21 @@ fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
     if n.is_empty() || h.len() < n.len() {
         return false;
     }
-    h.windows(n.len()).any(|w| {
-        w.iter()
-            .zip(n.iter())
+    let first = n[0];
+    let limit = h.len() - n.len();
+    for i in 0..=limit {
+        if h[i].to_ascii_lowercase() != first {
+            continue;
+        }
+        if h[i + 1..i + n.len()]
+            .iter()
+            .zip(&n[1..])
             .all(|(&a, &b)| a.to_ascii_lowercase() == b)
-    })
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn extract_layer_identity(header: &str) -> String {

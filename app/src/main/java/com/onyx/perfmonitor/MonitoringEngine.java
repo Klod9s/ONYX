@@ -69,7 +69,7 @@ final class MonitoringEngine {
     private volatile boolean frameCaptureActive;
     private volatile boolean frameCaptureStopRequested;
     private volatile long frameCaptureStartNs = Long.MAX_VALUE;
-    private long startElapsedMs = android.os.SystemClock.elapsedRealtime();
+    private volatile long startElapsedMs = android.os.SystemClock.elapsedRealtime();
     private final CpuUsageTracker cpuUsageTracker = new CpuUsageTracker();
     private volatile String cachedForegroundPackage = "";
     private volatile OverlayMetricsStore.DisplayScope foregroundScope = OverlayMetricsStore.displayScope();
@@ -269,9 +269,9 @@ final class MonitoringEngine {
     private volatile String cachedMonitoringMode = "";
     private long lastModeCheckMs = 0;
     private volatile String lastSamplingMode = "";
-    private long lastCoolingReadMs = 0;
+    private volatile long lastCoolingReadMs = 0;
     private static final long COOLING_CACHE_MS = 2000;
-    private ThermalCoolingReader.Reading lastCoolingReading;
+    private volatile ThermalCoolingReader.Reading lastCoolingReading;
 
     private double phoneMaxDisplayFps;
 
@@ -1142,18 +1142,43 @@ final class MonitoringEngine {
         eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
         hydraForeground.setWanted(ownerGeneration!=0 && OverlayMetricsStore.isCurrentGeneration(ownerGeneration)
                 && eagerNeedsForeground && sampleScope.id<=0 && !"ANDROID".equals(mode));
-        if (frameCaptureStopRequested) {
-            fpsDetector.endFrameCapture();
-            frameCaptureStopRequested = false;
+        boolean doStopCapture = false;
+        boolean doStartCapture = false;
+        long captureStartNs = Long.MAX_VALUE;
+        long captureStartEpoch = 0;
+        synchronized (this) {
+            if (frameCaptureStopRequested) {
+                doStopCapture = true;
+                frameCaptureStopRequested = false;
+            }
+            if (recording && frameCaptureRequested) {
+                doStartCapture = true;
+                captureStartNs = frameCaptureStartNs;
+                captureStartEpoch = frameCaptureEpoch;
+            } else if (!recording && !frameCaptureRequested && frameCaptureActive) {
+                doStopCapture = true;
+                frameCaptureActive = false;
+            }
         }
-        if (frameCaptureRequested) {
-            fpsDetector.beginFrameCapture(frameCaptureStartNs);
-            frameCaptureRequested = false;
-            synchronized (this) { notifyAll(); }
-        }
-        if (!recording && frameCaptureActive) {
+        if (doStopCapture) {
             fpsDetector.endFrameCapture();
-            frameCaptureActive = false;
+        }
+        if (doStartCapture) {
+            fpsDetector.beginFrameCapture(captureStartNs);
+            boolean stopSuperseded = false;
+            synchronized (this) {
+                if (frameCaptureEpoch == captureStartEpoch) {
+                    frameCaptureRequested = false;
+                } else if (!frameCaptureActive && frameCaptureStopRequested) {
+                    // Only stop if an endFrameCapture superseded us, never a newer recording.
+                    frameCaptureStopRequested = false;
+                    stopSuperseded = true;
+                }
+                notifyAll();
+            }
+            if (stopSuperseded) {
+                fpsDetector.endFrameCapture();
+            }
         }
 
         if (!screenSampling.accepts(screen)) {
@@ -4671,6 +4696,10 @@ final class MonitoringEngine {
                         throw new java.io.IOException("Root shell exited");
                     }
                     return reply.output;
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    synchronized (pipeLock) { destroyLocked(); }
+                    return null;
                 } catch (Exception ignored) {
                     synchronized (pipeLock) { destroyLocked(); }
                     return null;
@@ -4687,8 +4716,11 @@ final class MonitoringEngine {
             }
         }
 
+        private static final java.util.regex.Pattern FOREGROUND_CMD_PATTERN =
+                java.util.regex.Pattern.compile("[FTEQVW]|D:[0-9]{1,10}:[FTEQVW]");
+
         String execForeground(String command) {
-            if (launchCommand == null || command == null || !command.matches("[FTEQVW]|D:[0-9]{1,10}:[FTEQVW]")) return null;
+            if (launchCommand == null || command == null || !FOREGROUND_CMD_PATTERN.matcher(command).matches()) return null;
             boolean measure = timingEnabled != null && timingEnabled.getAsBoolean();
             long waiting = measure ? android.os.SystemClock.elapsedRealtimeNanos() : 0;
             synchronized (foregroundLock) {
@@ -4832,6 +4864,7 @@ final class MonitoringEngine {
                     Thread.currentThread().interrupt();
                 } catch (Exception ignored) {
                 } finally {
+                    try { r.close(); } catch (Exception ignored) {}
                     if (activeForeground != null) activeForeground.close();
                     if (activeHeavyFps != null) activeHeavyFps.close();
                     q.offer(ShellReplyCollector.EOF);
@@ -4893,27 +4926,37 @@ final class MonitoringEngine {
     }
 
     private boolean checkRootAccess() {
+        Process process = null;
         try {
-            Process process = Runtime.getRuntime().exec(
-                    new String[]{"su", "-c", "id"});
+            process = new ProcessBuilder("su", "-c", "id")
+                    .redirectErrorStream(true)
+                    .start();
+            try { process.getOutputStream().close(); } catch (Exception ignored) {}
 
             boolean finished = process.waitFor(
                     2, java.util.concurrent.TimeUnit.SECONDS);
 
             if (finished) {
-                BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(process.getInputStream()));
-                String output = reader.readLine();
-                reader.close();
-
-                boolean ok = output != null && output.contains("uid=0");
-                return ok;
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                    String output = reader.readLine();
+                    return output != null && output.contains("uid=0");
+                }
             }
 
             process.destroyForcibly();
             process.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS);
-
-        } catch (Exception ignored) { }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+        } finally {
+            if (process != null) {
+                try { process.getInputStream().close(); } catch (Exception ignored) {}
+                try { process.getErrorStream().close(); } catch (Exception ignored) {}
+                try { process.getOutputStream().close(); } catch (Exception ignored) {}
+                process.destroyForcibly();
+            }
+        }
 
         return false;
     }

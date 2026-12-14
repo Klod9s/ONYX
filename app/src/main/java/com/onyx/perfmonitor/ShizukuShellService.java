@@ -61,6 +61,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     }
 
     private static void exitHelper(String reason) {
+        javaFdCache.closeAll();
         android.util.Log.i("OnyxHelperLifecycle", reason + " pid=" + android.os.Process.myPid());
         System.exit(0);
     }
@@ -143,8 +144,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private static final ThreadLocal<SensorTextReader> sensorReader =
             ThreadLocal.withInitial(SensorTextReader::new);
-    private static final ThreadLocal<PersistentSysfsCache> javaFdCache =
-            ThreadLocal.withInitial(PersistentSysfsCache::new);
+    private static final PersistentSysfsCache javaFdCache = new PersistentSysfsCache();
 
     private final ProfiledReadSpec.Cache profileSpecCache = new ProfiledReadSpec.Cache();
     private static final ProfiledMetricsReader.Files PROFILE_FILES = new ProfiledMetricsReader.Files() {
@@ -175,12 +175,26 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
      * on plain JVM unit tests or unseekable vendor sysfs/proc drivers.
      */
     private static final class PersistentSysfsCache {
-        private static final int MAX_FDS = 48;
+        private static final int MAX_FDS = 64;
         private static final boolean OS_AVAILABLE = checkOs();
-        private final byte[] buf = new byte[4096];
-        private final java.util.LinkedHashMap<String, FileDescriptor> fds =
+        private static final ThreadLocal<byte[]> READ_BUF = ThreadLocal.withInitial(() -> new byte[4096]);
+        private final Object cacheLock = new Object();
+        private final java.util.LinkedHashMap<String, CachedFd> fds =
                 new java.util.LinkedHashMap<>(32, 0.75f, true);
-        private final java.util.HashSet<String> noPread = new java.util.HashSet<>();
+        // Tracks all open FDs managed by this cache, including evicted entries awaiting their last reader.
+        private int openCount = 0;
+        private final java.util.Set<String> noPread =
+                java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+        private static final class CachedFd {
+            final FileDescriptor fd;
+            int refCount;
+            boolean evicted;
+
+            CachedFd(FileDescriptor fd) {
+                this.fd = fd;
+            }
+        }
 
         private static boolean checkOs() {
             try {
@@ -191,71 +205,114 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
             }
         }
 
+        private CachedFd acquire(String path) {
+            synchronized (cacheLock) {
+                CachedFd entry = fds.get(path);
+                if (entry != null && !entry.evicted) {
+                    entry.refCount++;
+                    return entry;
+                }
+                return null;
+            }
+        }
+
+        private void release(String path, CachedFd entry, boolean invalidate) {
+            FileDescriptor toClose = null;
+            synchronized (cacheLock) {
+                if (invalidate) {
+                    if (fds.get(path) == entry) {
+                        fds.remove(path);
+                    }
+                    entry.evicted = true;
+                }
+                entry.refCount--;
+                if (entry.evicted && entry.refCount == 0) {
+                    openCount--;
+                    toClose = entry.fd;
+                }
+            }
+            closeQuiet(toClose);
+        }
+
+        void closeAll() {
+            java.util.ArrayList<FileDescriptor> toClose = new java.util.ArrayList<>();
+            synchronized (cacheLock) {
+                for (CachedFd entry : fds.values()) {
+                    entry.evicted = true;
+                    if (entry.refCount == 0) {
+                        openCount--;
+                        toClose.add(entry.fd);
+                    }
+                }
+                fds.clear();
+            }
+            for (FileDescriptor fd : toClose) {
+                closeQuiet(fd);
+            }
+        }
+
         String read(String path, boolean firstLine, boolean procStatCpuRows) {
             // O_CLOEXEC is exposed by Android's public Java API starting at 27.
             // On API 26 use the existing streaming FileInputStream fallback.
             if (android.os.Build.VERSION.SDK_INT < 27 || !OS_AVAILABLE || noPread.contains(path)) return null;
+            byte[] buf = READ_BUF.get();
             for (int attempt = 0; attempt < 2; attempt++) {
-                FileDescriptor fd = fds.get(path);
-                if (fd == null) {
+                CachedFd entry = acquire(path);
+                FileDescriptor uncachedFd = null;
+                if (entry == null) {
+                    FileDescriptor opened;
                     try {
-                        fd = android.system.Os.open(path,
+                        opened = android.system.Os.open(path,
                                 android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_CLOEXEC, 0);
                     } catch (Throwable unavailable) {
                         return "";
                     }
-                    if (fds.size() >= MAX_FDS) {
-                        String oldest = fds.keySet().iterator().next();
-                        closeQuiet(fds.remove(oldest));
+                    java.util.ArrayList<FileDescriptor> toClose = null;
+                    synchronized (cacheLock) {
+                        CachedFd existing = fds.get(path);
+                        if (existing != null && !existing.evicted) {
+                            existing.refCount++;
+                            entry = existing;
+                            toClose = new java.util.ArrayList<>(1);
+                            toClose.add(opened);
+                        } else {
+                            // Evict idle LRU entries first so openCount (active + evicted-in-flight) stays <= MAX_FDS.
+                            if (openCount >= MAX_FDS && !fds.isEmpty()) {
+                                java.util.Iterator<java.util.Map.Entry<String, CachedFd>> it = fds.entrySet().iterator();
+                                while (openCount >= MAX_FDS && it.hasNext()) {
+                                    CachedFd candidate = it.next().getValue();
+                                    if (candidate.refCount == 0) {
+                                        it.remove();
+                                        candidate.evicted = true;
+                                        openCount--;
+                                        if (toClose == null) toClose = new java.util.ArrayList<>(2);
+                                        toClose.add(candidate.fd);
+                                    }
+                                }
+                            }
+                            if (openCount < MAX_FDS) {
+                                CachedFd fresh = new CachedFd(opened);
+                                fresh.refCount = 1;
+                                fds.put(path, fresh);
+                                openCount++;
+                                entry = fresh;
+                            } else {
+                                // All MAX_FDS descriptors are currently in-flight; read without caching.
+                                uncachedFd = opened;
+                            }
+                        }
                     }
-                    fds.put(path, fd);
+                    if (toClose != null) {
+                        for (FileDescriptor fd : toClose) closeQuiet(fd);
+                    }
                 }
 
+                FileDescriptor activeFd = entry != null ? entry.fd : uncachedFd;
+                boolean invalidate = false;
                 try {
-                    int n = android.system.Os.pread(fd, buf, 0, buf.length, 0);
-                    if (n <= 0) return "";
-                    if (firstLine) {
-                        for (int i = 0; i < n; i++) {
-                            if (buf[i] == '\n' || buf[i] == '\r') {
-                                return new String(buf, 0, i, StandardCharsets.UTF_8).trim();
-                            }
-                        }
-                        if (n < buf.length) {
-                            return new String(buf, 0, n, StandardCharsets.UTF_8).trim();
-                        }
-                        // Unusually long single line: defer to streaming reader.
-                        return null;
-                    }
-                    if (procStatCpuRows) {
-                        int row = 0;
-                        while (row + 3 <= n) {
-                            if (buf[row] != 'c' || buf[row + 1] != 'p' || buf[row + 2] != 'u') {
-                                return new String(buf, 0, row, StandardCharsets.UTF_8);
-                            }
-                            int end = row + 3;
-                            while (end < n && buf[end] != '\n') end++;
-                            if (end == n) break;
-                            row = end + 1;
-                        }
-                        if (n < buf.length) return new String(buf, 0, n, StandardCharsets.UTF_8);
-                        return null;
-                    }
-                    if (n < buf.length) {
-                        return new String(buf, 0, n, StandardCharsets.UTF_8);
-                    }
-                    // Multi-chunk whole file: read remaining chunks via pread.
-                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(buf.length * 2);
-                    out.write(buf, 0, n);
-                    long offset = n;
-                    while (offset < 64 * 1024) {
-                        int more = android.system.Os.pread(fd, buf, 0, buf.length, offset);
-                        if (more <= 0) break;
-                        out.write(buf, 0, more);
-                        offset += more;
-                    }
-                    return new String(out.toByteArray(), StandardCharsets.UTF_8);
+                    return readFromFd(activeFd, buf, firstLine, procStatCpuRows);
                 } catch (android.system.ErrnoException e) {
-                    closeQuiet(fds.remove(path));
+                    invalidate = true;
                     if (e.errno == android.system.OsConstants.ESPIPE
                             || e.errno == android.system.OsConstants.EINVAL) {
                         noPread.add(path);
@@ -263,11 +320,64 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
                     }
                     if (attempt == 1) return "";
                 } catch (Throwable ignored) {
-                    closeQuiet(fds.remove(path));
+                    invalidate = true;
                     return null;
+                } finally {
+                    if (entry != null) {
+                        release(path, entry, invalidate);
+                    } else {
+                        closeQuiet(uncachedFd);
+                    }
                 }
             }
             return "";
+        }
+
+        private static String readFromFd(FileDescriptor fd, byte[] buf,
+                                         boolean firstLine, boolean procStatCpuRows)
+                throws android.system.ErrnoException, java.io.InterruptedIOException {
+            int n = android.system.Os.pread(fd, buf, 0, buf.length, 0);
+            if (n <= 0) return "";
+            if (firstLine) {
+                for (int i = 0; i < n; i++) {
+                    if (buf[i] == '\n' || buf[i] == '\r') {
+                        return new String(buf, 0, i, StandardCharsets.UTF_8).trim();
+                    }
+                }
+                if (n < buf.length) {
+                    return new String(buf, 0, n, StandardCharsets.UTF_8).trim();
+                }
+                // Unusually long single line: defer to streaming reader.
+                return null;
+            }
+            if (procStatCpuRows) {
+                int row = 0;
+                while (row + 3 <= n) {
+                    if (buf[row] != 'c' || buf[row + 1] != 'p' || buf[row + 2] != 'u') {
+                        return new String(buf, 0, row, StandardCharsets.UTF_8);
+                    }
+                    int end = row + 3;
+                    while (end < n && buf[end] != '\n') end++;
+                    if (end == n) break;
+                    row = end + 1;
+                }
+                if (n < buf.length) return new String(buf, 0, n, StandardCharsets.UTF_8);
+                return null;
+            }
+            if (n < buf.length) {
+                return new String(buf, 0, n, StandardCharsets.UTF_8);
+            }
+            // Multi-chunk whole file: read remaining chunks via pread.
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(buf.length * 2);
+            out.write(buf, 0, n);
+            long offset = n;
+            while (offset < 64 * 1024) {
+                int more = android.system.Os.pread(fd, buf, 0, buf.length, offset);
+                if (more <= 0) break;
+                out.write(buf, 0, more);
+                offset += more;
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
 
         private static void closeQuiet(FileDescriptor fd) {
@@ -339,7 +449,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private static String readFirstLine(String path) {
         String nativeVal = OnyxNative.tryReadSensor(path, true);
         if (nativeVal != null) return nativeVal;
-        String cached = javaFdCache.get().read(path, true, false);
+        String cached = javaFdCache.read(path, true, false);
         if (cached != null) return cached;
         try (FileInputStream in = new FileInputStream(path)) {
             return sensorReader.get().read(in, true);
@@ -352,7 +462,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         boolean isProcStat = "/proc/stat".equals(path);
         String nativeVal = OnyxNative.tryReadSensor(path, false);
         if (nativeVal != null) return nativeVal;
-        String cached = javaFdCache.get().read(path, false, isProcStat);
+        String cached = javaFdCache.read(path, false, isProcStat);
         if (cached != null) return cached;
         try (FileInputStream in = new FileInputStream(path)) {
             return isProcStat ? sensorReader.get().readCpuRows(in)
@@ -1007,11 +1117,12 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return run(command, COMMAND_TIMEOUT_SECONDS, MAX_OUTPUT_CHARS);
     }
 
+    private static final java.util.regex.Pattern COMPONENT_REF_PATTERN =
+            java.util.regex.Pattern.compile("([A-Za-z0-9_]+(?:[.][A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+");
+
     private static String extractComponentReferences(String dump) {
         if (dump == null || dump.isEmpty()) return "";
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
-                        "([A-Za-z0-9_]+(?:[.][A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+")
-                .matcher(dump);
+        java.util.regex.Matcher matcher = COMPONENT_REF_PATTERN.matcher(dump);
         StringBuilder result = new StringBuilder();
         java.util.HashSet<String> seen = new java.util.HashSet<>();
         while (matcher.find() && result.length() < MAX_COMPONENT_OUTPUT_CHARS) {
@@ -1082,10 +1193,9 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         } finally {
             if (drain != null && !drain.isDone()) drain.cancel(true);
             if (process != null) {
-                try {
-                    process.getInputStream().close();
-                } catch (Exception ignored) {
-                }
+                try { process.getInputStream().close(); } catch (Exception ignored) {}
+                try { process.getOutputStream().close(); } catch (Exception ignored) {}
+                try { process.getErrorStream().close(); } catch (Exception ignored) {}
                 process.destroy();
             }
         }

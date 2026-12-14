@@ -165,7 +165,7 @@ final class AppBackup {
             if (size <= 0 || size > limit || size > MAX_TOTAL - total) throw new IOException("Backup exceeds size limit");
             total += size;
         }
-        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+        try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(out, 64 * 1024))) {
             zip.putNextEntry(new ZipEntry("manifest.json")); zip.write(json); zip.closeEntry();
             long written = json.length;
             for (Map.Entry<String,File> e : files.entrySet()) {
@@ -317,7 +317,8 @@ final class AppBackup {
             if (!SessionFileManager.isSafeSessionFilename(name) || f == null || !SessionFileManager.isValidImportedSession(f))
                 throw new IOException("Invalid session");
             JSONObject info = sessions.getJSONObject(name);
-            info.getLong("modified"); info.getLong("imported_at");
+            if (info.getLong("modified") < 0) throw new IOException("Invalid session timestamp");
+            info.getLong("imported_at");
             if (info.getString("original").length() > 512) throw new IOException("Invalid session metadata");
             expected.add("sessions/" + name);
         }

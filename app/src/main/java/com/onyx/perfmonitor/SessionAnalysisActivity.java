@@ -284,46 +284,60 @@ public class SessionAnalysisActivity extends Activity {
         int bitmapWidth = dimensions.width;
         int bitmapHeight = dimensions.height;
 
-        final Bitmap bitmap;
+        Bitmap created = null;
         try {
-            bitmap = Bitmap.createBitmap(
+            created = Bitmap.createBitmap(
                     bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
+            Canvas canvas = new Canvas(created);
             canvas.drawColor(pageBackground());
             canvas.scale((float) scale, (float) scale);
             content.draw(canvas);
         } catch (OutOfMemoryError | RuntimeException e) {
+            if (created != null && !created.isRecycled()) {
+                created.recycle();
+            }
             Toast.makeText(this, "Not enough memory to export this image",
                     Toast.LENGTH_LONG).show();
             return;
         }
+        final Bitmap bitmap = created;
 
         Toast.makeText(this, "Exporting full session analysis…",
                 Toast.LENGTH_SHORT).show();
 
-        loadExecutor.execute(() -> {
-            boolean saved = false;
-            try (OutputStream output = getContentResolver()
-                    .openOutputStream(destination, "w")) {
-                if (output != null) {
-                    saved = bitmap.compress(Bitmap.CompressFormat.PNG, 100, output);
-                    output.flush();
+        try {
+            loadExecutor.execute(() -> {
+                boolean saved = false;
+                try (OutputStream output = getContentResolver()
+                        .openOutputStream(destination, "w")) {
+                    if (output != null) {
+                        saved = bitmap.compress(Bitmap.CompressFormat.PNG, 100, output);
+                        output.flush();
+                    }
+                } catch (Exception ignored) {
+                    saved = false;
+                } finally {
+                    if (!bitmap.isRecycled()) {
+                        bitmap.recycle();
+                    }
                 }
-            } catch (Exception ignored) {
-                saved = false;
-            } finally {
+
+                final boolean result = saved;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this,
+                            result ? "Session analysis PNG saved"
+                                    : "Failed to save session analysis",
+                            Toast.LENGTH_LONG).show();
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            if (!bitmap.isRecycled()) {
                 bitmap.recycle();
             }
-
-            final boolean result = saved;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(this,
-                        result ? "Session analysis PNG saved"
-                                : "Failed to save session analysis",
-                        Toast.LENGTH_LONG).show();
-            });
-        });
+            Toast.makeText(this, "Failed to save session analysis",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override

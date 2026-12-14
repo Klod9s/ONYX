@@ -235,7 +235,7 @@ public class MainActivity extends Activity {
     boolean overlaySessionUi = false;
     int sessionId = 0;
     boolean isAppForeground = false;
-    String cachedMonitoringMode = "";
+    volatile String cachedMonitoringMode = "";
 
 
     private final BroadcastReceiver overlayToggleReceiver =
@@ -1242,35 +1242,42 @@ public class MainActivity extends Activity {
         // Stop the regular sampler so the check does not race with it.
         samplingController.stop();
 
-        worker.execute(() -> {
-            java.util.List<Sample> samples = new java.util.ArrayList<>();
+        try {
+            worker.execute(() -> {
+                java.util.List<Sample> samples = new java.util.ArrayList<>();
 
-            // Several readings: some metrics need the FPS loop to warm up, and
-            // a single miss should not mark a metric as unsupported.
-            for (int i = 0; i < 4; i++) {
-                try {
-                    Sample sample = monitoringEngine.sample(false);
-                    if (sample != null) samples.add(sample);
-                } catch (Exception ignored) {
-                }
-                if (i < 3) {
+                // Several readings: some metrics need the FPS loop to warm up, and
+                // a single miss should not mark a metric as unsupported.
+                for (int i = 0; i < 4; i++) {
                     try {
-                        Thread.sleep(400);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        break;
+                        Sample sample = monitoringEngine.sample(false);
+                        if (sample != null) samples.add(sample);
+                    } catch (Exception ignored) {
+                    }
+                    if (i < 3) {
+                        try {
+                            Thread.sleep(400);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
                     }
                 }
-            }
 
-            java.util.List<DeviceCapabilityCheck.Row> rows =
-                    DeviceCapabilityCheck.evaluate(samples);
+                java.util.List<DeviceCapabilityCheck.Row> rows =
+                        DeviceCapabilityCheck.evaluate(samples);
 
-            runOnUiThread(() -> {
-                done.accept(rows);
-                samplingController.wake();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    done.accept(rows);
+                    samplingController.wake();
+                });
             });
-        });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            if (!isFinishing() && !isDestroyed()) {
+                done.accept(java.util.Collections.emptyList());
+            }
+        }
     }
 
     void saveSession(String result) {
@@ -1339,6 +1346,7 @@ public class MainActivity extends Activity {
                     SessionFileManager.listRecoveryFileNames(folder);
 
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 if (generation != historyGeneration) return;
                 if (sessionsAdapter == null) return;
                 sessionsAdapter.submit(items);
@@ -1439,7 +1447,11 @@ public class MainActivity extends Activity {
     }
 
     private void launchDocumentPicker(Intent intent, int request) {
-        startActivityForResult(intent, request);
+        try {
+            startActivityForResult(intent, request);
+        } catch (android.content.ActivityNotFoundException ignored) {
+            Toast.makeText(this, "No file picker app available on this device.", Toast.LENGTH_LONG).show();
+        }
     }
 
     void importSession() {

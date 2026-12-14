@@ -166,21 +166,24 @@ final class OverlaySessionRecorder {
                 "start_wall_ms",
                 prefs.getLong("start_ms", System.currentTimeMillis())));
         double drain = sample.secondsPerPercent;
+        boolean batValid = sample.battery >= 0 && sample.battery <= 100;
 
-        if (previousSampleTime >= 0 && previousBattery >= 0
-                && previousBattery <= 100 && sample.battery >= 0
-                && sample.battery <= 100) {
-            int drop = previousBattery - sample.battery;
-            long interval = elapsed - previousSampleTime;
-            if (drop > 0 && interval > 0) {
-                drain = (interval / 1000.0) / drop;
+        if (batValid) {
+            if (previousSampleTime < 0 || previousBattery < 0 || previousBattery > 100) {
+                previousSampleTime = elapsed;
+                previousBattery = sample.battery;
+            } else if (sample.battery != previousBattery) {
+                int drop = previousBattery - sample.battery;
+                long interval = elapsed - previousSampleTime;
+                if (drop > 0 && interval > 0) {
+                    drain = (interval / 1000.0) / drop;
+                }
+                previousSampleTime = elapsed;
+                previousBattery = sample.battery;
             }
         }
-        previousSampleTime = elapsed;
-        previousBattery = sample.battery;
 
         boolean batEnabled = collection.has(MetricMask.BATTERY_LEVEL);
-        boolean batValid = sample.battery >= 0 && sample.battery <= 100;
         boolean updateStart = batEnabled && batValid && cachedStartBattery < 0;
         boolean updateEnd = batEnabled && batValid && sample.battery != cachedEndBattery;
         if (updateStart || updateEnd) {
@@ -284,14 +287,14 @@ final class OverlaySessionRecorder {
                         "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date(startWall));
                 String baseName = "session_" + stamp;
                 String device = deviceName();
-                String meta = "SESSION INFO\nDevice,\"" +
-                        device.replace("\"", "\"\"") + "\"\n" +
+                String meta = "SESSION INFO\nDevice," +
+                        SessionCsvFormatter.quoteSafeText(device) + "\n" +
                         "Android," + Build.VERSION.RELEASE + "\n" +
                         "Mode," + accessModes.mode() + "\n" +
                         prefs.getString("advanced_metadata", "") +
                         accessModes.metadata() +
-                        "Summary\n\"" + summary.replace("\"", "\"\"") +
-                        "\"\n\nPERFORMANCE READINGS\n";
+                        "Summary\n" + SessionCsvFormatter.quoteSafeText(summary) +
+                        "\n\nPERFORMANCE READINGS\n";
                 return finalizeRowsFile(rows, filesDir, baseName, meta);
             } finally {
                 activeRecorder = null;
@@ -328,8 +331,8 @@ final class OverlaySessionRecorder {
             long completeBytes = scan != null ? scan.completeBytes : rows.length();
             if (completeBytes <= 0) return false;
             staging = SessionPublication.stage(filesDir);
-            try (BufferedOutputStream out = new BufferedOutputStream(
-                    new FileOutputStream(staging, false), 8192)) {
+            try (FileOutputStream fos = new FileOutputStream(staging, false);
+                 BufferedOutputStream out = new BufferedOutputStream(fos, 8192)) {
                 out.write(meta.getBytes(StandardCharsets.UTF_8));
                 try (FileInputStream in = new FileInputStream(rows)) {
                     byte[] buffer = new byte[8192];
@@ -342,6 +345,7 @@ final class OverlaySessionRecorder {
                     }
                 }
                 out.flush();
+                fos.getFD().sync();
             }
 
             if (scan != null && SessionData.load(staging) == null) return false;
@@ -421,6 +425,39 @@ final class OverlaySessionRecorder {
         return buffer;
     }
 
+    private static void appendSafeUnquotedToken(StringBuilder row, String value) {
+        if (value == null || value.isEmpty()) return;
+        boolean needsQuote = Character.isISOControl(value.charAt(0));
+        if (!needsQuote) {
+            int first = 0;
+            while (first < value.length()
+                    && (Character.isWhitespace(value.charAt(first))
+                    || Character.isISOControl(value.charAt(first)))) {
+                first++;
+            }
+            if (first < value.length()) {
+                char initial = value.charAt(first);
+                if (initial == '=' || initial == '+' || initial == '-' || initial == '@') {
+                    needsQuote = true;
+                }
+            }
+        }
+        if (!needsQuote) {
+            for (int i = 0; i < value.length(); i++) {
+                char c = value.charAt(i);
+                if (c == ',' || c == '"' || c == '\r' || c == '\n') {
+                    needsQuote = true;
+                    break;
+                }
+            }
+        }
+        if (needsQuote) {
+            SessionCsvFormatter.appendSafeText(row, value);
+        } else {
+            row.append(value);
+        }
+    }
+
     static void appendRow(StringBuilder row, Sample s) {
         appendRow(row, s, s.frameIntervalsMs);
     }
@@ -445,7 +482,7 @@ final class OverlaySessionRecorder {
         row.append(',');
         if (s.stutterCount >= 0) row.append(s.stutterCount);
         row.append(',');
-        if (s.fpsSource != null) row.append(s.fpsSource);
+        appendSafeUnquotedToken(row, s.fpsSource);
         row.append(',').append('"');
         if (intervals instanceof SessionData.DoubleList) {
             SessionData.DoubleList dl = (SessionData.DoubleList) intervals;

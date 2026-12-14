@@ -29,6 +29,20 @@ public final class RootMetricsHelper {
     static final String END_MARKER = "__ONYX_HELPER_END__";
     static final String TASK_CHANGED_MARKER = "__ONYX_TASK_CHANGED__";
     static final String FOREGROUND_REPLY = "__ONYX_FG_REPLY__\t";
+    private static final java.util.regex.Pattern WFG_CMD_PATTERN =
+            java.util.regex.Pattern.compile("W[EQVW]");
+    private static final java.util.regex.Pattern DIGITS_19_PATTERN =
+            java.util.regex.Pattern.compile("[0-9]{1,19}");
+    private static final java.util.regex.Pattern DIGITS_PATTERN =
+            java.util.regex.Pattern.compile("[0-9]+");
+    private static final java.util.regex.Pattern FG_CMD_PATTERN =
+            java.util.regex.Pattern.compile("[FTEQVW]|D:[0-9]{1,10}:[FTEQVW]");
+    private static final java.util.regex.Pattern DISPLAY_FG_CMD_PATTERN =
+            java.util.regex.Pattern.compile("D:[0-9]{1,10}:[FTEQVW]");
+    private static final java.util.regex.Pattern COMPONENT_PATTERN =
+            java.util.regex.Pattern.compile("([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+");
+    private static final java.util.regex.Pattern PACKAGE_NAME_PATTERN =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_.]{1,256}");
 
     private RootMetricsHelper() {
     }
@@ -94,7 +108,7 @@ public final class RootMetricsHelper {
                         if ("OFF".equals(command)) {
                             service.getForegroundPackageStructured();
                             result = WirelessAdbForegroundPolicy.eventReply(false, "OK");
-                        } else if (command.matches("W[EQVW]")) {
+                        } else if (WFG_CMD_PATTERN.matcher(command).matches()) {
                             String pkg = service.getWadbForegroundPackage(taskCallback,
                                     "WQ".equals(command) || "WW".equals(command),
                                     "WV".equals(command) || "WW".equals(command));
@@ -117,7 +131,7 @@ public final class RootMetricsHelper {
                 }
                 if (line.startsWith("H\t")) {
                     String[] request = line.split("\\t", 3);
-                    if (request.length != 3 || !request[1].matches("[0-9]{1,19}")) continue;
+                    if (request.length != 3 || !DIGITS_19_PATTERN.matcher(request[1]).matches()) continue;
                     final String id = request[1], command = request[2];
                     if (!RootFpsReplyCodec.validCommand(command)) {
                         writeHeavyFps(out, id, ExperimentalLatencyTransport.ERROR_PREFIX + "invalid command");
@@ -144,9 +158,9 @@ public final class RootMetricsHelper {
                 }
                 if (line.startsWith("G\t")) {
                     String[] request = line.split("\\t", 3);
-                    if (request.length != 3 || !request[1].matches("[0-9]+")) continue;
+                    if (request.length != 3 || !DIGITS_PATTERN.matcher(request[1]).matches()) continue;
                     final String id = request[1], command = request[2];
-                    if (!command.matches("[FTEQVW]|D:[0-9]{1,10}:[FTEQVW]")) {
+                    if (!FG_CMD_PATTERN.matcher(command).matches()) {
                         writeForeground(out, id, "");
                         continue;
                     }
@@ -244,8 +258,7 @@ public final class RootMetricsHelper {
 
     static String firstForegroundComponent(String raw) {
         if (raw == null) return "";
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                "([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+").matcher(raw);
+        java.util.regex.Matcher m = COMPONENT_PATTERN.matcher(raw);
         while (m.find()) {
             String pkg = m.group(1);
             if (!"com.android.systemui".equals(pkg)) return pkg;
@@ -256,7 +269,7 @@ public final class RootMetricsHelper {
     static String handle(ShizukuShellService service, String line,
                                  IOnyxTaskChangeCallback taskCallback) {
         try {
-            if (line.matches("D:[0-9]{1,10}:[FTEQVW]")) {
+            if (line.startsWith("D:") && DISPLAY_FG_CMD_PATTERN.matcher(line).matches()) {
                 String[] parts = line.split(":");
                 String command = parts[2];
                 boolean events = !"T".equals(command) && !"F".equals(command);
@@ -327,7 +340,7 @@ public final class RootMetricsHelper {
             if (line.startsWith("WT\t")) return service.getSurfaceFlingerLatency(line.substring(3));
             if (line.startsWith("WC\t")) {
                 String pkg = line.substring(3);
-                if (!pkg.matches("[A-Za-z0-9_.]{1,256}")) return "";
+                if (!PACKAGE_NAME_PATTERN.matcher(pkg).matches()) return "";
                 SfCounterReading counter = SfCounterReading.parse(service.getSurfaceFlingerDump(), pkg);
                 return counter == null ? "" : counter.encode();
             }

@@ -387,7 +387,7 @@ final class WirelessAdbConnection implements AutoCloseable {
                 if (count <= 0) break;
                 if (out.size() + count > 32768) throw new IOException("Shell response too large");
                 out.write(buffer, 0, count);
-                String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                String text = new String(out.toByteArray(), StandardCharsets.UTF_8).replace("\r\n", "\n");
                 int end = text.indexOf("\n" + SHELL_END + "\n");
                 if (end >= 0) { result = text.substring(0, end).trim(); break; }
             }

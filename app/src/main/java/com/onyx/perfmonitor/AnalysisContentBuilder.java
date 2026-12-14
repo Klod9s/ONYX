@@ -2029,6 +2029,8 @@ public class AnalysisContentBuilder {
         private float touchDownX;
         private float touchDownY;
         private final android.graphics.RectF scrubRect = new android.graphics.RectF();
+        private final Paint.FontMetrics scrubFontMetrics = new Paint.FontMetrics();
+        private String[] scrubCells = new String[0];
 
         void setTextScale(float scale, boolean settled) {
             boolean scaleChanged = Math.abs(this.textScale - scale) >= 0.001f;
@@ -2756,7 +2758,8 @@ public class AnalysisContentBuilder {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setTextSize(9.5f * textScale * scaledDensity);
                 paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-                Paint.FontMetrics fm = paint.getFontMetrics();
+                Paint.FontMetrics fm = scrubFontMetrics;
+                paint.getFontMetrics(fm);
                 float textH = fm.descent - fm.ascent;
                 float padX = dp(8);
                 float padY = dp(4);
@@ -2782,7 +2785,8 @@ public class AnalysisContentBuilder {
                 // Multi-series (CPU cores): compact 2-column readout beside the crosshair.
                 paint.setStyle(Paint.Style.FILL);
                 paint.setTextSize(8.5f * textScale * scaledDensity);
-                Paint.FontMetrics fm = paint.getFontMetrics();
+                Paint.FontMetrics fm = scrubFontMetrics;
+                paint.getFontMetrics(fm);
                 float lineH = (fm.descent - fm.ascent) + dp(2);
 
                 int count = series.size();
@@ -2790,7 +2794,8 @@ public class AnalysisContentBuilder {
                 int rows = (count + cols - 1) / cols;
                 String header = unit.isEmpty() ? timeLabel : timeLabel + "  \u00B7  " + unit;
 
-                String[] cells = new String[count];
+                if (scrubCells.length < count) scrubCells = new String[count];
+                String[] cells = scrubCells;
                 float colW = 0f;
                 for (int s = 0; s < count; s++) {
                     List<Double> values = series.get(s);

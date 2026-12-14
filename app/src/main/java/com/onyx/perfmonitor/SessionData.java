@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -413,6 +414,117 @@ public class SessionData {
         return parse(context, file, true);
     }
 
+    /** O(1)-memory streaming check verifying marker, header, quote parity, timestamps, and row structure. */
+    static boolean isValidSession(File file) {
+        if (file == null || !file.exists()) return false;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file),
+                        StandardCharsets.UTF_8), 8192)) {
+            StringBuilder logicalLine = new StringBuilder();
+            boolean[] malformedQuote = new boolean[1];
+            CsvRow row = new CsvRow();
+            boolean inReadings = false;
+            boolean expectHeader = false;
+            int timeMsColumn = -1;
+            int validRows = 0;
+            String line;
+            while ((line = readLogicalCsvLine(reader, logicalLine, malformedQuote)) != null) {
+                if (!inReadings) {
+                    if (line.equals("PERFORMANCE READINGS")) {
+                        inReadings = true;
+                        expectHeader = true;
+                    }
+                    continue;
+                }
+                if (malformedQuote[0]) return false;
+                if (expectHeader) {
+                    row.parse(line);
+                    if (row.size() < 8) return false;
+                    boolean hasTime = false;
+                    boolean hasFps = false;
+                    boolean hasTelemetry = false;
+                    for (int i = 0; i < row.size(); i++) {
+                        String col = row.getString(i).trim().toLowerCase(Locale.US);
+                        if (i == 0 && col.startsWith("time")) hasTime = true;
+                        if (col.equals("time (ms)")) timeMsColumn = i;
+                        if (col.contains("fps")) hasFps = true;
+                        if (col.contains("battery") || col.contains("temp")
+                                || col.contains("current") || col.contains("power")
+                                || col.contains("voltage")) {
+                            hasTelemetry = true;
+                        }
+                    }
+                    if (!hasTime || !hasFps || !hasTelemetry) return false;
+                    expectHeader = false;
+                    continue;
+                }
+                if (line.trim().isEmpty()) continue;
+                row.parse(line);
+                if (row.size() < 8) return false;
+                if (!isValidTimestamp(row, timeMsColumn)) return false;
+                validRows++;
+            }
+            return inReadings && !expectHeader && validRows > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isValidTimestamp(CsvRow row, int timeMsColumn) {
+        if (timeMsColumn >= 0 && timeMsColumn < row.size()) {
+            double ms = row.number(timeMsColumn);
+            if (Double.isFinite(ms) && ms >= 0) return true;
+        }
+        String raw = row.getString(0).trim();
+        if (raw.isEmpty()) return false;
+        int colon = raw.indexOf(':');
+        if (colon > 0) {
+            String[] parts = raw.split(":");
+            if (parts.length < 2 || parts.length > 3) return false;
+            for (String part : parts) {
+                if (part.isEmpty()) return false;
+                for (int i = 0; i < part.length(); i++) {
+                    char c = part.charAt(i);
+                    if (c < '0' || c > '9') return false;
+                }
+            }
+            return true;
+        }
+        try {
+            double v = Double.parseDouble(raw);
+            return Double.isFinite(v) && v >= 0;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    private static String readLogicalCsvLine(BufferedReader reader, StringBuilder scratch,
+                                             boolean[] malformedQuote)
+            throws IOException {
+        if (malformedQuote != null) malformedQuote[0] = false;
+        String first = reader.readLine();
+        if (first == null) return null;
+        boolean inQuotes = false;
+        for (int i = 0; i < first.length(); i++) {
+            if (first.charAt(i) == '"') inQuotes = !inQuotes;
+        }
+        if (!inQuotes) return first;
+        scratch.setLength(0);
+        scratch.append(first);
+        while (inQuotes && scratch.length() < 65536) {
+            String next = reader.readLine();
+            if (next == null) break;
+            scratch.append('\n').append(next);
+            for (int i = 0; i < next.length(); i++) {
+                if (next.charAt(i) == '"') inQuotes = !inQuotes;
+            }
+        }
+        if (inQuotes && malformedQuote != null) {
+            malformedQuote[0] = true;
+        }
+        return scratch.toString();
+    }
+
     /** "Honor 400 Pro" or "Unknown device". */
     public String deviceLabel() {
         return deviceName.isEmpty() ? "Unknown device" : deviceName;
@@ -463,6 +575,9 @@ public class SessionData {
                         StandardCharsets.UTF_8), bufferBytes)) {
 
             String line;
+            StringBuilder logicalLine = new StringBuilder();
+            int metaLines = 0;
+            int metaChars = 0;
             boolean inReadings = false;
             boolean skipHeader = false;
             boolean hasSecondsPerPercentColumn = true;
@@ -478,10 +593,12 @@ public class SessionData {
             StringPool fpsSourcePool = metaOnly ? null : new StringPool();
             AccessModePool accessModePool = metaOnly ? null : new AccessModePool();
 
-            while ((line = reader.readLine()) != null) {
+            while ((line = readLogicalCsvLine(reader, logicalLine, null)) != null) {
 
                 // Everything before "PERFORMANCE READINGS" is session info.
                 if (!inReadings) {
+                    metaLines++;
+                    metaChars += line.length() + 1;
                     if (line.startsWith("Device,")) {
                         data.deviceName = secondColumn(line);
                     } else if (line.startsWith("Android,")) {
@@ -497,6 +614,7 @@ public class SessionData {
                         data.foundReadingsMarker = true;
                         if (metaOnly) break;
                     }
+                    if (metaOnly && (metaLines >= 64 || metaChars >= 16384)) break;
                     continue;
                 }
 

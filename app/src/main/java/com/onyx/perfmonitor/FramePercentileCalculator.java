@@ -218,9 +218,11 @@ final class FramePercentileCalculator {
         return total / k;
     }
 
+    private static final double MIN_VALID_INTERVAL_MS = 1e-3;
+
     private static boolean isValidInterval(double interval) {
         return Double.isFinite(interval)
-                && interval > 0
+                && interval >= MIN_VALID_INTERVAL_MS
                 && interval <= FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS;
     }
 

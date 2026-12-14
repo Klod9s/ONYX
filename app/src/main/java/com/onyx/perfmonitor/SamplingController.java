@@ -10,6 +10,9 @@ final class SamplingController {
     private final MainActivity activity;
     private final P9Profile uiProfile = new P9Profile();
     private boolean busy;
+    private int lastBatterySessionId = -1;
+    private int lastBatteryPercent = -1;
+    private long lastBatteryChangeTimeMs = -1;
     private boolean screenInteractive = true;
     private boolean screenReceiverRegistered;
     private android.hardware.display.DisplayManager displayManager;
@@ -103,7 +106,8 @@ final class SamplingController {
             final MetricMask mask = screenInteractive && activity.isAppForeground && activity.selectedTab == 0
                     ? MetricMask.ALL : collection;
 
-            activity.worker.execute(() -> {
+            try {
+                activity.worker.execute(() -> {
                 String detected = "ANDROID";
                 Sample taken = null;
                 final long sampleStartMs = android.os.SystemClock.elapsedRealtime();
@@ -156,22 +160,26 @@ final class SamplingController {
                             P9Profile.Stamp recordStart = P9Profile.mark(activity.monitoringEngine.profilingEnabled());
                             Sample sessionSample = new Sample();
                             SessionDataPreferences.copyForSession(sample, collection, sessionSample, true);
-                            if (collection.has(MetricMask.BATTERY_DRAIN) && !activity.samples.isEmpty()) {
-                                Sample previous = activity.samples.get(
-                                        activity.samples.size() - 1);
-
-                                int drop = previous.battery - sample.battery;
-                                long elapsed = sample.timeMs - previous.timeMs;
-
-                                boolean previousBatteryValid =
-                                        previous.battery >= 0 && previous.battery <= 100;
-                                boolean currentBatteryValid =
-                                        sample.battery >= 0 && sample.battery <= 100;
-
-                                if (previousBatteryValid && currentBatteryValid
-                                        && drop > 0 && elapsed > 0) {
-                                    sessionSample.secondsPerPercent =
-                                            (elapsed / 1000.0) / drop;
+                            if (lastBatterySessionId != currentSessionId) {
+                                lastBatterySessionId = currentSessionId;
+                                lastBatteryPercent = -1;
+                                lastBatteryChangeTimeMs = -1;
+                            }
+                            if (sample.battery >= 0 && sample.battery <= 100) {
+                                if (lastBatteryPercent < 0) {
+                                    lastBatteryPercent = sample.battery;
+                                    lastBatteryChangeTimeMs = sample.timeMs;
+                                } else if (sample.battery != lastBatteryPercent) {
+                                    if (collection.has(MetricMask.BATTERY_DRAIN)) {
+                                        int drop = lastBatteryPercent - sample.battery;
+                                        long elapsed = sample.timeMs - lastBatteryChangeTimeMs;
+                                        if (drop > 0 && elapsed > 0) {
+                                            sessionSample.secondsPerPercent =
+                                                    (elapsed / 1000.0) / drop;
+                                        }
+                                    }
+                                    lastBatteryPercent = sample.battery;
+                                    lastBatteryChangeTimeMs = sample.timeMs;
                                 }
                             }
 
@@ -193,7 +201,10 @@ final class SamplingController {
 
                     scheduleAt(sampleStartMs + 500L);
                 });
-            });
+                });
+            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                busy = false;
+            }
         }
     };
 

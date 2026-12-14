@@ -40,7 +40,7 @@ final class ShizukuController {
 
     private final MainActivity activity;
     private final Shizuku.UserServiceArgs serviceArgs;
-    private boolean holdsShizukuClient = false;
+    private volatile boolean holdsShizukuClient = false;
 
     private final Shizuku.OnRequestPermissionResultListener permissionListener;
 
@@ -261,7 +261,10 @@ final class ShizukuController {
             IOnyxUserService service = registerClient(binder);
             setService(service);
             activity.shizukuBindRequested = false;
-            if (service == null) return;
+            if (service == null) {
+                unbindService();
+                return;
+            }
             activity.runOnUiThread(() -> {
                 if (!activity.isFinishing() && !activity.isDestroyed()) {
                     Toast.makeText(activity,
@@ -275,6 +278,7 @@ final class ShizukuController {
         public void onServiceDisconnected(ComponentName name) {
             setService(null);
             activity.shizukuBindRequested = false;
+            if (!holdsShizukuClient) return;
             if (Shizuku.pingBinder()) {
                 activity.runOnUiThread(ShizukuController.this::startService);
             }

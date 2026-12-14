@@ -601,42 +601,63 @@ final class WirelessAdbSetupController {
         operation = token;
         message(initial);
         refresh();
-        worker.execute(() -> {
-            String result;
-            boolean success = false;
-            try {
-                result = work.perform(token::get);
-                success = true;
-            } catch (Exception | LinkageError failure) {
-                android.util.Log.w(TAG, "Setup operation ended: " + failure.getClass().getSimpleName());
-                // Do not log exception messages or stack traces that might include pairing input.
-                result = reset
-                        ? "Could not fully reset pairing. Keep Wireless ADB disconnected and retry Reset pairing."
-                        : "Setup failed. Make sure Wireless debugging is on, then try again. Pair again or reset pairing from the advanced menu if necessary.";
+        final AtomicBoolean leaseClosed = new AtomicBoolean();
+        final Runnable closeLeaseOnce = () -> {
+            if (leaseClosed.compareAndSet(false, true)) {
+                lease.close();
             }
-            String completed = result;
-            final boolean verified = success;
-            ui.post(() -> {
+        };
+        try {
+            worker.execute(() -> {
+                boolean handedOffToUi = false;
                 try {
-                if (operation != token) return;
-                operation = null;
-                finishPairingHandshake();
-                resetting = false;
-                if (destroyed) return;
-                if (!token.get() && verified && activateOnSuccess) {
-                    if (activate()) return;
-                    completedAfterActivationFailure();
-                    return;
-                }
-                message(token.get() ? "Cancelled. Pairing identity retained." : completed);
-                if (!token.get() && !verified && !reset)
-                    Toast.makeText(context, "Wireless ADB setup did not complete. Return to ONYX and try again.", Toast.LENGTH_LONG).show();
-                refresh();
+                    String result;
+                    boolean success = false;
+                    try {
+                        result = work.perform(token::get);
+                        success = true;
+                    } catch (Exception | LinkageError failure) {
+                        android.util.Log.w(TAG, "Setup operation ended: " + failure.getClass().getSimpleName());
+                        // Do not log exception messages or stack traces that might include pairing input.
+                        result = reset
+                                ? "Could not fully reset pairing. Keep Wireless ADB disconnected and retry Reset pairing."
+                                : "Setup failed. Make sure Wireless debugging is on, then try again. Pair again or reset pairing from the advanced menu if necessary.";
+                    }
+                    String completed = result;
+                    final boolean verified = success;
+                    handedOffToUi = ui.post(() -> {
+                        try {
+                            if (operation != token) return;
+                            operation = null;
+                            finishPairingHandshake();
+                            resetting = false;
+                            if (destroyed) return;
+                            if (!token.get() && verified && activateOnSuccess) {
+                                if (activate()) return;
+                                completedAfterActivationFailure();
+                                return;
+                            }
+                            message(token.get() ? "Cancelled. Pairing identity retained." : completed);
+                            if (!token.get() && !verified && !reset)
+                                Toast.makeText(context, "Wireless ADB setup did not complete. Return to ONYX and try again.", Toast.LENGTH_LONG).show();
+                            refresh();
+                        } finally {
+                            closeLeaseOnce.run();
+                        }
+                    });
                 } finally {
-                    lease.close();
+                    if (!handedOffToUi) {
+                        closeLeaseOnce.run();
+                    }
                 }
             });
-        });
+        } catch (java.util.concurrent.RejectedExecutionException rejected) {
+            operation = null;
+            resetting = false;
+            closeLeaseOnce.run();
+            message("Wireless ADB setup is unavailable. Please try again.");
+            refresh();
+        }
     }
 
     private void completedAfterActivationFailure() {

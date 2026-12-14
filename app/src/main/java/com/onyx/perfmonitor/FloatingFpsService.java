@@ -358,7 +358,8 @@ public class FloatingFpsService extends Service {
 
                 @Override
                 public void onServiceDisconnected(ComponentName name) {
-                    monitoringEngine.setShizukuService(null);
+                    if (serviceDestroyed) return;
+                    if (monitoringEngine != null) monitoringEngine.setShizukuService(null);
                     backgroundShizukuBindRequested = false;
                     backgroundShizukuBound = false;
                     notifyShizukuDisconnected();
@@ -366,8 +367,11 @@ public class FloatingFpsService extends Service {
             };
 
     private final Shizuku.OnBinderDeadListener backgroundBinderDeadListener = () -> {
-        monitoringEngine.setShizukuService(null);
-        monitoringEngine.onShizukuDisconnected();
+        if (serviceDestroyed) return;
+        if (monitoringEngine != null) {
+            monitoringEngine.setShizukuService(null);
+            monitoringEngine.onShizukuDisconnected();
+        }
         backgroundShizukuBindRequested = false;
         backgroundShizukuBound = false;
         notifyShizukuDisconnected();
@@ -464,6 +468,10 @@ public class FloatingFpsService extends Service {
     private int restoredPosition = OverlayPosition.UNSET;
     private boolean positionDirty = true;
     private boolean dragActive;
+    private int activePointerId = MotionEvent.INVALID_POINTER_ID;
+    private boolean dragMultiTouch;
+    private int dragScaledW;
+    private int dragScaledH;
     private String dragPackage = "", dragPositionKey = "";
     private boolean foregroundNotificationStarted;
     private String notificationState;
@@ -1577,7 +1585,7 @@ public class FloatingFpsService extends Service {
         if (overlayParams.x != x || overlayParams.y != y) {
             overlayParams.x = x;
             overlayParams.y = y;
-            if (attached) windowManager.updateViewLayout(overlayRoot, overlayParams);
+            safeUpdateOverlayLayout();
         }
         syncInteractionWindow();
         restoredPosition = saved;
@@ -2602,6 +2610,9 @@ public class FloatingFpsService extends Service {
                 // detached view throws and prevents the recovery addView.
                 setAttached(false);
             }
+            if (overlayRoot.getParent() != null) {
+                try { windowManager.removeViewImmediate(overlayRoot); } catch (Exception ignored) {}
+            }
             removeInteractionWindow();
             windowManager.addView(overlayRoot, overlayParams);
             setAttached(true);
@@ -2749,9 +2760,11 @@ public class FloatingFpsService extends Service {
 
         overlayTouchListener = (view, event) -> {
             if (overlayLocked) return false;
-            switch (event.getAction()) {
+            switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     dragActive = true;
+                    dragMultiTouch = false;
+                    activePointerId = event.getPointerId(0);
                     dragPackage = interactionPackage;
                     dragPositionKey = positionKey();
                     downRawX = event.getRawX();
@@ -2759,10 +2772,20 @@ public class FloatingFpsService extends Service {
                     downX = x;
                     downY = y;
                     moved = false;
+                    cacheDragDimensions();
+                    return true;
+
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    dragMultiTouch = true;
                     return true;
 
                 case MotionEvent.ACTION_MOVE:
                     if (!dragActive) return true;
+                    // On API 26+, getRawX()/getRawY() return pointer index 0; ignore move if primary pointer shifted.
+                    if (activePointerId == MotionEvent.INVALID_POINTER_ID
+                            || event.findPointerIndex(activePointerId) != 0) {
+                        return true;
+                    }
                     int dx = (int) (event.getRawX() - downRawX);
                     int dy = (int) (event.getRawY() - downRawY);
 
@@ -2773,21 +2796,39 @@ public class FloatingFpsService extends Service {
                     if (moved) {
                         x = downX + dx;
                         y = downY + dy;
-                        clampOverlayPosition();
+                        clampOverlayPositionDuringDrag();
 
                         overlayParams.x = x;
                         overlayParams.y = y;
-                        windowManager.updateViewLayout(overlayRoot, overlayParams);
+                        safeUpdateOverlayLayout();
                         syncInteractionWindow();
                     }
                     return true;
 
+                case MotionEvent.ACTION_POINTER_UP: {
+                    int index = event.getActionIndex();
+                    if (event.getPointerId(index) == activePointerId) {
+                        dragActive = false;
+                        activePointerId = MotionEvent.INVALID_POINTER_ID;
+                        if (moved) {
+                            rememberDraggedPosition();
+                        }
+                    }
+                    return true;
+                }
+
                 case MotionEvent.ACTION_UP:
-                    if (!dragActive) return true;
+                    if (!dragActive) {
+                        dragMultiTouch = false;
+                        return true;
+                    }
                     dragActive = false;
-                    if (!moved) {
+                    activePointerId = MotionEvent.INVALID_POINTER_ID;
+                    boolean wasMultiTouch = dragMultiTouch;
+                    dragMultiTouch = false;
+                    if (!moved && !wasMultiTouch) {
                         toggleRecording();
-                    } else {
+                    } else if (moved) {
                         // Save only on release, never during motion.
                         rememberDraggedPosition();
                     }
@@ -2795,6 +2836,8 @@ public class FloatingFpsService extends Service {
 
                 case MotionEvent.ACTION_CANCEL:
                     dragActive = false;
+                    dragMultiTouch = false;
+                    activePointerId = MotionEvent.INVALID_POINTER_ID;
                     positionDirty = true;
                     return true;
             }
@@ -2887,6 +2930,8 @@ public class FloatingFpsService extends Service {
         private float cachedGlowEnd = Float.NaN;
         private int cachedAccent = 0;
         private int cachedStyle = -1;
+        private LinearGradient cachedGradient;
+        private final android.graphics.Matrix gradientMatrix = new android.graphics.Matrix();
 
         FrameTimeGraphView(android.content.Context context) {
             super(context);
@@ -2938,23 +2983,30 @@ public class FloatingFpsService extends Service {
                     : (height - minY);
             float glowEnd = Math.min(height, minY + glowH);
 
-            if (minY != cachedMinY || glowEnd != cachedGlowEnd
-                    || overlayAccentColor != cachedAccent
+            if (cachedGradient == null || overlayAccentColor != cachedAccent
                     || currentStyle != cachedStyle) {
                 int r = Color.red(overlayAccentColor);
                 int g = Color.green(overlayAccentColor);
                 int b = Color.blue(overlayAccentColor);
-                fillPaint.setShader(new LinearGradient(
-                        0, minY, 0, glowEnd,
+                cachedGradient = new LinearGradient(
+                        0, 0, 0, 1,
                         Color.argb(
                                 currentStyle == STYLE_STRIP ? 175 : 90,
                                 r, g, b),
                         Color.argb(0, r, g, b),
-                        Shader.TileMode.CLAMP));
-                cachedMinY = minY;
-                cachedGlowEnd = glowEnd;
+                        Shader.TileMode.CLAMP);
+                fillPaint.setShader(cachedGradient);
                 cachedAccent = overlayAccentColor;
                 cachedStyle = currentStyle;
+                cachedMinY = Float.NaN;
+                cachedGlowEnd = Float.NaN;
+            }
+            if (minY != cachedMinY || glowEnd != cachedGlowEnd) {
+                gradientMatrix.setScale(1f, Math.max(0.001f, glowEnd - minY));
+                gradientMatrix.postTranslate(0f, minY);
+                cachedGradient.setLocalMatrix(gradientMatrix);
+                cachedMinY = minY;
+                cachedGlowEnd = glowEnd;
             }
 
             graphPaint.setColor(overlayAccentColor);
@@ -2992,6 +3044,44 @@ public class FloatingFpsService extends Service {
                     Math.round(w * contentScale),
                     Math.round(h * contentScale));
         }
+    }
+
+    private void safeUpdateOverlayLayout() {
+        if (!attached || windowManager == null || overlayRoot == null || overlayParams == null) return;
+        if (!overlayRoot.isAttachedToWindow()) return;
+        try {
+            windowManager.updateViewLayout(overlayRoot, overlayParams);
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
+        }
+    }
+
+    private void cacheDragDimensions() {
+        dragScaledW = 0;
+        dragScaledH = 0;
+        if (overlay == null) return;
+        int naturalW = overlay.getWidth();
+        int naturalH = overlay.getHeight();
+        if (naturalW <= 0 || naturalH <= 0) {
+            overlay.measure(
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            naturalW = overlay.getMeasuredWidth();
+            naturalH = overlay.getMeasuredHeight();
+        }
+        if (naturalW > 0 && naturalH > 0) {
+            float scale = overlay.getScaleX();
+            dragScaledW = Math.round(naturalW * scale);
+            dragScaledH = Math.round(naturalH * scale);
+        }
+    }
+
+    private void clampOverlayPositionDuringDrag() {
+        if (dragScaledW > 0 && dragScaledH > 0) {
+            x = OverlayPosition.clamp(x, displayWidth, dragScaledW);
+            y = OverlayPosition.clamp(y, displayHeight, dragScaledH);
+            return;
+        }
+        clampOverlayPosition();
     }
 
     private void clampOverlayPosition() {
@@ -3059,7 +3149,7 @@ public class FloatingFpsService extends Service {
         }
 
         if (attached) {
-            windowManager.updateViewLayout(overlayRoot, overlayParams);
+            safeUpdateOverlayLayout();
             syncInteractionWindow();
         }
     }
@@ -3408,8 +3498,9 @@ public class FloatingFpsService extends Service {
     }
 
     private void notifyShizukuDisconnected() {
+        if (serviceDestroyed) return;
         handler.post(() -> {
-            if (shizukuDisconnectToastShown) return;
+            if (serviceDestroyed || shizukuDisconnectToastShown) return;
             shizukuDisconnectToastShown = true;
             Toast.makeText(
                     getApplicationContext(),

@@ -14,7 +14,7 @@ final class CpuUsageTracker {
     private final long[] currentIdle = new long[CORES];
     private final boolean[] found = new boolean[CORES];
 
-    void reset() {
+    synchronized void reset() {
         haveBaseline = false;
         Arrays.fill(previousTotal, 0);
         Arrays.fill(previousIdle, 0);
@@ -28,7 +28,7 @@ final class CpuUsageTracker {
     }
 
     /** Reuse the sample's destination; no split arrays, per-field strings or regex. */
-    void parseInto(String raw, double[] loads) {
+    synchronized void parseInto(String raw, double[] loads) {
         if (loads.length != CORES) throw new IllegalArgumentException("CPU array size");
         Arrays.fill(found, false);
         Arrays.fill(loads, -1);

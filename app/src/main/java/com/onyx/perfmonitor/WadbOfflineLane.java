@@ -46,13 +46,23 @@ final class WadbOfflineLane implements AutoCloseable {
         return callInternal(operation, timeout, task, true);
     }
 
+    private void cancelFuture(Future<?> future, java.util.concurrent.atomic.AtomicBoolean started) {
+        future.cancel(true);
+        if (started.compareAndSet(false, true)) {
+            busy.set(false);
+        }
+    }
+
     private <T> T callInternal(String operation, long timeout, Callable<T> task,
                                boolean drainInterrupts) throws Exception {
         long start = clock.getAsLong();
         Future<T> future;
+        final java.util.concurrent.atomic.AtomicBoolean started =
+                new java.util.concurrent.atomic.AtomicBoolean();
         if (!busy.compareAndSet(false, true)) throw new IOException(name + " busy: " + operation);
         try {
             future = executor.submit(() -> {
+                if (!started.compareAndSet(false, true)) return null;
                 try { return task.call(); }
                 finally { busy.set(false); }
             });
@@ -76,23 +86,23 @@ final class WadbOfflineLane implements AutoCloseable {
                     await(future, 1000, drainInterrupts);
                     throw new SchedulingGap(operation, clock.getAsLong() - start);
                 } catch (TimeoutException stillBlocked) {
-                    future.cancel(true);
+                    cancelFuture(future, started);
                     throw new IOException(name + " still blocked after drain grace: " + operation, stillBlocked);
                 } catch (ExecutionException failed) {
                     Throwable cause = failed.getCause();
                     if (cause instanceof Exception) throw (Exception) cause;
                     throw new IOException(name + " failed during drain grace: " + operation, cause);
                 } catch (InterruptedException interrupted) {
-                    future.cancel(true);
+                    cancelFuture(future, started);
                     throw interrupted;
                 }
             }
             // A native Binder transaction may ignore interruption. Never spawn
             // a replacement worker or queue more calls behind it.
-            future.cancel(true);
+            cancelFuture(future, started);
             throw new IOException(name + " timeout: " + operation, timeoutError);
         } catch (InterruptedException interrupted) {
-            future.cancel(true);
+            cancelFuture(future, started);
             throw interrupted;
         } catch (ExecutionException failed) {
             Throwable cause = failed.getCause();

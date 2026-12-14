@@ -12,6 +12,10 @@ final class SessionFileManager {
 
     private static final java.util.regex.Pattern SESSION_NAME =
             java.util.regex.Pattern.compile("session_(?:imported_)?[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{1,6})?\\.csv");
+    private static final java.util.regex.Pattern RECOVERY_NAME =
+            java.util.regex.Pattern.compile("overlay_recovery_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{1,6})?\\.tmp");
+    private static final java.util.regex.Pattern TIMESTAMP_PATTERN =
+            java.util.regex.Pattern.compile("(\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2})");
 
     private SessionFileManager() {
     }
@@ -103,7 +107,13 @@ final class SessionFileManager {
                     int index = cursor.getColumnIndex(
                             android.provider.OpenableColumns.DISPLAY_NAME);
                     if (index >= 0 && !cursor.isNull(index)) {
-                        original = cursor.getString(index);
+                        String rawName = cursor.getString(index);
+                        if (rawName != null) {
+                            rawName = rawName.replace('\r', ' ').replace('\n', ' ').trim();
+                            if (!rawName.isEmpty()) {
+                                original = rawName.length() > 512 ? rawName.substring(0, 512) : rawName;
+                            }
+                        }
                     }
                 }
             }
@@ -164,7 +174,7 @@ final class SessionFileManager {
     }
 
     static boolean isValidImportedSession(File file) {
-        if (file != null && SessionData.load(file) != null) {
+        if (file != null && SessionData.isValidSession(file)) {
             return true;
         }
         if (file != null) {
@@ -177,9 +187,7 @@ final class SessionFileManager {
         if (originalFilename == null) {
             return -1L;
         }
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("(\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2})")
-                .matcher(originalFilename);
+        java.util.regex.Matcher matcher = TIMESTAMP_PATTERN.matcher(originalFilename);
         if (!matcher.find()) {
             return -1L;
         }
@@ -385,7 +393,7 @@ final class SessionFileManager {
     static boolean isSafeRecoveryFilename(String filename) {
         return filename != null
                 && filename.length() <= 96
-                && filename.matches("overlay_recovery_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{1,6})?\\.tmp");
+                && RECOVERY_NAME.matcher(filename).matches();
     }
 
     private static File resolveRecoveryFile(File filesDir, String filename)
@@ -486,21 +494,19 @@ final class SessionFileManager {
         String safeAndroid = androidRelease != null && !androidRelease.isEmpty()
                 ? androidRelease : "Unknown";
 
-        String meta = "SESSION INFO\nDevice,\"" +
-                safeDevice.replace("\"", "\"\"") + "\"\n" +
+        String meta = "SESSION INFO\nDevice," +
+                SessionCsvFormatter.quoteSafeText(safeDevice) + "\n" +
                 "Android," + safeAndroid + "\n" +
                 "Mode,RECOVERED\n" +
-                "Summary\n\"" + summary.replace("\"", "\"\"") +
-                "\"\n\nPERFORMANCE READINGS\n";
+                "Summary\n" + SessionCsvFormatter.quoteSafeText(summary) +
+                "\n\nPERFORMANCE READINGS\n";
 
         return OverlaySessionRecorder.finalizeRowsFile(
                 recoveryFile, filesDir, baseName, meta, scan);
     }
 
     private static String extractRecoveryStamp(String filename) {
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("(\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2})")
-                .matcher(filename);
+        java.util.regex.Matcher matcher = TIMESTAMP_PATTERN.matcher(filename);
         if (matcher.find()) {
             return matcher.group(1);
         }
