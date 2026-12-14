@@ -467,9 +467,7 @@ public class FloatingFpsService extends Service {
     private String interactionPositionKey = "";
     private int restoredPosition = OverlayPosition.UNSET;
     private boolean positionDirty = true;
-    private boolean dragActive;
-    private int activePointerId = MotionEvent.INVALID_POINTER_ID;
-    private boolean dragMultiTouch;
+    private final OverlayDragGesture dragGesture = new OverlayDragGesture();
     private int dragScaledW;
     private int dragScaledH;
     private String dragPackage = "", dragPositionKey = "";
@@ -516,7 +514,6 @@ public class FloatingFpsService extends Service {
     private int x, y;
     private float downRawX, downRawY;
     private int downX, downY;
-    private boolean moved;
     private boolean recording = false;
     private final OverlayRenderState renderState = new OverlayRenderState();
     private final OverlayReadingCache readingCache = new OverlayReadingCache();
@@ -1097,8 +1094,7 @@ public class FloatingFpsService extends Service {
         handler.removeCallbacks(restoreAfterSizeChange);
         handler.removeCallbacks(reattachOverlayRunnable);
         reattachAttempts = 0;
-        dragActive = false;
-        moved = true;
+        dragGesture.cancel();
         setAttached(false);
         removeInteractionWindow();
         interactionRetryAttempts = 0;
@@ -1195,8 +1191,7 @@ public class FloatingFpsService extends Service {
         try { readDisplayGeometry(); }
         catch (RuntimeException error) { return; }
         if (width == displayWidth && height == displayHeight && density == displayDensityDpi) return;
-        dragActive = false;
-        moved = true;
+        dragGesture.cancel();
         positionDirty = true;
         if (density != displayDensityDpi) {
             currentLayoutConfig = -1;
@@ -1502,9 +1497,8 @@ public class FloatingFpsService extends Service {
             if (customOverlayView == null && overlayBackground != null) {
                 updateLegacyBackgroundOpacity(effectiveOverlay.getInt("overlay_opacity", 85));
             }
-            if (dragActive) positionDirty = true;
-            dragActive = false;
-            moved = true; // Cancel any old in-progress drag/tap.
+            if (dragGesture.active()) positionDirty = true;
+            dragGesture.cancel();
             refreshNotification();
             return true;
         } catch (RuntimeException error) {
@@ -1540,7 +1534,7 @@ public class FloatingFpsService extends Service {
             interactionPackage = config.profilePackage;
             interactionPositionKey = key;
             positionDirty = true;
-            dragActive = false;
+            dragGesture.cancel();
         }
         applyOverlayLock(config.getBoolean(PREF_OVERLAY_LOCKED, false), config);
     }
@@ -1574,7 +1568,7 @@ public class FloatingFpsService extends Service {
     };
 
     private void restoreInteractionPosition(boolean measure) {
-        if (overlay == null || overlayParams == null || dragActive || activeInteractionConfig == null) return;
+        if (overlay == null || overlayParams == null || dragGesture.active() || activeInteractionConfig == null) return;
         int saved = activeInteractionConfig.getInt(interactionPositionKey, OverlayPosition.UNSET);
         if (!positionDirty && restoredPosition == saved) return;
         if (measure) measureOverlayForPosition();
@@ -1843,8 +1837,7 @@ public class FloatingFpsService extends Service {
             // Retain the attached root and its measured size; suppress all
             // rendered content, touches, and drag state while auto-hidden.
             overlay.setVisibility(View.INVISIBLE);
-            dragActive = false;
-            moved = true;
+            dragGesture.cancel();
         }
         if (profileWindowHidden == hidden
                 && overlayRoot.getVisibility() == View.VISIBLE
@@ -2762,42 +2755,29 @@ public class FloatingFpsService extends Service {
             if (overlayLocked) return false;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    dragActive = true;
-                    dragMultiTouch = false;
-                    activePointerId = event.getPointerId(0);
+                    dragGesture.begin(event.getPointerId(0));
                     dragPackage = interactionPackage;
                     dragPositionKey = positionKey();
                     downRawX = event.getRawX();
                     downRawY = event.getRawY();
                     downX = x;
                     downY = y;
-                    moved = false;
                     cacheDragDimensions();
                     return true;
 
                 case MotionEvent.ACTION_POINTER_DOWN:
-                    dragMultiTouch = true;
+                    dragGesture.additionalPointer();
                     return true;
 
                 case MotionEvent.ACTION_MOVE:
-                    if (!dragActive) return true;
-                    // On API 26+, getRawX()/getRawY() return pointer index 0; ignore move if primary pointer shifted.
-                    if (activePointerId == MotionEvent.INVALID_POINTER_ID
-                            || event.findPointerIndex(activePointerId) != 0) {
-                        return true;
-                    }
+                    // API 26 raw coordinates are only available for pointer index zero.
+                    if (!dragGesture.canMove(event.findPointerIndex(dragGesture.pointerId()))) return true;
                     int dx = (int) (event.getRawX() - downRawX);
                     int dy = (int) (event.getRawY() - downRawY);
-
-                    if (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4)) {
-                        moved = true;
-                    }
-
-                    if (moved) {
+                    if (dragGesture.move(Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4))) {
                         x = downX + dx;
                         y = downY + dy;
                         clampOverlayPositionDuringDrag();
-
                         overlayParams.x = x;
                         overlayParams.y = y;
                         safeUpdateOverlayLayout();
@@ -2805,43 +2785,22 @@ public class FloatingFpsService extends Service {
                     }
                     return true;
 
-                case MotionEvent.ACTION_POINTER_UP: {
-                    int index = event.getActionIndex();
-                    if (event.getPointerId(index) == activePointerId) {
-                        dragActive = false;
-                        activePointerId = MotionEvent.INVALID_POINTER_ID;
-                        if (moved) {
-                            rememberDraggedPosition();
-                        }
-                    }
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (dragGesture.pointerUp(event.getPointerId(event.getActionIndex()))
+                            == OverlayDragGesture.SAVE) rememberDraggedPosition();
                     return true;
-                }
 
                 case MotionEvent.ACTION_UP:
-                    if (!dragActive) {
-                        dragMultiTouch = false;
-                        return true;
-                    }
-                    dragActive = false;
-                    activePointerId = MotionEvent.INVALID_POINTER_ID;
-                    boolean wasMultiTouch = dragMultiTouch;
-                    dragMultiTouch = false;
-                    if (!moved && !wasMultiTouch) {
-                        toggleRecording();
-                    } else if (moved) {
-                        // Save only on release, never during motion.
-                        rememberDraggedPosition();
-                    }
+                    int action = dragGesture.finish();
+                    if (action == OverlayDragGesture.TOGGLE) toggleRecording();
+                    else if (action == OverlayDragGesture.SAVE) rememberDraggedPosition();
                     return true;
 
                 case MotionEvent.ACTION_CANCEL:
-                    dragActive = false;
-                    dragMultiTouch = false;
-                    activePointerId = MotionEvent.INVALID_POINTER_ID;
+                    dragGesture.cancel();
                     positionDirty = true;
                     return true;
             }
-
             return true;
         };
         overlay.setOnTouchListener(overlayTouchListener);
