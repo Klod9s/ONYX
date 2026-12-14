@@ -24,6 +24,7 @@ final class OverlaySessionRecorder {
     private static final int HEADER_BYTES = HEADER.getBytes(StandardCharsets.UTF_8).length;
 
     private final Context context;
+    private HydraRecording hydra;
     private final android.content.SharedPreferences prefs;
     private long previousSampleTime = -1;
     private int previousBattery = -1;
@@ -101,6 +102,7 @@ final class OverlaySessionRecorder {
                 cachedStartBattery = -1;
                 cachedEndBattery = -1;
                 accessModes.reset();
+                hydra = new HydraRecording(context);
                 return true;
             } catch (Exception ignored) {
                 activeRecorder = null;
@@ -244,6 +246,7 @@ final class OverlaySessionRecorder {
     synchronized boolean finishInto(File filesDir) {
         synchronized (ROWS_FILE_LOCK) {
             if (activeRecorder != this) return false;
+            if (hydra != null) hydra.finish();
             try {
                 closeRowStream();
                 prefs.edit().putBoolean("recording", false).apply();
@@ -289,6 +292,7 @@ final class OverlaySessionRecorder {
                         "Android," + Build.VERSION.RELEASE + "\n" +
                         "Mode," + accessModes.mode() + "\n" +
                         prefs.getString("advanced_metadata", "") +
+                        (hydra == null ? "" : hydra.metadata()) +
                         accessModes.metadata() +
                         "Summary\n\"" + summary.replace("\"", "\"\"") +
                         "\"\n\nPERFORMANCE READINGS\n";

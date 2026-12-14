@@ -7,6 +7,7 @@ package com.onyx.perfmonitor;
 final class SessionController {
     private final MainActivity activity;
     private Boolean lastRecording;
+    private HydraRecording hydra;
 
     SessionController(MainActivity activity) {
         this.activity = activity;
@@ -108,6 +109,8 @@ final class SessionController {
         activity.sessionId++;
         activity.running = true;
         activity.overlaySessionUi = false;
+        hydra = new HydraRecording(activity);
+        activity.sessionMetadata += hydra.metadata();
 
         activity.getSharedPreferences("session_state", android.content.Context.MODE_PRIVATE)
                 .edit()
@@ -125,10 +128,15 @@ final class SessionController {
         });
     }
 
+    void finishHydra() {
+        if (hydra != null) { hydra.finish(); hydra = null; }
+    }
+
     void stopSession() {
         if (!OverlayRecordingUiState.ownsAppRecording(activity.running, activity.overlaySessionUi)) return;
 
         activity.running = false;
+        finishHydra();
         activity.monitoringEngine.endFrameCapture();
         activity.getSharedPreferences("session_state", android.content.Context.MODE_PRIVATE)
                 .edit()
