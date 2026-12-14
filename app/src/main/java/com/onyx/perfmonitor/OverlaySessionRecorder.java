@@ -25,8 +25,7 @@ final class OverlaySessionRecorder {
 
     private final Context context;
     private final android.content.SharedPreferences prefs;
-    private long previousSampleTime = -1;
-    private int previousBattery = -1;
+    private final BatteryDrainTracker batteryDrain = new BatteryDrainTracker();
     private int cachedStartBattery = -1;
     private int cachedEndBattery = -1;
     private final SessionAccessModes accessModes = new SessionAccessModes();
@@ -96,8 +95,7 @@ final class OverlaySessionRecorder {
                         .putString("advanced_metadata", SessionMetadata.capture(context))
                         .putBoolean("recording", true)
                         .apply();
-                previousSampleTime = -1;
-                previousBattery = -1;
+                batteryDrain.reset();
                 cachedStartBattery = -1;
                 cachedEndBattery = -1;
                 accessModes.reset();
@@ -165,23 +163,8 @@ final class OverlaySessionRecorder {
                 : Math.max(0, System.currentTimeMillis() - prefs.getLong(
                 "start_wall_ms",
                 prefs.getLong("start_ms", System.currentTimeMillis())));
-        double drain = sample.secondsPerPercent;
+        double drain = batteryDrain.observe(sample.battery, elapsed, sample.secondsPerPercent);
         boolean batValid = sample.battery >= 0 && sample.battery <= 100;
-
-        if (batValid) {
-            if (previousSampleTime < 0 || previousBattery < 0 || previousBattery > 100) {
-                previousSampleTime = elapsed;
-                previousBattery = sample.battery;
-            } else if (sample.battery != previousBattery) {
-                int drop = previousBattery - sample.battery;
-                long interval = elapsed - previousSampleTime;
-                if (drop > 0 && interval > 0) {
-                    drain = (interval / 1000.0) / drop;
-                }
-                previousSampleTime = elapsed;
-                previousBattery = sample.battery;
-            }
-        }
 
         boolean batEnabled = collection.has(MetricMask.BATTERY_LEVEL);
         boolean updateStart = batEnabled && batValid && cachedStartBattery < 0;
