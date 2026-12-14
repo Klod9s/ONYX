@@ -163,6 +163,80 @@ public class OptimizationRegressionTest {
         assertEquals(1, tracker.observe(49, 1000, -1), 0);
     }
 
+    @Test public void overlayTapAndDragHaveDistinctActions() {
+        OverlayDragGesture g = new OverlayDragGesture();
+        g.begin(4);
+        assertTrue(g.canMove(0));
+        assertFalse(g.canMove(1));
+        assertFalse(g.move(false));
+        assertEquals(OverlayDragGesture.TOGGLE, g.finish());
+        g.begin(7);
+        assertTrue(g.move(true));
+        assertTrue(g.move(false));
+        assertEquals(OverlayDragGesture.SAVE, g.finish());
+        assertEquals(OverlayDragGesture.NONE, g.finish());
+    }
+
+    @Test public void overlayMultiTouchNeverTogglesRecording() {
+        OverlayDragGesture g = new OverlayDragGesture();
+        g.begin(4);
+        g.additionalPointer();
+        assertEquals(OverlayDragGesture.NONE, g.pointerUp(8));
+        assertTrue(g.active());
+        assertEquals(OverlayDragGesture.NONE, g.finish());
+        g.begin(4);
+        g.additionalPointer();
+        assertTrue(g.move(true));
+        assertEquals(OverlayDragGesture.SAVE, g.pointerUp(4));
+        assertFalse(g.canMove(0));
+        assertEquals(OverlayDragGesture.NONE, g.finish());
+    }
+
+    @Test public void cancelledOverlayCannotSaveOldPointerPosition() {
+        OverlayDragGesture g = new OverlayDragGesture();
+        g.begin(3);
+        g.move(true);
+        g.cancel(); // Profile/display change or lock transition.
+        assertEquals(OverlayDragGesture.NONE, g.pointerUp(3));
+        assertEquals(OverlayDragGesture.NONE, g.finish());
+        assertFalse(g.canMove(0));
+        g.begin(5);
+        assertEquals(OverlayDragGesture.TOGGLE, g.finish());
+    }
+
+    @Test public void frameStatsUseSameMinimumIntervalForAverageAndWindows() {
+        java.util.List<Double> iv = new java.util.ArrayList<>(java.util.Collections.nCopies(999, 10.0));
+        iv.add(0.0001);
+        assertEquals(999, FramePacingSummaryCalculator.calculate(iv).validIntervalCount);
+        assertEquals(-1, FramePercentileCalculator.averageLowFps(iv, 0.01), 0);
+        assertEquals(-1, FramePercentileCalculator.worstWindowedLowFps(iv, 0.01, 1000), 0);
+        iv.set(999, 0.001);
+        assertEquals(1000, FramePacingSummaryCalculator.calculate(iv).validIntervalCount);
+        assertEquals(100, FramePercentileCalculator.averageLowFps(iv, 0.01), 0.001);
+        assertEquals(100, FramePercentileCalculator.worstWindowedLowFps(iv, 0.01, 1000), 0.001);
+    }
+
+    @Test public void setupLeaseIsIdempotentEvenWhenCleanupPathsOverlap() throws Exception {
+        WadbIdentityGate gate = new WadbIdentityGate();
+        WadbIdentityGate.Lease first = gate.acquire(false);
+        WadbIdentityGate.Lease other = gate.acquire(false);
+        assertNotNull(first);
+        assertNotNull(other);
+        Thread a = new Thread(first::close);
+        Thread b = new Thread(first::close);
+        a.start();
+        b.start();
+        a.join(2000);
+        b.join(2000);
+        assertFalse(a.isAlive());
+        assertFalse(b.isAlive());
+        assertNull(gate.acquire(true));
+        other.close();
+        try (WadbIdentityGate.Lease reset = gate.acquire(true)) {
+            assertNotNull(reset);
+        }
+    }
+
     @Test public void cancelledQueuedWadbCallReleasesBusyAndQueueSlot() throws Exception {
         CountDownLatch occupied = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
