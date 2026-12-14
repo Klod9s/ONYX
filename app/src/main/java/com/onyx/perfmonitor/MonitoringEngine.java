@@ -973,6 +973,48 @@ final class MonitoringEngine {
         }
     }
 
+    /** Only the engine's single sampling worker applies detector capture transitions. */
+    void applyFrameCaptureForSample(boolean recording) {
+        boolean doStopCapture = false;
+        boolean doStartCapture = false;
+        long captureStartNs = Long.MAX_VALUE;
+        long captureStartEpoch = 0;
+        synchronized (this) {
+            if (frameCaptureStopRequested) {
+                doStopCapture = true;
+                frameCaptureStopRequested = false;
+            }
+            if (recording && frameCaptureRequested) {
+                doStartCapture = true;
+                captureStartNs = frameCaptureStartNs;
+                captureStartEpoch = frameCaptureEpoch;
+            } else if (!recording && !frameCaptureRequested && frameCaptureActive) {
+                doStopCapture = true;
+                frameCaptureActive = false;
+            }
+        }
+        if (doStopCapture) {
+            fpsDetector.endFrameCapture();
+        }
+        if (doStartCapture) {
+            fpsDetector.beginFrameCapture(captureStartNs);
+            boolean stopSuperseded = false;
+            synchronized (this) {
+                if (frameCaptureEpoch == captureStartEpoch) {
+                    frameCaptureRequested = false;
+                } else if (!frameCaptureActive && frameCaptureStopRequested) {
+                    // Only stop if an endFrameCapture superseded us, never a newer recording.
+                    frameCaptureStopRequested = false;
+                    stopSuperseded = true;
+                }
+                notifyAll();
+            }
+            if (stopSuperseded) {
+                fpsDetector.endFrameCapture();
+            }
+        }
+    }
+
     /** Reads everything (capability checks, tests). */
     Sample sample(boolean recording) {
         return sample(recording, MetricMask.ALL);
@@ -1142,44 +1184,7 @@ final class MonitoringEngine {
         eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
         hydraForeground.setWanted(ownerGeneration!=0 && OverlayMetricsStore.isCurrentGeneration(ownerGeneration)
                 && eagerNeedsForeground && sampleScope.id<=0 && !"ANDROID".equals(mode));
-        boolean doStopCapture = false;
-        boolean doStartCapture = false;
-        long captureStartNs = Long.MAX_VALUE;
-        long captureStartEpoch = 0;
-        synchronized (this) {
-            if (frameCaptureStopRequested) {
-                doStopCapture = true;
-                frameCaptureStopRequested = false;
-            }
-            if (recording && frameCaptureRequested) {
-                doStartCapture = true;
-                captureStartNs = frameCaptureStartNs;
-                captureStartEpoch = frameCaptureEpoch;
-            } else if (!recording && !frameCaptureRequested && frameCaptureActive) {
-                doStopCapture = true;
-                frameCaptureActive = false;
-            }
-        }
-        if (doStopCapture) {
-            fpsDetector.endFrameCapture();
-        }
-        if (doStartCapture) {
-            fpsDetector.beginFrameCapture(captureStartNs);
-            boolean stopSuperseded = false;
-            synchronized (this) {
-                if (frameCaptureEpoch == captureStartEpoch) {
-                    frameCaptureRequested = false;
-                } else if (!frameCaptureActive && frameCaptureStopRequested) {
-                    // Only stop if an endFrameCapture superseded us, never a newer recording.
-                    frameCaptureStopRequested = false;
-                    stopSuperseded = true;
-                }
-                notifyAll();
-            }
-            if (stopSuperseded) {
-                fpsDetector.endFrameCapture();
-            }
-        }
+        applyFrameCaptureForSample(recording);
 
         if (!screenSampling.accepts(screen)) {
             BatteryStateCache.release(this);
