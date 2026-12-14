@@ -3,7 +3,7 @@ use jni::sys::{jdouble, jdoubleArray, jint, jstring};
 use jni::JNIEnv;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Error};
+use std::io::{BufReader, Error};
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::ptr;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -776,68 +776,11 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_filterSfLayersFromFd
 // Fast CSV quick-summary scanner for Sessions tab cards
 // ============================================================================
 
-fn next_csv_field<'a>(line: &'a str, pos: &mut usize) -> Option<&'a str> {
-    let bytes = line.as_bytes();
-    let len = bytes.len();
-    if *pos > len {
-        return None;
-    }
-    if *pos == len {
-        *pos = len + 1;
-        return Some("");
-    }
-    if bytes[*pos] == b'"' {
-        let start = *pos + 1;
-        let mut i = start;
-        while i < len {
-            if bytes[i] == b'"' {
-                if i + 1 < len && bytes[i + 1] == b'"' {
-                    i += 2;
-                    continue;
-                }
-                let end = i;
-                i += 1;
-                while i < len && bytes[i] != b',' {
-                    i += 1;
-                }
-                *pos = if i < len { i + 1 } else { len + 1 };
-                return Some(&line[start..end]);
-            }
-            i += 1;
-        }
-        *pos = len + 1;
-        return Some(&line[start..len]);
-    }
-    let start = *pos;
-    let mut i = start;
-    while i < len && bytes[i] != b',' {
-        i += 1;
-    }
-    *pos = if i < len { i + 1 } else { len + 1 };
-    Some(&line[start..i])
-}
-
-fn parse_mmss_seconds(text: &str) -> Option<f64> {
-    let t = text.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let mut parts = t.split(':');
-    let p0: f64 = parts.next()?.trim().parse().ok()?;
-    let val = match (parts.next(), parts.next(), parts.next()) {
-        (None, _, _) => p0,
-        (Some(s1), None, _) => p0 * 60.0 + s1.trim().parse::<f64>().ok()?,
-        (Some(s1), Some(s2), None) => {
-            p0 * 3600.0 + s1.trim().parse::<f64>().ok()? * 60.0 + s2.trim().parse::<f64>().ok()?
-        }
-        _ => return None,
-    };
-    if val.is_finite() { Some(val) } else { None }
-}
+mod session_summary;
 
 /// Returns double[5]: [rowCount, lastTimeSec, avgFpsOrNeg1, firstBatteryOrNeg1, lastBatteryOrNeg1]
 #[no_mangle]
-pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_readSessionQuickSummary(
+pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_readBoundedSessionQuickSummary(
     mut env: JNIEnv,
     _class: JClass,
     path: JString,
@@ -852,147 +795,9 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_readSessionQuickSumm
     let Ok(file) = File::open(&path_str) else {
         return ptr::null_mut();
     };
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
-    let mut line = String::with_capacity(512);
-
-    let mut found_marker = false;
-    loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) => break,
-            Ok(_) => {
-                if line.trim_end_matches(&['\r', '\n'][..]) == "PERFORMANCE READINGS" {
-                    found_marker = true;
-                    break;
-                }
-            }
-            Err(_) => return ptr::null_mut(),
-        }
-    }
-    if !found_marker {
+    let Some(out) = session_summary::read(BufReader::with_capacity(64 * 1024, file)) else {
         return ptr::null_mut();
-    }
-
-    // Header row
-    line.clear();
-    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-        return ptr::null_mut();
-    }
-    let header = line.trim_end_matches(&['\r', '\n'][..]);
-    let mut time_ms_col: isize = -1;
-    let mut pos = 0usize;
-    let mut idx = 0isize;
-    while let Some(col) = next_csv_field(header, &mut pos) {
-        if col.trim().eq_ignore_ascii_case("Time (ms)") {
-            time_ms_col = idx;
-        }
-        idx += 1;
-    }
-
-    let time_offset: usize = if time_ms_col >= 0 { 1 } else { 0 };
-    let fps_col: usize = 2 + time_offset;
-    let bat_col: usize = 6 + time_offset;
-    let max_needed_col: usize = bat_col.max(if time_ms_col >= 0 {
-        time_ms_col as usize
-    } else {
-        0
-    });
-
-    let mut row_count: u64 = 0;
-    let mut last_time: f64 = 0.0;
-    let mut fps_sum: f64 = 0.0;
-    let mut fps_count: u64 = 0;
-    let mut first_bat: f64 = -1.0;
-    let mut last_bat: f64 = -1.0;
-
-    loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(_) => return ptr::null_mut(),
-        }
-        let row = line.trim_end_matches(&['\r', '\n'][..]);
-        if row.is_empty() {
-            continue;
-        }
-
-        let mut p = 0usize;
-        let mut c0 = "";
-        let mut time_ms_str = "";
-        let mut fps_str = "";
-        let mut bat_str = "";
-        let mut col_idx = 0usize;
-
-        while let Some(field) = next_csv_field(row, &mut p) {
-            if col_idx == 0 {
-                c0 = field;
-            }
-            if time_ms_col >= 0 && col_idx == time_ms_col as usize {
-                time_ms_str = field;
-            }
-            if col_idx == fps_col {
-                fps_str = field;
-            }
-            if col_idx == bat_col {
-                bat_str = field;
-            }
-            col_idx += 1;
-            if col_idx > max_needed_col && col_idx >= 8 {
-                break;
-            }
-        }
-        if col_idx < 8 {
-            continue;
-        }
-
-        let mut ts = -1.0f64;
-        if time_ms_col >= 0 {
-            if let Ok(ms) = time_ms_str.trim().parse::<f64>() {
-                if ms.is_finite() {
-                    ts = ms / 1000.0;
-                }
-            }
-        }
-        if ts < 0.0 {
-            ts = parse_mmss_seconds(c0).unwrap_or_else(|| {
-                if row_count == 0 { 0.0 } else { last_time + 1.0 }
-            });
-        }
-        last_time = ts;
-        row_count += 1;
-
-        if let Ok(v) = fps_str.trim().parse::<f64>() {
-            if v.is_finite() && v > 0.0 {
-                fps_sum += v;
-                fps_count += 1;
-            }
-        }
-        if let Ok(v) = bat_str.trim().parse::<f64>() {
-            if v.is_finite() && v >= 0.0 {
-                if first_bat < 0.0 {
-                    first_bat = v;
-                }
-                last_bat = v;
-            }
-        }
-    }
-
-    if row_count == 0 {
-        return ptr::null_mut();
-    }
-
-    let out: [jdouble; 5] = [
-        row_count as f64,
-        last_time,
-        if fps_count > 0 {
-            fps_sum / fps_count as f64
-        } else {
-            -1.0
-        },
-        first_bat,
-        last_bat,
-    ];
+    };
 
     match env.new_double_array(5) {
         Ok(arr) => {
@@ -1074,7 +879,7 @@ fn try_filled_vec<T: Clone>(len: usize, value: T) -> Option<Vec<T>> {
 
 #[no_mangle]
 pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     intervals_arr: JDoubleArray,
     count: jint,

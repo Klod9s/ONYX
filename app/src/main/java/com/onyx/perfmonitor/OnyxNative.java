@@ -117,7 +117,7 @@ final class OnyxNative {
     static double[] tryReadSessionQuickSummary(String path) {
         if (!AVAILABLE || summaryDisabled) return null;
         try {
-            double[] result = readSessionQuickSummary(path);
+            double[] result = readBoundedSessionQuickSummary(path);
             if (!finiteResult(result, 5) || result[0] <= 0) return null;
             reportUsed(SUMMARY_USED, "session-summary");
             return result;
@@ -180,7 +180,9 @@ final class OnyxNative {
                 + failure.getClass().getSimpleName());
     }
 
-    static native double[] readSessionQuickSummary(String path);
+    // Deliberately distinct symbol so an older, unbounded scanner cannot be
+    // selected for large or imported files if an APK contains a stale library.
+    private static native double[] readBoundedSessionQuickSummary(String path);
 
     static native double[] computeFrameStats(
             double[] intervals, int count,

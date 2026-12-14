@@ -396,15 +396,12 @@ final class AppBackup {
                 destination = SessionPublication.publish(staging, filename.substring(0, filename.length() - 4));
                 String original = info.getString("original");
                 long importedAt = info.getLong("imported_at");
-                // A restored file may contain multiline fields even if it retains
-                // a local recording name. Keep this separate from the imported badge.
                 String savedName = destination.getName();
-                SharedPreferences.Editor sessionMeta = meta(c).edit().putBoolean(savedName + ".restored", true);
                 if (!original.isEmpty() || !savedName.equals(name)) {
-                    sessionMeta.putString(savedName + ".original", original.isEmpty() ? name : original)
-                            .putLong(savedName + ".imported_at", importedAt > 0 ? importedAt : System.currentTimeMillis());
+                    meta(c).edit().putString(savedName + ".original", original.isEmpty() ? name : original)
+                            .putLong(savedName + ".imported_at", importedAt > 0 ? importedAt : System.currentTimeMillis())
+                            .apply();
                 }
-                sessionMeta.apply();
                 done = true; restored++;
                 sessionIndex.add(destination);
             } finally { if (!done) staging.delete(); }

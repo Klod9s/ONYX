@@ -487,10 +487,11 @@ final class SessionFileManager {
                         "Run time: %.1f minutes (recovered)\nBattery level: unavailable",
                         scan.lastTimeMs / 60000.0)
                         : "Recovered from interrupted overlay recording";
-                String info = meta + "Summary\n" + SessionCsvFormatter.quoteSafeText(summary)
+                String info = meta + "Meta Recovery source," + filename + "\nSummary\n"
+                        + SessionCsvFormatter.quoteSafeText(summary)
                         + "\n\nPERFORMANCE READINGS\n";
                 if (OverlaySessionRecorder.finalizeRowsFile(source, filesDir, base, info, scan)) {
-                    return RecoveryResult.COMPLETE;
+                    return source.exists() ? RecoveryResult.ALREADY_SAVED : RecoveryResult.COMPLETE;
                 }
             }
             if (!allowPartial) return RecoveryResult.FAILED;

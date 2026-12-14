@@ -353,8 +353,12 @@ final class OverlaySessionRecorder {
             // Validate every complete recovered record before removing the
             // original. Avoid building all metric and frame arrays during recovery.
             if (scan != null && !SessionData.isValidSession(staging)) return false;
-            SessionPublication.publish(staging, baseName);
-            staging = null;
+            // Full recovery can be retried after a crash or a failed unlink.
+            // Never deduplicate independent, normally completed recordings.
+            if (scan == null || !new BackupSessionIndex(filesDir).contains(staging)) {
+                SessionPublication.publish(staging, baseName);
+                staging = null;
+            }
             rows.delete();
             return true;
         } catch (Exception ignored) {

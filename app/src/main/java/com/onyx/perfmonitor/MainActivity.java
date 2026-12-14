@@ -1417,7 +1417,7 @@ public class MainActivity extends Activity {
             return complete == 1 ? "Recovered 1 session" : "Recovered " + complete + " sessions";
         if (complete + partial + existing + failed == 1) {
             if (partial == 1) return "Partial copy saved. Original kept.";
-            if (existing == 1) return "Partial copy already saved. Original kept.";
+            if (existing == 1) return "Saved copy available. Original kept.";
             return "Could not recover the recording. Original kept.";
         }
         ArrayList<String> result = new ArrayList<>();
@@ -1425,7 +1425,7 @@ public class MainActivity extends Activity {
         if (partial > 0) result.add(partial + " partial");
         if (existing > 0) result.add(existing + " already saved");
         if (failed > 0) result.add(failed + " failed");
-        return String.join(", ", result) + ". Incomplete originals kept.";
+        return String.join(", ", result) + ". Remaining originals kept.";
     }
 
     void confirmDeleteRecoveryRecordings() {

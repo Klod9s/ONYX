@@ -522,6 +522,16 @@ public class SessionData {
                 if ("Frame Capture Gaps".equals(row.getString(i).trim())) gapColumn = i;
             }
             out.write(header);
+            if (gapColumn < 0) {
+                // Keep the original width for validation. Older files can end
+                // before the last positional metric (cooling device at 36 + offset).
+                // Pad past it so the gap flag cannot become a CPU or sensor value.
+                int timeOffset = timeColumn >= 0 ? 1 : 0;
+                int offset = timeOffset + (headerIs(row, 7 + timeOffset, "Seconds per 1% drain") ? 0 : -1);
+                gapColumn = Math.max(columns, 37 + offset);
+                for (int i = columns; i <= gapColumn; i++) out.write(',');
+                out.write("Frame Capture Gaps");
+            }
             out.write('\n');
             long kept = 0;
             boolean gap = false, damaged = false;
@@ -553,7 +563,7 @@ public class SessionData {
                     continue;
                 }
                 // Do not calculate continuous frame windows across a discarded row.
-                if (gap && kept > 0 && gapColumn >= 0 && row.number(gapColumn) < 1) {
+                if (gap && kept > 0 && row.number(gapColumn) < 1) {
                     if (gapColumn >= row.size()) {
                         out.write(line);
                         for (int i = row.size(); i <= gapColumn; i++) out.write(',');

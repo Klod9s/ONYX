@@ -107,9 +107,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             String cachedLine = SessionStatsCache.decode(
                     stored.getString(fileName, null), modified, length);
             if (cachedLine == null) {
-                boolean restored = context.getSharedPreferences("session_meta",
-                        Context.MODE_PRIVATE).getBoolean(fileName + ".restored", false);
-                double[] quick = readQuickSummary(file, item, restored);
+                double[] quick = readQuickSummary(file);
                 boolean valid = quick != null && quick[0] > 0;
                 cachedLine = valid ? formatQuickSummary(quick) : "No readings";
                 // Do not persist a failed load: it may be a temporary
@@ -140,20 +138,10 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
      * Returns [rowCount, lastTimeSec, avgFpsOrNeg1, firstBatteryOrNeg1, lastBatteryOrNeg1],
      * or null on unreadable/empty file. Uses Rust native scanner when available.
      */
-    static double[] readQuickSummary(File file, SessionItem item, boolean restored) {
-        return readQuickSummary(file, item.imported || item.recovered || restored);
-    }
-
-    static double[] readQuickSummary(File file, boolean requireCsvReader) {
+    static double[] readQuickSummary(File file) {
         if (file == null || !file.isFile()) return null;
-        // The bundled scanner splits physical lines and has no per-line limit.
-        // Only use it when even a single-line file would fit the record budget.
-        if (!requireCsvReader && !file.getName().startsWith("session_imported_")
-                && file.length() <= SessionData.MAX_RECORD_CHARS && OnyxNative.isAvailable()) {
-            double[] nativeResult = OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath());
-            if (nativeResult != null && nativeResult.length == 5) return nativeResult;
-        }
-        return readQuickSummaryJava(file);
+        double[] result = OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath());
+        return result != null ? result : readQuickSummaryJava(file);
     }
 
     static double[] readQuickSummaryJava(File file) {

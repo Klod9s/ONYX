@@ -118,13 +118,13 @@ public class NativeSessionParityTest {
                 out.write(csv.getBytes(StandardCharsets.UTF_8));
             }
             assertArrayEquals(new double[]{1, 1.25, 60, 90, 90},
-                    SessionsAdapter.readQuickSummary(file, true), 1e-9);
+                    OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath()), 1e-9);
         } finally {
             assertTrue(file.delete());
         }
     }
 
-    @Test public void recoveredCardUsesCsvReaderWithNativeLoaded() throws Exception {
+    @Test public void recoveredCardMatchesNativeMultilineSummary() throws Exception {
         assertTrue(OnyxNative.isAvailable());
         File cache = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                 .getTargetContext().getCacheDir();
@@ -140,12 +140,59 @@ public class NativeSessionParityTest {
                     null, dir, java.util.Collections.emptySet()).get(0);
             assertTrue(item.recovered);
             assertFalse(item.imported);
-            assertArrayEquals(new double[]{1, 1.25, 60, 90, 90},
-                    SessionsAdapter.readQuickSummary(new File(dir, item.fileName), item, false), 1e-9);
+            File saved = new File(dir, item.fileName);
+            double[] nativeResult = OnyxNative.tryReadSessionQuickSummary(saved.getAbsolutePath());
+            assertArrayEquals(new double[]{1, 1.25, 60, 90, 90}, nativeResult, 1e-9);
+            assertArrayEquals(nativeResult, SessionsAdapter.readQuickSummary(saved), 1e-9);
         } finally {
             File[] files = dir.listFiles();
             if (files != null) for (File file : files) file.delete();
             dir.delete();
+        }
+    }
+
+    @Test public void uncommonNumericSyntaxUsesJavaFallback() throws Exception {
+        assertTrue(OnyxNative.isAvailable());
+        File cache = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getCacheDir();
+        File file = File.createTempFile("onyx-fallback", ".csv", cache);
+        try {
+            String csv = "PERFORMANCE READINGS\n" + SessionCsvFormatter.headerLine(8)
+                    + "00:01,1250,app,0x1.ep5,0,4,0,90d,35\n";
+            java.nio.file.Files.write(file.toPath(), csv.getBytes(StandardCharsets.UTF_8));
+            assertNull(OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath()));
+            assertArrayEquals(new double[]{1, 1.25, 60, 90, 90},
+                    SessionsAdapter.readQuickSummary(file), 1e-9);
+        } finally {
+            assertTrue(file.delete());
+        }
+    }
+
+    @Test public void nativeLimitAppliesPerRecordEvenInLargeFiles() throws Exception {
+        assertTrue(OnyxNative.isAvailable());
+        File cache = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getCacheDir();
+        File file = File.createTempFile("session_imported_", ".csv", cache);
+        try {
+            byte[] row = "00:01,1250,\"one\r\nname\",60,0,4,0,90,35\r\n".getBytes(StandardCharsets.UTF_8);
+            try (java.io.BufferedOutputStream out = new java.io.BufferedOutputStream(new FileOutputStream(file))) {
+                out.write(("Summary\n\"one\nPERFORMANCE READINGS\ntwo\"\nPERFORMANCE READINGS\n"
+                        + SessionCsvFormatter.headerLine(8)).getBytes(StandardCharsets.UTF_8));
+                for (int i = 0; i < 20000; i++) out.write(row);
+            }
+            assertTrue(file.length() > SessionData.MAX_RECORD_CHARS);
+            double[] result = OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath());
+            assertArrayEquals(new double[]{20000, 1.25, 60, 90, 90}, result, 1e-9);
+            assertArrayEquals(SessionsAdapter.readQuickSummaryJava(file), result, 1e-9);
+            try (FileOutputStream out = new FileOutputStream(file, true)) {
+                byte[] invalid = new byte[SessionData.MAX_RECORD_CHARS + 1];
+                java.util.Arrays.fill(invalid, (byte) 'x');
+                out.write(invalid);
+            }
+            assertNull(OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath()));
+            assertNull(SessionsAdapter.readQuickSummary(file));
+        } finally {
+            assertTrue(file.delete());
         }
     }
 }

@@ -744,10 +744,11 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 - Browse, import, export, and delete saved recordings.
 - Export individual CSV files or multiple sessions in a ZIP archive.
 - If an overlay recording is interrupted or a write fails, open **Sessions** and tap **Recover**. ONYX checks the saved readings before removing the temporary file.
-- If some readings are damaged, ONYX saves a **Partial recovery** copy when possible and keeps the original in the recovery banner. It skips invalid readings with clear boundaries and stops when broken CSV quotes make those boundaries uncertain. You can check the copy before deleting the interrupted recording. Retrying recovery skips an identical saved copy.
+- If some readings are damaged, ONYX saves a **Partial recovery** copy when possible and keeps the original in the recovery banner. It skips invalid readings with clear boundaries and stops when broken CSV quotes make those boundaries uncertain. You can check the copy before deleting the interrupted recording. ONYX marks gaps between readings even in older CSV formats. Retrying a partial or complete recovery skips an identical saved copy.
 - Screen-off sampling is suspended; recording state is preserved and sampling baselines are refreshed on wake.
 - Identify recoverable recordings through an amber indicator on the Sessions tab.
 - Preserve compatibility with older ONYX session CSV formats.
+- ONYX reads session card statistics in chunks regardless of the total CSV file size, including imported and recovered sessions with multiline fields. Both Rust and Java limit each CSV record to 262,144 UTF-16 code units.
 
 
 
@@ -940,6 +941,7 @@ The ARM64 and ARMv7 shared libraries are checked in under `app/src/main/jniLibs/
 
 ```bash
 cd rust/onyx-native
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../../app/src/main/jniLibs build --release --locked
 cd ../..
 ```

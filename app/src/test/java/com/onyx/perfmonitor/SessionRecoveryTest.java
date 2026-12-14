@@ -57,7 +57,7 @@ public class SessionRecoveryTest {
         assertFalse(item.imported);
         assertFalse(item.partialRecovery);
         assertArrayEquals(new double[]{1, 1.25, 60, 90, 90},
-                SessionsAdapter.readQuickSummary(saved(), item, false), 0);
+                SessionsAdapter.readQuickSummary(saved()), 0);
     }
 
     @Test public void damagedMiddleKeepsBothSidesAndRetryDoesNotDuplicate() throws Exception {
@@ -68,7 +68,7 @@ public class SessionRecoveryTest {
         assertTrue(SessionData.isValidSession(saved()));
         assertEquals(Arrays.asList(1.0, 3.0), SessionData.load(saved()).times);
         assertArrayEquals(new double[]{2, 3, 90, 90, 89},
-                SessionsAdapter.readQuickSummary(saved(), onlyItem(), false), 0);
+                SessionsAdapter.readQuickSummary(saved()), 0);
         assertEquals(RecoveryResult.ALREADY_SAVED, recover());
         assertArrayEquals(rows.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(original.toPath()));
         assertTrue(saved().delete());
@@ -131,7 +131,7 @@ public class SessionRecoveryTest {
             File csv = source("PERFORMANCE READINGS\n" + HEADER + FIRST
                     + "00:02,\"" + value + "\",120,-100,4,-.4,89,35\n");
             assertFalse(SessionData.isValidSession(csv));
-            assertNull(SessionsAdapter.readQuickSummary(csv, false));
+            assertNull(SessionsAdapter.readQuickSummary(csv));
             assertNull(SessionData.load(csv));
         }
         assertNull(SessionData.readMeta(null, source("Device," + huge + huge + "\n")));
@@ -142,7 +142,7 @@ public class SessionRecoveryTest {
         assertEquals(SessionData.MAX_RECORD_CHARS, row.length() - 1);
         File csv = source("PERFORMANCE READINGS\n" + HEADER + row + LAST);
         assertTrue(SessionData.isValidSession(csv));
-        assertArrayEquals(new double[]{2, 3, 90, 90, 89}, SessionsAdapter.readQuickSummary(csv, false), 0);
+        assertArrayEquals(new double[]{2, 3, 90, 90, 89}, SessionsAdapter.readQuickSummary(csv), 0);
         assertEquals(2, SessionData.load(csv).times.size());
     }
 
@@ -153,5 +153,71 @@ public class SessionRecoveryTest {
         assertEquals(RecoveryResult.PARTIAL, recover());
         assertEquals(Arrays.asList(1.0, 3.0), SessionData.load(saved()).times);
         assertArrayEquals(rows.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(original.toPath()));
+    }
+
+    @Test public void legacyGapDoesNotBecomeCpuOrThermalData() throws Exception {
+        source(HEADER + FIRST + "bad,row\n" + LAST);
+        assertEquals(RecoveryResult.PARTIAL, recover());
+        SessionData data = SessionData.load(saved());
+        assertEquals(1, data.frameCaptureGapCount);
+        assertTrue(data.sampleCaptureGap.get(1));
+        assertEquals(-1, data.cpu.get(0).get(1), 0);
+        assertEquals(-1, data.coolingDeviceActive.get(1), 0);
+        assertEquals(35, data.temperature.get(1), 0);
+        assertTrue(data.frameIntervalsMs.isEmpty());
+    }
+
+    @Test public void oldFrameColumnAndLegacyDrainKeepTheirPositions() throws Exception {
+        String[] names = new String[32];
+        Arrays.fill(names, "");
+        String[] prefix = HEADER.trim().replace("Temperature", "Seconds per 1% drain,Temperature").split(",");
+        System.arraycopy(prefix, 0, names, 0, prefix.length);
+        names[31] = "Frame Intervals (ms)";
+        String[] row = new String[32];
+        Arrays.fill(row, "");
+        row[0] = "00:01";
+        row[7] = "120";
+        row[8] = "33";
+        row[31] = "16;17";
+        String first = String.join(",", row);
+        row[0] = "00:03";
+        source(String.join(",", names) + "\n" + first + "\nbad,row\n" + String.join(",", row) + "\n");
+        assertEquals(RecoveryResult.PARTIAL, recover());
+        SessionData data = SessionData.load(saved());
+        assertEquals(Collections.singleton(2), data.frameCaptureGapIndices);
+        assertEquals(4, data.frameIntervalsMs.size());
+        assertEquals(120, data.secondsPerPercent.get(1), 0);
+        assertEquals(-1, data.ramUsage.get(1), 0);
+        assertEquals(-1, data.coolingDeviceActive.get(1), 0);
+    }
+
+    @Test public void completeRecoveryRetryDoesNotDuplicateOrMergeDistinctSources() throws Exception {
+        source(HEADER + FIRST);
+        assertEquals(RecoveryResult.COMPLETE, recover());
+        File saved = saved();
+        byte[] bytes = Files.readAllBytes(saved.toPath());
+        // Restore the same input as if the process died before deleting it.
+        File original = source(HEADER + FIRST);
+        assertEquals(RecoveryResult.COMPLETE, recover());
+        assertFalse(original.exists());
+        assertEquals(1, history().size());
+        assertArrayEquals(bytes, Files.readAllBytes(saved.toPath()));
+        String other = NAME.replace(".tmp", "-1.tmp");
+        Files.write(new File(temp.getRoot(), other).toPath(), (HEADER + FIRST).getBytes(StandardCharsets.UTF_8));
+        assertEquals(RecoveryResult.COMPLETE, SessionFileManager.recoverRecording(temp.getRoot(),
+                other, "Phone", "16", true));
+        assertEquals(2, history().size());
+    }
+
+    @Test public void undeletableOriginalCannotPublishTwice() throws Exception {
+        File original = new File(source(HEADER + FIRST).getPath()) {
+            @Override public boolean delete() { return false; }
+        };
+        for (int i = 0; i < 2; i++) {
+            assertTrue(OverlaySessionRecorder.finalizeRowsFile(original, temp.getRoot(),
+                    "session_2026-12-01_01-02-03", "Mode,RECOVERED\nPERFORMANCE READINGS\n", true));
+            assertTrue(original.exists());
+            assertEquals(1, history().size());
+        }
     }
 }
