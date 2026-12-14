@@ -14,8 +14,8 @@ final class SessionStatsCache {
 
     static final String PREFS_NAME = "session_stats";
 
-    /** Version 2 invalidates summaries that split quoted CSV records at line breaks. */
-    private static final String VERSION = "v2";
+    /** Version 3 also invalidates recovered cards computed by the physical-line scanner. */
+    private static final String VERSION = "v3";
 
     private SessionStatsCache() {
     }

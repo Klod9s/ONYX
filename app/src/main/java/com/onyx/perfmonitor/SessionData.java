@@ -3,11 +3,11 @@ package com.onyx.perfmonitor;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.AbstractList;
@@ -416,14 +416,14 @@ public class SessionData {
 
     // A pending frame batch can contain 20,000 intervals. Leave room for
     // those rows, while bounding malformed physical AND logical CSV records.
-    private static final int MAX_IMPORT_RECORD_CHARS = 256 * 1024;
+    static final int MAX_RECORD_CHARS = 256 * 1024;
 
     /** Streaming import check; never allocates the full session's metric arrays. */
     static boolean isValidSession(File file) {
         if (file == null || !file.isFile()) return false;
         try (InputStreamReader reader = new InputStreamReader(
                 new FileInputStream(file), StandardCharsets.UTF_8)) {
-            ImportCsvReader records = new ImportCsvReader(reader);
+            CsvRecordReader records = new CsvRecordReader(reader);
             CsvRow row = new CsvRow();
             String line;
             boolean inReadings = false;
@@ -449,10 +449,7 @@ public class SessionData {
                 }
                 if (line.trim().isEmpty()) continue;
                 row.parse(line);
-                // Older/sparse sessions may omit trailing optional metrics.
-                // Never accept a row shorter than the parser's legacy minimum.
-                if (row.size() < 8 || row.size() > headerColumns
-                        || !isValidTimestamp(row, timeMsColumn)) return false;
+                if (!validReading(row, headerColumns, timeMsColumn)) return false;
                 hasRows = true;
             }
             return inReadings && !expectHeader && hasRows;
@@ -503,38 +500,168 @@ public class SessionData {
         return Double.isFinite(parseSeconds(row, 0));
     }
 
-    /** Bounded, chunk-buffered CSV record reader, with strict field quote syntax. */
-    private static final class ImportCsvReader {
+    private static boolean validReading(CsvRow row, int headerColumns, int timeMsColumn) {
+        // Historical recordings may omit trailing optional metrics.
+        return row.size() >= 8 && row.size() <= headerColumns && isValidTimestamp(row, timeMsColumn);
+    }
+
+    /** Called only for damaged recorder files. Never relax ordinary import validation. */
+    static long copyRecoverableRows(File source, Writer out) throws IOException {
+        try (InputStreamReader input = new InputStreamReader(
+                new FileInputStream(source), StandardCharsets.UTF_8)) {
+            CsvRecordReader records = new CsvRecordReader(input);
+            String header = records.next();
+            if (header == null || !records.terminated) return 0;
+            CsvRow row = new CsvRow();
+            row.parse(header);
+            int timeColumn = importTimeColumn(row);
+            if (timeColumn == -2) return 0;
+            int columns = row.size();
+            int gapColumn = -1;
+            for (int i = 0; i < columns; i++) {
+                if ("Frame Capture Gaps".equals(row.getString(i).trim())) gapColumn = i;
+            }
+            out.write(header);
+            out.write('\n');
+            long kept = 0;
+            boolean gap = false, damaged = false;
+            while (true) {
+                String line;
+                try {
+                    line = records.next(true);
+                } catch (CsvFormatException unsafeBoundary) {
+                    // A line after a broken quote might be part of the same field.
+                    // Stop here. Real I/O failures still abort the entire operation.
+                    damaged = true;
+                    break;
+                }
+                if (line == null) break;
+                if (!records.terminated) {
+                    damaged = true;
+                    break;
+                }
+                if (records.oversized) {
+                    damaged = true;
+                    gap = true;
+                    continue;
+                }
+                if (line.trim().isEmpty()) continue;
+                row.parse(line);
+                if (!validReading(row, columns, timeColumn)) {
+                    damaged = true;
+                    gap = true;
+                    continue;
+                }
+                // Do not calculate continuous frame windows across a discarded row.
+                if (gap && kept > 0 && gapColumn >= 0 && row.number(gapColumn) < 1) {
+                    if (gapColumn >= row.size()) {
+                        out.write(line);
+                        for (int i = row.size(); i <= gapColumn; i++) out.write(',');
+                        out.write('1');
+                    } else {
+                        int start = row.start(gapColumn), end = row.end(gapColumn);
+                        out.write(line, 0, start);
+                        out.write('1');
+                        out.write(line, end, line.length() - end);
+                    }
+                } else {
+                    out.write(line);
+                }
+                out.write('\n');
+                gap = false;
+                kept++;
+            }
+            // A failed save of an intact file must not be relabeled as partial.
+            return damaged ? kept : 0;
+        }
+    }
+
+    private static final class CsvFormatException extends IOException {
+        CsvFormatException(String message) { super(message); }
+    }
+
+    /** All CSV paths enforce the same limit before appending to the record buffer. */
+    private static final class CsvRecordReader {
         private static final int FIELD_START = 0, PLAIN = 1, QUOTED = 2, AFTER_QUOTE = 3;
         private final java.io.Reader reader;
-        private final char[] chunk = new char[8192];
+        private final char[] chunk;
         private final StringBuilder record = new StringBuilder(512);
         private int pos, limit;
-        private boolean skipLf;
+        private boolean skipLf, terminated, oversized;
 
-        ImportCsvReader(java.io.Reader reader) {
-            this.reader = reader;
+        CsvRecordReader(java.io.Reader reader) {
+            this(reader, 8192);
         }
 
-        private int readChar() throws IOException {
+        CsvRecordReader(java.io.Reader reader, int chunkSize) {
+            this.reader = reader;
+            chunk = new char[chunkSize];
+        }
+
+        private boolean available() throws IOException {
             while (pos == limit) {
                 limit = reader.read(chunk);
                 pos = 0;
                 if (limit < 0) {
                     limit = 0;
-                    return -1;
+                    return false;
                 }
             }
-            return chunk[pos++];
+            return true;
         }
 
+        // History and analysis accept legacy quoting. Scan a chunk at a time,
+        // normalizing embedded CRLF as before without allocating physical lines.
+        String nextLegacy() throws IOException {
+            record.setLength(0);
+            boolean quoted = false;
+            while (available()) {
+                if (skipLf) {
+                    skipLf = false;
+                    if (chunk[pos] == '\n') {
+                        pos++;
+                        continue;
+                    }
+                }
+                int start = pos;
+                while (pos < limit) {
+                    char c = chunk[pos];
+                    if (c == '\r' || c == '\n') break;
+                    if (c == '"') quoted = !quoted;
+                    pos++;
+                }
+                int length = pos - start;
+                if (length > MAX_RECORD_CHARS - record.length())
+                    throw new CsvFormatException("CSV record exceeds size limit");
+                if (pos == limit) {
+                    record.append(chunk, start, length);
+                    continue;
+                }
+                skipLf = chunk[pos++] == '\r';
+                if (!quoted && record.length() == 0) return new String(chunk, start, length);
+                record.append(chunk, start, length);
+                if (!quoted) return record.toString();
+                if (record.length() == MAX_RECORD_CHARS)
+                    throw new CsvFormatException("CSV record exceeds size limit");
+                record.append('\n');
+            }
+            return record.length() == 0 ? null : record.toString();
+        }
+
+        // Import and recovery require well-formed fields and unambiguous boundaries.
         String next() throws IOException {
+            return next(false);
+        }
+
+        String next(boolean skipOversized) throws IOException {
+            oversized = false;
+            terminated = false;
             record.setLength(0);
             int state = FIELD_START;
             for (;;) {
-                int c = readChar();
+                int c = available() ? chunk[pos++] : -1;
                 if (c < 0) {
-                    if (state == QUOTED) throw new IOException("Unclosed CSV quote");
+                    if (state == QUOTED) throw new CsvFormatException("Unclosed CSV quote");
                     return record.length() == 0 ? null : record.toString();
                 }
                 if (skipLf) {
@@ -543,46 +670,51 @@ public class SessionData {
                 }
                 if (state != QUOTED && (c == '\r' || c == '\n')) {
                     skipLf = c == '\r';
-                    return record.toString();
+                    terminated = true;
+                    return oversized ? "" : record.toString();
                 }
                 if (state == FIELD_START) {
                     if (c == '"') state = QUOTED;
                     else if (c != ',') state = PLAIN;
                 } else if (state == PLAIN) {
-                    if (c == '"') throw new IOException("Unexpected CSV quote");
+                    if (c == '"') throw new CsvFormatException("Unexpected CSV quote");
                     if (c == ',') state = FIELD_START;
                 } else if (state == QUOTED) {
                     if (c == '"') state = AFTER_QUOTE;
                 } else {
                     if (c == '"') state = QUOTED;
                     else if (c == ',') state = FIELD_START;
-                    else throw new IOException("Unexpected text after CSV quote");
+                    else throw new CsvFormatException("Unexpected text after CSV quote");
                 }
-                if (record.length() >= MAX_IMPORT_RECORD_CHARS)
-                    throw new IOException("CSV record exceeds size limit");
-                record.append((char) c);
+                if (record.length() >= MAX_RECORD_CHARS) {
+                    if (!skipOversized) throw new CsvFormatException("CSV record exceeds size limit");
+                    // Continue checking quotes until the record really ends.
+                    oversized = true;
+                } else {
+                    record.append((char) c);
+                }
             }
         }
     }
 
     /** Read just the session-card metrics, without allocating sample or frame lists. */
     static double[] readQuickSummary(File file) {
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8), 64 * 1024)) {
-            StringBuilder scratch = new StringBuilder();
+        try (InputStreamReader input = new InputStreamReader(
+                new FileInputStream(file), StandardCharsets.UTF_8)) {
+            CsvRecordReader reader = new CsvRecordReader(input, 64 * 1024);
             String line;
             do {
-                line = readLogicalCsvLine(reader, scratch);
+                line = reader.nextLegacy();
                 if (line == null) return null;
             } while (!"PERFORMANCE READINGS".equals(line));
-            line = readLogicalCsvLine(reader, scratch);
+            line = reader.nextLegacy();
             if (line == null) return null;
             CsvRow row = new CsvRow();
             row.parse(line);
             int offset = headerIs(row, 1, "Time (ms)") ? 1 : 0;
             long rows = 0, fpsCount = 0;
             double last = 0, fpsSum = 0, firstBattery = -1, lastBattery = -1;
-            while ((line = readLogicalCsvLine(reader, scratch)) != null) {
+            while ((line = reader.nextLegacy()) != null) {
                 row.parsePrefix(line, 8);
                 if (row.size() < 8) continue;
                 double time = offset == 1 ? row.number(1) / 1000.0 : -1;
@@ -605,27 +737,6 @@ public class SessionData {
         } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
             return null;
         }
-    }
-
-    private static boolean oddQuotes(String line) {
-        boolean odd = false;
-        for (int i = line.indexOf('"'); i >= 0; i = line.indexOf('"', i + 1)) odd = !odd;
-        return odd;
-    }
-
-    private static String readLogicalCsvLine(BufferedReader reader, StringBuilder scratch)
-            throws IOException {
-        String first = reader.readLine();
-        if (first == null || !oddQuotes(first)) return first;
-        scratch.setLength(0);
-        scratch.append(first);
-        while (scratch.length() < MAX_IMPORT_RECORD_CHARS) {
-            String next = reader.readLine();
-            if (next == null) break;
-            scratch.append('\n').append(next);
-            if (oddQuotes(next)) break;
-        }
-        return scratch.toString();
     }
 
     /** "Honor 400 Pro" or "Unknown device". */
@@ -672,13 +783,10 @@ public class SessionData {
             }
         }
 
-        int bufferBytes = metaOnly ? 2048 : 64 * 1024;
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file),
-                        StandardCharsets.UTF_8), bufferBytes)) {
-
+        try (InputStreamReader input = new InputStreamReader(
+                new FileInputStream(file), StandardCharsets.UTF_8)) {
+            CsvRecordReader reader = new CsvRecordReader(input, metaOnly ? 2048 : 64 * 1024);
             String line;
-            StringBuilder logicalLine = new StringBuilder();
             int metaLines = 0;
             int metaChars = 0;
             boolean inReadings = false;
@@ -696,7 +804,7 @@ public class SessionData {
             StringPool fpsSourcePool = metaOnly ? null : new StringPool();
             AccessModePool accessModePool = metaOnly ? null : new AccessModePool();
 
-            while ((line = readLogicalCsvLine(reader, logicalLine)) != null) {
+            while ((line = reader.nextLegacy()) != null) {
 
                 // Everything before "PERFORMANCE READINGS" is session info.
                 if (!inReadings) {

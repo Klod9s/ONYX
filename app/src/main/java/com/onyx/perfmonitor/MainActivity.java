@@ -1393,24 +1393,39 @@ public class MainActivity extends Activity {
 
         fileWorker.execute(() -> {
             File folder = getFilesDir();
-            int recovered = 0;
+            int complete = 0, partial = 0, existing = 0, failed = 0;
             for (String name : toRecover) {
-                if (SessionFileManager.recoverSessionFile(folder, name)) {
-                    recovered++;
+                switch (SessionFileManager.recoverRecording(folder, name)) {
+                    case COMPLETE: complete++; break;
+                    case PARTIAL: partial++; break;
+                    case ALREADY_SAVED: existing++; break;
+                    case FAILED: failed++; break;
                 }
             }
-            final int recoveredCount = recovered;
+            String message = recoveryMessage(complete, partial, existing, failed);
+            boolean retained = partial + existing + failed > 0;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 loadHistory(true);
-                String msg = recoveredCount > 0
-                        ? (recoveredCount == 1
-                        ? "Recovered 1 session"
-                        : "Recovered " + recoveredCount + " sessions")
-                        : "Could not recover recording";
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, message, retained ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
             });
         });
+    }
+
+    private static String recoveryMessage(int complete, int partial, int existing, int failed) {
+        if (partial + existing + failed == 0)
+            return complete == 1 ? "Recovered 1 session" : "Recovered " + complete + " sessions";
+        if (complete + partial + existing + failed == 1) {
+            if (partial == 1) return "Partial copy saved. Original kept.";
+            if (existing == 1) return "Partial copy already saved. Original kept.";
+            return "Could not recover the recording. Original kept.";
+        }
+        ArrayList<String> result = new ArrayList<>();
+        if (complete > 0) result.add(complete + " recovered");
+        if (partial > 0) result.add(partial + " partial");
+        if (existing > 0) result.add(existing + " already saved");
+        if (failed > 0) result.add(failed + " failed");
+        return String.join(", ", result) + ". Incomplete originals kept.";
     }
 
     void confirmDeleteRecoveryRecordings() {
@@ -1422,7 +1437,7 @@ public class MainActivity extends Activity {
                         .setTitle(count == 1
                                 ? "Delete interrupted recording?"
                                 : "Delete " + count + " interrupted recordings?")
-                        .setMessage("Unrecovered data from the interrupted overlay session will be permanently removed.")
+                        .setMessage("This permanently removes the interrupted recording data. Any saved partial copies will remain in Sessions.")
                         .setNegativeButton("CANCEL", null)
                         .setPositiveButton("DELETE", (dialog, which) -> {
                             if (recoveryBannerRecover != null) recoveryBannerRecover.setEnabled(false);

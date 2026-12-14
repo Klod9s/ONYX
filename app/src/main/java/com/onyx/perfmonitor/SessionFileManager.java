@@ -2,7 +2,12 @@ package com.onyx.perfmonitor;
 
 import android.content.SharedPreferences;
 
+import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -85,7 +90,7 @@ final class SessionFileManager {
                         when,
                         meta != null ? meta.deviceLabel() : "Unknown device",
                         meta != null && meta.imported,
-                        meta != null ? meta.originalName : "", file.length()));
+                        meta != null ? meta.originalName : "", file.length(), meta));
             }
         }
         items.sort((a, b) -> Long.compare(b.lastModified, a.lastModified));
@@ -451,58 +456,73 @@ final class SessionFileManager {
         }
     }
 
-    static boolean recoverSessionFile(File filesDir, String filename) {
-        return recoverSessionFile(
-                filesDir,
-                filename,
-                OverlaySessionRecorder.deviceName(),
-                android.os.Build.VERSION.RELEASE);
+    enum RecoveryResult { COMPLETE, PARTIAL, ALREADY_SAVED, FAILED }
+
+    static RecoveryResult recoverRecording(File filesDir, String filename) {
+        return recoverRecording(filesDir, filename, OverlaySessionRecorder.deviceName(),
+                android.os.Build.VERSION.RELEASE, true);
     }
 
-    static boolean recoverSessionFile(
-            File filesDir,
-            String filename,
-            String device,
-            String androidRelease) {
-        File recoveryFile;
+    /** Strict callers require a complete session and never publish a partial copy. */
+    static boolean recoverSessionFile(File filesDir, String filename, String device, String androidRelease) {
+        return recoverRecording(filesDir, filename, device, androidRelease, false) == RecoveryResult.COMPLETE;
+    }
+
+    // Serialize recovery retries across activity recreation. Ordinary recording
+    // and session publication do not acquire this lock.
+    static synchronized RecoveryResult recoverRecording(File filesDir, String filename, String device,
+                                                       String androidRelease, boolean allowPartial) {
         try {
-            recoveryFile = resolveRecoveryFile(filesDir, filename);
-        } catch (java.io.IOException ignored) {
-            return false;
+            File source = resolveRecoveryFile(filesDir, filename);
+            if (!source.isFile()) return RecoveryResult.FAILED;
+            String base = "session_" + extractRecoveryStamp(filename);
+            String meta = "SESSION INFO\nDevice," + SessionCsvFormatter.quoteSafeText(
+                    device == null || device.isEmpty() ? "Unknown device" : device)
+                    + "\nAndroid," + (androidRelease == null || androidRelease.isEmpty() ? "Unknown" : androidRelease)
+                    + "\nMode,RECOVERED\n";
+            OverlaySessionRecorder.RecoveryScan scan = OverlaySessionRecorder.scanRows(source);
+            if (scan.completeBytes == source.length()) {
+                String summary = scan.lastTimeMs >= 0
+                        ? String.format(java.util.Locale.US,
+                        "Run time: %.1f minutes (recovered)\nBattery level: unavailable",
+                        scan.lastTimeMs / 60000.0)
+                        : "Recovered from interrupted overlay recording";
+                String info = meta + "Summary\n" + SessionCsvFormatter.quoteSafeText(summary)
+                        + "\n\nPERFORMANCE READINGS\n";
+                if (OverlaySessionRecorder.finalizeRowsFile(source, filesDir, base, info, scan)) {
+                    return RecoveryResult.COMPLETE;
+                }
+            }
+            if (!allowPartial) return RecoveryResult.FAILED;
+            return savePartialCopy(source, filesDir, base, meta);
+        } catch (IOException | RuntimeException error) {
+            return RecoveryResult.FAILED;
         }
-        if (!recoveryFile.isFile()) {
-            return false;
-        }
+    }
 
-        String stamp = extractRecoveryStamp(filename);
-        String baseName = "session_" + stamp;
-        OverlaySessionRecorder.RecoveryScan scan;
+    private static RecoveryResult savePartialCopy(File source, File dir, String base, String meta)
+            throws IOException {
+        File staged = SessionPublication.stage(dir);
         try {
-            scan = OverlaySessionRecorder.scanRows(recoveryFile);
-        } catch (java.io.IOException error) {
-            return false;
+            try (FileOutputStream stream = new FileOutputStream(staged);
+                 BufferedWriter out = new BufferedWriter(new OutputStreamWriter(stream, StandardCharsets.UTF_8))) {
+                out.write(meta);
+                out.write("Meta Recovery,Partial\nMeta Recovery source," + source.getName()
+                        + "\nSummary\n\"Partial recovery of interrupted recording\"\n\nPERFORMANCE READINGS\n");
+                if (SessionData.copyRecoverableRows(source, out) == 0) return RecoveryResult.FAILED;
+                out.flush();
+                stream.getFD().sync();
+            }
+            if (!SessionData.isValidSession(staged)) return RecoveryResult.FAILED;
+            // The original stays available in the recovery banner. Retrying
+            // should restore a deleted copy but never duplicate an existing one.
+            if (new BackupSessionIndex(dir).contains(staged)) return RecoveryResult.ALREADY_SAVED;
+            SessionPublication.publish(staged, base);
+            staged = null;
+            return RecoveryResult.PARTIAL;
+        } finally {
+            if (staged != null) staged.delete();
         }
-        long lastTimeMs = scan.lastTimeMs;
-
-        String summary = lastTimeMs >= 0
-                ? String.format(java.util.Locale.US,
-                "Run time: %.1f minutes (recovered)\nBattery level: unavailable",
-                lastTimeMs / 60000.0)
-                : "Recovered from interrupted overlay recording";
-
-        String safeDevice = device != null && !device.isEmpty() ? device : "Unknown device";
-        String safeAndroid = androidRelease != null && !androidRelease.isEmpty()
-                ? androidRelease : "Unknown";
-
-        String meta = "SESSION INFO\nDevice," +
-                SessionCsvFormatter.quoteSafeText(safeDevice) + "\n" +
-                "Android," + safeAndroid + "\n" +
-                "Mode,RECOVERED\n" +
-                "Summary\n" + SessionCsvFormatter.quoteSafeText(summary) +
-                "\n\nPERFORMANCE READINGS\n";
-
-        return OverlaySessionRecorder.finalizeRowsFile(
-                recoveryFile, filesDir, baseName, meta, scan);
     }
 
     private static String extractRecoveryStamp(String filename) {

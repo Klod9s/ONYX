@@ -107,9 +107,9 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             String cachedLine = SessionStatsCache.decode(
                     stored.getString(fileName, null), modified, length);
             if (cachedLine == null) {
-                boolean external = item.imported || context.getSharedPreferences("session_meta",
+                boolean restored = context.getSharedPreferences("session_meta",
                         Context.MODE_PRIVATE).getBoolean(fileName + ".restored", false);
-                double[] quick = readQuickSummary(file, external);
+                double[] quick = readQuickSummary(file, item, restored);
                 boolean valid = quick != null && quick[0] > 0;
                 cachedLine = valid ? formatQuickSummary(quick) : "No readings";
                 // Do not persist a failed load: it may be a temporary
@@ -140,11 +140,16 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
      * Returns [rowCount, lastTimeSec, avgFpsOrNeg1, firstBatteryOrNeg1, lastBatteryOrNeg1],
      * or null on unreadable/empty file. Uses Rust native scanner when available.
      */
-    static double[] readQuickSummary(File file, boolean external) {
+    static double[] readQuickSummary(File file, SessionItem item, boolean restored) {
+        return readQuickSummary(file, item.imported || item.recovered || restored);
+    }
+
+    static double[] readQuickSummary(File file, boolean requireCsvReader) {
         if (file == null || !file.isFile()) return null;
-        // Recorder rows use package names. Imported app labels may span several
-        // physical lines, which the packaged native scanner cannot distinguish.
-        if (!external && !file.getName().startsWith("session_imported_") && OnyxNative.isAvailable()) {
+        // The bundled scanner splits physical lines and has no per-line limit.
+        // Only use it when even a single-line file would fit the record budget.
+        if (!requireCsvReader && !file.getName().startsWith("session_imported_")
+                && file.length() <= SessionData.MAX_RECORD_CHARS && OnyxNative.isAvailable()) {
             double[] nativeResult = OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath());
             if (nativeResult != null && nativeResult.length == 5) return nativeResult;
         }
@@ -401,8 +406,11 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         bindStats(h, item);
         h.device.setText(item.deviceLabel);
 
-        h.imported.setVisibility(item.imported ? View.VISIBLE : View.GONE);
-        if (item.imported) {
+        h.imported.setVisibility(item.imported || item.partialRecovery ? View.VISIBLE : View.GONE);
+        if (item.partialRecovery) {
+            h.imported.setText((material ? "Partial recovery" : "PARTIAL RECOVERY")
+                    + (item.imported ? " · " + item.originalName : ""));
+        } else if (item.imported) {
             h.imported.setText((material ? "Imported · " : "IMPORTED · ") + item.originalName);
         }
 

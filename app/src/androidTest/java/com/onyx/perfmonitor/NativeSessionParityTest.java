@@ -123,4 +123,29 @@ public class NativeSessionParityTest {
             assertTrue(file.delete());
         }
     }
+
+    @Test public void recoveredCardUsesCsvReaderWithNativeLoaded() throws Exception {
+        assertTrue(OnyxNative.isAvailable());
+        File cache = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getCacheDir();
+        File dir = java.nio.file.Files.createTempDirectory(cache.toPath(), "onyx-recovery").toFile();
+        try {
+            File source = new File(dir, "overlay_recovery_2026-12-01_01-02-03.tmp");
+            String csv = SessionCsvFormatter.headerLine(8)
+                    + "00:01,1250,\"one\ntwo\",60,-100,4,-.4,90,35,1,2,3,4,5,6,7,8\n";
+            java.nio.file.Files.write(source.toPath(), csv.getBytes(StandardCharsets.UTF_8));
+            assertEquals(SessionFileManager.RecoveryResult.COMPLETE,
+                    SessionFileManager.recoverRecording(dir, source.getName(), "Phone", "16", true));
+            SessionItem item = SessionFileManager.loadHistoryItems(
+                    null, dir, java.util.Collections.emptySet()).get(0);
+            assertTrue(item.recovered);
+            assertFalse(item.imported);
+            assertArrayEquals(new double[]{1, 1.25, 60, 90, 90},
+                    SessionsAdapter.readQuickSummary(new File(dir, item.fileName), item, false), 1e-9);
+        } finally {
+            File[] files = dir.listFiles();
+            if (files != null) for (File file : files) file.delete();
+            dir.delete();
+        }
+    }
 }

@@ -743,7 +743,8 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 - Save sessions as CSV files with device information, hardware readings, and individual frame intervals when available. New recordings distinguish valid signed power readings (including −1 W) from unavailable power using an appended validity field, without moving existing CSV columns.
 - Browse, import, export, and delete saved recordings.
 - Export individual CSV files or multiple sessions in a ZIP archive.
-- Recover available data from interrupted or unsuccessfully saved overlay recordings. Recording stops on a detected write failure, retaining available temporary rows for recovery; incomplete trailing CSV records are excluded during recovery.
+- If an overlay recording is interrupted or a write fails, open **Sessions** and tap **Recover**. ONYX checks the saved readings before removing the temporary file.
+- If some readings are damaged, ONYX saves a **Partial recovery** copy when possible and keeps the original in the recovery banner. It skips invalid readings with clear boundaries and stops when broken CSV quotes make those boundaries uncertain. You can check the copy before deleting the interrupted recording. Retrying recovery skips an identical saved copy.
 - Screen-off sampling is suspended; recording state is preserved and sampling baselines are refreshed on wake.
 - Identify recoverable recordings through an amber indicator on the Sessions tab.
 - Preserve compatibility with older ONYX session CSV formats.

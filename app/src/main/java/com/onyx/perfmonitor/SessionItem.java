@@ -4,6 +4,8 @@ public class SessionItem {
     public final String fileName;
     public final long lastModified;
     private final long length;
+    final boolean recovered;
+    final boolean partialRecovery;
     public final long sessionTimeMs;
     public final String deviceLabel;
     public final boolean imported;
@@ -16,6 +18,13 @@ public class SessionItem {
 
     SessionItem(String fileName, long lastModified, long sessionTimeMs,
                 String deviceLabel, boolean imported, String originalName, long length) {
+        this(fileName, lastModified, sessionTimeMs, deviceLabel, imported, originalName, length, null);
+    }
+
+    SessionItem(String fileName, long lastModified, long sessionTimeMs,
+                String deviceLabel, boolean imported, String originalName, long length, SessionData meta) {
+        recovered = meta != null && "RECOVERED".equals(meta.mode);
+        partialRecovery = recovered && "Partial".equals(meta.advancedMetadata.get("Recovery"));
         this.length = length;
         this.fileName = fileName;
         this.lastModified = lastModified;
@@ -28,6 +37,6 @@ public class SessionItem {
     boolean sameStatsSource(SessionItem other) {
         return other != null && fileName.equals(other.fileName)
                 && lastModified == other.lastModified && length == other.length
-                && imported == other.imported;
+                && imported == other.imported && recovered == other.recovered;
     }
 }
