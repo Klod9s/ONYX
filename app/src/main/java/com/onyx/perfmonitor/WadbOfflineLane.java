@@ -49,6 +49,9 @@ final class WadbOfflineLane implements AutoCloseable {
     private void cancelFuture(Future<?> future, java.util.concurrent.atomic.AtomicBoolean started) {
         future.cancel(true);
         if (started.compareAndSet(false, true)) {
+            // A cancelled FutureTask can otherwise occupy our single queue slot
+            // until the worker returns from its previous call.
+            if (future instanceof Runnable) executor.remove((Runnable) future);
             busy.set(false);
         }
     }
