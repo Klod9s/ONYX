@@ -7,6 +7,8 @@ import java.util.List;
 /** Calculates session-wide frame pacing metrics from unique presentation intervals. */
 final class FramePacingSummaryCalculator {
 
+    // CSV stores frame intervals to three decimal places (one microsecond).
+    static final double MIN_VALID_INTERVAL_MS = 0.001;
     static final double RECORDING_GAP_THRESHOLD_MS = 10_000.0;
     private static final double HITCH_MULTIPLIER = 1.5;
     private static final double JANK_MULTIPLIER = 1.5;
@@ -88,7 +90,7 @@ final class FramePacingSummaryCalculator {
                 if (boxed == null) continue;
                 value = boxed;
             }
-            if (!Double.isFinite(value) || value <= 0) continue;
+            if (!Double.isFinite(value) || value < MIN_VALID_INTERVAL_MS) continue;
 
             if (value > RECORDING_GAP_THRESHOLD_MS) {
                 gaps++;
@@ -165,7 +167,7 @@ final class FramePacingSummaryCalculator {
             boolean hasRefresh = Double.isFinite(refreshMs) && refreshMs > 0;
             for (int i = first + 1; i <= last; i++) {
                 double ms = (timestamps[i] - timestamps[i - 1]) / 1_000_000.0;
-                if (ms <= 0) continue;
+                if (ms < MIN_VALID_INTERVAL_MS) continue;
                 if (ms > RECORDING_GAP_THRESHOLD_MS) {
                     gaps++;
                     gapDuration += ms;
