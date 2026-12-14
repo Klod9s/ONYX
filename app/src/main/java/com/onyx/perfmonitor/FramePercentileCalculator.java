@@ -33,6 +33,7 @@ final class FramePercentileCalculator {
             Set<Integer> captureGapIndices) {
         if (frameIntervalsMs == null || frameIntervalsMs.isEmpty()
                 || windowFrameCount < MIN_PERCENTILE_FRAME_COUNT
+                || windowFrameCount > frameIntervalsMs.size()
                 || !Double.isFinite(percentile)
                 || percentile <= 0 || percentile > 1) {
             return -1;

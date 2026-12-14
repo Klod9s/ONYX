@@ -74,7 +74,7 @@ final class WadbOfflineLane implements AutoCloseable {
             throw new IOException(name + " busy: " + operation, rejected);
         }
         try {
-            T value = await(future, timeout, drainInterrupts);
+            T value = awaitOpen(future, timeout, drainInterrupts);
             long elapsed = clock.getAsLong() - start;
             if (recoverOverrun && elapsed > timeout + 2000)
                 throw new SchedulingGap(operation, elapsed);
@@ -86,7 +86,7 @@ final class WadbOfflineLane implements AutoCloseable {
                 // Only a successfully drained reply earns the recoverable result.
                 // Do not queue retries or start another native Binder worker.
                 try {
-                    await(future, 1000, drainInterrupts);
+                    awaitOpen(future, 1000, drainInterrupts);
                     throw new SchedulingGap(operation, clock.getAsLong() - start);
                 } catch (TimeoutException stillBlocked) {
                     cancelFuture(future, started);
@@ -116,6 +116,17 @@ final class WadbOfflineLane implements AutoCloseable {
             if (elapsed >= 200) Log.w("OnyxWadb", name + " " + operation + " elapsed=" + elapsed + "ms");
         }
     }
+
+    private <T> T awaitOpen(Future<T> future, long timeoutMs, boolean drainInterrupts)
+            throws InterruptedException, ExecutionException, TimeoutException, IOException {
+        try {
+            return await(future, timeoutMs, drainInterrupts);
+        } catch (CancellationException closed) {
+            busy.set(false);
+            throw new IOException(name + " closed", closed);
+        }
+    }
+
     private static <T> T await(Future<T> future, long timeoutMs, boolean drainInterrupts)
             throws InterruptedException, ExecutionException, TimeoutException {
         if (!drainInterrupts) return future.get(timeoutMs, TimeUnit.MILLISECONDS);
@@ -138,5 +149,11 @@ final class WadbOfflineLane implements AutoCloseable {
         }
     }
 
-    @Override public void close() { executor.shutdownNow(); }
+    @Override public void close() {
+        // shutdownNow removes queued FutureTasks without completing them.
+        // Wake callers immediately, including those waiting for a drain.
+        for (Runnable pending : executor.shutdownNow()) {
+            if (pending instanceof Future<?>) ((Future<?>) pending).cancel(false);
+        }
+    }
 }

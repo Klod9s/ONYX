@@ -1965,6 +1965,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (sessionsAdapter != null) sessionsAdapter.close();
         if (startupBatteryCalibration != null) startupBatteryCalibration.close();
         finishDeviceCheck(pendingDeviceCheck, false);
         stopHardwareProfileWatch();

@@ -500,19 +500,7 @@ public class SessionData {
             double ms = row.number(timeMsColumn);
             if (Double.isFinite(ms) && ms >= 0) return true;
         }
-        String raw = row.getString(0).trim();
-        if (raw.isEmpty()) return false;
-        // The historical parser accepts seconds, MM:SS and HH:MM:SS,
-        // including fractional seconds. Do not reject those older recordings.
-        String[] parts = raw.split(":", -1);
-        if (parts.length > 3) return false;
-        double seconds = 0;
-        for (String part : parts) {
-            double value = parseFiniteDouble(part, 0, part.length(), Double.NaN);
-            if (!Double.isFinite(value) || value < 0) return false;
-            seconds = seconds * 60 + value;
-        }
-        return Double.isFinite(seconds);
+        return Double.isFinite(parseSeconds(row, 0));
     }
 
     /** Bounded, chunk-buffered CSV record reader, with strict field quote syntax. */
@@ -577,29 +565,65 @@ public class SessionData {
         }
     }
 
-    private static String readLogicalCsvLine(BufferedReader reader, StringBuilder scratch,
-                                             boolean[] malformedQuote)
-            throws IOException {
-        if (malformedQuote != null) malformedQuote[0] = false;
-        String first = reader.readLine();
-        if (first == null) return null;
-        boolean inQuotes = false;
-        for (int i = 0; i < first.length(); i++) {
-            if (first.charAt(i) == '"') inQuotes = !inQuotes;
+    /** Read just the session-card metrics, without allocating sample or frame lists. */
+    static double[] readQuickSummary(File file) {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8), 64 * 1024)) {
+            StringBuilder scratch = new StringBuilder();
+            String line;
+            do {
+                line = readLogicalCsvLine(reader, scratch);
+                if (line == null) return null;
+            } while (!"PERFORMANCE READINGS".equals(line));
+            line = readLogicalCsvLine(reader, scratch);
+            if (line == null) return null;
+            CsvRow row = new CsvRow();
+            row.parse(line);
+            int offset = headerIs(row, 1, "Time (ms)") ? 1 : 0;
+            long rows = 0, fpsCount = 0;
+            double last = 0, fpsSum = 0, firstBattery = -1, lastBattery = -1;
+            while ((line = readLogicalCsvLine(reader, scratch)) != null) {
+                row.parsePrefix(line, 8);
+                if (row.size() < 8) continue;
+                double time = offset == 1 ? row.number(1) / 1000.0 : -1;
+                if (time < 0) time = parseSeconds(row, 0);
+                last = Double.isFinite(time) ? time : (rows == 0 ? 0 : last + 1);
+                rows++;
+                double fps = row.number(2 + offset);
+                if (fps > 0) {
+                    fpsSum += fps;
+                    fpsCount++;
+                }
+                double battery = row.number(6 + offset);
+                if (battery >= 0) {
+                    if (firstBattery < 0) firstBattery = battery;
+                    lastBattery = battery;
+                }
+            }
+            return rows == 0 ? null : new double[]{rows, last,
+                    fpsCount == 0 ? -1 : fpsSum / fpsCount, firstBattery, lastBattery};
+        } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
+            return null;
         }
-        if (!inQuotes) return first;
+    }
+
+    private static boolean oddQuotes(String line) {
+        boolean odd = false;
+        for (int i = line.indexOf('"'); i >= 0; i = line.indexOf('"', i + 1)) odd = !odd;
+        return odd;
+    }
+
+    private static String readLogicalCsvLine(BufferedReader reader, StringBuilder scratch)
+            throws IOException {
+        String first = reader.readLine();
+        if (first == null || !oddQuotes(first)) return first;
         scratch.setLength(0);
         scratch.append(first);
-        while (inQuotes && scratch.length() < MAX_IMPORT_RECORD_CHARS) {
+        while (scratch.length() < MAX_IMPORT_RECORD_CHARS) {
             String next = reader.readLine();
             if (next == null) break;
             scratch.append('\n').append(next);
-            for (int i = 0; i < next.length(); i++) {
-                if (next.charAt(i) == '"') inQuotes = !inQuotes;
-            }
-        }
-        if (inQuotes && malformedQuote != null) {
-            malformedQuote[0] = true;
+            if (oddQuotes(next)) break;
         }
         return scratch.toString();
     }
@@ -672,7 +696,7 @@ public class SessionData {
             StringPool fpsSourcePool = metaOnly ? null : new StringPool();
             AccessModePool accessModePool = metaOnly ? null : new AccessModePool();
 
-            while ((line = readLogicalCsvLine(reader, logicalLine, null)) != null) {
+            while ((line = readLogicalCsvLine(reader, logicalLine)) != null) {
 
                 // Everything before "PERFORMANCE READINGS" is session info.
                 if (!inReadings) {
@@ -699,8 +723,6 @@ public class SessionData {
 
                 // The first line after the marker is the column header row.
                 if (skipHeader) {
-                    hasSecondsPerPercentColumn =
-                            line.contains("Seconds per 1% drain");
                     String normalizedHeader = line.toLowerCase(Locale.US);
                     data.legacyStutterCountColumn = normalizedHeader.contains("stutter count")
                             || normalizedHeader.contains("stuttercount");
@@ -730,6 +752,8 @@ public class SessionData {
                     // Older files have no millisecond column, so every later
                     // index shifts by one when it is present.
                     data.hasTimeMsColumn = timeMsColumn >= 0;
+                    hasSecondsPerPercentColumn = headerIs(row, data.hasTimeMsColumn ? 8 : 7,
+                            "Seconds per 1% drain");
                     skipHeader = false;
                     continue;
                 }
@@ -773,7 +797,11 @@ public class SessionData {
                 ? row.number(timeMsColumn) / 1000.0
                 : -1;
         preciseTime.addBoolean(timeMsColumn >= 0 && timestamp >= 0 && Double.isFinite(timestamp));
-        if (timestamp < 0) timestamp = parseTime(row, 0);
+        if (timestamp < 0) {
+            timestamp = parseSeconds(row, 0);
+            if (!Double.isFinite(timestamp))
+                timestamp = times.isEmpty() ? 0 : times.getDouble(times.size() - 1) + 1;
+        }
         times.addDouble(timestamp);
 
         apps.add(appPool.intern(row, 1 + timeOffset));
@@ -812,7 +840,8 @@ public class SessionData {
         if (frameCaptureGapsColumn >= 0) {
             double gaps = row.number(frameCaptureGapsColumn);
             if (gaps > 0) {
-                frameCaptureGapCount += (int) Math.round(gaps);
+                frameCaptureGapCount += (int) Math.min(Integer.MAX_VALUE - frameCaptureGapCount,
+                        Math.round(gaps));
                 if (!frameIntervalsMs.isEmpty()) {
                     frameCaptureGapIndices.add(frameIntervalsMs.size());
                 }
@@ -885,47 +914,28 @@ public class SessionData {
         return row.equalsTrimmed(validColumn, "1") ? value : Double.NaN;
     }
 
-    private double parseTime(CsvRow row, int col) {
-        if (col >= 0 && col < row.size()) {
-            CharSequence src;
-            int start, end;
-            if (!row.isEscaped(col)) {
-                src = row.line;
-                start = row.start(col);
-                end = row.end(col);
-            } else {
-                StringBuilder decoded = row.decodeIntoScratch(col);
-                src = decoded;
-                start = 0;
-                end = decoded.length();
-            }
-
-            int c1 = indexOfChar(src, ':', start, end);
-            double seconds;
-            if (c1 < 0) {
-                seconds = parseFiniteDouble(src, start, end, Double.NaN);
-            } else {
-                int c2 = indexOfChar(src, ':', c1 + 1, end);
-                if (c2 < 0) {
-                    double m = parseFiniteDouble(src, start, c1, Double.NaN);
-                    double s = parseFiniteDouble(src, c1 + 1, end, Double.NaN);
-                    seconds = m * 60.0 + s;
-                } else {
-                    int c3 = indexOfChar(src, ':', c2 + 1, end);
-                    if (c3 < 0) {
-                        double h = parseFiniteDouble(src, start, c1, Double.NaN);
-                        double m = parseFiniteDouble(src, c1 + 1, c2, Double.NaN);
-                        double s = parseFiniteDouble(src, c2 + 1, end, Double.NaN);
-                        seconds = h * 3600.0 + m * 60.0 + s;
-                    } else {
-                        seconds = Double.NaN;
-                    }
-                }
-            }
-            if (Double.isFinite(seconds)) return seconds;
+    // Shared by import validation, session cards and full analysis. Parse seconds,
+    // MM:SS or HH:MM:SS directly from the CSV slice without splitting each row.
+    private static double parseSeconds(CsvRow row, int col) {
+        if (col < 0 || col >= row.size()) return Double.NaN;
+        CharSequence src = row.line;
+        int start = row.start(col), end = row.end(col);
+        if (row.isEscaped(col)) {
+            src = row.decodeIntoScratch(col);
+            start = 0;
+            end = src.length();
         }
-
-        return times.isEmpty() ? 0 : times.getDouble(times.size() - 1) + 1;
+        int parts = 0;
+        double seconds = 0;
+        for (int i = start; i <= end; i++) {
+            if (i < end && src.charAt(i) != ':') continue;
+            if (++parts > 3) return Double.NaN;
+            double part = parseFiniteDouble(src, start, i, Double.NaN);
+            if (!Double.isFinite(part) || part < 0) return Double.NaN;
+            seconds = seconds * 60 + part;
+            start = i + 1;
+        }
+        return seconds;
     }
 
     private static int indexOfChar(CharSequence s, char target, int start, int end) {
@@ -1045,11 +1055,15 @@ public class SessionData {
         }
 
         void parse(String line) {
+            parsePrefix(line, Integer.MAX_VALUE);
+        }
+
+        void parsePrefix(String line, int maxColumns) {
             this.line = line;
             count = 0;
             int len = line.length();
             int i = 0;
-            while (true) {
+            while (count < maxColumns) {
                 if (count == starts.length) grow();
                 if (i < len && line.charAt(i) == '"') {
                     int fieldStart = i;

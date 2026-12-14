@@ -32,14 +32,14 @@ public class SessionStatsCacheTest {
         assertNull(SessionStatsCache.decode(null, 1L, 1L));
         assertNull(SessionStatsCache.decode("", 1L, 1L));
         assertNull(SessionStatsCache.decode("garbage", 1L, 1L));
-        assertNull(SessionStatsCache.decode("v1|abc|1|line", 1L, 1L));
-        assertNull(SessionStatsCache.decode("v1|1|1|", 1L, 1L));
+        assertNull(SessionStatsCache.decode("v2|abc|1|line", 1L, 1L));
+        assertNull(SessionStatsCache.decode("v2|1|1|", 1L, 1L));
     }
 
     @Test
     public void ignoresEntriesFromAnotherFormatVersion() {
-        assertNull(SessionStatsCache.decode("v0|1|1|" + LINE, 1L, 1L));
-        assertNull(SessionStatsCache.decode("v2|1|1|" + LINE, 1L, 1L));
+        assertNull(SessionStatsCache.decode("v1|1|1|" + LINE, 1L, 1L));
+        assertNull(SessionStatsCache.decode("v3|1|1|" + LINE, 1L, 1L));
     }
 
     @Test

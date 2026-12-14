@@ -105,4 +105,22 @@ public class NativeSessionParityTest {
             } finally { assertTrue(file.delete()); }
         }
     }
+
+    @Test public void importedCardHonorsMultilineFieldsWhenNativeIsLoaded() throws Exception {
+        assertTrue(OnyxNative.isAvailable());
+        File dir = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getCacheDir();
+        File file = File.createTempFile("onyx-multiline", ".csv", dir);
+        try {
+            String csv = "PERFORMANCE READINGS\n" + SessionCsvFormatter.headerLine(8)
+                    + "00:01,1250,\"one\ntwo\",60,-100,4,-.4,90,35,1,2,3,4,5,6,7,8\n";
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                out.write(csv.getBytes(StandardCharsets.UTF_8));
+            }
+            assertArrayEquals(new double[]{1, 1.25, 60, 90, 90},
+                    SessionsAdapter.readQuickSummary(file, true), 1e-9);
+        } finally {
+            assertTrue(file.delete());
+        }
+    }
 }

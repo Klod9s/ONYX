@@ -4,15 +4,20 @@ package com.onyx.perfmonitor;
 final class BatteryDrainTracker {
     private int previousPercent = -1;
     private long previousChangeMs = -1;
+    private long lastObservationMs = -1;
 
     void reset() {
         previousPercent = -1;
         previousChangeMs = -1;
+        lastObservationMs = -1;
     }
 
     double observe(int percent, long timeMs, double fallback) {
         if (percent < 0 || percent > 100 || timeMs < 0) return fallback;
-        if (previousPercent < 0 || timeMs < previousChangeMs) {
+        // A clock reset can land inside an unchanged battery plateau.
+        boolean rolledBack = timeMs < lastObservationMs;
+        lastObservationMs = timeMs;
+        if (previousPercent < 0 || rolledBack) {
             previousPercent = percent;
             previousChangeMs = timeMs;
             return fallback;

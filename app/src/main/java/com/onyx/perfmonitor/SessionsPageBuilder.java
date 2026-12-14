@@ -208,6 +208,7 @@ final class SessionsPageBuilder {
         activity.add(page, activity.sessionsEmpty, 0, 8);
 
         // The list
+        if (activity.sessionsAdapter != null) activity.sessionsAdapter.close();
         activity.sessionsAdapter = new SessionsAdapter(activity, new SessionsAdapter.Host() {
             @Override public boolean isPinned(String name) {
                 return name.equals(activity.pinnedFile);

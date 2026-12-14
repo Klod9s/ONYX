@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Build;
 import android.os.SystemClock;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -12,6 +13,8 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -130,20 +133,36 @@ final class OverlaySessionRecorder {
 
     static boolean preserveUnfinishedRows(File rows, File filesDir) {
         if (!rows.exists()) return true;
+        // An older app or a different CPU topology can have a shorter header.
+        // Only discard a small file when nothing follows its own header.
         if (rows.length() <= HEADER_BYTES) {
-            return rows.delete();
+            boolean empty;
+            try (BufferedInputStream input = new BufferedInputStream(new FileInputStream(rows))) {
+                int c;
+                do { c = input.read(); } while (c != -1 && c != '\n');
+                empty = input.read() == -1;
+            } catch (IOException error) {
+                return false;
+            }
+            if (empty) return rows.delete();
         }
         long stampMs = rows.lastModified() > 0
                 ? rows.lastModified() : System.currentTimeMillis();
         String stamp = new SimpleDateFormat(
                 "yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date(stampMs));
-        File backup = new File(filesDir, "overlay_recovery_" + stamp + ".tmp");
-        int suffix = 1;
-        while (backup.exists() && suffix < 1000) {
-            backup = new File(filesDir,
-                    "overlay_recovery_" + stamp + "-" + suffix++ + ".tmp");
+        for (int suffix = 0; suffix < 1000; suffix++) {
+            File backup = new File(filesDir, "overlay_recovery_" + stamp
+                    + (suffix == 0 ? "" : "-" + suffix) + ".tmp");
+            try {
+                Files.move(rows.toPath(), backup.toPath());
+                return true;
+            } catch (FileAlreadyExistsException collision) {
+                // Keep searching without overwriting a previous recovery.
+            } catch (IOException error) {
+                return false;
+            }
         }
-        return rows.renameTo(backup);
+        return false;
     }
 
     synchronized boolean isRecording() {
@@ -331,7 +350,9 @@ final class OverlaySessionRecorder {
                 fos.getFD().sync();
             }
 
-            if (scan != null && SessionData.load(staging) == null) return false;
+            // Validate every complete recovered record before removing the
+            // original. Avoid building all metric and frame arrays during recovery.
+            if (scan != null && !SessionData.isValidSession(staging)) return false;
             SessionPublication.publish(staging, baseName);
             staging = null;
             rows.delete();

@@ -85,7 +85,7 @@ final class SessionFileManager {
                         when,
                         meta != null ? meta.deviceLabel() : "Unknown device",
                         meta != null && meta.imported,
-                        meta != null ? meta.originalName : ""));
+                        meta != null ? meta.originalName : "", file.length()));
             }
         }
         items.sort((a, b) -> Long.compare(b.lastModified, a.lastModified));
@@ -341,7 +341,7 @@ final class SessionFileManager {
             if (!deleted.isEmpty()) {
                 SharedPreferences.Editor editor = metadata.edit();
                 for (String name : deleted) {
-                    editor.remove(name + ".original")
+                    editor.remove(name + ".original").remove(name + ".restored")
                             .remove(name + ".imported_at").remove(name + ".label");
                 }
                 editor.apply();

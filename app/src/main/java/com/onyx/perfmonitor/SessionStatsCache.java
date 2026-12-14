@@ -14,8 +14,8 @@ final class SessionStatsCache {
 
     static final String PREFS_NAME = "session_stats";
 
-    /** Bump when the summary line format changes so old entries are ignored. */
-    private static final String VERSION = "v1";
+    /** Version 2 invalidates summaries that split quoted CSV records at line breaks. */
+    private static final String VERSION = "v2";
 
     private SessionStatsCache() {
     }

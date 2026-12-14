@@ -23,16 +23,11 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -72,7 +67,16 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         return t;
     });
     private final Map<String, String> statsCache = new HashMap<>();
-    private final Set<String> statsLoading = new HashSet<>();
+    private final Map<String, SessionItem> statsLoading = new HashMap<>();
+    private boolean closed;
+
+    void close() {
+        closed = true;
+        statsWorker.shutdownNow();
+        mainHandler.removeCallbacksAndMessages(null);
+        statsLoading.clear();
+        statsCache.clear();
+    }
 
     private void applyCardPadding(View card) {
         if (minimal) card.setPadding(dp(12), dp(4), dp(8), dp(10));
@@ -80,18 +84,16 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         else card.setPadding(dp(14), dp(4), dp(6), dp(10));
     }
 
-    private void bindStats(Holder h, String fileName) {
+    private void bindStats(Holder h, SessionItem item) {
+        if (closed) return;
+        String fileName = item.fileName;
         String cached = statsCache.get(fileName);
         if (cached != null) {
             h.stats.setText(cached);
             return;
         }
         h.stats.setText(" "); // keeps the card height while loading
-        loadStats(fileName);
-    }
-
-    private void loadStats(final String fileName) {
-        if (!statsLoading.add(fileName)) return; // already on its way
+        if (statsLoading.putIfAbsent(fileName, item) != null) return;
 
         statsWorker.execute(() -> {
             File file = new File(context.getFilesDir(), fileName);
@@ -105,7 +107,9 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             String cachedLine = SessionStatsCache.decode(
                     stored.getString(fileName, null), modified, length);
             if (cachedLine == null) {
-                double[] quick = readQuickSummary(file);
+                boolean external = item.imported || context.getSharedPreferences("session_meta",
+                        Context.MODE_PRIVATE).getBoolean(fileName + ".restored", false);
+                double[] quick = readQuickSummary(file, external);
                 boolean valid = quick != null && quick[0] > 0;
                 cachedLine = valid ? formatQuickSummary(quick) : "No readings";
                 // Do not persist a failed load: it may be a temporary
@@ -119,7 +123,8 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             final String line = cachedLine;
 
             mainHandler.post(() -> {
-                statsLoading.remove(fileName);
+                // A delete or restore can replace this name while the worker is reading.
+                if (closed || !statsLoading.remove(fileName, item)) return;
                 statsCache.put(fileName, line);
                 for (int i = 0; i < items.size(); i++) {
                     if (items.get(i).fileName.equals(fileName)) {
@@ -135,9 +140,11 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
      * Returns [rowCount, lastTimeSec, avgFpsOrNeg1, firstBatteryOrNeg1, lastBatteryOrNeg1],
      * or null on unreadable/empty file. Uses Rust native scanner when available.
      */
-    private static double[] readQuickSummary(File file) {
+    static double[] readQuickSummary(File file, boolean external) {
         if (file == null || !file.isFile()) return null;
-        if (OnyxNative.isAvailable()) {
+        // Recorder rows use package names. Imported app labels may span several
+        // physical lines, which the packaged native scanner cannot distinguish.
+        if (!external && !file.getName().startsWith("session_imported_") && OnyxNative.isAvailable()) {
             double[] nativeResult = OnyxNative.tryReadSessionQuickSummary(file.getAbsolutePath());
             if (nativeResult != null && nativeResult.length == 5) return nativeResult;
         }
@@ -145,148 +152,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     }
 
     static double[] readQuickSummaryJava(File file) {
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8), 64 * 1024)) {
-            String line;
-            boolean foundMarker = false;
-            while ((line = reader.readLine()) != null) {
-                if ("PERFORMANCE READINGS".equals(line)) {
-                    foundMarker = true;
-                    break;
-                }
-            }
-            if (!foundMarker) return null;
-            String header = reader.readLine();
-            if (header == null) return null;
-
-            int timeMsCol = -1;
-            int[] pos = {0};
-            int colIdx = 0;
-            String field;
-            while ((field = nextCsvField(header, pos)) != null) {
-                if ("Time (ms)".equalsIgnoreCase(field.trim())) timeMsCol = colIdx;
-                colIdx++;
-            }
-
-            int timeOffset = timeMsCol >= 0 ? 1 : 0;
-            int fpsCol = 2 + timeOffset;
-            int batCol = 6 + timeOffset;
-            int stopAfter = Math.max(batCol, Math.max(timeMsCol, 7));
-
-            long rowCount = 0;
-            double lastTime = 0;
-            double fpsSum = 0;
-            long fpsCount = 0;
-            double firstBat = -1, lastBat = -1;
-
-            while ((line = reader.readLine()) != null) {
-                if (line.isEmpty()) continue;
-                pos[0] = 0;
-                int c = 0;
-                String c0 = "", timeMsStr = "", fpsStr = "", batStr = "";
-                while ((field = nextCsvField(line, pos)) != null) {
-                    if (c == 0) c0 = field;
-                    if (c == timeMsCol) timeMsStr = field;
-                    if (c == fpsCol) fpsStr = field;
-                    if (c == batCol) batStr = field;
-                    c++;
-                    if (c > stopAfter) break;
-                }
-                if (c < 8) continue;
-
-                double ts = -1;
-                if (timeMsCol >= 0) {
-                    double ms = parseDouble(timeMsStr);
-                    if (Double.isFinite(ms)) ts = ms / 1000.0;
-                }
-                if (ts < 0) ts = parseMmss(c0, rowCount == 0 ? 0 : lastTime + 1);
-                lastTime = ts;
-                rowCount++;
-
-                double f = parseDouble(fpsStr);
-                if (Double.isFinite(f) && f > 0) {
-                    fpsSum += f;
-                    fpsCount++;
-                }
-                double b = parseDouble(batStr);
-                if (Double.isFinite(b) && b >= 0) {
-                    if (firstBat < 0) firstBat = b;
-                    lastBat = b;
-                }
-            }
-            if (rowCount == 0) return null;
-            return new double[]{
-                    rowCount, lastTime, fpsCount > 0 ? fpsSum / fpsCount : -1, firstBat, lastBat
-            };
-        } catch (Exception | OutOfMemoryError ignored) {
-            return null;
-        }
-    }
-
-    private static String nextCsvField(String line, int[] pos) {
-        int len = line.length();
-        int i = pos[0];
-        if (i > len) return null;
-        if (i == len) {
-            pos[0] = len + 1;
-            return "";
-        }
-        if (line.charAt(i) == '"') {
-            int start = ++i;
-            while (i < len) {
-                if (line.charAt(i) == '"') {
-                    if (i + 1 < len && line.charAt(i + 1) == '"') {
-                        i += 2;
-                        continue;
-                    }
-                    int end = i++;
-                    while (i < len && line.charAt(i) != ',') i++;
-                    pos[0] = i < len ? i + 1 : len + 1;
-                    return line.substring(start, end);
-                }
-                i++;
-            }
-            pos[0] = len + 1;
-            return line.substring(start);
-        }
-        int comma = line.indexOf(',', i);
-        if (comma < 0) {
-            pos[0] = len + 1;
-            return line.substring(i);
-        }
-        pos[0] = comma + 1;
-        return line.substring(i, comma);
-    }
-
-    private static double parseDouble(String raw) {
-        if (raw == null) return Double.NaN;
-        String s = raw.trim();
-        if (s.isEmpty()) return Double.NaN;
-        try {
-            return Double.parseDouble(s);
-        } catch (NumberFormatException e) {
-            return Double.NaN;
-        }
-    }
-
-    private static double parseMmss(String raw, double fallback) {
-        if (raw == null || raw.isEmpty()) return fallback;
-        String s = raw.trim();
-        int c1 = s.indexOf(':');
-        if (c1 < 0) {
-            double v = parseDouble(s);
-            return Double.isFinite(v) ? v : fallback;
-        }
-        int c2 = s.indexOf(':', c1 + 1);
-        double sec;
-        if (c2 < 0) {
-            sec = parseDouble(s.substring(0, c1)) * 60.0 + parseDouble(s.substring(c1 + 1));
-        } else {
-            sec = parseDouble(s.substring(0, c1)) * 3600.0
-                    + parseDouble(s.substring(c1 + 1, c2)) * 60.0
-                    + parseDouble(s.substring(c2 + 1));
-        }
-        return Double.isFinite(sec) ? sec : fallback;
+        return SessionData.readQuickSummary(file);
     }
 
     private static String formatQuickSummary(double[] quick) {
@@ -319,7 +185,16 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     }
 
     public void submit(List<SessionItem> newItems) {
+        if (closed) return;
         final List<SessionItem> old = new ArrayList<>(items);
+        Map<String, SessionItem> incoming = new HashMap<>();
+        for (SessionItem item : newItems) incoming.put(item.fileName, item);
+        for (SessionItem item : old) {
+            if (!item.sameStatsSource(incoming.get(item.fileName))) {
+                statsCache.remove(item.fileName);
+                statsLoading.remove(item.fileName);
+            }
+        }
 
         DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
             @Override public int getOldListSize() { return old.size(); }
@@ -335,14 +210,11 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         items.clear();
         items.addAll(newItems);
         result.dispatchUpdatesTo(this);
-        pruneStatsCache(newItems);
+        pruneStatsCache(incoming.keySet());
     }
 
     /** Drops saved summaries of sessions that no longer exist. */
-    private void pruneStatsCache(List<SessionItem> current) {
-        final Set<String> keep = new HashSet<>();
-        for (SessionItem item : current) keep.add(item.fileName);
-
+    private void pruneStatsCache(Set<String> keep) {
         // Same single worker as loadStats, so the two never interleave.
         statsWorker.execute(() -> {
             android.content.SharedPreferences stored = context.getSharedPreferences(
@@ -526,7 +398,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
 
         bindAccent(h);
         bindDate(h, item);
-        bindStats(h, item.fileName);
+        bindStats(h, item);
         h.device.setText(item.deviceLabel);
 
         h.imported.setVisibility(item.imported ? View.VISIBLE : View.GONE);
@@ -616,7 +488,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
                     bindAccent(h);
                     bindDate(h, item);
                 }
-                if (payloads.contains(STATS_CHANGED)) bindStats(h, item.fileName);
+                if (payloads.contains(STATS_CHANGED)) bindStats(h, item);
                 return;
             }
         }

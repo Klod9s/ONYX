@@ -133,16 +133,35 @@ final class OnyxNative {
             double percentile, int windowSize) {
         if (!AVAILABLE || frameDisabled) return null;
         try {
-            double[] result = computeFrameStats(intervals, count, refreshPeriods,
+            double[] result = computeFrameStats(nativeIntervals(intervals, count), count, refreshPeriods,
                     refreshCount, gaps, gapCount, percentile, windowSize);
             if (!finiteResult(result, 11)) return null;
             reportUsed(FRAME_USED, "frame-stats");
             return result;
+        } catch (OutOfMemoryError lowMemory) {
+            // An unusual recording may require a compatibility copy. Let the
+            // caller use the original arrays with Java for this session only.
+            return null;
         } catch (LinkageError | RuntimeException failure) {
             frameDisabled = true;
             reportFallback("frame-stats", failure);
             return null;
         }
+    }
+
+    // Earlier packaged libraries accepted every positive interval. Mask only
+    // sub-microsecond samples, keeping refresh and capture-gap indices aligned.
+    static double[] nativeIntervals(double[] intervals, int count) {
+        if (intervals == null || count > intervals.length) return intervals;
+        double[] result = intervals;
+        for (int i = 0; i < count; i++) {
+            double ms = intervals[i];
+            if (ms > 0 && ms < FramePacingSummaryCalculator.MIN_VALID_INTERVAL_MS) {
+                if (result == intervals) result = java.util.Arrays.copyOf(intervals, count);
+                result[i] = 0;
+            }
+        }
+        return result;
     }
 
     private static boolean finiteResult(double[] result, int length) {
