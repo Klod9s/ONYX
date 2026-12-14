@@ -64,6 +64,19 @@ public class NativeSessionParityTest {
         }
     }
 
+    @Test public void subMicrosecondIntervalsMatchJavaValidityBoundary() {
+        assertTrue(OnyxNative.isAvailable());
+        SessionData.DoubleList iv = new SessionData.DoubleList();
+        SessionData.DoubleList rf = new SessionData.DoubleList();
+        for (int i = 0; i < 1000; i++) {
+            iv.addDouble(i == 0 ? 0.0001 : i == 1 ? 0.001 : 16.667);
+            rf.addDouble(16.667);
+        }
+        assertEquals(999, FramePacingSummaryCalculator.calculate(iv, rf).validIntervalCount);
+        compare(iv, rf, new HashSet<>(), 0.01, 1000);
+        compare(iv, rf, new HashSet<>(), 1.0, 1000);
+    }
+
     @Test public void invalidJniLengthsReturnNull() {
         assertTrue(OnyxNative.isAvailable());
         assertNull(OnyxNative.computeFrameStats(new double[]{8}, 2, null, 0, null, 0, .01, 1000));
