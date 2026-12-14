@@ -1339,7 +1339,8 @@ public class FpsDetector {
             int count = 0;
             for (int i = windowIndex + 1; i <= endIndex; i++) {
                 double ms = (presents[i] - presents[i - 1]) / 1_000_000.0;
-                if (ms > 0 && ms <= FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
+                if (ms >= FramePacingSummaryCalculator.MIN_VALID_INTERVAL_MS
+                        && ms <= FramePacingSummaryCalculator.RECORDING_GAP_THRESHOLD_MS) {
                     total += ms;
                     count++;
                 }
@@ -1439,7 +1440,8 @@ public class FpsDetector {
         for (int i = previousIndex + 1; i < presentCount; i++) {
             long deltaNs = presents[i] - presents[i - 1];
             double intervalMs = deltaNs / 1_000_000.0;
-            if (deltaNs > 0 && Double.isFinite(intervalMs) && intervalMs > 0) {
+            if (deltaNs > 0 && Double.isFinite(intervalMs)
+                    && intervalMs >= FramePacingSummaryCalculator.MIN_VALID_INTERVAL_MS) {
                 intervals[count++] = intervalMs;
             }
         }
