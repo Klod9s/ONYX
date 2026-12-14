@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 const ERR_PREFIX: &str = "__ONYX_DIRECT_ERR__:";
 const NO_MATCHING_COUNTER: &str = "no matching layer frame counter in SurfaceFlinger dump";
+// Keep the same frame validity boundary as the Java calculators.
+const MIN_VALID_INTERVAL_MS: f64 = 0.001;
 const RECORDING_GAP_THRESHOLD_MS: f64 = 10_000.0;
 const HITCH_MULTIPLIER: f64 = 1.5;
 const JANK_MULTIPLIER: f64 = 1.5;
@@ -1174,7 +1176,7 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
         }
 
         let v = intervals[i];
-        if !v.is_finite() || v <= 0.0 {
+        if !v.is_finite() || v < MIN_VALID_INTERVAL_MS {
             continue;
         }
         if v > RECORDING_GAP_THRESHOLD_MS {
