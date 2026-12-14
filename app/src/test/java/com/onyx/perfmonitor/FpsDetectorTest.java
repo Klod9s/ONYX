@@ -1316,6 +1316,34 @@ public class FpsDetectorTest {
     }
 
     @Test
+    public void futurePresentationTimestampsDoNotBecomeFpsOrCapturedFrames() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        detector.beginFrameCapture(19_500_000_000L);
+        FpsDetector.Result result = detector.detect(timestampShell(() -> latencyDump(clock, -100_000_000L, 10)),
+                "com.example.game");
+        assertTrue("Future latency must not report positive FPS", !result.valid() || result.fps == 0);
+        assertTrue(result.frameIntervalsMs.isEmpty());
+    }
+
+    @Test
+    public void restartedCaptureDoesNotReusePreviousSessionIntervals() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        detector.beginFrameCapture(19_500_000_000L);
+        FpsDetector.Result first = detector.detect(timestampShell(() -> latencyDumpFromTimestamps(
+                java.util.Arrays.asList(19_500_000_000L, 19_600_000_000L, 19_700_000_000L))), "com.example.game");
+        assertFalse(first.frameIntervalsMs.isEmpty());
+        detector.endFrameCapture();
+        detector.beginFrameCapture(20_000_000_000L);
+        clock.set(20_300_000_000L);
+        FpsDetector.Result second = detector.detect(timestampShell(() -> latencyDumpFromTimestamps(
+                java.util.Arrays.asList(19_600_000_000L, 19_700_000_000L, 20_000_000_000L,
+                        20_010_000_000L, 20_020_000_000L))), "com.example.game");
+        assertEquals(java.util.Arrays.asList(10.0, 10.0), second.frameIntervalsMs);
+    }
+
+    @Test
     public void frameCaptureExcludesPresentationTimestampsBeforeSessionStart() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);
         FpsDetector detector = detectorAt(clock);
