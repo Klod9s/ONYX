@@ -414,21 +414,24 @@ public class SessionData {
         return parse(context, file, true);
     }
 
-    /** O(1)-memory streaming check verifying marker, header, quote parity, timestamps, and row structure. */
+    // A pending frame batch can contain 20,000 intervals. Leave room for
+    // those rows, while bounding malformed physical AND logical CSV records.
+    private static final int MAX_IMPORT_RECORD_CHARS = 256 * 1024;
+
+    /** Streaming import check; never allocates the full session's metric arrays. */
     static boolean isValidSession(File file) {
-        if (file == null || !file.exists()) return false;
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file),
-                        StandardCharsets.UTF_8), 8192)) {
-            StringBuilder logicalLine = new StringBuilder();
-            boolean[] malformedQuote = new boolean[1];
+        if (file == null || !file.isFile()) return false;
+        try (InputStreamReader reader = new InputStreamReader(
+                new FileInputStream(file), StandardCharsets.UTF_8)) {
+            ImportCsvReader records = new ImportCsvReader(reader);
             CsvRow row = new CsvRow();
+            String line;
             boolean inReadings = false;
             boolean expectHeader = false;
             int timeMsColumn = -1;
-            int validRows = 0;
-            String line;
-            while ((line = readLogicalCsvLine(reader, logicalLine, malformedQuote)) != null) {
+            int headerColumns = 0;
+            boolean hasRows = false;
+            while ((line = records.next()) != null) {
                 if (!inReadings) {
                     if (line.equals("PERFORMANCE READINGS")) {
                         inReadings = true;
@@ -436,38 +439,60 @@ public class SessionData {
                     }
                     continue;
                 }
-                if (malformedQuote[0]) return false;
                 if (expectHeader) {
                     row.parse(line);
-                    if (row.size() < 8) return false;
-                    boolean hasTime = false;
-                    boolean hasFps = false;
-                    boolean hasTelemetry = false;
-                    for (int i = 0; i < row.size(); i++) {
-                        String col = row.getString(i).trim().toLowerCase(Locale.US);
-                        if (i == 0 && col.startsWith("time")) hasTime = true;
-                        if (col.equals("time (ms)")) timeMsColumn = i;
-                        if (col.contains("fps")) hasFps = true;
-                        if (col.contains("battery") || col.contains("temp")
-                                || col.contains("current") || col.contains("power")
-                                || col.contains("voltage")) {
-                            hasTelemetry = true;
-                        }
-                    }
-                    if (!hasTime || !hasFps || !hasTelemetry) return false;
+                    timeMsColumn = importTimeColumn(row);
+                    if (timeMsColumn == -2) return false;
+                    headerColumns = row.size();
                     expectHeader = false;
                     continue;
                 }
                 if (line.trim().isEmpty()) continue;
                 row.parse(line);
-                if (row.size() < 8) return false;
-                if (!isValidTimestamp(row, timeMsColumn)) return false;
-                validRows++;
+                // Older/sparse sessions may omit trailing optional metrics.
+                // Never accept a row shorter than the parser's legacy minimum.
+                if (row.size() < 8 || row.size() > headerColumns
+                        || !isValidTimestamp(row, timeMsColumn)) return false;
+                hasRows = true;
             }
-            return inReadings && !expectHeader && validRows > 0;
-        } catch (Exception e) {
+            return inReadings && !expectHeader && hasRows;
+        } catch (IOException | RuntimeException e) {
             return false;
         }
+    }
+
+    // SessionData's reader uses positional columns. Match its actual current
+    // and legacy prefixes, including the older unitless names and drain column.
+    // -2 = invalid header; -1 = legacy time only; 1 = precise time column.
+    private static int importTimeColumn(CsvRow row) {
+        if (!headerIs(row, 0, "Time")) return -2;
+        boolean precise = headerIs(row, 1, "Time (ms)");
+        int p = precise ? 2 : 1;
+        if (!(headerIs(row, p++, "App", "Unused"))
+                || !headerIs(row, p++, "FPS")
+                || !headerIs(row, p++, "Current (mA)", "Current")
+                || !headerIs(row, p++, "Voltage (V)", "Voltage")
+                || !headerIs(row, p++, "Power (W)", "Power")
+                || !headerIs(row, p++, "Battery (%)", "Battery")) return -2;
+        if (headerIs(row, p, "Seconds per 1% drain")) {
+            // The full reader recognizes this legacy field by its exact name.
+            if (!"Seconds per 1% drain".equals(row.getString(p))) return -2;
+            p++;
+        }
+        if (!headerIs(row, p, "Temperature (°C)", "Temperature")) return -2;
+        for (int i = p + 1; i < row.size(); i++) {
+            if (headerIs(row, i, "Time (ms)", "Time", "Seconds per 1% drain")) return -2;
+        }
+        return precise ? 1 : -1;
+    }
+
+    private static boolean headerIs(CsvRow row, int col, String... names) {
+        if (col >= row.size()) return false;
+        String actual = row.getString(col).trim();
+        for (String name : names) {
+            if (name.equalsIgnoreCase(actual)) return true;
+        }
+        return false;
     }
 
     private static boolean isValidTimestamp(CsvRow row, int timeMsColumn) {
@@ -477,24 +502,78 @@ public class SessionData {
         }
         String raw = row.getString(0).trim();
         if (raw.isEmpty()) return false;
-        int colon = raw.indexOf(':');
-        if (colon > 0) {
-            String[] parts = raw.split(":");
-            if (parts.length < 2 || parts.length > 3) return false;
-            for (String part : parts) {
-                if (part.isEmpty()) return false;
-                for (int i = 0; i < part.length(); i++) {
-                    char c = part.charAt(i);
-                    if (c < '0' || c > '9') return false;
+        // The historical parser accepts seconds, MM:SS and HH:MM:SS,
+        // including fractional seconds. Do not reject those older recordings.
+        String[] parts = raw.split(":", -1);
+        if (parts.length > 3) return false;
+        double seconds = 0;
+        for (String part : parts) {
+            double value = parseFiniteDouble(part, 0, part.length(), Double.NaN);
+            if (!Double.isFinite(value) || value < 0) return false;
+            seconds = seconds * 60 + value;
+        }
+        return Double.isFinite(seconds);
+    }
+
+    /** Bounded, chunk-buffered CSV record reader, with strict field quote syntax. */
+    private static final class ImportCsvReader {
+        private static final int FIELD_START = 0, PLAIN = 1, QUOTED = 2, AFTER_QUOTE = 3;
+        private final java.io.Reader reader;
+        private final char[] chunk = new char[8192];
+        private final StringBuilder record = new StringBuilder(512);
+        private int pos, limit;
+        private boolean skipLf;
+
+        ImportCsvReader(java.io.Reader reader) {
+            this.reader = reader;
+        }
+
+        private int readChar() throws IOException {
+            while (pos == limit) {
+                limit = reader.read(chunk);
+                pos = 0;
+                if (limit < 0) {
+                    limit = 0;
+                    return -1;
                 }
             }
-            return true;
+            return chunk[pos++];
         }
-        try {
-            double v = Double.parseDouble(raw);
-            return Double.isFinite(v) && v >= 0;
-        } catch (NumberFormatException ignored) {
-            return false;
+
+        String next() throws IOException {
+            record.setLength(0);
+            int state = FIELD_START;
+            for (;;) {
+                int c = readChar();
+                if (c < 0) {
+                    if (state == QUOTED) throw new IOException("Unclosed CSV quote");
+                    return record.length() == 0 ? null : record.toString();
+                }
+                if (skipLf) {
+                    skipLf = false;
+                    if (c == '\n') continue;
+                }
+                if (state != QUOTED && (c == '\r' || c == '\n')) {
+                    skipLf = c == '\r';
+                    return record.toString();
+                }
+                if (state == FIELD_START) {
+                    if (c == '"') state = QUOTED;
+                    else if (c != ',') state = PLAIN;
+                } else if (state == PLAIN) {
+                    if (c == '"') throw new IOException("Unexpected CSV quote");
+                    if (c == ',') state = FIELD_START;
+                } else if (state == QUOTED) {
+                    if (c == '"') state = AFTER_QUOTE;
+                } else {
+                    if (c == '"') state = QUOTED;
+                    else if (c == ',') state = FIELD_START;
+                    else throw new IOException("Unexpected text after CSV quote");
+                }
+                if (record.length() >= MAX_IMPORT_RECORD_CHARS)
+                    throw new IOException("CSV record exceeds size limit");
+                record.append((char) c);
+            }
         }
     }
 
@@ -511,7 +590,7 @@ public class SessionData {
         if (!inQuotes) return first;
         scratch.setLength(0);
         scratch.append(first);
-        while (inQuotes && scratch.length() < 65536) {
+        while (inQuotes && scratch.length() < MAX_IMPORT_RECORD_CHARS) {
             String next = reader.readLine();
             if (next == null) break;
             scratch.append('\n').append(next);
