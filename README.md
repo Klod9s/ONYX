@@ -39,6 +39,7 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 | 🎨 **Overlay Builder** | Design your own overlay from scratch with custom metrics, fonts, images, icons and layouts. |
 | 📊 **Detailed analysis** | Understand FPS stability, jank, hitches, frame pacing, frequency residency and power efficiency. |
 | ⏺️ **Recording & comparison** | Record gameplay performance, explore interactive charts, compare sessions and export results. |
+| 🔄 **Adaptive layouts** | Rotate the main app, Overlay Builder and session screens; compare charts side by side in sufficiently wide landscape windows. |
 | 🎮 **Per-app profiles** | Automatically change overlay layouts, position and visibility for different apps. |
 | 🐉 **Optional HYDRA companion** | Share foreground detection on eligible displays and expose read-only recordings to HYDRA's Advisor. |
 | ✨ **Three UI styles** | Choose Original ONYX, Material 3 or Minimal with Light and Dark modes. |
@@ -542,7 +543,7 @@ With compatible, trusted signed builds installed on the same device:
 
 Root + Root integration passed development-device tests for rapid switching, profile delay/restoration, force-stop fallback and reconnection; screen lock/unlock and session recording were also verified by the tester. Shizuku and WADB companion sharing, redundant listener release, fallback and reconnection also passed development-device testing. DeX and other external-display monitoring retain independent detection. Companion sharing requires matching or explicitly trusted signing certificates and platform-supported permissions. Official ONYX and HYDRA builds retain their own signing keys; separate-key sharing requires Android 12 or newer.
 
-See the [v1.9.0 release notes](RELEASE_NOTES.md) and [companion signing guide](COMPANION_SIGNING.md). Controlled combined power measurements are deferred until after release; no battery-saving figure is claimed.
+See the [v1.9.0 release notes](RELEASE_NOTES.md#onyx-performance-monitor-v190) and [companion signing guide](COMPANION_SIGNING.md). Controlled combined power measurements are deferred until after release; no battery-saving figure is claimed.
 
 ## Performance by design
 
@@ -566,11 +567,22 @@ Early development comparisons against v1.8.3 showed lower combined app/helper CP
 
 When both ONYX and HYDRA are active in an eligible configuration, ONYX can reuse HYDRA's existing foreground detector rather than maintain duplicate foreground lookups. The shared source is event-driven and uses the existing helper lifecycle, with authenticated observations and automatic independent fallback. Root-mode development logs showed zero counted local queries during valid shared leases; this is functional evidence, not a controlled CPU or battery comparison.
 
+### Responsiveness and stability improvements (v1.9.1)
+
+- Shared FPS scheduling across Root, Shizuku and Wireless ADB: faster pending-counter follow-ups, active foreground verification and immediate worker wake-up on confirmed app changes.
+- Event-driven overlay refresh with a 250 ms minimum render interval and a one-second visible safety refresh; idle monitoring and hidden-overlay recovery retain their slower cadences.
+- Further native-assisted session summaries, CSV handling, recording recovery and metric caching improvements.
+- Validated battery temperature sysfs readings with automatic fallback on unsupported devices.
+
+The faster scheduling can increase some active polling and rendering work. Controlled power measurements for v1.9.1 remain pending; the historical battery results below are not current-version measurements.
+
+See the [v1.9.1 release notes](RELEASE_NOTES.md).
+
 ### Historical battery overhead (v1.8.1)
 
 **Previous development build: 16–24 mA of additional average current draw during idle monitoring with session recording enabled.**
 
-These measurements predate the native optimization overhaul and are retained for historical reference, not presented as v1.8.4 results.
+These measurements predate the native optimization overhaul and are retained for historical reference, not presented as results for newer versions.
 
 Measured on the development test device using DevCheck's battery charge counter. Each run lasted 30 minutes with the phone idle. The baseline had no active ONYX monitoring. All three active runs included session recording.
 
