@@ -18,6 +18,11 @@ final class ProfiledMetricsReader {
         /** Whole file; empty when missing or unreadable. */
         String whole(String path);
 
+        /** Directory enumeration occurs only in the cached battery-temperature reader. */
+        default String[] thermalZoneNames() { return new String[0]; }
+
+        default String batteryTemperature() { return BatteryTemperature.read(this); }
+
         /** Optional native blocks; null preserves the existing reader. */
         default String cpuBlock(ProfiledReadSpec.Spec spec, int coreCount) { return null; }
         default String tailBlock(ProfiledReadSpec.Spec spec, int coreCount) { return null; }
@@ -33,7 +38,7 @@ final class ProfiledMetricsReader {
     static String read(ProfiledReadSpec.Spec spec, Files files, int coreCount) {
         StringBuilder out = new StringBuilder(2048);
 
-        if (spec.batteryTemperature) BatteryTemperature.append(out, BatteryTemperature.read(files));
+        if (spec.batteryTemperature) BatteryTemperature.append(out, files.batteryTemperature());
         out.append("__BATTERY_BLOCK__\n");
         if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
                 || !spec.batteryCapacity.isEmpty()) {

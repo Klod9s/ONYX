@@ -147,6 +147,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
     private static final PersistentSysfsCache javaFdCache = new PersistentSysfsCache();
 
     private final ProfiledReadSpec.Cache profileSpecCache = new ProfiledReadSpec.Cache();
+    private static final BatteryTemperature.Reader BATTERY_TEMPERATURE = new BatteryTemperature.Reader();
     private static final ProfiledMetricsReader.Files PROFILE_FILES = new ProfiledMetricsReader.Files() {
         @Override
         public String firstLine(String path) {
@@ -156,6 +157,16 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         @Override
         public String whole(String path) {
             return readWhole(path);
+        }
+
+        @Override
+        public String[] thermalZoneNames() {
+            return new File(BatteryTemperature.THERMAL_ROOT).list((dir, name) -> name.startsWith("thermal_zone"));
+        }
+
+        @Override
+        public String batteryTemperature() {
+            return BATTERY_TEMPERATURE.read(this, android.os.SystemClock.elapsedRealtime());
         }
 
         @Override
@@ -522,7 +533,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         StringBuilder sb = new StringBuilder(8192);
 
         // Battery: cached Battery-typed supplies first, then bms and alternate current nodes.
-        if (mask.has(MetricMask.BATTERY_TEMP)) BatteryTemperature.append(sb, BatteryTemperature.read(PROFILE_FILES));
+        if (mask.has(MetricMask.BATTERY_TEMP)) BatteryTemperature.append(sb, PROFILE_FILES.batteryTemperature());
         sb.append("__BATTERY_BLOCK__\n");
         if (mask.needsBatterySysfs()) {
             boolean needCur = mask.needsBatteryCurrent();
@@ -682,9 +693,17 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     private String readMetricsShell(String cachedGpuFreqPath, String cachedGpuLoadPath,
                                     String cachedMaliPath, boolean searchMali, MetricMask mask) {
+        // Even when GPU discovery needs a shell, temperature uses the same
+        // process-local reader/cache. Do not scan zones again in that shell.
+        boolean batteryTemp = mask.has(MetricMask.BATTERY_TEMP);
+        MetricMask shellMask = batteryTemp ? new MetricMask(mask.bits & ~MetricMask.BATTERY_TEMP) : mask;
         String script = buildMetricsShellScript(
-                cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath, searchMali, mask);
-        return run(new String[]{"sh", "-c", script}, 10, MAX_OUTPUT_CHARS);
+                cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath, searchMali, shellMask);
+        String reply = run(new String[]{"sh", "-c", script}, 10, MAX_OUTPUT_CHARS);
+        if (!batteryTemp || reply == null) return reply;
+        StringBuilder temperature = new StringBuilder(96);
+        BatteryTemperature.append(temperature, PROFILE_FILES.batteryTemperature());
+        return temperature.append(reply).toString();
     }
 
     static String buildMetricsShellScript(String cachedGpuFreqPath, String cachedGpuLoadPath,

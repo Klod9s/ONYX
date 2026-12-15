@@ -20,15 +20,20 @@ final class ProfiledMetricsScript {
         private int coreCount = -1;
 
         String get(String spec, int cores) {
+            return get(spec, cores, "*");
+        }
+
+        String get(String spec, int cores, String batteryZonePlan) {
             if (coreCount != cores) {
                 variants.clear();
                 coreCount = cores;
             }
-            String script = variants.get(spec);
+            String key = spec + "|" + batteryZonePlan;
+            String script = variants.get(key);
             if (script == null) {
-                script = build(ProfiledReadSpec.parse(spec), cores);
+                script = build(ProfiledReadSpec.parse(spec), cores, batteryZonePlan);
                 if (variants.size() >= 16) variants.remove(variants.keySet().iterator().next());
-                variants.put(spec, script);
+                variants.put(key, script);
             }
             return script;
         }
@@ -41,10 +46,14 @@ final class ProfiledMetricsScript {
     }
 
     static String build(ProfiledReadSpec.Spec spec, int coreCount) {
+        return build(spec, coreCount, "*");
+    }
+
+    static String build(ProfiledReadSpec.Spec spec, int coreCount, String batteryZonePlan) {
         StringBuilder s = new StringBuilder(2048);
         s.append("rd() { R=; [ -r \"$1\" ] && { IFS= read -r R < \"$1\"; } 2>/dev/null; return 0; }; ");
 
-        if (spec.batteryTemperature) BatteryTemperature.appendShell(s);
+        if (spec.batteryTemperature) BatteryTemperature.appendShell(s, batteryZonePlan);
         s.append("echo __BATTERY_BLOCK__; ");
         if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
                 || !spec.batteryCapacity.isEmpty()) {

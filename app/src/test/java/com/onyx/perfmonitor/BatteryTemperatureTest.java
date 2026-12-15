@@ -48,6 +48,87 @@ public class BatteryTemperatureTest {
         assertEquals(-1.0, BatteryTemperature.parseReply("prefix__BATTERY_TEMP__\n350\n"), 0);
     }
 
+    @Test public void restrictedModeCachesOnlyAnExactBatteryZoneAndRetriesPrimary() {
+        class Fake implements ProfiledMetricsReader.Files {
+            final java.util.Map<String, String> nodes = new java.util.HashMap<>();
+            final java.util.List<String> reads = new java.util.ArrayList<>();
+            int lists;
+            public String firstLine(String p) { reads.add(p); return nodes.get(p); }
+            public String whole(String p) { return firstLine(p); }
+            public String[] thermalZoneNames() {
+                lists++;
+                return new String[]{"thermal_zone64", "thermal_zone62", "thermal_zone61", "thermal_zone1", "../bad"};
+            }
+        }
+        Fake f = new Fake();
+        String root = BatteryTemperature.THERMAL_ROOT;
+        String path = root + "thermal_zone61/temp";
+        f.nodes.put(root + "thermal_zone1/type", "batt_therm");
+        f.nodes.put(root + "thermal_zone1/temp", "44975");
+        f.nodes.put(root + "thermal_zone61/type", "battery");
+        f.nodes.put(path, "39700");
+        f.nodes.put(root + "thermal_zone62/type", "BATTERY");
+        f.nodes.put(root + "thermal_zone62/temp", "39800");
+        BatteryTemperature.Reader cache = new BatteryTemperature.Reader();
+        assertEquals(39.7, BatteryTemperature.parseValue(cache.read(f, 1000)), 0);
+        assertEquals(1, f.lists);
+        assertFalse(f.reads.contains(root + "thermal_zone1/temp"));
+        f.reads.clear();
+        f.nodes.put(path, "39600");
+        assertEquals(39.6, BatteryTemperature.parseValue(cache.read(f, 6000)), 0);
+        assertEquals(java.util.Collections.singletonList(path), f.reads);
+        assertEquals(1, f.lists);
+        f.nodes.remove(path);
+        assertEquals(39.8, BatteryTemperature.parseValue(cache.read(f, 11000)), 0);
+        assertEquals(2, f.lists);
+        f.nodes.put(BatteryTemperature.PATH, "390");
+        assertEquals(39.0, BatteryTemperature.parseValue(cache.read(f, 61000)), 0);
+        f.reads.clear();
+        assertEquals("390", cache.read(f, 66000));
+        assertEquals(java.util.Collections.singletonList(BatteryTemperature.PATH), f.reads);
+    }
+
+    @Test public void invalidThermalReadAndNoZonesAreBackedOff() {
+        assertEquals("-", BatteryTemperature.fromThermal("100001", BatteryTemperature.THERMAL_ROOT + "thermal_zone0/temp"));
+        assertEquals("-", BatteryTemperature.fromThermal("39700", "/sys/other/temp"));
+        assertEquals(39.8, BatteryTemperature.parseValue(BatteryTemperature.fromThermal("39750", BatteryTemperature.THERMAL_ROOT + "thermal_zone0/temp")), 0);
+        assertEquals(-1.0, BatteryTemperature.parseValue("397 /sys/other/temp"), 0);
+        final int[] reads = {0};
+        final int[] lists = {0};
+        ProfiledMetricsReader.Files f = new ProfiledMetricsReader.Files() {
+            public String firstLine(String p) { reads[0]++; return ""; }
+            public String whole(String p) { return firstLine(p); }
+            public String[] thermalZoneNames() { lists[0]++; return new String[0]; }
+        };
+        BatteryTemperature.Reader cache = new BatteryTemperature.Reader();
+        assertEquals("-", cache.read(f, 0));
+        assertEquals("-", cache.read(f, 5000));
+        assertEquals(2, reads[0]);
+        assertEquals(1, lists[0]);
+        assertEquals("-", cache.read(f, 60000));
+        assertEquals(4, reads[0]);
+        assertEquals(2, lists[0]);
+    }
+
+    @Test public void shellPlanCachesPathAndRejectsUnsafeHints() {
+        String path = BatteryTemperature.THERMAL_ROOT + "thermal_zone61/temp";
+        BatteryTemperature.ShellCache cache = new BatteryTemperature.ShellCache();
+        assertEquals("*", cache.plan(0));
+        cache.accept("-");
+        assertEquals("", cache.plan(5000));
+        assertEquals("*", cache.plan(60000));
+        cache.accept("397 " + path);
+        assertEquals(path, cache.plan(65000));
+        String script = ProfiledMetricsScript.build(ProfiledReadSpec.parse("BT"), 0, path);
+        assertTrue(script.contains("bt_zone '/sys/class/thermal/thermal_zone61'"));
+        assertFalse(script.contains("for BT_DIR"));
+        assertFalse(ProfiledMetricsScript.build(ProfiledReadSpec.parse("BT"), 0, "/sys/x'; bad").contains("bad"));
+        cache.accept("-");
+        assertEquals("*", cache.plan(70000));
+        cache.accept("400");
+        assertEquals("*", cache.plan(75000));
+    }
+
     @Test public void temperatureOnlyIsThrottledWithoutChangingOtherMetrics() {
         MetricMask demand = new MetricMask(MetricMask.BATTERY_TEMP);
         assertTrue(demand.needsSysfsMetrics());

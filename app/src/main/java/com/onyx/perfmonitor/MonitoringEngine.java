@@ -224,6 +224,7 @@ final class MonitoringEngine {
     private int cachedSysfsCapacity = -1, observedBatteryLevel = -1;
     private double cachedLegacyTemp = -1, cachedRamPercent = -1, cachedRamGb = -1;
     private String lastBatteryTemperatureSource;
+    private final BatteryTemperature.ShellCache rootBatteryShell = new BatteryTemperature.ShellCache();
     // Owned by the same serialized acquisition path as the RAM cache.
     private android.app.ActivityManager ramManager;
     private android.app.ActivityManager.MemoryInfo ramInfo;
@@ -1453,6 +1454,7 @@ final class MonitoringEngine {
         cachedSysfsCapacity = -1;
         cachedLegacyTemp = -1;
         lastBatteryTemperatureSource = null;
+        rootBatteryShell.clear();
     }
 
     private MetricMask sysfsReadMask(MetricMask mask) {
@@ -1520,7 +1522,8 @@ final class MonitoringEngine {
                 && (lastCoolingReading == null || now - lastCoolingReadMs >= COOLING_CACHE_MS);
         return rootCommand(buildRootLegacyScript(
                 mask, cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
-                !maliSearchCompleted, scanGpu, pollCooling));
+                !maliSearchCompleted, scanGpu, pollCooling,
+                mask.has(MetricMask.BATTERY_TEMP) ? rootBatteryShell.plan(now) : ""));
     }
 
     static String buildRootLegacyScript(MetricMask mask,
@@ -1541,6 +1544,18 @@ final class MonitoringEngine {
                                         boolean searchMali,
                                         boolean scanGpu,
                                         boolean pollCooling) {
+        return buildRootLegacyScript(mask, cachedGpuFreqPath, cachedGpuLoadPath, cachedMaliPath,
+                searchMali, scanGpu, pollCooling, "*");
+    }
+
+    static String buildRootLegacyScript(MetricMask mask,
+                                        String cachedGpuFreqPath,
+                                        String cachedGpuLoadPath,
+                                        String cachedMaliPath,
+                                        boolean searchMali,
+                                        boolean scanGpu,
+                                        boolean pollCooling,
+                                        String batteryZonePlan) {
         if (mask == null) mask = MetricMask.ALL;
         String scanGpuTest = scanGpu ? "[ 1 = 1 ]" : "[ 1 = 0 ]";
         StringBuilder script = new StringBuilder(4096);
@@ -1549,7 +1564,7 @@ final class MonitoringEngine {
 
         script.append("echo __TEMP__; ");
         if (mask.has(MetricMask.BATTERY_TEMP)) {
-            BatteryTemperature.appendShellValue(script);
+            BatteryTemperature.appendShellValue(script, batteryZonePlan);
         }
 
         script.append("echo __BAT__; ");
@@ -1939,10 +1954,13 @@ final class MonitoringEngine {
         MetricMask mask = activeMask;
         MetricMask readMask = sysfsReadMask(mask);
         String spec = specFor(profile, readMask);
+        String batteryZonePlan = readMask.has(MetricMask.BATTERY_TEMP)
+                ? rootBatteryShell.plan(android.os.SystemClock.elapsedRealtime()) : "";
         String output = ProfiledReadSpec.EMPTY.equals(spec)
-                ? emptyProfiledReply() : rootCommand(profiledScripts.get(spec, CpuTopology.coreCount()));
+                ? emptyProfiledReply() : rootCommand(profiledScripts.get(spec, CpuTopology.coreCount(), batteryZonePlan));
         long tMetrics = android.os.SystemClock.elapsedRealtime();
         if (output == null || !output.contains("__END__")) return null;
+        if (readMask.has(MetricMask.BATTERY_TEMP)) rootBatteryShell.accept(BatteryTemperature.replyValue(output));
 
         try {
             java.util.Arrays.fill(sample.cpu, -1);
@@ -2010,7 +2028,12 @@ final class MonitoringEngine {
             if (mask.has(MetricMask.BATTERY_TEMP)) {
                 if (readMask.has(MetricMask.BATTERY_TEMP)) {
                     String tempRaw = between(output, "__TEMP__\n", "__BAT__").trim();
-                    updateBatteryTemperatureCache(BatteryTemperature.parseTenths(tempRaw));
+                    if (output.contains("__END__")) {
+                        rootBatteryShell.accept(tempRaw);
+                        updateBatteryTemperatureCache(tempRaw);
+                    } else {
+                        cachedLegacyTemp = -1;
+                    }
                 }
                 sample.temperatureC = cachedLegacyTemp;
             }
@@ -2152,11 +2175,14 @@ final class MonitoringEngine {
         }
     }
 
-    private void updateBatteryTemperatureCache(double celsius) {
+    private void updateBatteryTemperatureCache(String value) {
+        double celsius = BatteryTemperature.parseValue(value);
         cachedLegacyTemp = celsius;
         legacyTempAt = android.os.SystemClock.elapsedRealtime();
         if (timingEnabled) {
-            String source = celsius >= 0 ? "sysfs" : "Android battery broadcast fallback";
+            String zone = BatteryTemperature.zoneOfValue(value);
+            String source = celsius < 0 ? "Android battery broadcast fallback"
+                    : zone.isEmpty() ? "sysfs" : zone;
             if (!source.equals(lastBatteryTemperatureSource)) {
                 android.util.Log.d("OnyxBatteryTemp", "source=" + source + " mode=" + lastSamplingMode);
                 lastBatteryTemperatureSource = source;
@@ -2170,7 +2196,7 @@ final class MonitoringEngine {
 
         if (mask.has(MetricMask.BATTERY_TEMP)) {
             if (readMask.has(MetricMask.BATTERY_TEMP)) {
-                updateBatteryTemperatureCache(BatteryTemperature.parseReply(freqOutput));
+                updateBatteryTemperatureCache(BatteryTemperature.replyValue(freqOutput));
             }
             sample.temperatureC = BatteryTemperature.prefer(cachedLegacyTemp, sample.temperatureC);
         }
