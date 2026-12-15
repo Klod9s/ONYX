@@ -1,3 +1,36 @@
+# ONYX Performance Monitor v1.9.1
+
+A refinement update focused on responsiveness, efficiency, stability and usability.
+
+## What's new
+
+- Landscape and adaptive window layouts across the main interface, Overlay Builder, session analysis and comparison screens.
+- Side-by-side session charts in sufficiently wide landscape windows, stacked charts in portrait or narrow windows. Linked scrolling, chart zoom and Stats mode remain available.
+
+## Performance improvements
+
+- Faster foreground and FPS acquisition with shared scheduling across Root, Shizuku and Wireless ADB.
+- Faster pending SF Counter follow-ups, bounded startup recovery on supported transports and immediate FPS worker wake-up on confirmed foreground changes.
+- More responsive event-driven overlay updates while retaining slower idle monitoring and hidden-overlay recovery.
+- Further native-assisted session summaries, percentile calculations, CSV handling, metric caching and recording optimizations.
+
+## Fixes and stability
+
+- Validated battery temperature sysfs readings with automatic fallback.
+- Reject stale FPS results across rapid foreground transitions.
+- Improved recording integrity, interrupted recording recovery and session cache consistency.
+- Improved Shizuku and Wireless ADB connection lifecycle, overlay gestures, landscape scaling and dialog layouts.
+- Fixed pinned session banners overlapping session cards and refined Overlay Builder and Settings layouts.
+- Expanded regression coverage for native processing, monitoring lifecycle, session integrity and adaptive layouts.
+
+## Compatibility
+
+Android 8.0+; Root, Shizuku or Wireless ADB. HYDRA integration remains optional. No new controlled battery-saving figure is claimed; the v1.8.1 benchmark remains historical.
+
+Full changelog: [v1.9.0...v1.9.1](https://github.com/Klod9s/ONYX/compare/v1.9.0...v1.9.1)
+
+---
+
 # ONYX Performance Monitor v1.9.0
 
 ## What's new
