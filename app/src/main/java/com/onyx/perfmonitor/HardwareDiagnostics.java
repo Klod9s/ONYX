@@ -121,7 +121,7 @@ final class HardwareDiagnostics {
 
     private void battery() {
         line("\n--- BATTERY / POWER SUPPLY ---");
-        line("Raw readings; standard sysfs units are uA/uV. Vendor units may differ.");
+        line("Raw readings; standard power_supply units are uA/uV and tenths of °C for temp. Vendor units may differ.");
         String root = "/sys/class/power_supply";
         LinkedHashSet<String> dirs = new LinkedHashSet<>();
         dirs.add(root + "/battery");
@@ -138,7 +138,7 @@ final class HardwareDiagnostics {
             node(dir + "/type", null);
             for (String attr : new String[]{"current_now", "current_avg", "batt_current_ua_now",
                     "batt_current_now", "batt_current", "batt_chg_current", "voltage_now",
-                    "capacity", "status", "charge_counter"}) {
+                    "capacity", "status", "charge_counter", "temp"}) {
                 node(dir + "/" + attr, null);
             }
             if (dir.equals("/sys/class/oplus_chg/battery")) node(dir + "/bcc_parms", null);
@@ -147,7 +147,7 @@ final class HardwareDiagnostics {
                 line(dir + "/uevent [" + raw.status + "] (selected fields only)");
                 if (raw.ok()) {
                     for (String field : raw.text.split("\\r?\\n")) {
-                        if (field.matches("POWER_SUPPLY_(TYPE|STATUS|CURRENT_NOW|CURRENT_AVG|VOLTAGE_NOW|CAPACITY|CHARGE_COUNTER)=.*"))
+                        if (field.matches("POWER_SUPPLY_(TYPE|STATUS|CURRENT_NOW|CURRENT_AVG|VOLTAGE_NOW|CAPACITY|CHARGE_COUNTER|TEMP)=.*"))
                             line("  " + clean(field));
                     }
                 }

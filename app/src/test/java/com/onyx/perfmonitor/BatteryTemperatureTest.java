@@ -20,6 +20,34 @@ public class BatteryTemperatureTest {
         assertEquals(-1.0, BatteryTemperature.parseReply("__BATTERY_TEMP__\n350"), 0);
     }
 
+    @Test public void ueventFallbackUsesOnlyExactBatteryTemperatureAndIsLazy() {
+        final String[] scalar = {"350"};
+        final String[] uevent = {"POWER_SUPPLY_TEMP_ALERT_MAX=600\nPOWER_SUPPLY_TEMP=420\n"};
+        final int[] wholeReads = {0};
+        ProfiledMetricsReader.Files files = new ProfiledMetricsReader.Files() {
+            public String firstLine(String path) {
+                assertEquals(BatteryTemperature.PATH, path);
+                return scalar[0];
+            }
+            public String whole(String path) {
+                assertEquals(BatteryTemperature.UEVENT, path);
+                wholeReads[0]++;
+                return uevent[0];
+            }
+        };
+        assertEquals("350", BatteryTemperature.read(files));
+        assertEquals(0, wholeReads[0]);
+        scalar[0] = "1001";
+        assertEquals("420", BatteryTemperature.read(files));
+        assertEquals(1, wholeReads[0]);
+        scalar[0] = "";
+        uevent[0] = "POWER_SUPPLY_TEMP_ALERT_MAX=600\nNOT_POWER_SUPPLY_TEMP=440\n";
+        assertEquals("-", BatteryTemperature.read(files));
+        assertEquals(2, wholeReads[0]);
+        assertEquals("460", BatteryTemperature.fromUevent("POWER_SUPPLY_TEMP=460"));
+        assertEquals(-1.0, BatteryTemperature.parseReply("prefix__BATTERY_TEMP__\n350\n"), 0);
+    }
+
     @Test public void temperatureOnlyIsThrottledWithoutChangingOtherMetrics() {
         MetricMask demand = new MetricMask(MetricMask.BATTERY_TEMP);
         assertTrue(demand.needsSysfsMetrics());

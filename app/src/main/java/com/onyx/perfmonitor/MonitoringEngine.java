@@ -1549,7 +1549,7 @@ final class MonitoringEngine {
 
         script.append("echo __TEMP__; ");
         if (mask.has(MetricMask.BATTERY_TEMP)) {
-            script.append("rd /sys/class/power_supply/battery/temp; echo \"$R\"; ");
+            BatteryTemperature.appendShellValue(script);
         }
 
         script.append("echo __BAT__; ");
@@ -2152,10 +2152,6 @@ final class MonitoringEngine {
         }
     }
 
-    /**
-     * Parses the marker-delimited reply of the in-process (Java) metrics reader
-     * into {@code sample}. Shared by the Shizuku path and the root helper path.
-     */
     private void updateBatteryTemperatureCache(double celsius) {
         cachedLegacyTemp = celsius;
         legacyTempAt = android.os.SystemClock.elapsedRealtime();
@@ -2168,6 +2164,7 @@ final class MonitoringEngine {
         }
     }
 
+    /** Parses the shared marker-delimited privileged metrics reply into the sample. */
     private void applySysfsMetrics(String freqOutput, Sample sample, MetricMask readMask) {
         MetricMask mask = activeMask;
 

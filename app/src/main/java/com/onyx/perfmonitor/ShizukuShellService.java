@@ -522,7 +522,7 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         StringBuilder sb = new StringBuilder(8192);
 
         // Battery: cached Battery-typed supplies first, then bms and alternate current nodes.
-        if (mask.has(MetricMask.BATTERY_TEMP)) BatteryTemperature.append(sb, readFirstLine(BatteryTemperature.PATH));
+        if (mask.has(MetricMask.BATTERY_TEMP)) BatteryTemperature.append(sb, BatteryTemperature.read(PROFILE_FILES));
         sb.append("__BATTERY_BLOCK__\n");
         if (mask.needsBatterySysfs()) {
             boolean needCur = mask.needsBatteryCurrent();

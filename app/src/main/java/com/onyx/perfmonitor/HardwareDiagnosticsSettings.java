@@ -184,6 +184,7 @@ final class HardwareDiagnosticsSettings {
                     new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
             if (intent != null) {
                 out.append("\nBroadcast voltage (mV): ").append(intent.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE, -1))
+                        .append("\nBroadcast temperature (tenths of °C): ").append(intent.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1))
                         .append("\nBroadcast status: ").append(intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1))
                         .append("\nBroadcast plugged: ").append(intent.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, -1))
                         .append("\nBroadcast current_now extra (vendor unit): ")
