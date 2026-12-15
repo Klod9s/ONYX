@@ -29,6 +29,15 @@ public class MonitoringEngineTest {
                 "com.example.game", "com.example.game", "ROOT", "ROOT"));
     }
 
+    @Test public void rejectsSamePackageResultAcrossRapidForegroundRoundTrip() {
+        assertFalse(MonitoringEngine.isFpsProbeCurrent(
+                "com.example.game", "com.example.game", "ROOT", "ROOT", 4, 6));
+        assertTrue(MonitoringEngine.isFpsProbeCurrent(
+                "com.example.game", "com.example.game", "SHIZUKU", "SHIZUKU", 6, 6));
+        assertFalse(MonitoringEngine.isFpsProbeCurrent(
+                "com.example.old", "com.example.new", "WADB", "WADB", 6, 6));
+    }
+
     @Test
     public void pendingFrameBufferPreservesMatchingRefreshPeriod() {
         MonitoringEngine.PendingFrameBuffer buf = new MonitoringEngine.PendingFrameBuffer();
