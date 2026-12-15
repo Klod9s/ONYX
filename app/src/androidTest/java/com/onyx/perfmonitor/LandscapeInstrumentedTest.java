@@ -59,6 +59,48 @@ public class LandscapeInstrumentedTest {
         if (error.get() != null) throw new AssertionError(error.get());
     }
 
+    @Test public void comparisonPanesReflowWithoutReplacingSessionViews() {
+        java.util.concurrent.atomic.AtomicReference<Throwable> error = new java.util.concurrent.atomic.AtomicReference<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            try {
+                android.content.res.Configuration config =
+                        new android.content.res.Configuration(context.getResources().getConfiguration());
+                config.orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+                Context landscape = context.createConfigurationContext(config);
+                View a = new View(landscape), b = new View(landscape), divider = new View(landscape);
+                SessionCompareActivity.ComparisonPanes panes =
+                        new SessionCompareActivity.ComparisonPanes(landscape, a, divider, b);
+                for (int width : new int[]{800, 479, 480, 560, 400, 720}) {
+                    resize(panes, width, 300);
+                    boolean split = width >= 480;
+                    assertEquals(split ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL, panes.getOrientation());
+                    assertSame(a, panes.getChildAt(0));
+                    assertSame(b, panes.getChildAt(2));
+                    if (split) {
+                        assertEquals(a.getRight(), divider.getLeft());
+                        assertEquals(divider.getRight(), b.getLeft());
+                        assertTrue(Math.abs(a.getWidth() - b.getWidth()) <= 1);
+                        assertEquals(panes.getHeight(), a.getHeight());
+                        assertEquals(panes.getHeight(), b.getHeight());
+                    } else {
+                        assertEquals(a.getBottom(), divider.getTop());
+                        assertEquals(divider.getBottom(), b.getTop());
+                        assertTrue(Math.abs(a.getHeight() - b.getHeight()) <= 1);
+                    }
+                }
+                config.orientation = android.content.res.Configuration.ORIENTATION_PORTRAIT;
+                Context portrait = context.createConfigurationContext(config);
+                SessionCompareActivity.ComparisonPanes stacked =
+                        new SessionCompareActivity.ComparisonPanes(portrait,
+                                new View(portrait), new View(portrait), new View(portrait));
+                // Toolbar-reduced content can be wider than tall even in portrait.
+                resize(stacked, 600, 550);
+                assertEquals(LinearLayout.VERTICAL, stacked.getOrientation());
+            } catch (Throwable t) { error.set(t); }
+        });
+        if (error.get() != null) throw new AssertionError(error.get());
+    }
+
     private void resize(View view, int width, int height) {
         view.measure(View.MeasureSpec.makeMeasureSpec(dp(width), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(dp(height), View.MeasureSpec.EXACTLY));
