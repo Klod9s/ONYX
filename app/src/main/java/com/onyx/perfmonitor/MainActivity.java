@@ -547,9 +547,13 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int available = MeasureSpec.getSize(heightSpec) - getPaddingTop() - getPaddingBottom();
-                int visibility = available < dp(480) ? GONE : VISIBLE;
-                header.setVisibility(visibility);
-                headerLine.setVisibility(visibility);
+                boolean compact = available < dp(480);
+                int pad = dp(compact ? 4 : 8);
+                header.setPadding(0, pad, 0, pad);
+                android.view.ViewGroup.LayoutParams logo = header.getChildAt(0).getLayoutParams();
+                logo.width = dp(compact ? (minimalUi ? 78 : 92) : (minimalUi ? 104 : 190));
+                logo.height = minimalUi ? dp(compact ? 24 : 32)
+                        : materialUi ? dp(compact ? 26 : 54) : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
                 super.onMeasure(widthSpec, heightSpec);
             }
         };

@@ -132,10 +132,13 @@ final class CustomOverlayEditor {
         editorControls = column();
         inspector.addView(editorControls, new android.widget.FrameLayout.LayoutParams(-1, -1));
         LinearLayout shell = workspace;
-        shell.setBackgroundColor(activity.isMinimalUi() ? activity.pageColor() : activity.isMaterialUi() ? AppUiStyle.BACKGROUND : 0xff10151e);
+        int editorBackground = activity.isMinimalUi() ? activity.pageColor()
+                : activity.isMaterialUi() ? AppUiStyle.BACKGROUND : 0xff10151e;
+        shell.setBackgroundColor(editorBackground);
         shell.setPadding(dp(16), dp(8), dp(16), dp(8));
         shell.setFocusableInTouchMode(true);
-        android.app.Dialog dialog = new android.app.Dialog(activity);
+        // Use a non-floating window so the background reaches the display edges.
+        android.app.Dialog dialog = new android.app.Dialog(activity, R.style.Theme_MyApplication);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         dialog.setContentView(shell);
         LinearLayout header = row();
@@ -683,15 +686,9 @@ final class CustomOverlayEditor {
             editorOpen = false;
             preview.releasePreviewResources();
         });
+        WindowLayout.prepareEditor(dialog.getWindow(), editorBackground, activity.isMinimalLightUi());
+        WindowLayout.inset(shell);
         dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(activity.isMinimalUi() ? activity.pageColor() : 0xff10151e));
-            dialog.getWindow().setLayout(-1, -1);
-            WindowLayout.inset(shell);
-            dialog.getWindow().setSoftInputMode(
-                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-                            | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
         reset.setOnClickListener(view -> new DialogStyleManager(activity).show(activity.darkDialogBuilder()
                 .setTitle("Reset this layout?")
                 .setMessage("Restore the default arrangement. Changes are not saved until you press Save.")
