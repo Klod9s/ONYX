@@ -256,7 +256,7 @@ public class MetricMaskTest {
         assertFalse(fpsRam.needsRootShellMetrics());
 
         MetricMask batTempOnly = new MetricMask(MetricMask.BATTERY_TEMP);
-        assertFalse(batTempOnly.needsSysfsMetrics());
+        assertTrue(batTempOnly.needsSysfsMetrics());
         assertTrue(batTempOnly.needsRootShellMetrics());
 
         MetricMask powerOnly = new MetricMask(MetricMask.BATTERY_POWER);

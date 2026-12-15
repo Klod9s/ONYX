@@ -33,6 +33,7 @@ final class ProfiledMetricsReader {
     static String read(ProfiledReadSpec.Spec spec, Files files, int coreCount) {
         StringBuilder out = new StringBuilder(2048);
 
+        if (spec.batteryTemperature) BatteryTemperature.append(out, files.firstLine(BatteryTemperature.PATH));
         out.append("__BATTERY_BLOCK__\n");
         if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
                 || !spec.batteryCapacity.isEmpty()) {

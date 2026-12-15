@@ -121,7 +121,7 @@ final class MetricMask {
     boolean needsSysfsMetrics() {
         return needsBatterySysfs()
                 || has(CPU_USAGE | CPU_FREQUENCY | GPU_FREQUENCY | GPU_USAGE
-                | CPU_TEMP | GPU_TEMP | SOC_TEMP | THERMAL);
+                | CPU_TEMP | GPU_TEMP | SOC_TEMP | THERMAL | BATTERY_TEMP);
     }
 
     /** True when the legacy root shell script (which also reads battery/temp) is needed. */

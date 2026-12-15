@@ -44,6 +44,7 @@ final class ProfiledMetricsScript {
         StringBuilder s = new StringBuilder(2048);
         s.append("rd() { R=; [ -r \"$1\" ] && { IFS= read -r R < \"$1\"; } 2>/dev/null; return 0; }; ");
 
+        if (spec.batteryTemperature) BatteryTemperature.appendShell(s);
         s.append("echo __BATTERY_BLOCK__; ");
         if (!spec.batteryCurrent.isEmpty() || !spec.batteryVoltage.isEmpty()
                 || !spec.batteryCapacity.isEmpty()) {

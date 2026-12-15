@@ -31,6 +31,7 @@ final class ProfiledReadSpec {
 
     static final class Spec {
         boolean cpuStat;
+        boolean batteryTemperature;
         volatile NativeMetricBatch.Plan nativeBatchPlan;
         final List<List<String>> cpuFreq = new ArrayList<>();
         final java.util.Set<String> repeatedCpuFrequencyPaths = new java.util.HashSet<>();
@@ -82,6 +83,7 @@ final class ProfiledReadSpec {
      */
     static String encode(HardwarePathProfile profile, MetricMask mask) {
         List<String> tokens = new ArrayList<>();
+        if (mask.has(MetricMask.BATTERY_TEMP)) tokens.add("BT");
         if (mask.has(MetricMask.CPU_USAGE) && profile.has(HardwarePathProfile.CPU_USAGE)) {
             tokens.add("CS");
         }
@@ -148,6 +150,10 @@ final class ProfiledReadSpec {
         if (raw == null) return spec;
         for (String token : raw.split(";")) {
             token = token.trim();
+            if (token.equals("BT")) {
+                spec.batteryTemperature = true;
+                continue;
+            }
             if (token.equals("CS")) {
                 spec.cpuStat = true;
                 continue;

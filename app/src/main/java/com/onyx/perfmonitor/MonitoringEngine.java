@@ -223,6 +223,7 @@ final class MonitoringEngine {
     private long thermalAttemptAt = -1, capacityAt = -1, legacyTempAt = -1, ramAt = -1;
     private int cachedSysfsCapacity = -1, observedBatteryLevel = -1;
     private double cachedLegacyTemp = -1, cachedRamPercent = -1, cachedRamGb = -1;
+    private String lastBatteryTemperatureSource;
     // Owned by the same serialized acquisition path as the RAM cache.
     private android.app.ActivityManager ramManager;
     private android.app.ActivityManager.MemoryInfo ramInfo;
@@ -1447,6 +1448,7 @@ final class MonitoringEngine {
         capacityAt = legacyTempAt = -1;
         cachedSysfsCapacity = -1;
         cachedLegacyTemp = -1;
+        lastBatteryTemperatureSource = null;
     }
 
     private MetricMask sysfsReadMask(MetricMask mask) {
@@ -2004,12 +2006,7 @@ final class MonitoringEngine {
             if (mask.has(MetricMask.BATTERY_TEMP)) {
                 if (readMask.has(MetricMask.BATTERY_TEMP)) {
                     String tempRaw = between(output, "__TEMP__\n", "__BAT__").trim();
-                    try {
-                        double rawTemp = Double.parseDouble(tempRaw);
-                        cachedLegacyTemp = Double.isFinite(rawTemp) ? (rawTemp > 100 ? rawTemp / 10.0 : rawTemp) : -1;
-                    } catch (Exception ignored) {
-                        cachedLegacyTemp = -1;
-                    }
+                    cachedLegacyTemp = BatteryTemperature.parseTenths(tempRaw);
                     legacyTempAt = android.os.SystemClock.elapsedRealtime();
                 }
                 sample.temperatureC = cachedLegacyTemp;
@@ -2158,6 +2155,20 @@ final class MonitoringEngine {
      */
     private void applySysfsMetrics(String freqOutput, Sample sample, MetricMask readMask) {
         MetricMask mask = activeMask;
+
+        if (mask.has(MetricMask.BATTERY_TEMP)) {
+            if (readMask.has(MetricMask.BATTERY_TEMP)) {
+                double previous = cachedLegacyTemp;
+                cachedLegacyTemp = BatteryTemperature.parseReply(freqOutput);
+                legacyTempAt = android.os.SystemClock.elapsedRealtime();
+                if (timingEnabled && ((previous >= 0) != (cachedLegacyTemp >= 0) || previous < 0 && cachedLegacyTemp < 0 && lastBatteryTemperatureSource == null)) {
+                    String source = cachedLegacyTemp >= 0 ? "sysfs" : "Android battery broadcast";
+                    android.util.Log.d("OnyxBatteryTemp", "source=" + source + " mode=" + lastSamplingMode);
+                    lastBatteryTemperatureSource = source;
+                }
+            }
+            sample.temperatureC = BatteryTemperature.prefer(cachedLegacyTemp, sample.temperatureC);
+        }
 
         if (readMask.needsBatteryLevel()) {
             cachedSysfsCapacity = -1;
