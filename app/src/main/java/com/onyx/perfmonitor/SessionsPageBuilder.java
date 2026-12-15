@@ -105,11 +105,13 @@ final class SessionsPageBuilder {
         activity.sessionsCancel.setPadding(activity.dp(12), activity.dp(10), activity.dp(4), activity.dp(10));
 
         activity.add(page, sessionsHeader, 0, material || activity.isMinimalUi() ? 8 : 12);
+        LinearLayout status = new LinearLayout(activity);
+        status.setOrientation(LinearLayout.VERTICAL);
         if (activity.isMinimalUi()) {
             activity.sessionsCount.setTextColor(AppUiStyle.minimalMuted(activity));
-            activity.add(page, activity.text("Tap to open · Swipe for actions", 11, false, AppUiStyle.minimalMuted(activity)), 0, 4);
+            activity.add(status, activity.text("Tap to open · Swipe for actions", 11, false, AppUiStyle.minimalMuted(activity)), 0, 4);
             countPill.removeView(activity.sessionsCount);
-            activity.add(page, activity.sessionsCount, 0, 8);
+            activity.add(status, activity.sessionsCount, 0, 8);
         }
         if (material) {
             LinearLayout statusRow = new LinearLayout(activity);
@@ -119,8 +121,9 @@ final class SessionsPageBuilder {
             hint.setPadding(activity.dp(4), 0, 0, 0);
             statusRow.addView(hint, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            activity.add(page, statusRow, 0, 16);
+            activity.add(status, statusRow, 0, 16);
         }
+        if (status.getChildCount() > 0) page.addView(status, new LinearLayout.LayoutParams(-1, -2));
         page.setClipToPadding(false);
 
         activity.pinBanner = new LinearLayout(activity);
@@ -148,8 +151,8 @@ final class SessionsPageBuilder {
 
         LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                material ? LinearLayout.LayoutParams.WRAP_CONTENT : activity.dp(40));
-        if (material) activity.pinBanner.setMinimumHeight(activity.dp(48));
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        activity.pinBanner.setMinimumHeight(activity.dp(material ? 48 : 40));
         bannerParams.bottomMargin = activity.dp(12);
         page.addView(activity.pinBanner, bannerParams);
 
@@ -217,11 +220,31 @@ final class SessionsPageBuilder {
                 if (activity.sessionsList.getVisibility() == VISIBLE
                         && MeasureSpec.getMode(heightSpec) == MeasureSpec.AT_MOST) {
                     int available = MeasureSpec.getSize(heightSpec);
-                    int reserve = Math.min(available / 2, activity.dp(144));
+                    // The comparison hint replaces the normal instructions on short windows.
+                    boolean pinned = activity.pinBanner.getVisibility() == VISIBLE;
+                    status.setVisibility(pinned && available < activity.dp(360) ? GONE : VISIBLE);
+                    int reserve = pinned ? Math.min(available / 3, activity.dp(96))
+                            : Math.min(available / 2, activity.dp(144));
                     heightSpec = MeasureSpec.makeMeasureSpec(available - reserve, MeasureSpec.AT_MOST);
+                } else {
+                    status.setVisibility(VISIBLE);
                 }
                 super.onMeasure(widthSpec, heightSpec);
             }
+
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                // At very large font sizes bring Cancel into view once per pin or resize.
+                boolean pinned = activity.pinBanner.getVisibility() == VISIBLE;
+                if (pinned && (!wasPinned || changed)) {
+                    scrollTo(0, Math.max(0, activity.pinBanner.getBottom() + activity.dp(8) - getHeight()));
+                } else if (!pinned && wasPinned) {
+                    scrollTo(0, 0);
+                }
+                wasPinned = pinned;
+            }
+
+            private boolean wasPinned;
         };
         notices.addView(page);
         root.addView(notices, new LinearLayout.LayoutParams(-1, -2));
@@ -242,7 +265,7 @@ final class SessionsPageBuilder {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int edge = activity.dp(8);
                 int bottom = MeasureSpec.getSize(heightSpec) < activity.dp(240) ? edge : activity.dp(90);
-                if (getPaddingBottom() != bottom) setPadding(edge, edge, edge, bottom);
+                if (getPaddingBottom() != bottom) setPadding(edge, 0, edge, bottom);
                 super.onMeasure(widthSpec, heightSpec);
             }
         };
@@ -254,7 +277,7 @@ final class SessionsPageBuilder {
             activity.updatePinUi(false);
         });
         activity.sessionsList.setClipToPadding(false);
-        activity.sessionsList.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(90));
+        activity.sessionsList.setPadding(activity.dp(8), 0, activity.dp(8), activity.dp(90));
         activity.sessionsList.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         if (activity.sessionsList.getItemAnimator() instanceof SimpleItemAnimator) {
@@ -265,7 +288,7 @@ final class SessionsPageBuilder {
 
         LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        listParams.setMargins(-activity.dp(8), -activity.dp(8), -activity.dp(8), 0);
+        listParams.setMargins(-activity.dp(8), 0, -activity.dp(8), 0);
         root.addView(activity.sessionsList, listParams);
 
         return root;

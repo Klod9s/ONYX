@@ -682,16 +682,14 @@ final class SettingsContentBuilder {
 
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
-        if (!activity.isMinimalUi() && (activity.isMaterialUi() || "overlay".equals(id))) {
+        if (activity.isMaterialUi()) {
             android.widget.ImageView icon = new android.widget.ImageView(activity);
             icon.setImageResource(groupIcon(id));
             icon.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(8));
             Runnable refreshIcon = () -> {
                 int accent = activity.getAppAccentColor();
                 icon.setColorFilter(accent);
-                icon.setBackground(AppUiStyle.solid(activity.isMaterialUi()
-                        ? AppUiStyle.accentContainer(accent)
-                        : GlassStyle.mix(0xff19212d, accent, .13f), activity.dp(activity.isMaterialUi() ? 14 : 10)));
+                icon.setBackground(AppUiStyle.solid(AppUiStyle.accentContainer(accent), activity.dp(14)));
             };
             activity.appAccentRefreshers.add(refreshIcon);
             refreshIcon.run();
