@@ -360,7 +360,7 @@ final class OverlayColorRowBuilder {
             menu.addView(item, new LinearLayout.LayoutParams(-1, -2));
         }
 
-        popup.showAsDropDown(anchor, 0, activity.dp(4), Gravity.END);
+        WindowLayout.showMenu(popup, anchor, activity.dp(4));
     }
 
     private android.widget.FrameLayout createSwatchWithCheck(int color) {

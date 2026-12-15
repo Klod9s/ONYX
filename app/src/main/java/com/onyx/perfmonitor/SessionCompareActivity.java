@@ -134,6 +134,7 @@ public class SessionCompareActivity extends Activity {
         params.topMargin = dp(14);
         root.addView(label, params);
         setContentView(root);
+        WindowLayout.inset(root);
     }
 
     private void showComparison(SessionData a,
@@ -312,7 +313,19 @@ public class SessionCompareActivity extends Activity {
         // ---- Mode container: CHARTS (dual panes) + STATS (all-averages table) ----
         android.widget.FrameLayout contentContainer = new android.widget.FrameLayout(this);
 
-        LinearLayout panes = new LinearLayout(this);
+        LinearLayout panes = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
+                boolean wide = WindowLayout.sideBySide(w, h, getResources().getDisplayMetrics().density, 560);
+                if (wide != (getOrientation() == HORIZONTAL)) {
+                    setOrientation(wide ? HORIZONTAL : VERTICAL);
+                    getChildAt(0).setLayoutParams(paneParams(wide));
+                    getChildAt(2).setLayoutParams(paneParams(wide));
+                    styleDivider(getChildAt(1), wide);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         panes.setOrientation(landscape
                 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 
@@ -379,16 +392,7 @@ public class SessionCompareActivity extends Activity {
 
         setContentView(root);
 
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
-                root, (v, insets) -> {
-                    androidx.core.graphics.Insets bars =
-                            insets.getInsets(
-                                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
-                            );
-
-                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                    return insets;
-                });
+        WindowLayout.inset(root);
     }
 
     private SessionData loadSession(String filename) {
@@ -529,6 +533,11 @@ public class SessionCompareActivity extends Activity {
     /** Divider that fades from A's colour into B's colour. */
     private void addDivider(LinearLayout root, boolean landscape) {
         View line = new View(this);
+        root.addView(line);
+        styleDivider(line, landscape);
+    }
+
+    private void styleDivider(View line, boolean landscape) {
         android.graphics.drawable.GradientDrawable grad =
                 new android.graphics.drawable.GradientDrawable();
         grad.setOrientation(landscape
@@ -537,7 +546,7 @@ public class SessionCompareActivity extends Activity {
         grad.setColors(new int[]{getAppAccentColor(), compareBColor()});
         if (material) line.setBackgroundColor(AppUiStyle.OUTLINE);
         else line.setBackground(grad);
-        root.addView(line, landscape
+        line.setLayoutParams(landscape
                 ? new LinearLayout.LayoutParams(dp(3),
                 LinearLayout.LayoutParams.MATCH_PARENT)
                 : new LinearLayout.LayoutParams(
@@ -577,5 +586,6 @@ public class SessionCompareActivity extends Activity {
         view.setPadding(24, 32, 24, 24);
         view.setBackgroundColor(minimal ? AppUiStyle.minimalBg(this) : material ? AppUiStyle.BACKGROUND : Color.rgb(18, 18, 18));
         setContentView(view);
+        WindowLayout.inset(view);
     }
 }

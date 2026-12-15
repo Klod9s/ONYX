@@ -263,7 +263,7 @@ final class CustomOverlayChooser {
         details.setPadding(0, dp(8), 0, 0);
         content.addView(details);
         AlertDialog importDialog = activity.darkDialogBuilder()
-                .setTitle("Import " + model.name + "?").setView(content)
+                .setTitle("Import " + model.name + "?").setView(WindowLayout.scroll(content))
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save layout", (d, w) -> saveImport(imported)).create();
         importDialog.setOnDismissListener(d -> preview.releasePreviewResources());

@@ -665,10 +665,10 @@ final class MonitorPageBuilder {
         if (anchor instanceof SettingsContentBuilder.ChevronView) {
             SettingsContentBuilder.ChevronView chevron = (SettingsContentBuilder.ChevronView) anchor;
             popup.setOnDismissListener(() -> chevron.setOpen(false));
-            popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+            WindowLayout.showMenu(popup, anchor, 0);
             chevron.setOpen(popup.isShowing());
         } else {
-            popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+            WindowLayout.showMenu(popup, anchor, 0);
         }
     }
 

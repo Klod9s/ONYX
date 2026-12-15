@@ -91,14 +91,17 @@ final class BuilderDetailDialog {
         titleRow.addView(close, new LinearLayout.LayoutParams(dp(36), dp(36)));
         close.setOnClickListener(v -> dialog.dismiss());
         header.addView(titleRow);
-        shell.addView(header);
-        divider(shell);
+
         scroll = new ScrollView(activity);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(true);
         body = column();
         body.setPadding(dp(16), dp(12), dp(16), dp(12));
-        scroll.addView(body);
+        LinearLayout content = column();
+        content.addView(header);
+        divider(content);
+        content.addView(body);
+        scroll.addView(content);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         divider(shell);
         footer = row();
@@ -149,14 +152,8 @@ final class BuilderDetailDialog {
         Window window = dialog.getWindow();
         if (window == null) return;
         window.setBackgroundDrawableResource(android.R.color.transparent);
-        android.graphics.Rect available = new android.graphics.Rect();
-        activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(available);
-        int screenW = activity.getResources().getDisplayMetrics().widthPixels;
-        int screenH = available.height() > 0 ? available.height()
-                : activity.getResources().getDisplayMetrics().heightPixels;
-        int height = Math.max(dp(120), screenH - dp(24));
-        if (!large && compactHeightDp > 0) height = Math.min(height, dp(compactHeightDp));
-        window.setLayout(Math.max(dp(120), screenW - dp(20)), height);
+        WindowLayout.sizeDetail(activity, window, !large && compactHeightDp > 0
+                ? dp(compactHeightDp) : Integer.MAX_VALUE);
         window.setGravity(Gravity.CENTER);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);

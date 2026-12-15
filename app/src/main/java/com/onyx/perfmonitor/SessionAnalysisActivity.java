@@ -107,6 +107,7 @@ public class SessionAnalysisActivity extends Activity {
         root.addView(label, labelParams);
 
         setContentView(root);
+        WindowLayout.inset(root);
     }
 
     private void showAnalysis(SessionData data,
@@ -220,16 +221,7 @@ public class SessionAnalysisActivity extends Activity {
 
         setContentView(root);
 
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
-                root, (v, insets) -> {
-                    androidx.core.graphics.Insets bars =
-                            insets.getInsets(
-                                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
-                            );
-
-                    v.setPadding(0, bars.top, 0, bars.bottom);
-                    return insets;
-                });
+        WindowLayout.inset(root);
     }
 
     private void requestImageExport() {
@@ -358,5 +350,6 @@ public class SessionAnalysisActivity extends Activity {
         view.setPadding(24, 32, 24, 24);
         view.setBackgroundColor(minimal ? AppUiStyle.minimalBg(this) : material ? AppUiStyle.BACKGROUND : Color.rgb(18, 18, 18));
         setContentView(view);
+        WindowLayout.inset(view);
     }
 }

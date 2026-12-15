@@ -9,7 +9,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.CheckBox;
-import android.widget.ScrollView;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -257,25 +256,13 @@ final class AppBackupSettings {
             }
             a.add(shell, heading, 0, 12);
 
-            ScrollView scroll = new ScrollView(a) {
-                @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                    android.graphics.Rect visible = new android.graphics.Rect();
-                    a.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
-                    int available = visible.height() > 0 ? visible.height()
-                            : a.getResources().getDisplayMetrics().heightPixels;
-                    int cap = Math.max(a.dp(64), available - a.dp(160));
-                    int mode = View.MeasureSpec.getMode(heightSpec);
-                    if (mode != View.MeasureSpec.UNSPECIFIED)
-                        cap = Math.min(cap, View.MeasureSpec.getSize(heightSpec));
-                    super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
-                }
-            };
-            scroll.setFillViewport(false);
             body = new LinearLayout(a);
             body.setOrientation(LinearLayout.VERTICAL);
-            scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
-            a.add(shell, scroll, 0, 14);
-
+            // Measure the real heading and actions first. Only the scrolling body
+            // gives up height when the window shrinks or the keyboard opens.
+            LinearLayout.LayoutParams viewport = new LinearLayout.LayoutParams(-1, -2, 1f);
+            viewport.bottomMargin = a.dp(14);
+            shell.addView(WindowLayout.scroll(body), viewport);
             LinearLayout footer = new LinearLayout(a);
             footer.setGravity(Gravity.CENTER_VERTICAL);
             TextView cancel = dialogAction("Cancel", false);

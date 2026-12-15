@@ -174,8 +174,7 @@ final class ChartZoomControl {
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(dp(context, 8));
 
-        int xOff = anchor.getWidth() - popupWidth;
-        popup.showAsDropDown(anchor, xOff, dp(context, 6));
+        WindowLayout.showMenu(popup, anchor, dp(context, 6));
     }
 
     private static int dp(Context context, float value) {

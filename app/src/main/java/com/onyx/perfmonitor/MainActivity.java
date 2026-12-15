@@ -543,7 +543,16 @@ public class MainActivity extends Activity {
 
 
     private void buildUi() {
-        LinearLayout root = new LinearLayout(this);
+        LinearLayout header = new LinearLayout(this);
+        LinearLayout root = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int available = MeasureSpec.getSize(heightSpec) - getPaddingTop() - getPaddingBottom();
+                int visibility = available < dp(480) ? GONE : VISIBLE;
+                header.setVisibility(visibility);
+                headerLine.setVisibility(visibility);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(pageColor());
 
@@ -556,7 +565,6 @@ public class MainActivity extends Activity {
         bottomNavigation.setGravity(Gravity.CENTER_VERTICAL);
         bottomNavigation.setBackgroundColor(minimalUi ? AppUiStyle.minimalBg(this) : materialUi ? AppUiStyle.SURFACE : Color.rgb(19, 26, 36));
 
-        LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER);
         header.setPadding(0, dp(8), 0, dp(8));
 
@@ -641,13 +649,7 @@ public class MainActivity extends Activity {
         ));
 
 
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            androidx.core.graphics.Insets bars = insets.getInsets(
-                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
-            );
-            v.setPadding(0, bars.top, 0, bars.bottom);
-            return insets;
-        });
+        WindowLayout.inset(root);
 
         page.setClipChildren(false);
         page.setClipToPadding(false);
@@ -1556,7 +1558,7 @@ public class MainActivity extends Activity {
             deleteSessionWithUndo(fileName);
         }));
 
-        popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+        WindowLayout.showMenu(popup, anchor, 0);
     }
 
     private void renameSessionLabel(String id){
@@ -1686,7 +1688,7 @@ public class MainActivity extends Activity {
             clearSessionHistory();
         }));
 
-        popup.showAsDropDown(anchor, 0, 0, Gravity.END);
+        WindowLayout.showMenu(popup, anchor, 0);
     }
 
     private void exportAllSessions() {

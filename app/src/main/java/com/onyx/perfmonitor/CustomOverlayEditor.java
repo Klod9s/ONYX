@@ -79,6 +79,9 @@ final class CustomOverlayEditor {
     private TextView appearanceHeading;
     private TextView elementSegment, canvasSegment;
     private ScrollView controlsScroll;
+    private LinearLayout editorControls;
+    private android.widget.FrameLayout inspector;
+    private BuilderWorkspace workspace;
     private android.widget.SeekBar widthSlider, heightSlider, lineLength, lineThickness;
     private LinearLayout lineControls, graphSizeControls;
     private android.widget.SeekBar graphWidthSlider, graphHeightSlider;
@@ -122,11 +125,19 @@ final class CustomOverlayEditor {
     }
 
     private void show() {
-        LinearLayout shell = column();
+        // Keep the same preview, focus, undo history and draft across rotations.
+        workspace = new BuilderWorkspace(activity);
+        LinearLayout canvas = workspace.canvas;
+        inspector = workspace.inspector;
+        editorControls = column();
+        inspector.addView(editorControls, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        LinearLayout shell = workspace;
         shell.setBackgroundColor(activity.isMinimalUi() ? activity.pageColor() : activity.isMaterialUi() ? AppUiStyle.BACKGROUND : 0xff10151e);
         shell.setPadding(dp(16), dp(8), dp(16), dp(8));
         shell.setFocusableInTouchMode(true);
-        AlertDialog dialog = activity.darkDialogBuilder().setView(shell).create();
+        android.app.Dialog dialog = new android.app.Dialog(activity);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dialog.setContentView(shell);
         LinearLayout header = row();
         Button close = subtleAction("×");
         close.setContentDescription("Close editor");
@@ -143,7 +154,10 @@ final class CustomOverlayEditor {
         });
         LinearLayout heading = column();
         heading.setPadding(dp(8), 0, dp(4), 0);
-        heading.addView(activity.text("Overlay Builder", activity.isMaterialUi() ? 22 : 19, true, Color.WHITE));
+        TextView title = activity.text("Overlay Builder", activity.isMaterialUi() ? 22 : 19, true, Color.WHITE);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        heading.addView(title);
         name = text(draft.name + "  ✎", 12, MUTED);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -161,7 +175,7 @@ final class CustomOverlayEditor {
         LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(dp(66), dp(40));
         saveLp.leftMargin = dp(6);
         header.addView(save, saveLp);
-        add(shell, header);
+        add(canvas, header);
 
         preview = new CustomOverlayView(activity);
         preview.setRamGb(activity.getPrefs().getBoolean(OverlayProfileStore.RAM_GB, false));
@@ -170,7 +184,7 @@ final class CustomOverlayEditor {
         preview.setOverlayFont(previewFont);
         preview.setBackground(activity.isMinimalUi() ? AppUiStyle.solid(0xff222222, dp(6)) : surface(0xff0a1018, 0xff374658, 12));
         preview.setClipToOutline(true);
-        shell.addView(preview, new LinearLayout.LayoutParams(-1, previewHeight(false)));
+        canvas.addView(preview, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout tools = row();
         tools.setPadding(dp(4), dp(2), dp(4), dp(2));
         tools.setBackground(activity.isMaterialUi()
@@ -213,7 +227,7 @@ final class CustomOverlayEditor {
         tools.addView(fitButton, new LinearLayout.LayoutParams(dp(52), dp(32)));
         tools.addView(zoomIn, new LinearLayout.LayoutParams(dp(32), dp(32)));
         tools.addView(panButton, new LinearLayout.LayoutParams(dp(44), dp(32)));
-        add(shell, tools);
+        add(canvas, tools);
 
         LinearLayout addRow = row();
         addElementActions = addRow;
@@ -240,8 +254,8 @@ final class CustomOverlayEditor {
         canvasSegment = segment("Canvas");
         tabs.addView(elementSegment, new LinearLayout.LayoutParams(0, dp(34), 1f));
         tabs.addView(canvasSegment, new LinearLayout.LayoutParams(0, dp(34), 1f));
-        add(shell, tabs);
-        add(shell, addRow);
+        add(editorControls, tabs);
+        add(editorControls, addRow);
 
         LinearLayout body = column();
         body.setFocusableInTouchMode(true);
@@ -663,7 +677,7 @@ final class CustomOverlayEditor {
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(body);
-        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        editorControls.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         editorOpen = true;
         dialog.setOnDismissListener(d -> {
             editorOpen = false;
@@ -673,6 +687,7 @@ final class CustomOverlayEditor {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(activity.isMinimalUi() ? activity.pageColor() : 0xff10151e));
             dialog.getWindow().setLayout(-1, -1);
+            WindowLayout.inset(shell);
             dialog.getWindow().setSoftInputMode(
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                             | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -731,7 +746,7 @@ final class CustomOverlayEditor {
         });
     }
 
-    private void requestClose(AlertDialog dialog) {
+    private void requestClose(android.app.Dialog dialog) {
         if (saving) return;
         if (!creating && initialDraft.sameContent(draft)) {
             dialog.dismiss();
@@ -865,14 +880,6 @@ final class CustomOverlayEditor {
         preview.setBackgroundEraser(eraseBackground, eraseShape);
     }
 
-    private int previewHeight(boolean editingImage) {
-        int screenHeight = activity.getResources().getConfiguration().screenHeightDp;
-        int preferred = editingImage ? 300 : 200;
-        // Preserve room for the controls in compact/landscape windows.
-        int available = screenHeight > 0 ? Math.max(100, screenHeight - 280) : preferred;
-        return dp(Math.min(preferred, available));
-    }
-
     private void refreshBackgroundMove() {
         if (selected != CustomOverlayLayout.BACKGROUND || !draft.hasBackgroundImage()) moveBackground = false;
         if (selected != CustomOverlayLayout.BACKGROUND || !current().enabled || draft.hasBackgroundImage()
@@ -905,12 +912,8 @@ final class CustomOverlayEditor {
         frameResizeHint.setVisibility(moveFrame ? View.VISIBLE : View.GONE);
         preview.setMoveFrame(moveFrame);
         // A larger workspace makes the whole image and all four corners accessible.
-        android.view.ViewGroup.LayoutParams lp = preview.getLayoutParams();
-        int height = previewHeight(moveBackground || moveFrame || resizeSolid || eraseBackground);
-        if (lp != null && lp.height != height) {
-            lp.height = height;
-            preview.setLayoutParams(lp);
-        }
+        boolean expand = moveBackground || moveFrame || resizeSolid || eraseBackground;
+        workspace.expandPreview(expand);
         refreshTools();
     }
 
@@ -1586,7 +1589,8 @@ final class CustomOverlayEditor {
         int[] location = new int[2];
         preview.getLocationOnScreen(location);
         int previewBottom = location[1] + preview.getHeight();
-        int available = visible.bottom - previewBottom - dp(6) - dp(16);
+        boolean split = workspace.getOrientation() == LinearLayout.HORIZONTAL;
+        int available = split ? inspector.getHeight() : visible.bottom - previewBottom - dp(22);
         int width = Math.max(1, Math.min(preview.getWidth(), dp(300)));
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(false);
@@ -1640,7 +1644,7 @@ final class CustomOverlayEditor {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int chrome = popupBody.getMeasuredHeight();
         int minimum = Math.min(dp(72), ids.size() * dp(36));
-        int maxHeight = Math.max(chrome, visible.height() - dp(24));
+        int maxHeight = Math.max(1, visible.height() - dp(24));
         int listHeight = Math.min(Math.min(ids.size() * dp(36), dp(216)),
                 Math.max(minimum, available - chrome));
         listHeight = Math.max(0, Math.min(listHeight, maxHeight - chrome));
@@ -1665,7 +1669,20 @@ final class CustomOverlayEditor {
             popup.dismiss();
             applySyncSelection(pending);
         });
-        popup.showAsDropDown(preview, (preview.getWidth() - width) / 2, yOffset, Gravity.LEFT);
+        if (listHeight < minimum) {
+            // Very short window: scroll the entire menu, including its actions.
+            popupBody.removeView(scroll);
+            scroll.removeView(rows);
+            popupBody.addView(rows, popupBody.indexOfChild(footer), new LinearLayout.LayoutParams(-1, -2));
+            WindowLayout.showMenu(popup, preview, dp(4));
+        } else if (split) {
+            WindowLayout.dismissOnResize(popup, inspector);
+            popup.showAsDropDown(inspector, (inspector.getWidth() - width) / 2,
+                    -(inspector.getHeight() + popupHeight) / 2, Gravity.LEFT);
+        } else {
+            WindowLayout.dismissOnResize(popup, preview);
+            popup.showAsDropDown(preview, (preview.getWidth() - width) / 2, yOffset, Gravity.LEFT);
+        }
         refresh.run();
     }
 
@@ -1720,7 +1737,9 @@ final class CustomOverlayEditor {
         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, -2);
         footerParams.topMargin = dp(12);
         panel.addView(footer, footerParams);
-        shell.addView(panel, new LinearLayout.LayoutParams(-1, -2));
+        ScrollView selection = WindowLayout.scroll(panel);
+        editorControls.setVisibility(View.GONE);
+        inspector.addView(selection, new android.widget.FrameLayout.LayoutParams(-1, -1));
 
         Runnable refresh = () -> {
             int count = 0;
@@ -1732,7 +1751,8 @@ final class CustomOverlayEditor {
         Runnable finish = () -> {
             preview.setSyncScreenSelection(null);
             preview.setSyncPreview(null);
-            shell.removeView(panel);
+            inspector.removeView(selection);
+            editorControls.setVisibility(View.VISIBLE);
             for (int i = 0; i < hidden.size(); i++) hidden.get(i).setVisibility(visibility.get(i));
             panMode = previousPan;
             preview.setPanMode(previousPan);

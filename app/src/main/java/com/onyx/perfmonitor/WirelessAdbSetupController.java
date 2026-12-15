@@ -177,7 +177,7 @@ final class WirelessAdbSetupController {
                     this::toggleAutoBootstrap);
         }
         addMenuAction(menu, popup, "Open Developer options", this::openSettings);
-        popup.showAsDropDown(more, 0, activity.dp(4), Gravity.END);
+        WindowLayout.showMenu(popup, more, activity.dp(4));
     }
 
     private void addMenuAction(LinearLayout menu, android.widget.PopupWindow popup,

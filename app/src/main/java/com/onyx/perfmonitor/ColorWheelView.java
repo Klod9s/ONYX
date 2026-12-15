@@ -75,7 +75,11 @@ public class ColorWheelView extends View {
 
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
-        int max = (int) (240 * density);
+        // The containing ScrollView offers unbounded height. Leave a gutter
+        // for scrolling without grabbing the wheel on short screens.
+        int heightDp = getResources().getConfiguration().screenHeightDp;
+        int max = Math.round((heightDp > 0 && heightDp < 480
+                ? Math.max(104, Math.min(200, heightDp - 200)) : 240) * density);
         int mode = MeasureSpec.getMode(widthSpec);
         int size = mode == MeasureSpec.UNSPECIFIED
                 ? max

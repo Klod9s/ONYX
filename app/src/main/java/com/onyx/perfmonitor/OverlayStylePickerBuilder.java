@@ -153,15 +153,10 @@ final class OverlayStylePickerBuilder {
 
         android.graphics.Rect frame = new android.graphics.Rect();
         anchor.getWindowVisibleDisplayFrame(frame);
-        int availableHeight = frame.height() > 0 ? frame.height()
-                : activity.getResources().getDisplayMetrics().heightPixels;
         int availableWidth = frame.width() > 0 ? frame.width()
                 : activity.getResources().getDisplayMetrics().widthPixels;
-        // All rows are visible without a ListView or ScrollView. On a short
-        // window, reduce row height uniformly rather than introducing scrolling.
-        int padding = Math.min(activity.dp(8), Math.max(1, availableHeight / 20));
-        int rowHeight = Math.max(1, Math.min(activity.dp(activity.isMinimalUi() ? 44 : 40),
-                (availableHeight - 2 * padding - activity.dp(8)) / styles.size()));
+        int padding = activity.dp(8);
+        int rowHeight = activity.dp(44);
         int height = rowHeight * styles.size() + 2 * padding;
         int width = Math.min(activity.dp(220), Math.max(1, availableWidth - activity.dp(24)));
 
@@ -205,19 +200,7 @@ final class OverlayStylePickerBuilder {
             menu.addView(item, new LinearLayout.LayoutParams(-1, rowHeight));
         }
 
-        int[] position = new int[2];
-        anchor.getLocationOnScreen(position);
-        int gap = activity.dp(4);
-        int above = position[1] - frame.top;
-        int below = frame.bottom - position[1] - anchor.getHeight();
-        if (below >= height + gap || above >= height + gap) {
-            // Platform positions the dropdown above the anchor if needed.
-            popup.showAsDropDown(anchor, 0, gap, Gravity.END);
-        } else {
-            // No room on either side of the anchor: center the complete menu
-            // instead of clipping options or turning them into a scrolling list.
-            popup.showAtLocation(anchor, Gravity.CENTER, 0, 0);
-        }
+        WindowLayout.showMenu(popup, anchor, activity.dp(4));
     }
 
     private void accentSurface(TextView view) {

@@ -20,8 +20,11 @@ final class SessionsPageBuilder {
     View build() {
         LinearLayout page = new LinearLayout(activity);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(activity.pageColor());
-        page.setPadding(activity.dp(18), activity.dp(8), activity.dp(18), 0);
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setClipToPadding(false);
+        root.setBackgroundColor(activity.pageColor());
+        root.setPadding(activity.dp(18), activity.dp(8), activity.dp(18), 0);
 
         boolean material = activity.isMaterialUi();
         LinearLayout sessionsHeader = activity.tabHeader(R.drawable.ic_nav_sessions, "SESSIONS");
@@ -207,6 +210,22 @@ final class SessionsPageBuilder {
         activity.sessionsEmpty.setElevation(material || activity.isMinimalUi() ? 0 : activity.dp(3));
         activity.add(page, activity.sessionsEmpty, 0, 8);
 
+        // Pin/recovery notices must never squeeze the RecyclerView to zero.
+        // Only the header scrolls on overflow, so swipe gestures stay on the list.
+        android.widget.ScrollView notices = new android.widget.ScrollView(activity) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                if (activity.sessionsList.getVisibility() == VISIBLE
+                        && MeasureSpec.getMode(heightSpec) == MeasureSpec.AT_MOST) {
+                    int available = MeasureSpec.getSize(heightSpec);
+                    int reserve = Math.min(available / 2, activity.dp(144));
+                    heightSpec = MeasureSpec.makeMeasureSpec(available - reserve, MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        notices.addView(page);
+        root.addView(notices, new LinearLayout.LayoutParams(-1, -2));
+
         // The list
         if (activity.sessionsAdapter != null) activity.sessionsAdapter.close();
         activity.sessionsAdapter = new SessionsAdapter(activity, new SessionsAdapter.Host() {
@@ -219,7 +238,14 @@ final class SessionsPageBuilder {
             }
         });
 
-        activity.sessionsList = new RecyclerView(activity);
+        activity.sessionsList = new RecyclerView(activity) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int edge = activity.dp(8);
+                int bottom = MeasureSpec.getSize(heightSpec) < activity.dp(240) ? edge : activity.dp(90);
+                if (getPaddingBottom() != bottom) setPadding(edge, edge, edge, bottom);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         activity.sessionsList.setLayoutManager(new LinearLayoutManager(activity));
         activity.sessionsList.setAdapter(activity.sessionsAdapter);
         activity.appAccentRefreshers.add(() -> {
@@ -240,8 +266,8 @@ final class SessionsPageBuilder {
         LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         listParams.setMargins(-activity.dp(8), -activity.dp(8), -activity.dp(8), 0);
-        page.addView(activity.sessionsList, listParams);
+        root.addView(activity.sessionsList, listParams);
 
-        return page;
+        return root;
     }
 }

@@ -25,7 +25,6 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
-import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -310,7 +309,7 @@ final class OverlayProfilesSettingsBuilder {
                 null, surface(Color.WHITE, Color.WHITE, 10)));
         list.setAdapter(adapter);
         body.addView(list, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, activity.dp(300)));
+                LinearLayout.LayoutParams.MATCH_PARENT, activity.dp(300), 1f));
         AlertDialog dialog = picker.setTitle("Select app")
                 .setView(body).setNegativeButton("Cancel", null)
                 .setNeutralButton("Enter package", (d, w) -> manualPackage()).create();
@@ -551,20 +550,11 @@ final class OverlayProfilesSettingsBuilder {
         behavior.setOnCheckedChangeListener((g, id) -> refreshAppearance.run());
         refreshAppearance.run();
 
-        ScrollView scroll = new ScrollView(activity) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                android.graphics.Rect frame = new android.graphics.Rect();
-                activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(frame);
-                int available = frame.height() > 0 ? frame.height()
-                        : activity.getResources().getDisplayMetrics().heightPixels;
-                int cap = Math.max(activity.dp(64), available - activity.dp(170));
-                if (View.MeasureSpec.getMode(heightSpec) != View.MeasureSpec.UNSPECIFIED)
-                    cap = Math.min(cap, View.MeasureSpec.getSize(heightSpec));
-                super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
-            }
-        };
-        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
-        activity.add(shell, scroll, 0, 8);
+        // Measure the real heading and actions first. Only the scrolling body
+        // gives up height when the window shrinks or the keyboard opens.
+        LinearLayout.LayoutParams viewport = new LinearLayout.LayoutParams(-1, -2, 1f);
+        viewport.bottomMargin = activity.dp(8);
+        shell.addView(WindowLayout.scroll(body), viewport);
         divider(shell);
         LinearLayout footer = new LinearLayout(activity);
         footer.setGravity(Gravity.CENTER_VERTICAL);
