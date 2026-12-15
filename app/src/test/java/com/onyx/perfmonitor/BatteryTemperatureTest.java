@@ -20,6 +20,17 @@ public class BatteryTemperatureTest {
         assertEquals(-1.0, BatteryTemperature.parseReply("__BATTERY_TEMP__\n350"), 0);
     }
 
+    @Test public void temperatureOnlyIsThrottledWithoutChangingOtherMetrics() {
+        MetricMask demand = new MetricMask(MetricMask.BATTERY_TEMP);
+        assertTrue(demand.needsSysfsMetrics());
+        assertFalse(demand.needsBatterySysfs());
+        assertTrue(SamplingCadence.readMask(demand, true, 6000, -1, -1, 1000).has(MetricMask.BATTERY_TEMP));
+        assertFalse(SamplingCadence.readMask(demand, true, 5999, -1, -1, 1000).has(MetricMask.BATTERY_TEMP));
+        assertTrue(SamplingCadence.readMask(demand, false, 1001, -1, -1, 1000).has(MetricMask.BATTERY_TEMP));
+        assertTrue(ShizukuShellService.buildMetricsShellScript("", "", "", false, demand).contains(BatteryTemperature.PATH));
+        assertFalse(ShizukuShellService.buildMetricsShellScript("", "", "", false, MetricMask.NONE).contains(BatteryTemperature.PATH));
+    }
+
     @Test public void profiledReadIsDemandDrivenAndDoesNotAlterBatteryBlock() {
         final int[] reads = {0};
         ProfiledMetricsReader.Files files = new ProfiledMetricsReader.Files() {

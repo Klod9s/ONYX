@@ -1163,7 +1163,11 @@ final class MonitoringEngine {
         int changedBits = mask.bits ^ activeMask.bits;
         if ((changedBits & SamplingCadence.TEMPERATURE_BITS) != 0) clearThermalCache();
         if ((changedBits & SamplingCadence.CAPACITY_BITS) != 0) capacityAt = -1;
-        if ((changedBits & MetricMask.BATTERY_TEMP) != 0) legacyTempAt = -1;
+        if ((changedBits & MetricMask.BATTERY_TEMP) != 0) {
+            legacyTempAt = -1;
+            cachedLegacyTemp = -1;
+            lastBatteryTemperatureSource = null;
+        }
         if ((changedBits & MetricMask.RAM) != 0) ramAt = -1;
         activeMask = mask;
         if (recording || mask.needsBatterySysfs() || mask.has(MetricMask.BATTERY_TEMP)) {
@@ -2006,8 +2010,7 @@ final class MonitoringEngine {
             if (mask.has(MetricMask.BATTERY_TEMP)) {
                 if (readMask.has(MetricMask.BATTERY_TEMP)) {
                     String tempRaw = between(output, "__TEMP__\n", "__BAT__").trim();
-                    cachedLegacyTemp = BatteryTemperature.parseTenths(tempRaw);
-                    legacyTempAt = android.os.SystemClock.elapsedRealtime();
+                    updateBatteryTemperatureCache(BatteryTemperature.parseTenths(tempRaw));
                 }
                 sample.temperatureC = cachedLegacyTemp;
             }
@@ -2153,19 +2156,24 @@ final class MonitoringEngine {
      * Parses the marker-delimited reply of the in-process (Java) metrics reader
      * into {@code sample}. Shared by the Shizuku path and the root helper path.
      */
+    private void updateBatteryTemperatureCache(double celsius) {
+        cachedLegacyTemp = celsius;
+        legacyTempAt = android.os.SystemClock.elapsedRealtime();
+        if (timingEnabled) {
+            String source = celsius >= 0 ? "sysfs" : "Android battery broadcast fallback";
+            if (!source.equals(lastBatteryTemperatureSource)) {
+                android.util.Log.d("OnyxBatteryTemp", "source=" + source + " mode=" + lastSamplingMode);
+                lastBatteryTemperatureSource = source;
+            }
+        }
+    }
+
     private void applySysfsMetrics(String freqOutput, Sample sample, MetricMask readMask) {
         MetricMask mask = activeMask;
 
         if (mask.has(MetricMask.BATTERY_TEMP)) {
             if (readMask.has(MetricMask.BATTERY_TEMP)) {
-                double previous = cachedLegacyTemp;
-                cachedLegacyTemp = BatteryTemperature.parseReply(freqOutput);
-                legacyTempAt = android.os.SystemClock.elapsedRealtime();
-                if (timingEnabled && ((previous >= 0) != (cachedLegacyTemp >= 0) || previous < 0 && cachedLegacyTemp < 0 && lastBatteryTemperatureSource == null)) {
-                    String source = cachedLegacyTemp >= 0 ? "sysfs" : "Android battery broadcast";
-                    android.util.Log.d("OnyxBatteryTemp", "source=" + source + " mode=" + lastSamplingMode);
-                    lastBatteryTemperatureSource = source;
-                }
+                updateBatteryTemperatureCache(BatteryTemperature.parseReply(freqOutput));
             }
             sample.temperatureC = BatteryTemperature.prefer(cachedLegacyTemp, sample.temperatureC);
         }

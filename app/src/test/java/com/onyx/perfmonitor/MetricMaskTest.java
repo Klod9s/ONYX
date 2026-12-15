@@ -60,7 +60,7 @@ public class MetricMaskTest {
     @Test
     public void fullMaskEncodesTheWholeProfile() {
         HardwarePathProfile p = fullProfile();
-        assertEquals(p.readSpec(), ProfiledReadSpec.encode(p, MetricMask.ALL));
+        assertEquals("BT;" + p.readSpec(), ProfiledReadSpec.encode(p, MetricMask.ALL));
     }
 
     @Test

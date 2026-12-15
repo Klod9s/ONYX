@@ -167,7 +167,8 @@ public class ProfiledMetricsReaderTest {
     @Test
     public void emptyProfileEncodesToAPlaceholderThatParsesToNothing() {
         HardwarePathProfile p = profile(new LinkedHashMap<String, List<HardwarePathProfile.Entry>>());
-        assertEquals("BT", p.readSpec());
+        assertEquals(ProfiledReadSpec.EMPTY, p.readSpec());
+        assertEquals("BT", ProfiledReadSpec.encode(p, new MetricMask(MetricMask.BATTERY_TEMP)));
         assertEquals(ProfiledReadSpec.EMPTY, ProfiledReadSpec.encode(p, MetricMask.NONE));
         ProfiledReadSpec.Spec s = ProfiledReadSpec.parse(p.readSpec());
         assertFalse(s.cpuStat);

@@ -73,7 +73,9 @@ final class ProfiledReadSpec {
     }
 
     static String encode(HardwarePathProfile profile) {
-        return encode(profile, MetricMask.ALL);
+        // The stored path-only description still represents an empty pruned profile as "-".
+        // Live demand can request the fixed battery-temperature node independently.
+        return encode(profile, new MetricMask(MetricMask.ALL_BITS & ~MetricMask.BATTERY_TEMP));
     }
 
     /**
