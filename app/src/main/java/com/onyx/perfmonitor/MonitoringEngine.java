@@ -595,6 +595,13 @@ final class MonitoringEngine {
                 && fpsDemand.accepts(demand)) wait(delay);
     }
 
+    // Share the package publisher's monitor so a transition during a probe
+    // cannot be lost just before the worker goes to sleep.
+    private synchronized void waitForFpsPoll(long generation, FpsDemandState.Snapshot demand,
+            long delay, long packageEpoch) throws InterruptedException {
+        if (packageEpoch == fpsPackageEpoch) waitForFpsPoll(generation, demand, delay);
+    }
+
 
     static final class PendingFrameBuffer {
         final SessionData.DoubleList intervals = new SessionData.DoubleList();
@@ -652,7 +659,8 @@ final class MonitoringEngine {
             fpsPackageChangedAtMs = android.os.SystemClock.elapsedRealtime();
             fpsPackage = next;
             fpsPackageEpoch++;
-            if ("WADB".equals(lastSamplingMode)) notifyAll();
+            // Wake the FPS worker on a confirmed package change in every access mode.
+            notifyAll();
             clearLiveFps();
             synchronized (pendingFrames) {
                 pendingFrames.clear();
@@ -676,6 +684,12 @@ final class MonitoringEngine {
     }
 
 
+    static boolean isFpsProbeCurrent(String probedPackage, String currentPackage,
+            String probedMode, String currentMode, long probedEpoch, long currentEpoch) {
+        return probedEpoch == currentEpoch
+                && isFpsProbeCurrent(probedPackage, currentPackage, probedMode, currentMode);
+    }
+
     private synchronized void ensureFpsLoop() {
         if (isScreenSuspended() || !fpsDemand.snapshot().needed || (fpsDemandOwner != 0
                 && !OverlayMetricsStore.isCurrentGeneration(fpsDemandOwner))) return;
@@ -694,12 +708,15 @@ final class MonitoringEngine {
             IOnyxUserService adapterService = null;
             long adapterServiceEpoch = -1;
             FpsDemandState.Snapshot previousProbeDemand = null;
+            long previousProbePackageEpoch = -1;
+            String previousProbePackage = null;
             FpsDemandState.Snapshot parkedDemand = null;
             OverlayMetricsStore.DisplayScope previousScope = null;
             FpsDetector.Shell scopedShell = null, scopedBase = null;
             while (isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) {
                 FpsDemandState.Snapshot probeDemand = fpsDemand.snapshot();
                 int probeOwner = 0;
+                long probePackageEpoch = fpsPackageEpoch;
                 try {
                     synchronized (MonitoringEngine.this) {
                         if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
@@ -756,7 +773,11 @@ final class MonitoringEngine {
                         waitForFpsPoll(generation, probeDemand, 100);
                         continue;
                     }
-                    String pkg = fpsPackage;
+                    final String pkg;
+                    synchronized (MonitoringEngine.this) {
+                        pkg = fpsPackage;
+                        probePackageEpoch = fpsPackageEpoch;
+                    }
                     FpsDetector.Shell loopShell = null;
                     if (!pkg.isEmpty()) {
                         if ("SHIZUKU".equals(loopMode)) {
@@ -813,9 +834,13 @@ final class MonitoringEngine {
                             captureEpoch = frameCaptureEpoch;
                             if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
                             if (!fpsDemand.accepts(probeDemand) || frameCaptureRequested) continue;
-                            if (previousProbeDemand != null && previousProbeDemand != probeDemand)
+                            if ((previousProbeDemand != null && previousProbeDemand != probeDemand)
+                                    || (pkg.equals(previousProbePackage)
+                                        && previousProbePackageEpoch != probePackageEpoch))
                                 fpsDetector.resetAfterIdle();
                             previousProbeDemand = probeDemand;
+                            previousProbePackage = pkg;
+                            previousProbePackageEpoch = probePackageEpoch;
                             long fpsStart = perfStart();
                             boolean profileCapture = frameCaptureActive;
                             FpsProbeStats probeStats = loopShell.probeStats();
@@ -853,7 +878,8 @@ final class MonitoringEngine {
                                     && (probeOwner == 0
                                         || OverlayMetricsStore.isCurrentGeneration(probeOwner))
                                     && isFpsProbeCurrent(
-                                    pkg, fpsPackage, loopMode, lastSamplingMode)
+                                    pkg, fpsPackage, loopMode, lastSamplingMode,
+                                    probePackageEpoch, fpsPackageEpoch)
                                     && (!"SHIZUKU".equals(loopMode)
                                         || acceptsShizukuProbe(adapterService, shizukuService,
                                                 adapterServiceEpoch, shizukuServiceEpoch))
@@ -876,6 +902,11 @@ final class MonitoringEngine {
                                     latestFps = r;
                                     latestFpsAtMs = now;
                                     notifyLiveFpsChanged(previous, r);
+                                    if (timingEnabled && previous == null && fpsPackageChangedAtMs >= 0) {
+                                        android.util.Log.d("OnyxFpsResponse", loopMode + " pkg=" + pkg
+                                                + " firstValidMs=" + Math.max(0L, now - fpsPackageChangedAtMs)
+                                                + " source=" + r.source + " fps=" + r.fps);
+                                    }
                                 } else if (now - latestFpsAtMs > 1500) {
                                     clearLiveFps();
                                 }
@@ -888,23 +919,15 @@ final class MonitoringEngine {
                     long sleepMs = (last != null && last.fps == 0
                             && !("WADB".equals(loopMode) && frameCaptureActive)) ? 900 : 450;
                     if (fastCounterFollowUp) sleepMs = Math.min(sleepMs, 250L);
-                    if ("WADB".equals(loopMode)) {
-                        synchronized (MonitoringEngine.this) {
-                            // A task event may have changed the package during a slow
-                            // old-layer query. Do not wait another full poll interval.
-                            if (pkg.equals(fpsPackage))
-                                waitForFpsPoll(generation, probeDemand, sleepMs);
-                        }
-                    } else {
-                        waitForFpsPoll(generation, probeDemand, sleepMs);
-                    }
+                    // No old-package sleep after a foreground transition, including A -> B -> A.
+                    waitForFpsPoll(generation, probeDemand, sleepMs, probePackageEpoch);
                 } catch (InterruptedException e) {
                     return;
                 } catch (Exception ignored) {
                     consecutiveErrors++;
                     long backoffMs = Math.min(3000L, 300L * consecutiveErrors);
                     try {
-                        waitForFpsPoll(generation, probeDemand, backoffMs);
+                        waitForFpsPoll(generation, probeDemand, backoffMs, probePackageEpoch);
                     } catch (InterruptedException ie) {
                         return;
                     }
