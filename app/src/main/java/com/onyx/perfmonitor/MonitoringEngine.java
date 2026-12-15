@@ -190,8 +190,7 @@ final class MonitoringEngine {
     // Root-only: GPU sysfs discovery (devfreq scan) is throttled while nothing has
     // ever been found, instead of forking a shell per devfreq node every sample.
     private long lastGpuScanMs = 0;
-    private volatile long rootFgRefreshMs = 1500;
-    private volatile long shizukuFgRefreshMs = 1500;
+    static final long ACTIVE_FOREGROUND_REFRESH_MS = 1000;
     private static final java.util.regex.Pattern COMPONENT_PATTERN =
             java.util.regex.Pattern.compile(
                     "([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+");
@@ -690,6 +689,14 @@ final class MonitoringEngine {
                 && isFpsProbeCurrent(probedPackage, currentPackage, probedMode, currentMode);
     }
 
+    // Shared cadence across Root, Shizuku and WADB. A pending counter needs
+    // two real readings; keep the short follow-up outside frame capture.
+    static long fpsPollDelayMs(boolean idle, boolean capturing, boolean captureRequested,
+                               boolean pendingCounter) {
+        if (pendingCounter && !capturing && !captureRequested) return 250L;
+        return idle && !capturing ? 900L : 450L;
+    }
+
     private synchronized void ensureFpsLoop() {
         if (isScreenSuspended() || !fpsDemand.snapshot().needed || (fpsDemandOwner != 0
                 && !OverlayMetricsStore.isCurrentGeneration(fpsDemandOwner))) return;
@@ -697,7 +704,9 @@ final class MonitoringEngine {
         if (fpsRunning && fpsThread != null && fpsThread.isAlive()) return;
         fpsRunning = true;
         final long generation = ++fpsGeneration;
+        final long initialPackageEpoch = fpsPackageEpoch;
         fpsThread = new Thread(() -> {
+            long reportedPackageEpoch = initialPackageEpoch;
             int consecutiveErrors = 0;
             FpsDetector.Shell rootShellAdapter = rootFpsShell(fpsRootShell, generation);
             FpsDetector.Shell shizukuShellAdapter = null;
@@ -764,7 +773,7 @@ final class MonitoringEngine {
                         IOnyxUserService svc = shizukuService;
                         if (svc != null) refreshForegroundShizukuIfDue(svc, generation, loopMode);
                     } else if ("WADB".equals(loopMode) && android.os.Build.VERSION.SDK_INT >= 30) {
-                        refreshWadbForeground(1000, generation);
+                        refreshWadbForeground(ACTIVE_FOREGROUND_REFRESH_MS, generation);
                     }
                     if (!isFpsWorkerCurrent(fpsRunning, generation, fpsGeneration)) return;
                     if (!fpsDemand.accepts(probeDemand)) continue;
@@ -858,8 +867,7 @@ final class MonitoringEngine {
                                 }
                             }
                         }
-                        fastCounterFollowUp = "WADB".equals(loopMode)
-                                && !frameCaptureActive && !frameCaptureRequested
+                        fastCounterFollowUp = !frameCaptureActive && !frameCaptureRequested
                                 && r.pending && "SF Counter".equals(r.source);
                         long now = android.os.SystemClock.elapsedRealtime();
                         if ("WADB".equals(loopMode) && timingEnabled
@@ -902,10 +910,16 @@ final class MonitoringEngine {
                                     latestFps = r;
                                     latestFpsAtMs = now;
                                     notifyLiveFpsChanged(previous, r);
-                                    if (timingEnabled && previous == null && fpsPackageChangedAtMs >= 0) {
-                                        android.util.Log.d("OnyxFpsResponse", loopMode + " pkg=" + pkg
-                                                + " firstValidMs=" + Math.max(0L, now - fpsPackageChangedAtMs)
-                                                + " source=" + r.source + " fps=" + r.fps);
+                                    // Only the first accepted result of a new package epoch is
+                                    // a transition timing. Do not re-log old ages on reacquisition
+                                    // or when a worker starts for an already-known package.
+                                    if (reportedPackageEpoch != probePackageEpoch) {
+                                        reportedPackageEpoch = probePackageEpoch;
+                                        if (timingEnabled && fpsPackageChangedAtMs >= 0) {
+                                            android.util.Log.d("OnyxFpsResponse", loopMode + " pkg=" + pkg
+                                                    + " firstValidMs=" + Math.max(0L, now - fpsPackageChangedAtMs)
+                                                    + " source=" + r.source + " fps=" + r.fps);
+                                        }
                                     }
                                 } else if (now - latestFpsAtMs > 1500) {
                                     clearLiveFps();
@@ -914,11 +928,10 @@ final class MonitoringEngine {
                         }
                     }
                     consecutiveErrors = 0;
-                    // Static screen (0 FPS): poll half as often. 450 ms stays well within the 127-frame buffer even at 144 Hz.
+                    // Slow down only idle live monitoring, not frame capture.
                     FpsDetector.Result last = latestFps;
-                    long sleepMs = (last != null && last.fps == 0
-                            && !("WADB".equals(loopMode) && frameCaptureActive)) ? 900 : 450;
-                    if (fastCounterFollowUp) sleepMs = Math.min(sleepMs, 250L);
+                    long sleepMs = fpsPollDelayMs(last != null && last.fps == 0,
+                            frameCaptureActive, frameCaptureRequested, fastCounterFollowUp);
                     // No old-package sleep after a foreground transition, including A -> B -> A.
                     waitForFpsPoll(generation, probeDemand, sleepMs, probePackageEpoch);
                 } catch (InterruptedException e) {
@@ -1329,7 +1342,7 @@ final class MonitoringEngine {
     /**
      * Profiles must keep detecting app changes even when FPS is disabled or the
      * overlay is hidden. Reuse a fresh FPS-loop result; otherwise refresh on the
-     * sampling worker at most once per 1.5 seconds. No extra lookup without profiles.
+     * sampling worker at most once per active foreground interval. No extra lookup without profiles.
      */
     private String foregroundForOverlayProfiles(String mode) {
         long now = android.os.SystemClock.elapsedRealtime();
@@ -1339,7 +1352,7 @@ final class MonitoringEngine {
             lastHiddenRecoveryMs = -1;
         }
         if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30) {
-            refreshWadbForeground(1000, -1);
+            refreshWadbForeground(ACTIVE_FOREGROUND_REFRESH_MS, -1);
             String shared=activeHydraPackage();if(!shared.isEmpty())return shared;
             return android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs <= 5000
                     && ForegroundLookupPolicy.realApp(cachedForegroundPackage)
@@ -1357,12 +1370,13 @@ final class MonitoringEngine {
         boolean hidden = OverlayProfileStore.resolveForeground(context,
                 OverlayProfileStore.currentPackage()).hidden;
         if (ForegroundLookupPolicy.hiddenRecoveryDue(hidden, lastHiddenRecoveryMs, now)) {
-            refreshForeground(mode, mainRootShell, shizukuService, 1500, -1,
+            refreshForeground(mode, mainRootShell, shizukuService, ACTIVE_FOREGROUND_REFRESH_MS, -1,
                     false, 0, 0, true);
-        } else if (foregroundDue(now, 1500)
-                && (lastProfileLookupAttemptMs == 0 || now - lastProfileLookupAttemptMs >= 1500)) {
+        } else if (foregroundDue(now, ACTIVE_FOREGROUND_REFRESH_MS)
+                && (lastProfileLookupAttemptMs == 0
+                    || now - lastProfileLookupAttemptMs >= ACTIVE_FOREGROUND_REFRESH_MS)) {
             lastProfileLookupAttemptMs = now;
-            refreshForeground(mode, mainRootShell, shizukuService, 1500, -1);
+            refreshForeground(mode, mainRootShell, shizukuService, ACTIVE_FOREGROUND_REFRESH_MS, -1);
         }
         String shared=activeHydraPackage();if(!shared.isEmpty())return shared;
         return android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs <= 5000
@@ -1764,7 +1778,6 @@ final class MonitoringEngine {
     /** Zero-fork metrics: the root helper reads sysfs in-process. Null = use the script. */
     private Sample readRootHelperSample(boolean recording) {
         long tStart = android.os.SystemClock.elapsedRealtime();
-        rootFgRefreshMs = recording ? 1000 : 1500;
         String app = needsApp(recording) ? getForegroundAppRoot() : null;
         long tFg = android.os.SystemClock.elapsedRealtime();
 
@@ -1967,7 +1980,6 @@ final class MonitoringEngine {
      */
     private Sample readRootProfiledShell(boolean recording, HardwarePathProfile profile) {
         long tStart = android.os.SystemClock.elapsedRealtime();
-        rootFgRefreshMs = recording ? 1000 : 1500;
         String app = needsApp(recording) ? getForegroundAppRoot() : null;
         long tFg = android.os.SystemClock.elapsedRealtime();
 
@@ -2004,7 +2016,6 @@ final class MonitoringEngine {
     private Sample readSample(boolean recording) {
         long tStart = android.os.SystemClock.elapsedRealtime();
         MetricMask mask = activeMask;
-        rootFgRefreshMs = recording ? 1000 : 1500;
         String app = needsApp(recording) ? getForegroundAppRoot() : null;
         if (app == null || app.isEmpty()) app = "Unknown";
         long tFg = android.os.SystemClock.elapsedRealtime();
@@ -2724,7 +2735,7 @@ final class MonitoringEngine {
                     }
                 }
             }
-            if (needsApp(recording)) refreshWadbForeground(1000, -1);
+            if (needsApp(recording)) refreshWadbForeground(ACTIVE_FOREGROUND_REFRESH_MS, -1);
             if (backend.readyToken() != token) {
                 clearFps(sample);
                 return sample;
@@ -3027,7 +3038,6 @@ final class MonitoringEngine {
             // Foreground package: normally kept fresh by the FPS loop, so the
             // sampling thread does not pay a dumpsys round trip (~46 ms). Only
             // look it up here on the first sample, or if the cache went stale.
-            shizukuFgRefreshMs = recording ? 1000 : 1500;
             if (needsApp(recording) && foregroundDue(now, 5000)) {
                 refreshForeground("SHIZUKU", null, service, 5000, -1);
             }
@@ -3198,11 +3208,11 @@ final class MonitoringEngine {
     }
 
     private void refreshForegroundRootIfDue(RootShell sh, long generation, String mode) {
-        refreshForeground(mode, sh, null, rootFgRefreshMs, generation);
+        refreshForeground(mode, sh, null, ACTIVE_FOREGROUND_REFRESH_MS, generation);
     }
 
     private void refreshForegroundShizukuIfDue(IOnyxUserService service, long generation, String mode) {
-        refreshForeground(mode, null, service, shizukuFgRefreshMs, generation);
+        refreshForeground(mode, null, service, ACTIVE_FOREGROUND_REFRESH_MS, generation);
     }
 
     // The FPS loop, recording sampler and per-app profile lookup share one
@@ -4490,6 +4500,9 @@ final class MonitoringEngine {
             @Override public boolean preferSharedLayerDiscovery() {
                 return directBinderFpsEnabled() && rootHelperReady && rootHelperShell != null;
             }
+            @Override public boolean fastStartupRecovery() {
+                return preferSharedLayerDiscovery();
+            }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
                 RootShell helper = rootHelperShell;
                 transport.setConnection(helper);
@@ -4633,6 +4646,9 @@ final class MonitoringEngine {
             }
             @Override public boolean preferSharedLayerDiscovery() {
                 return directBinderFpsEnabled();
+            }
+            @Override public boolean fastStartupRecovery() {
+                return preferSharedLayerDiscovery();
             }
             @Override public String surfaceFlingerLatency(String layerName) throws Exception {
                 transport.setRecordingEpoch(frameCaptureEpoch);
