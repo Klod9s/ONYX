@@ -2,9 +2,9 @@ package com.onyx.perfmonitor;
 
 /** Render scheduling only; never changes acquisition or recording cadence. Times are uptime. */
 final class OverlayRefreshPolicy {
-    static final long EVENT_MIN_MS = 500;
+    static final long EVENT_MIN_MS = 250;
     static final long GRAPH_MS = 2000;
-    static final long VISIBLE_FALLBACK_MS = 2000;
+    static final long VISIBLE_FALLBACK_MS = 1000;
     static final long HIDDEN_FALLBACK_MS = 5000;
     static final long UNCERTAIN_HIDDEN_MS = 2000;
 
@@ -13,7 +13,7 @@ final class OverlayRefreshPolicy {
     static long eventAt(long now, long lastRender, long graphAt) {
         long earliest = lastRender == 0 ? now : Math.max(now, lastRender + EVENT_MIN_MS);
         // Fold a near-due graph point into the same render without adding more
-        // than the former 500 ms polling latency.
+        // than the event window.
         if (graphAt > earliest && graphAt <= now + EVENT_MIN_MS) return graphAt;
         return earliest;
     }
