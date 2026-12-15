@@ -40,7 +40,7 @@ public class FpsDetector {
         // Prefer one shared layer list and the normal latency transport when
         // direct Binder is available. Legacy shells retain batched discovery.
         default boolean preferSharedLayerDiscovery() { return false; }
-        // WADB only: bounded foreground startup recovery, not steady polling.
+        // Opt-in for supported transports: bounded foreground startup recovery, not steady polling.
         default boolean fastStartupRecovery() { return false; }
         // WADB can abandon the remainder of an obsolete foreground probe.
         default boolean probeCurrent() { return true; }
@@ -751,7 +751,7 @@ public class FpsDetector {
             if (recent.counterRetryAt > now) quietUntil = Math.min(quietUntil, recent.counterRetryAt);
             if (recent.statsRetryAt > now) quietUntil = Math.min(quietUntil, recent.statsRetryAt);
         }
-        // Keep a real baseline visible to the WADB worker so it can
+        // Keep a real baseline visible to the FPS worker so it can
         // schedule the second counter read sooner. Never invent a rate.
         if (shell.fastStartupRecovery() && startupRecovering(now)
                 && !frameCaptureActive && pendingCounter != null)
@@ -1688,9 +1688,9 @@ public class FpsDetector {
 
     private Result byTimeStats(Shell shell, DiscoveryPass pass) throws Exception {
 
-        // WADB's default snapshot otherwise issues a second list request.
+        // The default snapshot otherwise issues a second list request.
         // Reuse only a fresh, successful list from this exact pass; retain
-        // the ordinary snapshot during capture and for all other modes.
+        // the ordinary snapshot during capture and for non-opted-in transports.
         String snapshot;
         if (shell.fastStartupRecovery() && !frameCaptureActive && livePacingMode == 0
                 && pass.freshLayers(elapsedRealtime.getAsLong()) && shell.probeCurrent()) {
