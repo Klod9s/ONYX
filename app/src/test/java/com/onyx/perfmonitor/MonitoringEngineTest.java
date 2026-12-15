@@ -109,6 +109,18 @@ public class MonitoringEngineTest {
         assertFalse(MonitoringEngine.acceptsWadbCapture(true, true, 3, 3));
     }
 
+    @Test public void allAccessModesUseSameLiveAndCaptureCadence() {
+        assertEquals(1000L, MonitoringEngine.ACTIVE_FOREGROUND_REFRESH_MS);
+        assertEquals(450L, MonitoringEngine.fpsPollDelayMs(false, false, false, false));
+        assertEquals(900L, MonitoringEngine.fpsPollDelayMs(true, false, false, false));
+        assertEquals(250L, MonitoringEngine.fpsPollDelayMs(false, false, false, true));
+        assertEquals(250L, MonitoringEngine.fpsPollDelayMs(true, false, false, true));
+        assertEquals(450L, MonitoringEngine.fpsPollDelayMs(true, true, false, false));
+        assertEquals(450L, MonitoringEngine.fpsPollDelayMs(false, true, false, true));
+        assertEquals(450L, MonitoringEngine.fpsPollDelayMs(false, false, true, true));
+        assertEquals(900L, MonitoringEngine.fpsPollDelayMs(true, false, true, true));
+    }
+
     @Test public void oldFpsWorkerNeverBecomesCurrentAfterRestart() {
         assertTrue(MonitoringEngine.isFpsWorkerCurrent(true, 1, 1));
         assertFalse(MonitoringEngine.isFpsWorkerCurrent(false, 1, 2));
