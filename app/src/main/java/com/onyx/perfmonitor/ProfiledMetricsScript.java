@@ -28,7 +28,7 @@ final class ProfiledMetricsScript {
                 variants.clear();
                 coreCount = cores;
             }
-            String key = spec + "|" + batteryZonePlan;
+            String key = batteryZonePlan.isEmpty() ? spec : spec + "|" + batteryZonePlan;
             String script = variants.get(key);
             if (script == null) {
                 script = build(ProfiledReadSpec.parse(spec), cores, batteryZonePlan);

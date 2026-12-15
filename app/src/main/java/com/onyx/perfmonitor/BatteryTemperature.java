@@ -62,7 +62,8 @@ final class BatteryTemperature {
     }
 
     static boolean zonePath(String path) {
-        return path != null && path.startsWith(THERMAL_ROOT) && path.endsWith("/temp")
+        return path != null && path.length() > THERMAL_ROOT.length() + 5
+                && path.startsWith(THERMAL_ROOT) && path.endsWith("/temp")
                 && zoneName(path.substring(THERMAL_ROOT.length(), path.length() - 5));
     }
 
@@ -90,8 +91,8 @@ final class BatteryTemperature {
 
     static double parseValue(String value) {
         if (value == null) return -1;
-        int space = value.trim().indexOf(' ');
         value = value.trim();
+        int space = value.indexOf(' ');
         if (space < 0) return parseTenths(value);
         return zoneOfValue(value).isEmpty() ? -1 : parseTenths(value.substring(0, space));
     }
@@ -135,9 +136,14 @@ final class BatteryTemperature {
             }
             if (zoneRetryAt >= 0 && now < zoneRetryAt) return "-";
             zoneRetryAt = now + RETRY_MS;
-            String[] names = files.thermalZoneNames();
+            String[] names;
+            try {
+                names = files.thermalZoneNames();
+            } catch (SecurityException ignored) {
+                return "-";
+            }
             if (names == null) return "-";
-            java.util.Arrays.sort(names);
+            java.util.Arrays.sort(names, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
             int checked = 0;
             for (String name : names) {
                 if (!zoneName(name)) continue;

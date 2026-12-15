@@ -93,6 +93,8 @@ public class BatteryTemperatureTest {
         assertEquals("-", BatteryTemperature.fromThermal("39700", "/sys/other/temp"));
         assertEquals(39.8, BatteryTemperature.parseValue(BatteryTemperature.fromThermal("39750", BatteryTemperature.THERMAL_ROOT + "thermal_zone0/temp")), 0);
         assertEquals(-1.0, BatteryTemperature.parseValue("397 /sys/other/temp"), 0);
+        assertEquals(-1.0, BatteryTemperature.parseValue("397 /sys/class/thermal/temp"), 0);
+        assertFalse(BatteryTemperature.zonePath("/sys/class/thermal//temp"));
         final int[] reads = {0};
         final int[] lists = {0};
         ProfiledMetricsReader.Files f = new ProfiledMetricsReader.Files() {
@@ -107,6 +109,28 @@ public class BatteryTemperatureTest {
         assertEquals(1, lists[0]);
         assertEquals("-", cache.read(f, 60000));
         assertEquals(4, reads[0]);
+        assertEquals(2, lists[0]);
+    }
+
+    @Test public void zoneTypeIsRevalidatedBeforeContinuingToUseIt() {
+        String path = BatteryTemperature.THERMAL_ROOT + "thermal_zone2/temp";
+        final String[] type = {"battery"};
+        final int[] lists = {0};
+        ProfiledMetricsReader.Files f = new ProfiledMetricsReader.Files() {
+            public String firstLine(String p) {
+                if (p.equals(path)) return "39700";
+                if (p.endsWith("/type")) return type[0];
+                return "";
+            }
+            public String whole(String p) { return ""; }
+            public String[] thermalZoneNames() { lists[0]++; return new String[]{null, "thermal_zone2"}; }
+        };
+        BatteryTemperature.Reader cache = new BatteryTemperature.Reader();
+        assertEquals(39.7, BatteryTemperature.parseValue(cache.read(f, 0)), 0);
+        type[0] = "batt_therm";
+        assertEquals("-", cache.read(f, 60000));
+        assertEquals(2, lists[0]);
+        assertEquals("-", cache.read(f, 65000));
         assertEquals(2, lists[0]);
     }
 
