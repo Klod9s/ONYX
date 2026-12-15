@@ -142,10 +142,6 @@ public class SessionCompareActivity extends Activity {
                                 SessionData b,
                                 AnalysisContentBuilder.PrecomputedSummary summaryB,
                                  SessionCompareSummary statsA, SessionCompareSummary statsB) {
-        boolean landscape =
-                getResources().getConfiguration().orientation
-                        == Configuration.ORIENTATION_LANDSCAPE;
-
         final int accent = getAppAccentColor();
         final int colorB = compareBColor();
 
@@ -313,25 +309,13 @@ public class SessionCompareActivity extends Activity {
         // ---- Mode container: CHARTS (dual panes) + STATS (all-averages table) ----
         android.widget.FrameLayout contentContainer = new android.widget.FrameLayout(this);
 
-        LinearLayout panes = new LinearLayout(this) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
-                boolean wide = WindowLayout.sideBySide(w, h, getResources().getDisplayMetrics().density, 560);
-                if (wide != (getOrientation() == HORIZONTAL)) {
-                    setOrientation(wide ? HORIZONTAL : VERTICAL);
-                    getChildAt(0).setLayoutParams(paneParams(wide));
-                    getChildAt(2).setLayoutParams(paneParams(wide));
-                    styleDivider(getChildAt(1), wide);
-                }
-                super.onMeasure(widthSpec, heightSpec);
-            }
-        };
-        panes.setOrientation(landscape
-                ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-
-        panes.addView(buildPane("A", a, summaryA, accent, scrollA), paneParams(landscape));
-        addDivider(panes, landscape);
-        panes.addView(buildPane("B", b, summaryB, colorB, scrollB), paneParams(landscape));
+        View divider = new View(this);
+        if (material) divider.setBackgroundColor(AppUiStyle.OUTLINE);
+        else divider.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{accent, colorB}));
+        ComparisonPanes panes = new ComparisonPanes(this,
+                buildPane("A", a, summaryA, accent, scrollA), divider,
+                buildPane("B", b, summaryB, colorB, scrollB));
 
         ScrollView statsScroll = new ScrollView(this);
         statsScroll.setFillViewport(true);
@@ -522,35 +506,54 @@ public class SessionCompareActivity extends Activity {
         }
     }
 
-    private LinearLayout.LayoutParams paneParams(boolean landscape) {
-        return landscape
-                ? new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                : new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-    }
+    /** Keep the existing chart views alive while the comparison window reflows. */
+    static final class ComparisonPanes extends LinearLayout {
+        private static final int MIN_SPLIT_WIDTH_DP = 480;
+        private final View first, divider, second;
 
-    /** Divider that fades from A's colour into B's colour. */
-    private void addDivider(LinearLayout root, boolean landscape) {
-        View line = new View(this);
-        root.addView(line);
-        styleDivider(line, landscape);
-    }
+        ComparisonPanes(android.content.Context context, View first, View divider, View second) {
+            super(context);
+            this.first = first;
+            this.divider = divider;
+            this.second = second;
+            setOrientation(VERTICAL);
+            addView(first, paneParams(false));
+            addView(divider, dividerParams(false));
+            addView(second, paneParams(false));
+        }
 
-    private void styleDivider(View line, boolean landscape) {
-        android.graphics.drawable.GradientDrawable grad =
-                new android.graphics.drawable.GradientDrawable();
-        grad.setOrientation(landscape
-                ? android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT
-                : android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM);
-        grad.setColors(new int[]{getAppAccentColor(), compareBColor()});
-        if (material) line.setBackgroundColor(AppUiStyle.OUTLINE);
-        else line.setBackground(grad);
-        line.setLayoutParams(landscape
-                ? new LinearLayout.LayoutParams(dp(3),
-                LinearLayout.LayoutParams.MATCH_PARENT)
-                : new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(3)));
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            // The content height excludes the toolbar; comparing it to width can
+            // accidentally split a short portrait window. Use window orientation
+            // and actual inset-adjusted available width instead.
+            boolean landscape = getResources().getConfiguration().orientation
+                    == Configuration.ORIENTATION_LANDSCAPE;
+            boolean split = landscape && MeasureSpec.getSize(widthSpec)
+                    >= Math.round(MIN_SPLIT_WIDTH_DP * getResources().getDisplayMetrics().density);
+            if (split != (getOrientation() == HORIZONTAL)) {
+                setOrientation(split ? HORIZONTAL : VERTICAL);
+                first.setLayoutParams(paneParams(split));
+                second.setLayoutParams(paneParams(split));
+                divider.setLayoutParams(dividerParams(split));
+                if (divider.getBackground() instanceof GradientDrawable) {
+                    ((GradientDrawable) divider.getBackground()).setOrientation(split
+                            ? GradientDrawable.Orientation.LEFT_RIGHT
+                            : GradientDrawable.Orientation.TOP_BOTTOM);
+                }
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+
+        private static LinearLayout.LayoutParams paneParams(boolean split) {
+            return split ? new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+                    : new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
+        }
+
+        private LinearLayout.LayoutParams dividerParams(boolean split) {
+            int thickness = Math.max(1, Math.round(3 * getResources().getDisplayMetrics().density));
+            return split ? new LinearLayout.LayoutParams(thickness, LayoutParams.MATCH_PARENT)
+                    : new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, thickness);
+        }
     }
 
     private int getAppAccentColor() {
