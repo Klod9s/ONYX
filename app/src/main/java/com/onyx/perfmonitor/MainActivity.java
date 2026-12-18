@@ -2001,6 +2001,7 @@ public class MainActivity extends Activity {
 
         if (OverlayRecordingUiState.ownsAppRecording(running, overlaySessionUi)
                 && !isChangingConfigurations()) {
+            sessionController.finishHydra();
             // Keep what was recorded so far. The file worker finishes queued
             // saves during shutdown, so this still completes below.
             if (!samples.isEmpty()) {
