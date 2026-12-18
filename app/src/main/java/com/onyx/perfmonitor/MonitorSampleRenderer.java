@@ -40,15 +40,10 @@ final class MonitorSampleRenderer {
         setLevel(tile, s.socTemperatureC <= 0 ? 0f : (float) ((s.socTemperatureC - 20.0) / 80.0));
     }
 
-    static void render(Sample s, TextView fps, TextView cpuTile,
-            TextView gpuTile, TextView power, TextView powerState,
-            TextView current, TextView voltage, TextView battery,
-            TextView temperature, int appAccentColor) {
-
+    static void renderFps(Sample s, TextView fps) {
         boolean estimated = s.estimatedFps > 0;
-        setTextIfChanged(fps, estimated ? "~" + Math.round(s.estimatedFps) : s.fps < 0
-                ? "—"
-                : String.format(Locale.US, "%.0f", s.fps));
+        double value = estimated ? s.estimatedFps : s.fps;
+        setTextIfChanged(fps, value < 0 ? "—" : Long.toString(Math.round(value)));
 
         if (fps != null && fps.getTag() instanceof GlassStyle.TileTag) {
             GlassStyle.TileTag tag = (GlassStyle.TileTag) fps.getTag();
@@ -68,6 +63,14 @@ final class MonitorSampleRenderer {
                 }
             }
         }
+    }
+
+    static void render(Sample s, TextView fps, TextView cpuTile,
+            TextView gpuTile, TextView power, TextView powerState,
+            TextView current, TextView voltage, TextView battery,
+            TextView temperature, int appAccentColor) {
+
+        renderFps(s, fps);
 
         double cpuSum = 0;
         int cpuCount = 0;

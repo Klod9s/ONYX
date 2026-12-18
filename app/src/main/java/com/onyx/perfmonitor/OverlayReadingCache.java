@@ -5,7 +5,6 @@ final class OverlayReadingCache {
     private final RoundedMetricText frameTime = new RoundedMetricText();
     private long lastFps = Long.MIN_VALUE;
     private String fpsText;
-    private boolean lastEstimated;
     private String[] base, composed;
 
     String[] resolve(String[] published, FpsDetector.Result live) {
@@ -16,10 +15,9 @@ final class OverlayReadingCache {
         }
         long fps = Math.round(live.fps);
         boolean estimated = live.estimated();
-        if (fpsText == null || fps != lastFps || estimated != lastEstimated) {
+        if (fpsText == null || fps != lastFps) {
             lastFps = fps;
-            lastEstimated = estimated;
-            fpsText = estimated ? "~" + fps : String.valueOf(fps);
+            fpsText = String.valueOf(fps);
         }
         String frame = estimated ? "--.- ms" : live.averageFrameTimeMs > 0
                 ? frameTime.get(live.averageFrameTimeMs, 1, " ms") : published[2];

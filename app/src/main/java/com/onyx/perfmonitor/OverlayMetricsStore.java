@@ -435,8 +435,7 @@ public final class OverlayMetricsStore {
                 lastRoundedFps = roundedFps;
                 roundedFpsText = String.valueOf(roundedFps);
             }
-            values[0] = fps < 0 ? "--" : GfxInfoFallback.SOURCE.equals(fpsSource)
-                    ? "~" + roundedFpsText : roundedFpsText;
+            values[0] = fps < 0 ? "--" : roundedFpsText;
             values[1] = temperatureC < 0 ? "--°C" : metricText[0].get(temperatureC, 1, "°C");
             values[2] = averageFrameTimeMs < 0 ? "--.- ms" : metricText[1].get(averageFrameTimeMs, 1, " ms");
             values[3] = averageCpu < 0 ? "--%" : metricText[2].get(averageCpu, 0, "%");

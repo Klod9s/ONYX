@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.function.LongSupplier;
 
 /** Writes sessions started and stopped from the floating overlay. */
 final class OverlaySessionRecorder {
@@ -28,6 +29,7 @@ final class OverlaySessionRecorder {
 
     private final Context context;
     private HydraRecording hydra;
+    private final LongSupplier elapsedRealtime;
     private final android.content.SharedPreferences prefs;
     private final BatteryDrainTracker batteryDrain = new BatteryDrainTracker();
     private int cachedStartBattery = -1;
@@ -65,6 +67,11 @@ final class OverlaySessionRecorder {
     }
 
     OverlaySessionRecorder(Context context) {
+        this(context, SystemClock::elapsedRealtime);
+    }
+
+    OverlaySessionRecorder(Context context, LongSupplier elapsedRealtime) {
+        this.elapsedRealtime = elapsedRealtime;
         this.context = context.getApplicationContext();
         prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
@@ -72,6 +79,11 @@ final class OverlaySessionRecorder {
     synchronized boolean start() {
         synchronized (ROWS_FILE_LOCK) {
             if (activeRecorder != null && activeRecorder != this) return false;
+            // A restart retires the old recording even if opening new rows fails.
+            if (hydra != null) {
+                hydra.finish();
+                hydra = null;
+            }
             closeRowStream();
             File filesDir = context.getFilesDir();
             File rows = new File(filesDir, ROWS_FILE);
@@ -92,7 +104,7 @@ final class OverlaySessionRecorder {
                 long now = System.currentTimeMillis();
                 prefs.edit()
                         .putLong("start_wall_ms", now)
-                        .putLong("start_elapsed_ms", SystemClock.elapsedRealtime())
+                        .putLong("start_elapsed_ms", elapsedRealtime.getAsLong())
                         .putInt("start_battery", -1)
                         .putInt("end_battery", -1)
                         .remove("mode")
@@ -180,7 +192,7 @@ final class OverlaySessionRecorder {
         if (writeFailed) return false;
         long startElapsed = prefs.getLong("start_elapsed_ms", -1);
         long elapsed = startElapsed >= 0
-                ? Math.max(0, SystemClock.elapsedRealtime() - startElapsed)
+                ? Math.max(0, elapsedRealtime.getAsLong() - startElapsed)
                 : Math.max(0, System.currentTimeMillis() - prefs.getLong(
                 "start_wall_ms",
                 prefs.getLong("start_ms", System.currentTimeMillis())));
@@ -262,7 +274,7 @@ final class OverlaySessionRecorder {
                         prefs.getLong("start_ms", System.currentTimeMillis()));
                 long startElapsed = prefs.getLong("start_elapsed_ms", -1);
                 long duration = startElapsed >= 0
-                        ? Math.max(0, SystemClock.elapsedRealtime() - startElapsed)
+                        ? Math.max(0, elapsedRealtime.getAsLong() - startElapsed)
                         : Math.max(0, System.currentTimeMillis() - startWall);
                 int first = prefs.getInt("start_battery", -1);
                 int last = prefs.getInt("end_battery", -1);
@@ -303,6 +315,7 @@ final class OverlaySessionRecorder {
                         "\n\nPERFORMANCE READINGS\n";
                 return finalizeRowsFile(rows, filesDir, baseName, meta);
             } finally {
+                hydra = null;
                 activeRecorder = null;
                 activeInProcess = false;
             }

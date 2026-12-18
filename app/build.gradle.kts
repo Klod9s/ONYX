@@ -95,6 +95,23 @@ licenseReport {
         .absolutePath
 }
 
+// Load Mockito at JVM startup so local tests work with dynamic agent attachment disabled.
+val mockito = "org.mockito:mockito-core:5.20.0"
+val mockitoAgent = configurations.create("mockitoAgent") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+abstract class MockitoAgentArgs : CommandLineArgumentProvider {
+    @get:Classpath
+    abstract val jars: ConfigurableFileCollection
+
+    override fun asArguments() = listOf("-javaagent:" + jars.singleFile.absolutePath)
+}
+val agentArgs = objects.newInstance<MockitoAgentArgs>().apply { jars.from(mockitoAgent) }
+tasks.withType<Test>().configureEach {
+    jvmArgumentProviders.add(agentArgs)
+}
+
 dependencies {
     // Compile-time only: the running Android framework supplies TaskStackListener.
     compileOnly(project(":task-listener-stubs"))
@@ -108,6 +125,8 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
+    testImplementation(mockito)
+    mockitoAgent(mockito)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
 }

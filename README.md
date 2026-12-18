@@ -133,7 +133,7 @@ Custom layouts have their own metric selection, colors and element styling. Clas
 3. Stop recording and open the **Sessions** tab. Select a recording to inspect charts, frame pacing and available hardware/power data.
 4. Compare two recordings using **Charts Mode** for trends or **Stats Mode** for numerical differences. Rename sessions for easy identification and export CSV files or PNG analysis images as needed.
 
-If SurfaceFlinger has no usable reading, ONYX can show an estimated Android UI frame rate (for example, **~60 FPS**) using `gfxinfo` on a single display. This can help when scrolling in apps on phones such as iQOO. Games and video can render separately from the UI. ONYX excludes these estimates from session statistics and returns to SurfaceFlinger when available.
+If SurfaceFlinger has no usable reading, ONYX can show an estimated Android UI frame rate using `gfxinfo` (shown as **GFXINFO EST.** in Monitor) on a single display. This can help when scrolling in apps on phones such as iQOO. Games and video can render separately from the UI. ONYX excludes these estimates from session statistics and returns to SurfaceFlinger when available.
 
 For fair comparisons, use the same game scene, graphics settings, duration and collection options. Match the access method when possible and pay attention to temperature, FPS source and data coverage. Screen refresh rate is not game FPS.
 
