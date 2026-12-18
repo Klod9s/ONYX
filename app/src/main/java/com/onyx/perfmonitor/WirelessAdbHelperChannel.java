@@ -227,6 +227,11 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         return request("WT\t" + layer, null);
     }
     String timeStats() throws Exception { return request("WTS", null); }
+    String gfxInfo(String pkg) throws Exception {
+        if (!GfxInfoFallback.validPackage(pkg))
+            throw new WadbRequestPolicy.LocalRejection("Invalid gfxinfo package");
+        return request("WG\t" + pkg, null);
+    }
     String legacyCounter(String pkg) throws Exception {
         if (pkg == null || !pkg.matches("[A-Za-z0-9_.]{1,256}"))
             throw new WadbRequestPolicy.LocalRejection("Invalid counter package");

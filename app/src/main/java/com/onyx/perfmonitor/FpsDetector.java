@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
  * 2. SF latency (frame pacing)
  * 3. SF frame counter
  * 4. TimeStats
+ * 5. Rendering child, then estimated HWUI FPS (single display only)
  */
 public class FpsDetector {
 
@@ -45,6 +46,7 @@ public class FpsDetector {
         // WADB can abandon the remainder of an obsolete foreground probe.
         default boolean probeCurrent() { return true; }
         default boolean displayScoped() { return false; }
+        default String gfxInfo(String pkg) throws Exception { return ""; }
         // Hierarchy is needed only when normal FPS discovery fails.
         default String renderingHierarchy() throws Exception { return ""; }
         // Dedicated, compact composition for the child-only fallback. Ordinary
@@ -146,6 +148,8 @@ public class FpsDetector {
                     : new SessionData.FixedDoubleList(rawIntervals);
             this.droppedGapCount = droppedGapCount;
         }
+
+        boolean estimated() { return GfxInfoFallback.SOURCE.equals(source); }
 
         public boolean valid() {
             return fps >= 0;
@@ -375,7 +379,12 @@ public class FpsDetector {
         resetDetection();
     }
 
+    private final GfxInfoFallback gfxInfo = new GfxInfoFallback();
+    private boolean missingPreviousProbe;
+
     private void resetDetection() {
+        gfxInfo.reset();
+        missingPreviousProbe = false;
         captureLayer = "";
         boolean sessionBaselineNotYetEstablished =
                 frameCaptureActive && frameCaptureBaselinePending;
@@ -502,6 +511,23 @@ public class FpsDetector {
         } else {
             resetCounterPriority();
         }
+        // A single miss can be a surface replacement. Keep pending baselines and
+        // real idle readings authoritative. Estimates never change SF recovery timers.
+        if (result.valid() || result.pending || pkg.isEmpty()) {
+            missingPreviousProbe = false;
+            return result;
+        }
+        long now = elapsedRealtime.getAsLong();
+        boolean missing = now >= counterPendingUntil && now >= statsPendingUntil;
+        if (missing && missingPreviousProbe) {
+            Result estimate = gfxInfo.read(shell, pkg, now, nanoTime, maxDisplayFps);
+            if (!shell.probeCurrent()) {
+                resetDetection();
+                return NONE;
+            }
+            if (estimate != null) return estimate;
+        }
+        missingPreviousProbe = missing;
         return result;
     }
 

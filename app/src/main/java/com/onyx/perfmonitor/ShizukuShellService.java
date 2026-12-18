@@ -1026,6 +1026,11 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
 
     // Explicit fallback only: normal direct and legacy lists deliberately
     // omit generic child names. Preserve parent IDs in this separate read.
+    @Override public String getGfxInfo(String packageName) {
+        String command = GfxInfoFallback.command(packageName);
+        return command == null ? "" : run(new String[]{"sh", "-c", command}, 2, GfxInfoFallback.MAX_CHARS);
+    }
+
     @Override public String getRenderingHierarchy() {
         return run(new String[]{"dumpsys", "SurfaceFlinger", "--list"}, 2, 100 * 1024);
     }

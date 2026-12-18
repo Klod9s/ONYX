@@ -45,13 +45,14 @@ final class MonitorSampleRenderer {
             TextView current, TextView voltage, TextView battery,
             TextView temperature, int appAccentColor) {
 
-        setTextIfChanged(fps, s.fps < 0
+        boolean estimated = s.estimatedFps > 0;
+        setTextIfChanged(fps, estimated ? "~" + Math.round(s.estimatedFps) : s.fps < 0
                 ? "—"
                 : String.format(Locale.US, "%.0f", s.fps));
 
         if (fps != null && fps.getTag() instanceof GlassStyle.TileTag) {
             GlassStyle.TileTag tag = (GlassStyle.TileTag) fps.getTag();
-            String sourceLabel = compactSourceLabel(s.fpsSource);
+            String sourceLabel = estimated ? "GFXINFO EST." : compactSourceLabel(s.fpsSource);
             GlassStyle.FrameGraphView g = tag.graph;
             // Keep FPS source visible. The graph is a reciprocal-FPS estimate,
             // not a plot of individually captured frame intervals.

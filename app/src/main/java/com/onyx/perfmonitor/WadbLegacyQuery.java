@@ -35,7 +35,7 @@ final class WadbLegacyQuery {
 
     static boolean handles(String command) {
         return "WF".equals(command) || "WL".equals(command) || "WHL".equals(command) || "WTS".equals(command)
-                || command.startsWith("WT\t") || command.startsWith("WC\t");
+                || command.startsWith("WT\t") || command.startsWith("WC\t") || command.startsWith("WG\t");
     }
 
     String read(Callable<String> work) {

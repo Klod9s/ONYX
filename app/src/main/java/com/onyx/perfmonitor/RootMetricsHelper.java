@@ -332,6 +332,7 @@ public final class RootMetricsHelper {
                 return pkg;
             }
             if (line.equals("WL")) return service.getSurfaceFlingerLayers();
+            if (line.startsWith("WG\t")) return service.getGfxInfo(line.substring(3));
             if (line.equals("WHL")) return service.getRenderingHierarchy();
             if (line.equals("WTS")) {
                 String raw = service.getSurfaceFlingerTimeStatsDump();

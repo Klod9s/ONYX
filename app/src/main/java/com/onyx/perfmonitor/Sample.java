@@ -16,6 +16,8 @@ final class Sample {
     OverlayMetricsStore.DisplayScope displayScope;
 
     double fps = -1;
+    // UI-only. Session writers and benchmark calculations use fps exclusively.
+    double estimatedFps = -1;
     double currentMa;
     // Runtime acquisition validity (a signed -1 mA can be a real reading).
     boolean currentValid;

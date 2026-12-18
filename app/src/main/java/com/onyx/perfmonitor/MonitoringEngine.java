@@ -921,7 +921,8 @@ final class MonitoringEngine {
                                                     + " source=" + r.source + " fps=" + r.fps);
                                         }
                                     }
-                                } else if (now - latestFpsAtMs > 1500) {
+                                } else if (isEstimate(latestFps)
+                                        || now - latestFpsAtMs > 1500) {
                                     clearLiveFps();
                                 }
                             }
@@ -974,6 +975,10 @@ final class MonitoringEngine {
         notifyAll();
         clearLiveFps();
         if (fpsThread != null) fpsThread.interrupt();
+    }
+
+    private static boolean isEstimate(FpsDetector.Result result) {
+        return result != null && result.estimated();
     }
 
     FpsDetector.Result getLatestFps() {
@@ -1396,6 +1401,7 @@ final class MonitoringEngine {
     static void applyMask(Sample s, MetricMask m) {
         if (!m.has(MetricMask.FPS)) {
             s.fps = -1;
+            s.estimatedFps = -1;
             s.fpsSource = "none";
         }
         if (!m.has(MetricMask.FRAME_PACING | MetricMask.FRAME_TIME_AVERAGE))
@@ -2766,6 +2772,9 @@ final class MonitoringEngine {
             @Override public FpsProbeStats probeStats() { return stats; }
             @Override public boolean preferSharedLayerDiscovery() { return true; }
             @Override public boolean fastStartupRecovery() { return true; }
+            @Override public String gfxInfo(String pkg) throws Exception {
+                return readCurrent(c -> c.gfxInfo(pkg));
+            }
             @Override public String surfaceFlingerDump() { return ""; } // compact counter below
             @Override public String renderingHierarchy() throws Exception {
                 return readCurrent(WirelessAdbHelperChannel::renderingHierarchy);
@@ -3072,15 +3081,7 @@ final class MonitoringEngine {
             }
 
             FpsDetector.Result r = getLatestFps();
-            if (r != null && r.valid()) {
-                sample.fps = r.fps;
-                sample.fpsSource = r.source;
-                sample.averageFrameTimeMs = r.averageFrameTimeMs;
-                sample.frameTimeStdDevMs = r.frameTimeStdDevMs;
-                sample.stutterCount = r.stutterCount;
-            } else {
-                clearFps(sample);
-            }
+            applyLiveFps(sample, r);
             drainFramesInto(sample, r);
 
         } catch (Exception e) {
@@ -3811,16 +3812,7 @@ final class MonitoringEngine {
             ensureFpsLoop();
         }
         FpsDetector.Result r = getLatestFps();
-
-        if (r != null && r.valid()) {
-            sample.fps = r.fps;
-            sample.fpsSource = r.source;
-            sample.averageFrameTimeMs = r.averageFrameTimeMs;
-            sample.frameTimeStdDevMs = r.frameTimeStdDevMs;
-            sample.stutterCount = r.stutterCount;
-        } else {
-            clearFps(sample);
-        }
+        applyLiveFps(sample, r);
         drainFramesInto(sample, r);
     }
 
@@ -4463,6 +4455,10 @@ final class MonitoringEngine {
                 message -> logBinderFps("ROOT", generation, message));
         return new FpsDetector.Shell() {
             @Override public FpsProbeStats probeStats() { return stats; }
+            @Override public String gfxInfo(String pkg) {
+                String command = GfxInfoFallback.command(pkg);
+                return command == null ? "" : sh.exec(command + " | head -c " + (GfxInfoFallback.MAX_CHARS + 1));
+            }
             @Override public String renderingHierarchy() throws Exception {
                 return sh.exec("dumpsys SurfaceFlinger --list 2>/dev/null");
             }
@@ -4560,6 +4556,9 @@ final class MonitoringEngine {
             private long childStackAt = -1;
             private boolean childCompositionReported;
 
+            @Override public String gfxInfo(String pkg) throws Exception {
+                return service.getGfxInfo(pkg);
+            }
             @Override public String renderingHierarchy() throws Exception {
                 return service.getRenderingHierarchy();
             }
@@ -4678,7 +4677,22 @@ final class MonitoringEngine {
         return "'" + value.replace("'", "'\\''") + "'";
     }
 
-    private void clearFps(Sample sample) {
+    static void applyLiveFps(Sample sample, FpsDetector.Result result) {
+        if (result == null || !result.valid() || result.estimated()) {
+            clearFps(sample);
+            if (isEstimate(result)) sample.estimatedFps = result.fps;
+            return;
+        }
+        sample.estimatedFps = -1;
+        sample.fps = result.fps;
+        sample.fpsSource = result.source;
+        sample.averageFrameTimeMs = result.averageFrameTimeMs;
+        sample.frameTimeStdDevMs = result.frameTimeStdDevMs;
+        sample.stutterCount = result.stutterCount;
+    }
+
+    private static void clearFps(Sample sample) {
+        sample.estimatedFps = -1;
         sample.fps = -1;
         sample.fpsSource = "none";
         sample.averageFrameTimeMs = -1;

@@ -388,7 +388,7 @@ public final class WadbOfflineMain {
             return request.length() > 3 && request.charAt(3) != '-'
                     && WirelessAdbHelperChannel.validLayer(request.substring(3));
         }
-        if (request.startsWith("WC\t")) {
+        if (request.startsWith("WC\t") || request.startsWith("WG\t")) {
             int pkgLen = request.length() - 3;
             if (pkgLen < 1 || pkgLen > 256) return false;
             for (int i = 3, n = request.length(); i < n; i++) {

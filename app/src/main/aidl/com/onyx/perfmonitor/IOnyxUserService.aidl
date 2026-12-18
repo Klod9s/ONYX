@@ -41,6 +41,7 @@ interface IOnyxUserService {
     String getDisplayLayerStack(int displayId) = 28;
     String getFpsDiagnosticReport(int displayId) = 29;
     String getRenderingHierarchy() = 30;
+    String getGfxInfo(String packageName) = 31;
     // Reserved Shizuku removal/version-change transaction.
     void destroyForShizuku() = 16777114;
 }
