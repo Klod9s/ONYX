@@ -54,13 +54,11 @@ final class SessionDeleteController {
             undoBar = new LinearLayout(activity);
             undoBar.setOrientation(LinearLayout.HORIZONTAL);
             undoBar.setGravity(Gravity.CENTER_VERTICAL);
-            undoBar.setPaddingRelative(activity.dp(16), activity.dp(8), activity.dp(8), activity.dp(8));
-            undoBar.setElevation(activity.dp(12));
             // Consume taps on the banner so they cannot open a session underneath.
             undoBar.setClickable(true);
             undoBar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
-            undoText = activity.text("", 14, true, Color.WHITE);
+            undoText = activity.text("", 15, true, Color.WHITE);
             undoText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             undoText.setPaddingRelative(0, 0, activity.dp(8), 0);
             undoBar.addView(undoText, new LinearLayout.LayoutParams(
@@ -72,30 +70,16 @@ final class SessionDeleteController {
             action.setTextSize(15);
             action.setLetterSpacing(0f);
             action.setMinHeight(activity.dp(48));
-            action.setMinWidth(activity.dp(84));
+            action.setMinWidth(activity.dp(88));
             action.setGravity(Gravity.CENTER);
             action.setStateListAnimator(null);
             action.setBackgroundTintList(null);
-            action.setPaddingRelative(activity.dp(16), activity.dp(8), activity.dp(16), activity.dp(8));
             action.setOnClickListener(v -> undoDeletes());
             undoAction = action;
             undoBar.addView(action);
         }
 
-        // Invert the page surface in every theme, including Minimal light and dark.
-        boolean lightPage = activity.isMinimalLightUi();
-        int surface = lightPage ? 0xff172235 : 0xfff3f7ff;
-        int ink = lightPage ? Color.WHITE : 0xff111c2d;
-        GradientDrawable panel = new GradientDrawable();
-        panel.setColor(surface);
-        panel.setCornerRadius(activity.dp(18));
-        undoBar.setBackground(panel);
-        undoText.setTextColor(ink);
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(lightPage ? 0xffbadeff : 0xff094f95);
-        pill.setCornerRadius(activity.dp(32));
-        undoAction.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000), pill, null));
-        undoAction.setTextColor(lightPage ? 0xff09294a : Color.WHITE);
+        styleUndoBar();
 
         if (undoBar.getParent() == null) {
             android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
@@ -111,6 +95,39 @@ final class SessionDeleteController {
         // A second swipe adds to the same batch and gives it a fresh undo window.
         activity.handler.removeCallbacks(finalizeRunnable);
         activity.handler.postDelayed(finalizeRunnable, undoTimeout());
+    }
+
+    // The views are cached across deletions. Resolve the current theme and accent on every show.
+    private void styleUndoBar() {
+        boolean minimal = activity.isMinimalUi();
+        boolean material = activity.isMaterialUi();
+        int accent = activity.getAppAccentColor();
+        int ink = activity.pageColor();
+        int inset = activity.dp(minimal ? 12 : 8);
+        undoBar.setPaddingRelative(activity.dp(16), inset, inset, inset);
+        undoBar.setElevation(activity.dp(minimal ? 6 : 12));
+
+        GradientDrawable panel;
+        if (minimal) {
+            // Invert the monochrome page so the banner stands apart from the session cards.
+            panel = AppUiStyle.solid(accent, activity.dp(6));
+        } else if (material) {
+            panel = AppUiStyle.solid(accent, activity.dp(24));
+        } else {
+            panel = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{GlassStyle.mix(accent, Color.WHITE, .20f), accent});
+            panel.setCornerRadius(activity.dp(16));
+            panel.setStroke(activity.dp(1), GlassStyle.mix(accent, Color.WHITE, .45f));
+        }
+        undoBar.setBackground(panel);
+        undoText.setTextColor(ink);
+
+        int radius = activity.dp(minimal ? 6 : material ? 28 : 12);
+        int ripple = activity.isMinimalLightUi() ? 0x22000000 : 0x18ffffff;
+        undoAction.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple),
+                AppUiStyle.solid(ink, radius), null));
+        undoAction.setTextColor(accent);
+        undoAction.setPaddingRelative(activity.dp(16), activity.dp(8), activity.dp(16), activity.dp(8));
     }
 
     private int undoTimeout() {
