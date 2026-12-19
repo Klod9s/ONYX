@@ -27,6 +27,8 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 
 ---
 
+**Current source · v1.9.2 (build 26)** · [What changed](RELEASE_NOTES.md#onyx-performance-monitor-v192)
+
 ## Highlights
 
 | Feature | What you can do |
@@ -41,7 +43,7 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 | ⏺️ **Recording & comparison** | Record gameplay performance, explore interactive charts, compare sessions and export results. |
 | 🔄 **Adaptive layouts** | Rotate the main app, Overlay Builder and session screens; compare charts side by side in sufficiently wide landscape windows. |
 | 🎮 **Per-app profiles** | Automatically change overlay layouts, position and visibility for different apps. |
-| 🐉 **Optional HYDRA companion** | Share foreground detection on eligible displays and expose read-only recordings to HYDRA's Advisor. |
+| 🐉 **Optional HYDRA companion** | Share foreground detection and let Hydra Advisor compare kernel settings at the start and end of ONYX recordings. |
 | ✨ **Three UI styles** | Choose Original ONYX, Material 3 or Minimal with Light and Dark modes. |
 | 🛠️ **Hardware diagnostics** | Find supported sensors, troubleshoot missing readings and reduce unnecessary sensor reads. |
 | 📦 **Backup & sharing** | Back up your settings and recordings or share custom overlay layouts. |
@@ -133,7 +135,7 @@ Custom layouts have their own metric selection, colors and element styling. Clas
 3. Stop recording and open the **Sessions** tab. Select a recording to inspect charts, frame pacing and available hardware/power data.
 4. Compare two recordings using **Charts Mode** for trends or **Stats Mode** for numerical differences. Rename sessions for easy identification and export CSV files or PNG analysis images as needed.
 
-If SurfaceFlinger has no usable reading, ONYX can show an estimated Android UI frame rate using `gfxinfo` (shown as **GFXINFO EST.** in Monitor) on a single display. This can help when scrolling in apps on phones such as iQOO. Games and video can render separately from the UI. ONYX excludes these estimates from session statistics and returns to SurfaceFlinger when available.
+After repeated misses from SurfaceFlinger, ONYX can estimate Android UI FPS using `gfxinfo` on a single display. Monitor shows **GFXINFO EST.** with Root, Shizuku or Wireless ADB. This can help when scrolling in apps on phones such as iQOO. Games and video can render separately from the UI. ONYX excludes these estimates from session statistics and returns to SurfaceFlinger when available.
 
 For fair comparisons, use the same game scene, graphics settings, duration and collection options. Match the access method when possible and pay attention to temperature, FPS source and data coverage. Screen refresh rate is not game FPS.
 
@@ -536,16 +538,18 @@ ONYX measures frames presented by Android rendering surfaces, including custom d
 
 [HYDRA](https://github.com/Klod9s/HYDRA) is an independent, root-only kernel manager. ONYX works normally without HYDRA, and does not require root when used with Shizuku or WADB.
 
-With compatible, trusted signed builds installed on the same device:
+Install compatible signed builds under the same Android user to enable these features.
 
-- **Shared session history:** HYDRA's Advisor reads ONYX recordings on demand through a protected, read-only provider. ONYX remains the source of truth; no duplicate synchronized database or public storage is needed.
+- **Kernel snapshots:** When you start or stop recording from the dashboard or overlay, ONYX sends Hydra a recording ID and timestamp. Hydra can wake on demand to read the current kernel settings. Grant root to Hydra once. Automatic profiles are optional.
+- **Review a recording:** Open the original ONYX session in **Hydra → Advisor → Kernel configuration**. Compare the start, end and current settings. A missed snapshot leaves the recording intact. Matching start and end settings cannot rule out changes during the session.
+- **Shared session history:** Advisor reads recordings on demand through a protected, read-only provider. ONYX keeps the recordings. Hydra keeps the kernel snapshots private. Exported CSVs contain the recording ID, and importing a CSV does not restore snapshots.
 - **Shared foreground detection:** When HYDRA automatic profiles and eligible ONYX monitoring are active, ONYX can reuse authenticated HYDRA foreground observations and suspend redundant local foreground queries. FPS measurement, overlay configuration, telemetry and recording remain independent.
 - **Safe fallback:** ONYX restores independent detection if HYDRA stops, the Binder connection dies, observations become stale or the display is unsupported. A bounded 150 ms ownership grace applies only to explicitly classified fullscreen transition races, not to screen locks or general invalid observations.
 - **No required companion:** ONYX never starts HYDRA simply to share foreground information, and the integration does not add another persistent detector or grant additional hardware access.
 
 Root + Root integration passed development-device tests for rapid switching, profile delay/restoration, force-stop fallback and reconnection; screen lock/unlock and session recording were also verified by the tester. Shizuku and WADB companion sharing, redundant listener release, fallback and reconnection also passed development-device testing. DeX and other external-display monitoring retain independent detection. Companion sharing requires matching or explicitly trusted signing certificates and platform-supported permissions. Official ONYX and HYDRA builds retain their own signing keys; separate-key sharing requires Android 12 or newer.
 
-See the [v1.9.0 release notes](RELEASE_NOTES.md#onyx-performance-monitor-v190) and [companion signing guide](COMPANION_SIGNING.md). Controlled combined power measurements are deferred until after release; no battery-saving figure is claimed.
+See the [v1.9.2 release notes](RELEASE_NOTES.md#onyx-performance-monitor-v192) and [companion signing guide](COMPANION_SIGNING.md).
 
 ## Performance by design
 
@@ -578,7 +582,7 @@ When both ONYX and HYDRA are active in an eligible configuration, ONYX can reuse
 
 The faster scheduling can increase some active polling and rendering work. Controlled power measurements for v1.9.1 remain pending; the historical battery results below are not current-version measurements.
 
-See the [v1.9.1 release notes](RELEASE_NOTES.md).
+See the [v1.9.1 release notes](RELEASE_NOTES.md#onyx-performance-monitor-v191).
 
 ### Historical battery overhead (v1.8.1)
 
@@ -756,6 +760,7 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 - Record performance sessions from the Monitor dashboard, floating overlay, or ongoing overlay notification, including while the overlay is locked.
 - Save sessions as CSV files with device information, hardware readings, and individual frame intervals when available. New recordings distinguish valid signed power readings (including −1 W) from unavailable power using an appended validity field, without moving existing CSV columns.
 - Browse, import, export, and delete saved recordings.
+- **Undo a deletion:** Tap **Undo** in the banner above the navigation bar. You have 10 seconds by default. Each additional deletion restarts the timer. Undo restores all pending deletions together. Switching tabs or leaving the app finalizes the deletion.
 - Export individual CSV files or multiple sessions in a ZIP archive.
 - If an overlay recording is interrupted or a write fails, open **Sessions** and tap **Recover**. ONYX checks the saved readings before removing the temporary file.
 - If some readings are damaged, ONYX saves a **Partial recovery** copy when possible and keeps the original in the recovery banner. It skips invalid readings with clear boundaries and stops when broken CSV quotes make those boundaries uncertain. You can check the copy before deleting the interrupted recording. ONYX marks gaps between readings even in older CSV formats. Retrying a partial or complete recovery skips an identical saved copy.
@@ -775,8 +780,8 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 - Identify frame capture gaps and source limitations through analysis warnings, including panel-rate warnings for older imported recordings.
 - **Performance efficiency:** estimate recorded discharge energy (Wh), time-weighted average discharge power, FPS/W and mJ/frame using timestamp-aligned samples. Data coverage is shown; unavailable readings, charging and long sampling gaps are excluded.
 - **Advanced session metadata:** inspect recording-start ONYX version, SoC, ROM build, build fingerprint, kernel and display mode when available, alongside summaries of foreground apps and FPS sources. Efficiency and metadata display can be independently disabled.
-- **Charts Mode:** compare two recordings in stacked chart panes with optional linked scrolling.
-- **Stats Mode:** compare Session B against Session A using summary statistics and color-coded percentage differences for frame pacing, CPU/GPU, thermal, and battery metrics, including hitches per minute and battery drain per hour.
+- **Charts Mode** shows two recordings side by side in wide landscape windows and stacks them in portrait or narrow windows. Linked scrolling is optional.
+- **Stats Mode** compares Session B with Session A using color-coded changes in frame pacing, CPU/GPU load, temperatures and battery metrics. Compare **1% Low** and **Worst 1%** together to spot brief slowdowns that a full-session average can hide.
 - Adjust analysis and comparison content scaling from 75% to 125%, with the preference saved.
 - Export a complete session analysis as a PNG image.
 - Read metric definitions in the Frame Pacing Summary information dialog and the illustrated **Metric Calculation Guide** on the About page, with individual explanation cards for frame lows, hitches, jank, FPS stability, capture gaps, frequency residency, and measurement limitations.

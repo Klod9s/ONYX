@@ -1,3 +1,33 @@
+# ONYX Performance Monitor v1.9.2
+
+**Build 26 · Android 8.0+**
+
+## FPS detection
+
+- ONYX can now show an estimated UI frame rate when SurfaceFlinger repeatedly returns no usable reading. This helps on devices such as iQOO phones when scrolling outside games.
+- The fallback works with Root, Shizuku and Wireless ADB on a single display. Monitor labels it **GFXINFO EST.** and switches back when SurfaceFlinger recovers.
+- Estimated UI FPS stays out of recorded sessions and benchmark results. Games and videos can render separately from the Android UI.
+
+## Frame lows and comparisons
+
+- **1% Low** and **Worst 1%** now use the total duration of the selected slow frame intervals. This gives longer stalls more weight. Reopening an older recording may show lower frame lows. Average FPS and the original recording are unchanged.
+- **Stats Mode** now includes **Worst 1%** for side-by-side comparisons. It shows the lowest 1% low across overlapping 1,000-frame windows. Windows never cross capture gaps.
+- Fixed comparison charts when rotating or resizing the app. Wide landscape windows show both sessions side by side. Portrait and narrow windows stack them.
+
+## Undo deleted sessions
+
+- Made **Undo** easier to spot after deleting a session. ONYX and Material 3 use your accent color. Minimal uses a larger, high-contrast rectangular banner.
+- The default Undo window is now **10 seconds**, up from 5.5. Another deletion restarts the timer, and Undo restores the whole pending group. Stay on the Sessions tab until you undo or finish deleting.
+
+## Optional Hydra integration
+
+- Starting or stopping a recording from the dashboard or overlay now signals compatible Hydra builds to capture kernel settings. Open the recording in **Hydra → Advisor → Kernel configuration** to compare them.
+- Hydra needs root access for snapshots. ONYX can still record without Hydra or if a snapshot is unavailable.
+
+[Changes since v1.9.1](https://github.com/Klod9s/ONYX/compare/v1.9.1...2cebdb6d50dda08e2f1620b3fecb9e7bdc8d16a4)
+
+---
+
 # ONYX Performance Monitor v1.9.1
 
 A refinement update focused on responsiveness, efficiency, stability and usability.
