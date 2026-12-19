@@ -51,198 +51,6 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 Available readings depend on your device and access method. See the [documentation](#documentation) for details.
 
 
-## Getting started
-
-**Requirements:** Android 8.0+ (Android 14+ recommended), a supported access method, and permission to display over other apps. Built-in Wireless ADB requires Android 11+. Allow notifications for pairing, overlay controls and recording controls.
-
-> [!TIP]
-> **Recommended first-time setup:** Install → connect an access method → Device Check → Test & Prune Sensor Paths → Device Check again → customize your overlay → record a test session.
-
-### 1. Install and connect
-
-Download the official APK from [GitHub Releases](https://github.com/Klod9s/ONYX/releases/latest). Open ONYX and choose an access method on the **Monitor** tab. Allow the requested permissions, including **Display over other apps** when enabling the floating overlay.
-
-| Access method | How to start | When to choose it |
-| :-- | :-- | :-- |
-| **Root** | Select Root and approve the request in your root manager. | Already rooted; often the widest hardware access. |
-| **Shizuku** | Install and start [Shizuku](https://shizuku.rikka.app/), select Shizuku in ONYX, then authorize ONYX. | Non-root monitoring with an existing Shizuku setup. |
-| **WADB** | Select Wireless ADB, pair and start the helper using the [guide below](#offline-wireless-adb). | Non-root monitoring without installing Shizuku; Android 11+. |
-
-Wait until the selected access method is connected. Root, Shizuku and WADB may expose different metrics on the same phone. Root is not required, and rooting a phone just for ONYX is unnecessary.
-
-### 2. Check device compatibility and prune sensor paths
-
-Open **Settings → Advanced**. Follow these steps in order, using the same access method throughout:
-
-| Step | Action | Why |
-| :-- | :-- | :-- |
-| **1 · Check** | Under **Device Check**, tap **Check This Device**. Note or screenshot the results. | Establish which readings work before pruning. |
-| **2 · Prune** | Under **Hardware Path Scan**, tap **Test & Prune Sensor Paths** and wait for completion. | Save validated sensor paths and avoid repeatedly reading dead or unusable paths. |
-| **3 · Recheck** | Tap **Check This Device** again. Compare with your first result. | Verify previously supported metrics are still available. |
-
-- ✓ **Supported:** ONYX obtained a valid reading.
-- ● **Not tested:** The check could not confirm this metric in the current situation. Frame pacing needs an actively rendering game and a test recording.
-- – **Not available:** The reading could not be obtained with the current device, ROM, kernel, access mode or workload.
-
-> [!IMPORTANT]
-> Pruning is optional and read-only: ONYX saves a local list of working paths; it never deletes or modifies kernel sensor files. A sensor that is asleep or temporarily unreadable can be missed during a scan. If a previously working metric disappears after pruning, tap **Reset Default Paths**, check again and retry the scan when the relevant hardware is active. Resetting paths does not delete your recordings or other settings.
-
-Check GPU readings during normal use and in a game, since some GPU drivers expose usable values only while active. If WADB is reconnecting, wait until it is ready before checking. Repeat the check/prune/recheck process separately for each access method you use, and after a ROM or kernel change if readings change.
-
-### 3. Keep the overlay running
-
-If the overlay disappears when leaving ONYX, opening a game or switching apps, go to **Settings → Advanced → Background Activity → Open Battery Settings**. This opens Android's app information screen.
-
-1. Open the battery or app battery usage section and choose **Unrestricted** (or your ROM's equivalent, such as **No restrictions** or **Allow background activity**).
-2. On ROMs with additional background controls, allow background operation or auto-start for ONYX if needed. If you use Shizuku, check its background settings too.
-3. Allow ONYX to display over other apps and keep its notifications enabled for easy recording and lock controls.
-4. Return to ONYX, enable the overlay on the Monitor tab and test it in another app.
-
-Android and OEM settings vary. Some apps block overlays for security; battery exemptions cannot override that restriction. Unrestricted battery usage does not make ONYX poll continuously when no monitoring is needed.
-
-### 4. Build your own overlay
-
-Classic and Strip are ready-made layouts. They intentionally show only a selection of metrics. **If a stat you want is missing from the normal overlay switches, add it in Overlay Builder instead.**
-
-1. Open **Settings → Floating Overlay → Layout & size → Open Overlay Builder**.
-2. Create a new custom layout, or duplicate Classic/Strip as a starting point.
-3. Tap **+ Element → Metrics**. Choose the stat you want. Use search to find a particular element.
-4. Drag and resize elements on the canvas; select an element to change its styling. Use **Sync move / scale** for multiple elements.
-5. Save the layout and select it in **Overlay Style**. Turn on the floating overlay to see live readings.
-
-| Want to display… | Add in the builder |
-| :-- | :-- |
-| FPS, smoothness | FPS, frametime, frametime graph |
-| CPU details | Individual CPU core usage and frequency (choose cores in the combined picker) |
-| GPU details | GPU usage and frequency, GPU temperature where available |
-| Battery | Power (W), signed current (mA), battery level and temperature |
-| Other readings | RAM, screen refresh rate (Hz), internet latency |
-| Appearance | Custom text, icons, separators, recording indicator, backgrounds and frames |
-
-Custom layouts have their own metric selection, colors and element styling. Classic/Strip switches do not add or remove elements from custom layouts. A stat can be added to a layout even if it cannot produce a reading on your device; unavailable metrics show a placeholder rather than invented data. See the [Overlay Builder feature guide](#overlay-builder) for more controls.
-
-### 5. Use ONYX in games
-
-- Enable the overlay on the **Monitor** tab. Drag it somewhere convenient while unlocked.
-- Lock it using the ONYX notification to make gameplay touches pass through. You can start and stop recording from the same notification while locked.
-- To toggle the overlay without opening ONYX, edit your Android Quick Settings tiles and add **ONYX Overlay**.
-- For game-specific layouts, open **Settings → Per-app Overlay Profiles**, add an app, select its style or hide the overlay for it. Positions and lock states are remembered separately for each profile.
-
-### 6. Record, analyze and compare
-
-1. Under **Settings → Data and Analysis → Data Collection**, select the metrics you want saved. Overlay visibility and recording data collection are independent.
-2. Open your game, start recording from the overlay notification (or the Monitor dashboard), and play normally.
-3. Stop recording and open the **Sessions** tab. Select a recording to inspect charts, frame pacing and available hardware/power data.
-4. Compare two recordings using **Charts Mode** for trends or **Stats Mode** for numerical differences. Rename sessions for easy identification and export CSV files or PNG analysis images as needed.
-
-After repeated misses from SurfaceFlinger, ONYX can estimate Android UI FPS using `gfxinfo` on a single display. Monitor shows **GFXINFO EST.** with Root, Shizuku or Wireless ADB. This can help when scrolling in apps on phones such as iQOO. Games and video can render separately from the UI. ONYX excludes these estimates from session statistics and returns to SurfaceFlinger when available.
-
-For fair comparisons, use the same game scene, graphics settings, duration and collection options. Match the access method when possible and pay attention to temperature, FPS source and data coverage. Screen refresh rate is not game FPS.
-
-### 7. Keep your setup and check for updates
-
-Use **Settings → Backup & Restore** to export a configuration backup (.onyxbackup), optionally including recordings. Stop recording and turn off the overlay before restoring. Use the builder's **Export layout** to share just one custom layout (.onyx). Backups do not transfer access permissions or device-specific hardware path profiles.
-
-The **About** tab shows your installed version and available GitHub updates. Download and install official updates using the same signing key; don't uninstall first unless necessary, as uninstalling removes local app data.
-
-<details>
-<summary><b>Device compatibility and background restrictions</b></summary>
-
-**MediaTek / Shizuku compatibility:** On affected MediaTek (MTK) devices running Android 16, Shizuku 13.6.0 may fail to expose certain hardware metrics. This is a Shizuku/device compatibility issue rather than an ONYX-specific monitoring issue. If affected, try Shizuku 13.5.4, restart the Shizuku service, and reconnect ONYX. Alternatively, try ONYX's built-in Wireless ADB access.
-
-See [Keep the overlay running](#3-keep-the-overlay-running) for the recommended background settings.
-
-</details>
-
-### Offline Wireless ADB
-
-Pair once, start the helper, then turn off Wi-Fi and Wireless debugging if you want. **USB debugging must stay enabled. No cable or computer is required.**
-
-1. Enable Developer options and Wireless debugging while connected to Wi-Fi.
-2. Select WADB on the Monitor tab and tap **Pair**.
-3. Open Android's **Pair device with pairing code** screen. Keep the dialog open, pull down notifications and enter the six-digit code in ONYX's pairing notification. On supported devices the prompt appears automatically when the pairing service is found.
-4. Enable USB debugging manually or approve ONYX's request.
-5. Tap **Start** and wait until the helper is ready before turning off Wi-Fi or Wireless debugging.
-6. Tap **Stop** to end the helper, or disable USB debugging. Pairing is saved for next time.
-
-Optional auto-start can turn on Wireless debugging when needed. It requires your permission and does not automatically re-enable USB debugging. Pairing uses a temporary foreground notification service, not an always-running pairing service. If Do Not Disturb suppresses the popup, expand the notification shade or check the Wireless ADB pairing notification channel in Android settings.
-
-<details>
-<summary><b>Advanced WADB setup, permissions and recovery</b></summary>
-
-**Optional automatic startup:** Enable auto-start in the advanced (⋯) menu to let ONYX turn on Wireless debugging when starting or recovering active WADB monitoring. This requires explicit consent and the optional broad Android `WRITE_SECURE_SETTINGS` development permission, granted via the paired connection. USB debugging must already be enabled. ONYX never automatically re-enables USB debugging. Disable auto-start from the same menu or use manual startup if Android blocks the setting.
-
-Wireless ADB uses Android's local encrypted ADB connection for setup, then closes the transport after verifying the local shell-UID Binder helper. The helper can remain idle between monitoring sessions and access-mode changes and, on compatible devices, reattach when ONYX or the overlay is restarted. It stops on explicit shutdown or detected USB debugging revocation; reboot, force-stop, process restrictions or OEM background policies may require a fresh connection. If persistent reattachment is unsupported, ONYX falls back to an owner-bound helper. Pairing credentials are stored locally; use **Reset pairing** after stopping the helper to remove ONYX's saved identity and connection information. Grant local-network access if Android requests it. If discovery fails, check Wi-Fi and Wireless debugging, then retry pairing.
-
-> Keep USB debugging enabled during use. To revoke access, stop the helper or disable USB debugging in Android settings. Authenticated USB debugging disable callbacks provide prompt shutdown where available; a read-only watchdog remains the fallback. OEM suspension can delay detection. Persistence and offline behavior may vary by device.
->
-> Wireless ADB is optional. Live external-display monitoring is implemented experimentally; actual Samsung DeX testing with WADB is still pending. Shizuku is the hardware-verified DeX option. Available metrics depend on the device and shell permissions.
-
-</details>
-
-<details>
-<summary><b>Overlay interaction and recording controls</b></summary>
-
-### Choose how your overlay interacts
-
-| Mode | Behavior |
-| :-- | :-- |
-| **Unlocked** | Drag to reposition and tap to control recording. Custom layouts can define an independent interaction area. |
-| **Locked (touch-through)** | Prevent accidental overlay interaction and let gameplay touches pass through. |
-| **Full opacity** | Entire overlay receives touches at full window opacity; locking and independent touch areas are unavailable. |
-
-You can start or stop recording independently of the lock state using the ongoing notification. Android may limit the opacity of non-touchable overlay windows.
-
-</details>
-
-
-## Troubleshooting
-
-Having trouble with ONYX? Find your problem below and try the suggested fix.
-
-| Problem | What to do |
-| :-- | :-- |
-| **Overlay keeps disappearing** | Go to **Settings → Advanced → Open Battery Settings** and set ONYX's battery usage to **Unrestricted**. Make sure overlay permission is allowed and your selected access method is still running. Also check that the app isn't set to Hide in your per-app profiles. |
-| **Can't move the overlay** | Open the notification shade and tap **Unlock** on the ONYX notification. |
-| **Can't find a stat in overlay settings** | Open **Overlay Builder → + Element → Metrics** and add it to a custom layout. See [how to build an overlay](#4-build-your-own-overlay). |
-| **GPU usage or frequency shows --** | Open a game, then try **Device Check → Test & Prune Sensor Paths → Device Check**. If it still doesn't work, try another access method if available. Some phones don't expose GPU readings without root. |
-| **A stat stopped working after pruning** | Tap **Reset Default Paths** in Hardware Path Scan. Run Device Check again, then try pruning while the affected hardware is active. |
-| **FPS is missing or incorrect** | Make sure Root, Shizuku or WADB is connected. Open a game and check again. If it still looks wrong, use FPS Diagnostics. Game FPS and screen refresh rate (Hz) are different. |
-| **Frame pacing says Not tested** | Start a short recording while playing a game, stop it and check the session. Some devices cannot provide individual frame times. |
-| **WADB pairing popup doesn't appear** | Enable ONYX notifications, Wi-Fi and Wireless debugging. Open Android's pairing-code dialog and pull down the notification shade to enter the code. If needed, allow popups for the pairing notification in Android settings or retry pairing. |
-| **WADB stops working when Wi-Fi is off** | Keep **USB debugging** enabled. Before turning off Wi-Fi, wait until WADB is ready. If it disconnects, turn Wi-Fi and Wireless debugging back on and use Start or Retry connection. |
-| **Battery power is too high or too low** | Follow the [battery reading fix](#battery-current-calibration) below. |
-| **A stat is missing from a recorded session** | Go to **Settings → Data and Analysis → Data Collection** and enable the stat before recording. Use Device Check to make sure it is supported. |
-| **Overlay is on the wrong screen** | Go to **Settings → Floating Overlay → Overlay display** and choose Automatic or the correct display. For Samsung DeX, Shizuku is verified; Root is supported and WADB is experimental. |
-
-> **Still seeing -- instead of a number?** It means ONYX couldn't read that stat, not that its value is zero. Some stats are unavailable on certain phones or access methods. Some apps also block overlays.
-
-### Battery current calibration
-
-If the battery power (W) looks unusually high or low:
-
-1. Go to **Settings → Advanced → Battery Current Units**.
-2. Set both **BatteryManager** and **Sysfs** to **Automatic**.
-3. Tap **Reset Automatic Calibration**.
-4. Keep ONYX open for a while. Let it learn without repeatedly plugging and unplugging the charger. Detection can take longer than 10 seconds.
-5. Check your battery readings again.
-
-If the readings still look wrong and you know the correct current unit for your phone, choose **Microamps (µA)** or **Milliamps (mA)** manually for the affected source. Otherwise, leave it on Automatic and report the issue.
-
-**Note:** Negative current means the battery is discharging; positive current means it is charging. Battery power is for the whole phone, not just the CPU or GPU. "Not confirmed yet" doesn't necessarily mean your readings are wrong.
-
-### Still having a problem?
-
-Open **Settings → Advanced** and use the relevant tool:
-
-| Issue | Diagnostic tool |
-| :-- | :-- |
-| Missing or incorrect hardware readings | **Hardware Diagnostics → Generate Diagnostic Report** |
-| Missing or incorrect FPS | **Diagnostics → FPS Diagnostics** |
-| Overlay or external display problems | **Diagnostics → Display Diagnostics** |
-
-[Report the issue on GitHub](https://github.com/Klod9s/ONYX/issues). Include your phone model, Android/ROM version, ONYX version, access method (Root, Shizuku or WADB), and a description of the problem. If it happened after pruning, include the before/after Device Check results. Review diagnostic reports before sharing them.
-
 ## Screenshots
 
 New installations start in Minimal Light mode. Choose Original ONYX, Material 3 or Minimal in **Settings → Appearance**. All three styles offer the same monitoring features, and your floating overlay can look completely different from the app.
@@ -439,6 +247,198 @@ Keep monitoring even with Wi-Fi off. See the [Wireless ADB guide](#offline-wirel
 </details>
 
 <sub>Click any gallery screenshot to view it at full size. Screenshots may show development builds and illustrative session data.</sub>
+
+## Getting started
+
+**Requirements:** Android 8.0+ (Android 14+ recommended), a supported access method, and permission to display over other apps. Built-in Wireless ADB requires Android 11+. Allow notifications for pairing, overlay controls and recording controls.
+
+> [!TIP]
+> **Recommended first-time setup:** Install → connect an access method → Device Check → Test & Prune Sensor Paths → Device Check again → customize your overlay → record a test session.
+
+### 1. Install and connect
+
+Download the official APK from [GitHub Releases](https://github.com/Klod9s/ONYX/releases/latest). Open ONYX and choose an access method on the **Monitor** tab. Allow the requested permissions, including **Display over other apps** when enabling the floating overlay.
+
+| Access method | How to start | When to choose it |
+| :-- | :-- | :-- |
+| **Root** | Select Root and approve the request in your root manager. | Already rooted; often the widest hardware access. |
+| **Shizuku** | Install and start [Shizuku](https://shizuku.rikka.app/), select Shizuku in ONYX, then authorize ONYX. | Non-root monitoring with an existing Shizuku setup. |
+| **WADB** | Select Wireless ADB, pair and start the helper using the [guide below](#offline-wireless-adb). | Non-root monitoring without installing Shizuku; Android 11+. |
+
+Wait until the selected access method is connected. Root, Shizuku and WADB may expose different metrics on the same phone. Root is not required, and rooting a phone just for ONYX is unnecessary.
+
+### 2. Check device compatibility and prune sensor paths
+
+Open **Settings → Advanced**. Follow these steps in order, using the same access method throughout:
+
+| Step | Action | Why |
+| :-- | :-- | :-- |
+| **1 · Check** | Under **Device Check**, tap **Check This Device**. Note or screenshot the results. | Establish which readings work before pruning. |
+| **2 · Prune** | Under **Hardware Path Scan**, tap **Test & Prune Sensor Paths** and wait for completion. | Save validated sensor paths and avoid repeatedly reading dead or unusable paths. |
+| **3 · Recheck** | Tap **Check This Device** again. Compare with your first result. | Verify previously supported metrics are still available. |
+
+- ✓ **Supported:** ONYX obtained a valid reading.
+- ● **Not tested:** The check could not confirm this metric in the current situation. Frame pacing needs an actively rendering game and a test recording.
+- – **Not available:** The reading could not be obtained with the current device, ROM, kernel, access mode or workload.
+
+> [!IMPORTANT]
+> Pruning is optional and read-only: ONYX saves a local list of working paths; it never deletes or modifies kernel sensor files. A sensor that is asleep or temporarily unreadable can be missed during a scan. If a previously working metric disappears after pruning, tap **Reset Default Paths**, check again and retry the scan when the relevant hardware is active. Resetting paths does not delete your recordings or other settings.
+
+Check GPU readings during normal use and in a game, since some GPU drivers expose usable values only while active. If WADB is reconnecting, wait until it is ready before checking. Repeat the check/prune/recheck process separately for each access method you use, and after a ROM or kernel change if readings change.
+
+### 3. Keep the overlay running
+
+If the overlay disappears when leaving ONYX, opening a game or switching apps, go to **Settings → Advanced → Background Activity → Open Battery Settings**. This opens Android's app information screen.
+
+1. Open the battery or app battery usage section and choose **Unrestricted** (or your ROM's equivalent, such as **No restrictions** or **Allow background activity**).
+2. On ROMs with additional background controls, allow background operation or auto-start for ONYX if needed. If you use Shizuku, check its background settings too.
+3. Allow ONYX to display over other apps and keep its notifications enabled for easy recording and lock controls.
+4. Return to ONYX, enable the overlay on the Monitor tab and test it in another app.
+
+Android and OEM settings vary. Some apps block overlays for security; battery exemptions cannot override that restriction. Unrestricted battery usage does not make ONYX poll continuously when no monitoring is needed.
+
+### 4. Build your own overlay
+
+Classic and Strip are ready-made layouts. They intentionally show only a selection of metrics. **If a stat you want is missing from the normal overlay switches, add it in Overlay Builder instead.**
+
+1. Open **Settings → Floating Overlay → Layout & size → Open Overlay Builder**.
+2. Create a new custom layout, or duplicate Classic/Strip as a starting point.
+3. Tap **+ Element → Metrics**. Choose the stat you want. Use search to find a particular element.
+4. Drag and resize elements on the canvas; select an element to change its styling. Use **Sync move / scale** for multiple elements.
+5. Save the layout and select it in **Overlay Style**. Turn on the floating overlay to see live readings.
+
+| Want to display… | Add in the builder |
+| :-- | :-- |
+| FPS, smoothness | FPS, frametime, frametime graph |
+| CPU details | Individual CPU core usage and frequency (choose cores in the combined picker) |
+| GPU details | GPU usage and frequency, GPU temperature where available |
+| Battery | Power (W), signed current (mA), battery level and temperature |
+| Other readings | RAM, screen refresh rate (Hz), internet latency |
+| Appearance | Custom text, icons, separators, recording indicator, backgrounds and frames |
+
+Custom layouts have their own metric selection, colors and element styling. Classic/Strip switches do not add or remove elements from custom layouts. A stat can be added to a layout even if it cannot produce a reading on your device; unavailable metrics show a placeholder rather than invented data. See the [Overlay Builder feature guide](#overlay-builder) for more controls.
+
+### 5. Use ONYX in games
+
+- Enable the overlay on the **Monitor** tab. Drag it somewhere convenient while unlocked.
+- Lock it using the ONYX notification to make gameplay touches pass through. You can start and stop recording from the same notification while locked.
+- To toggle the overlay without opening ONYX, edit your Android Quick Settings tiles and add **ONYX Overlay**.
+- For game-specific layouts, open **Settings → Per-app Overlay Profiles**, add an app, select its style or hide the overlay for it. Positions and lock states are remembered separately for each profile.
+
+### 6. Record, analyze and compare
+
+1. Under **Settings → Data and Analysis → Data Collection**, select the metrics you want saved. Overlay visibility and recording data collection are independent.
+2. Open your game, start recording from the overlay notification (or the Monitor dashboard), and play normally.
+3. Stop recording and open the **Sessions** tab. Select a recording to inspect charts, frame pacing and available hardware/power data.
+4. Compare two recordings using **Charts Mode** for trends or **Stats Mode** for numerical differences. Rename sessions for easy identification and export CSV files or PNG analysis images as needed.
+
+After repeated misses from SurfaceFlinger, ONYX can estimate Android UI FPS using `gfxinfo` on a single display. Monitor shows **GFXINFO EST.** with Root, Shizuku or Wireless ADB. This can help when scrolling in apps on phones such as iQOO. Games and video can render separately from the UI. ONYX excludes these estimates from session statistics and returns to SurfaceFlinger when available.
+
+For fair comparisons, use the same game scene, graphics settings, duration and collection options. Match the access method when possible and pay attention to temperature, FPS source and data coverage. Screen refresh rate is not game FPS.
+
+### 7. Keep your setup and check for updates
+
+Use **Settings → Backup & Restore** to export a configuration backup (.onyxbackup), optionally including recordings. Stop recording and turn off the overlay before restoring. Use the builder's **Export layout** to share just one custom layout (.onyx). Backups do not transfer access permissions or device-specific hardware path profiles.
+
+The **About** tab shows your installed version and available GitHub updates. Download and install official updates using the same signing key; don't uninstall first unless necessary, as uninstalling removes local app data.
+
+<details>
+<summary><b>Device compatibility and background restrictions</b></summary>
+
+**MediaTek / Shizuku compatibility:** On affected MediaTek (MTK) devices running Android 16, Shizuku 13.6.0 may fail to expose certain hardware metrics. This is a Shizuku/device compatibility issue rather than an ONYX-specific monitoring issue. If affected, try Shizuku 13.5.4, restart the Shizuku service, and reconnect ONYX. Alternatively, try ONYX's built-in Wireless ADB access.
+
+See [Keep the overlay running](#3-keep-the-overlay-running) for the recommended background settings.
+
+</details>
+
+### Offline Wireless ADB
+
+Pair once, start the helper, then turn off Wi-Fi and Wireless debugging if you want. **USB debugging must stay enabled. No cable or computer is required.**
+
+1. Enable Developer options and Wireless debugging while connected to Wi-Fi.
+2. Select WADB on the Monitor tab and tap **Pair**.
+3. Open Android's **Pair device with pairing code** screen. Keep the dialog open, pull down notifications and enter the six-digit code in ONYX's pairing notification. On supported devices the prompt appears automatically when the pairing service is found.
+4. Enable USB debugging manually or approve ONYX's request.
+5. Tap **Start** and wait until the helper is ready before turning off Wi-Fi or Wireless debugging.
+6. Tap **Stop** to end the helper, or disable USB debugging. Pairing is saved for next time.
+
+Optional auto-start can turn on Wireless debugging when needed. It requires your permission and does not automatically re-enable USB debugging. Pairing uses a temporary foreground notification service, not an always-running pairing service. If Do Not Disturb suppresses the popup, expand the notification shade or check the Wireless ADB pairing notification channel in Android settings.
+
+<details>
+<summary><b>Advanced WADB setup, permissions and recovery</b></summary>
+
+**Optional automatic startup:** Enable auto-start in the advanced (⋯) menu to let ONYX turn on Wireless debugging when starting or recovering active WADB monitoring. This requires explicit consent and the optional broad Android `WRITE_SECURE_SETTINGS` development permission, granted via the paired connection. USB debugging must already be enabled. ONYX never automatically re-enables USB debugging. Disable auto-start from the same menu or use manual startup if Android blocks the setting.
+
+Wireless ADB uses Android's local encrypted ADB connection for setup, then closes the transport after verifying the local shell-UID Binder helper. The helper can remain idle between monitoring sessions and access-mode changes and, on compatible devices, reattach when ONYX or the overlay is restarted. It stops on explicit shutdown or detected USB debugging revocation; reboot, force-stop, process restrictions or OEM background policies may require a fresh connection. If persistent reattachment is unsupported, ONYX falls back to an owner-bound helper. Pairing credentials are stored locally; use **Reset pairing** after stopping the helper to remove ONYX's saved identity and connection information. Grant local-network access if Android requests it. If discovery fails, check Wi-Fi and Wireless debugging, then retry pairing.
+
+> Keep USB debugging enabled during use. To revoke access, stop the helper or disable USB debugging in Android settings. Authenticated USB debugging disable callbacks provide prompt shutdown where available; a read-only watchdog remains the fallback. OEM suspension can delay detection. Persistence and offline behavior may vary by device.
+>
+> Wireless ADB is optional. Live external-display monitoring is implemented experimentally; actual Samsung DeX testing with WADB is still pending. Shizuku is the hardware-verified DeX option. Available metrics depend on the device and shell permissions.
+
+</details>
+
+<details>
+<summary><b>Overlay interaction and recording controls</b></summary>
+
+### Choose how your overlay interacts
+
+| Mode | Behavior |
+| :-- | :-- |
+| **Unlocked** | Drag to reposition and tap to control recording. Custom layouts can define an independent interaction area. |
+| **Locked (touch-through)** | Prevent accidental overlay interaction and let gameplay touches pass through. |
+| **Full opacity** | Entire overlay receives touches at full window opacity; locking and independent touch areas are unavailable. |
+
+You can start or stop recording independently of the lock state using the ongoing notification. Android may limit the opacity of non-touchable overlay windows.
+
+</details>
+
+
+## Troubleshooting
+
+Having trouble with ONYX? Find your problem below and try the suggested fix.
+
+| Problem | What to do |
+| :-- | :-- |
+| **Overlay keeps disappearing** | Go to **Settings → Advanced → Open Battery Settings** and set ONYX's battery usage to **Unrestricted**. Make sure overlay permission is allowed and your selected access method is still running. Also check that the app isn't set to Hide in your per-app profiles. |
+| **Can't move the overlay** | Open the notification shade and tap **Unlock** on the ONYX notification. |
+| **Can't find a stat in overlay settings** | Open **Overlay Builder → + Element → Metrics** and add it to a custom layout. See [how to build an overlay](#4-build-your-own-overlay). |
+| **GPU usage or frequency shows --** | Open a game, then try **Device Check → Test & Prune Sensor Paths → Device Check**. If it still doesn't work, try another access method if available. Some phones don't expose GPU readings without root. |
+| **A stat stopped working after pruning** | Tap **Reset Default Paths** in Hardware Path Scan. Run Device Check again, then try pruning while the affected hardware is active. |
+| **FPS is missing or incorrect** | Make sure Root, Shizuku or WADB is connected. Open a game and check again. If it still looks wrong, use FPS Diagnostics. Game FPS and screen refresh rate (Hz) are different. |
+| **Frame pacing says Not tested** | Start a short recording while playing a game, stop it and check the session. Some devices cannot provide individual frame times. |
+| **WADB pairing popup doesn't appear** | Enable ONYX notifications, Wi-Fi and Wireless debugging. Open Android's pairing-code dialog and pull down the notification shade to enter the code. If needed, allow popups for the pairing notification in Android settings or retry pairing. |
+| **WADB stops working when Wi-Fi is off** | Keep **USB debugging** enabled. Before turning off Wi-Fi, wait until WADB is ready. If it disconnects, turn Wi-Fi and Wireless debugging back on and use Start or Retry connection. |
+| **Battery power is too high or too low** | Follow the [battery reading fix](#battery-current-calibration) below. |
+| **A stat is missing from a recorded session** | Go to **Settings → Data and Analysis → Data Collection** and enable the stat before recording. Use Device Check to make sure it is supported. |
+| **Overlay is on the wrong screen** | Go to **Settings → Floating Overlay → Overlay display** and choose Automatic or the correct display. For Samsung DeX, Shizuku is verified; Root is supported and WADB is experimental. |
+
+> **Still seeing -- instead of a number?** It means ONYX couldn't read that stat, not that its value is zero. Some stats are unavailable on certain phones or access methods. Some apps also block overlays.
+
+### Battery current calibration
+
+If the battery power (W) looks unusually high or low:
+
+1. Go to **Settings → Advanced → Battery Current Units**.
+2. Set both **BatteryManager** and **Sysfs** to **Automatic**.
+3. Tap **Reset Automatic Calibration**.
+4. Keep ONYX open for a while. Let it learn without repeatedly plugging and unplugging the charger. Detection can take longer than 10 seconds.
+5. Check your battery readings again.
+
+If the readings still look wrong and you know the correct current unit for your phone, choose **Microamps (µA)** or **Milliamps (mA)** manually for the affected source. Otherwise, leave it on Automatic and report the issue.
+
+**Note:** Negative current means the battery is discharging; positive current means it is charging. Battery power is for the whole phone, not just the CPU or GPU. "Not confirmed yet" doesn't necessarily mean your readings are wrong.
+
+### Still having a problem?
+
+Open **Settings → Advanced** and use the relevant tool:
+
+| Issue | Diagnostic tool |
+| :-- | :-- |
+| Missing or incorrect hardware readings | **Hardware Diagnostics → Generate Diagnostic Report** |
+| Missing or incorrect FPS | **Diagnostics → FPS Diagnostics** |
+| Overlay or external display problems | **Diagnostics → Display Diagnostics** |
+
+[Report the issue on GitHub](https://github.com/Klod9s/ONYX/issues). Include your phone model, Android/ROM version, ONYX version, access method (Root, Shizuku or WADB), and a description of the problem. If it happened after pruning, include the before/after Device Check results. Review diagnostic reports before sharing them.
 
 ## Overlay Builder
 
