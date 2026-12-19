@@ -1768,7 +1768,7 @@ public class MainActivity extends Activity {
         showDarkDialog(
                 darkDialogBuilder()
                         .setTitle("Delete all " + names.size() + " sessions?")
-                        .setMessage("They'll be removed from this device. You can undo for a few seconds.")
+                        .setMessage("You can undo for 10 seconds while you stay on this tab. Leaving the tab or closing the app finishes deletion.")
                         .setNegativeButton("CANCEL", null)
                         .setPositiveButton("DELETE ALL",
                                 (dialog, which) -> queueDelete(names, true)),
