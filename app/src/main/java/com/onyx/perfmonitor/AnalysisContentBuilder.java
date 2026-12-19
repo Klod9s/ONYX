@@ -759,7 +759,7 @@ public class AnalysisContentBuilder {
         double onePercentLow = summary.onePercentLow;
         double worstOnePercentLow = summary.worstOnePercentLow;
         boolean hasOnePercentLow = onePercentLow >= 0;
-        boolean hasPointOnePercentLow = worstOnePercentLow >= 0;
+        boolean hasWorstOnePercentLow = worstOnePercentLow >= 0;
 
         // Hide the frame-pacing summary when none
         // of those metrics has any collected data.
@@ -770,7 +770,7 @@ public class AnalysisContentBuilder {
                 || hasRecordingGapData
                 || hasFpsStability
                 || hasOnePercentLow
-                || hasPointOnePercentLow;
+                || hasWorstOnePercentLow;
         if (hasFramePacingSummary) {
             addFramePacingSummary(layout, capturedFrameSummary,
                     onePercentLow, worstOnePercentLow, summary.fpsStability);

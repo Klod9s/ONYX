@@ -4,15 +4,16 @@ import java.util.List;
 
 /** Comparison aggregates computed on the loader thread, using Analysis frame statistics. */
 final class SessionCompareSummary {
-    final double fps, low, frameTime, variation, hitches, legacyStutters, hitchesPerMinute;
+    final double fps, low, worstLow, frameTime, variation, hitches, legacyStutters, hitchesPerMinute;
     final double cpu, gpu, cpuFreq, gpuFreq, ram, cpuTemp, gpuTemp, socTemp, socHotspotEstimate, batteryTemp, power;
     final double batteryDrop, batteryDrainPerHour;
     final SessionEfficiency efficiency;
 
-    private SessionCompareSummary(SessionData d, FramePacingSummaryCalculator.Result frame, double onePercentLow, SessionEfficiency efficiency) {
+    private SessionCompareSummary(SessionData d, FramePacingSummaryCalculator.Result frame, double onePercentLow, double worstOnePercentLow, SessionEfficiency efficiency) {
         this.efficiency = efficiency;
         fps = avgNonNegative(d.fps);
         low = onePercentLow;
+        worstLow = worstOnePercentLow;
         boolean legacy = d.frameIntervalsMs.isEmpty();
         frameTime = legacy ? avgNonNegative(d.averageFrameTime) : frame.averageFrameTimeMs;
         variation = legacy ? avgNonNegative(d.frameTimeStdDev) : frame.standardDeviationMs;
@@ -37,7 +38,7 @@ final class SessionCompareSummary {
     }
 
     static SessionCompareSummary compute(SessionData d, AnalysisContentBuilder.PrecomputedSummary summary) {
-        return new SessionCompareSummary(d, summary.frameSummary, summary.onePercentLow, summary.efficiency);
+        return new SessionCompareSummary(d, summary.frameSummary, summary.onePercentLow, summary.worstOnePercentLow, summary.efficiency);
     }
 
     static double rate(double amount, double seconds, double period) {

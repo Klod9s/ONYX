@@ -66,6 +66,8 @@ final class SessionCompareStatsBuilder {
                 statsA.fps, statsB.fps, "%.1f", "", HIGHER_BETTER);
         hasPacing |= addPercentRow(pacingCard, "1% Low FPS",
                 statsA.low, statsB.low, "%.1f", "", HIGHER_BETTER);
+        hasPacing |= addPercentRow(pacingCard, "Worst 1% FPS",
+                statsA.worstLow, statsB.worstLow, "%.1f", "", HIGHER_BETTER);
         hasPacing |= addPercentRow(pacingCard, "Avg Frame Time",
                 statsA.frameTime, statsB.frameTime, "%.2f", " ms", LOWER_BETTER);
         hasPacing |= addPercentRow(pacingCard, "Frame Time Var.",

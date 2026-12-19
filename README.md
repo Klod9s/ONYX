@@ -801,7 +801,7 @@ These are estimates of whole-device battery discharge, not isolated GPU/CPU powe
 - **Jank:** a frame interval greater than 1.5× the refresh period captured with its SurfaceFlinger batch.
 - **Big jank:** a frame interval greater than 3× that batch's refresh period.
 - **FPS stability:** percentage of positive, valid FPS samples within 5% of the median FPS; zero and invalid readings are excluded.
-- **1% frame low:** arithmetic mean FPS of the slowest 1% of individual frames. At least 1,000 valid intervals are required, ensuring at least 10 frames contribute to the low.
+- **1% frame low:** frame count divided by elapsed seconds for the slowest 1% of valid frame intervals (rounded up). Reanalyzing older sessions can produce lower values than versions that averaged instantaneous FPS. At least 1,000 valid intervals are required, ensuring at least 10 frames contribute to the low.
 - **Worst 1% / 1,000 frames:** the lowest 1% frame low found in overlapping 1,000-frame windows, evaluated with a 500-frame step and a final window aligned to the end of each eligible segment. Windows do not cross recording or frame capture gaps.
 - **Recording gap:** an interval longer than 10 seconds. Gaps are preserved and counted separately, but excluded from frame-time averages, variation, hitches, jank, big jank, and frame-percentile lows.
 
@@ -950,6 +950,8 @@ Wireless ADB connects to the device's local debugging service using locally stor
    ```
 
 ### Rebuilding the optional native engine
+
+When an older native library is present, ONYX uses Java for both frame lows and keeps native acceleration for the remaining frame statistics.
 
 The ARM64 and ARMv7 shared libraries are checked in under `app/src/main/jniLibs/`. The normal Gradle build uses these binaries; it does not compile Rust automatically. After changing the native source, rebuild both ABIs with the Rust toolchain, `cargo-ndk`, and Android NDK r23b (23.1.7779620), targeting API 26. For example, from the repository root:
 

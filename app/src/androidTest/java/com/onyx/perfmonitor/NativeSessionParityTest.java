@@ -195,4 +195,16 @@ public class NativeSessionParityTest {
             assertTrue(file.delete());
         }
     }
+
+    @Test public void packagedBackendUsesElapsedTimeForBothLows() {
+        assertTrue(OnyxNative.isAvailable());
+        double[] values = new double[2000];
+        java.util.Arrays.fill(values, 10);
+        java.util.Arrays.fill(values, 1990, 1995, 20);
+        java.util.Arrays.fill(values, 1995, 2000, 40);
+        double[] stats = OnyxNative.tryComputeFrameStats(values, 2000, null, 0, null, 0, .01, 1000);
+        assertNotNull(stats);
+        assertEquals(50.0, stats[9], 1e-9);
+        assertEquals(10000.0 / 300, stats[10], 1e-9);
+    }
 }

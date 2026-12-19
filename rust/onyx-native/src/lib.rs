@@ -858,12 +858,21 @@ fn top_k_low_fps(window: &[f64], heap: &mut [f64]) -> f64 {
             }
         }
     }
-    heap.sort_unstable_by(|a, b| a.total_cmp(b));
-    let mut total = 0.0f64;
-    for &iv in heap.iter().rev() {
-        total += 1000.0 / iv;
-    }
-    total / k as f64
+    frame_low_from_tail(heap)
+}
+
+// Both lows use total elapsed time for the selected slowest frames.
+fn frame_low_from_tail(tail: &mut [f64]) -> f64 {
+    tail.sort_unstable_by(|a, b| a.total_cmp(b));
+    let elapsed_ms: f64 = tail.iter().rev().sum();
+    1000.0 * tail.len() as f64 / elapsed_ms
+}
+
+#[test]
+fn mixed_frame_times_use_elapsed_time() {
+    let mut tail = [10., 10., 10., 10., 10., 30., 30., 30., 30., 30.];
+    assert_eq!(frame_low_from_tail(&mut tail), 50.);
+    assert_eq!(top_k_low_fps(&tail, &mut [0.; 10]), 50.);
 }
 
 /// Returns double[11]:
@@ -1082,13 +1091,7 @@ pub extern "system" fn Java_com_onyx_perfmonitor_OnyxNative_computeFrameStats(
                 usable.select_nth_unstable_by(start, |a, b| a.total_cmp(b));
             }
             let slowest = &mut usable[start..];
-            // Only sort the selected tail; preserve Java's ascending-FPS sum order.
-            slowest.sort_unstable_by(|a, b| a.total_cmp(b));
-            let mut sum_fps = 0.0f64;
-            for &v in slowest.iter().rev() {
-                sum_fps += 1000.0 / v;
-            }
-            sum_fps / k as f64
+            frame_low_from_tail(slowest)
         } else {
             -1.0
         };

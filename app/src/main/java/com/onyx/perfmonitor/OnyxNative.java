@@ -128,14 +128,30 @@ final class OnyxNative {
         }
     }
 
+    // Detect the formula once, on first analysis. Both generations export the same JNI ABI.
+    private static final class FrameBackend {
+        static final boolean TIME_BASED = supportsTimeBasedLows();
+
+        private static boolean supportsTimeBasedLows() {
+            double[] probe = {10,10,10,10,10,30,30,30,30,30};
+            double[] stats = computeFrameStats(probe, probe.length, null, 0, null, 0, 1.0, 10);
+            return finiteResult(stats, 11) && Math.abs(stats[9] - 50) < 1e-8
+                    && Math.abs(stats[10] - 50) < 1e-8;
+        }
+    }
+
     static double[] tryComputeFrameStats(double[] intervals, int count,
             double[] refreshPeriods, int refreshCount, int[] gaps, int gapCount,
             double percentile, int windowSize) {
         if (!AVAILABLE || frameDisabled) return null;
         try {
+            boolean nativeLows = FrameBackend.TIME_BASED;
             double[] result = computeFrameStats(nativeIntervals(intervals, count), count, refreshPeriods,
-                    refreshCount, gaps, gapCount, percentile, windowSize);
+                    refreshCount, gaps, gapCount, nativeLows ? percentile : 0.0, nativeLows ? windowSize : 0);
             if (!finiteResult(result, 11)) return null;
+            if (!nativeLows) {
+                FramePercentileCalculator.fillFrameLows(result, intervals, count, gaps, gapCount, percentile, windowSize);
+            }
             reportUsed(FRAME_USED, "frame-stats");
             return result;
         } catch (OutOfMemoryError lowMemory) {

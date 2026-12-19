@@ -52,7 +52,8 @@ public class SessionCompareSummaryTest {
         AnalysisContentBuilder.PrecomputedSummary analysis =
                 AnalysisContentBuilder.PrecomputedSummary.compute(data);
         SessionCompareSummary stats = SessionCompareSummary.compute(data, analysis);
-        assertEquals(37.5, stats.low, 0.001);
+        assertEquals(10000.0 / 300, stats.low, 0.001);
+        assertEquals(stats.low, stats.worstLow, 0.001);
         assertEquals(analysis.onePercentLow, stats.low, 0.001);
         assertEquals(10.0, stats.hitches, 0.001);
         assertEquals(analysis.frameSummary.averageFrameTimeMs, stats.frameTime, 0.001);
@@ -66,6 +67,7 @@ public class SessionCompareSummaryTest {
         SessionCompareSummary stats = SessionCompareSummary.compute(data,
                 AnalysisContentBuilder.PrecomputedSummary.compute(data));
         assertEquals(-1, stats.low, 0.001);
+        assertEquals(-1, stats.worstLow, 0.001);
         assertEquals(0, stats.hitches, 0.001);
         assertEquals(-1, stats.legacyStutters, 0.001);
     }

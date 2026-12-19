@@ -630,7 +630,7 @@ final class AboutContentBuilder {
     private void showMetricGuide() {
         java.util.List<BuilderDetailDialog.Item> items = new java.util.ArrayList<>();
         items.add(new BuilderDetailDialog.Item(0, "", "", "1% Frame Low",
-                "Converts each valid frame interval to FPS first (requires at least 1,000 valid frames), then averages the slowest 1% of those FPS values.", "", R.drawable.ic_compare_charts, 0xff6caeff, false));
+                "Uses the slowest 1% of valid frame intervals, rounded up. Their frame count divided by their total time in seconds gives the low FPS. Requires 1,000 valid frames.", "", R.drawable.ic_compare_charts, 0xff6caeff, false));
         items.add(new BuilderDetailDialog.Item(1, "", "", "Worst 1% / 1,000 Frames",
                 "Slides a 1,000-frame window with a 500-frame step across the session (skipping capture gaps) and reports the lowest 1% low found in any window.", "", R.drawable.ic_builder_clock, 0xfff4a15c, false));
         items.add(new BuilderDetailDialog.Item(2, "", "", "Hitches",

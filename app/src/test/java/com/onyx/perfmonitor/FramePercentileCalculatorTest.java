@@ -116,9 +116,9 @@ public class FramePercentileCalculatorTest {
         for (int i = 0; i < 10; i++) intervals.add(25.0);
         for (int i = 0; i < 1990; i++) intervals.add(1000.0 / 60.0);
 
-        assertEquals(50.0,
+        assertEquals(48.0,
                 FramePercentileCalculator.averageLowFps(intervals, 0.01),
-                0.1);
+                0.0001);
         assertEquals(40.0,
                 FramePercentileCalculator.worstWindowedLowFps(intervals, 0.01, 1000),
                 0.0001);
@@ -147,4 +147,29 @@ public class FramePercentileCalculatorTest {
                 0.0001);
     }
 
+
+    // Same vector as Hydra's CSV test. The final window includes all ten stalls.
+    @Test public void mixedFrameTimesAndLastWindowMatchHydra() {
+        List<Double> iv = new ArrayList<>(Collections.nCopies(1990, 10.0));
+        iv.addAll(Collections.nCopies(5, 20.0));
+        iv.addAll(Collections.nCopies(5, 40.0));
+        assertEquals(50.0, FramePercentileCalculator.averageLowFps(iv, .01), 1e-9);
+        assertEquals(10000.0 / 300, FramePercentileCalculator.worstWindowedLowFps(iv, .01, 1000), 1e-9);
+    }
+
+    @Test public void legacyNativeCorrectionHonorsCountAndCaptureBreaks() {
+        double[] raw = new double[1201];
+        java.util.Arrays.fill(raw, 10);
+        raw[1200] = 5000; // spare capacity
+        java.util.Arrays.fill(raw, 1195, 1200, 30);
+        int[] breaks = {600, 500};
+        double[] stats = new double[11];
+        stats[0] = 7;
+        FramePercentileCalculator.fillFrameLows(stats, raw, 1200, breaks, 1, .01, 1000);
+        assertEquals(7, stats[0], 0);
+        assertEquals(12000.0 / 220, stats[9], 1e-9);
+        assertEquals(-1, stats[10], 0);
+        FramePercentileCalculator.fillFrameLows(stats, raw, 1200, null, 0, .01, 1000);
+        assertEquals(50.0, stats[10], 1e-9);
+    }
 }

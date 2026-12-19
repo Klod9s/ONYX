@@ -39,13 +39,6 @@ final class FramePercentileCalculator {
             return -1;
         }
 
-        // A window must be long enough for the percentile to be meaningful.
-        int minimum = (int) Math.ceil(MIN_PERCENTILE_FRAME_COUNT / percentile);
-        if (windowFrameCount < minimum) return -1;
-
-        int k = (int) Math.ceil(windowFrameCount * percentile);
-        int step = Math.max(1, windowFrameCount / 2);
-
         // Sort capture-gap indices once so the hot loop does zero Integer boxing.
         int[] gapIndices = null;
         int gapCount = 0;
@@ -60,6 +53,19 @@ final class FramePercentileCalculator {
         boolean primitive = frameIntervalsMs instanceof SessionData.DoubleList;
         double[] raw = primitive ? ((SessionData.DoubleList) frameIntervalsMs).rawArray() : null;
         int n = frameIntervalsMs.size();
+
+        return windowed(frameIntervalsMs, raw, n, percentile, windowFrameCount, gapIndices, gapCount);
+    }
+
+    private static double windowed(List<Double> frameIntervalsMs, double[] raw, int n,
+            double percentile, int windowFrameCount, int[] gapIndices, int gapCount) {
+        boolean primitive = raw != null;
+        // A window must be long enough for the percentile to be meaningful.
+        int minimum = (int) Math.ceil(MIN_PERCENTILE_FRAME_COUNT / percentile);
+        if (windowFrameCount < minimum) return -1;
+
+        int k = (int) Math.ceil(windowFrameCount * percentile);
+        int step = Math.max(1, windowFrameCount / 2);
 
         double[] ring = new double[windowFrameCount];
         double[] heap = new double[k];
@@ -125,7 +131,7 @@ final class FramePercentileCalculator {
     }
 
     /**
-     * Returns the arithmetic mean FPS of the slowest requested fraction of
+     * Returns frames per elapsed second for the slowest requested fraction of
      * frames. Invalid intervals are ignored; -1 means insufficient usable data.
      *
      * @param frameIntervalsMs individual presentation-to-presentation intervals
@@ -138,12 +144,17 @@ final class FramePercentileCalculator {
             return -1;
         }
 
-        int minimumTotalFrameCount =
-                (int) Math.ceil(MIN_PERCENTILE_FRAME_COUNT / percentile);
-
         boolean primitive = frameIntervalsMs instanceof SessionData.DoubleList;
         double[] raw = primitive ? ((SessionData.DoubleList) frameIntervalsMs).rawArray() : null;
         int n = frameIntervalsMs.size();
+
+        return average(frameIntervalsMs, raw, n, percentile);
+    }
+
+    private static double average(List<Double> frameIntervalsMs, double[] raw, int n, double percentile) {
+        boolean primitive = raw != null;
+        int minimumTotalFrameCount =
+                (int) Math.ceil(MIN_PERCENTILE_FRAME_COUNT / percentile);
 
         int validCount = 0;
         for (int i = 0; i < n; i++) {
@@ -193,6 +204,19 @@ final class FramePercentileCalculator {
         return meanLowFpsFromLargestIntervals(heap, count);
     }
 
+    // Older packaged native libraries still calculate arithmetic means of FPS.
+    // Reuse the input arrays without copying or boxing the entire recording.
+    static void fillFrameLows(double[] stats, double[] raw, int count, int[] gaps, int gapCount,
+            double percentile, int window) {
+        stats[9] = stats[10] = -1;
+        if (!Double.isFinite(percentile) || percentile <= 0 || percentile > 1) return;
+        stats[9] = average(null, raw, count, percentile);
+        if (window < MIN_PERCENTILE_FRAME_COUNT || window > count) return;
+        int[] sorted = gapCount > 0 ? Arrays.copyOf(gaps, gapCount) : null;
+        if (sorted != null) Arrays.sort(sorted);
+        stats[10] = windowed(null, raw, count, percentile, window, sorted, gapCount);
+    }
+
     private static double topKLowFps(double[] window, int windowSize, double[] heap, int k) {
         System.arraycopy(window, 0, heap, 0, k);
         if (k < windowSize) {
@@ -209,14 +233,11 @@ final class FramePercentileCalculator {
     }
 
     private static double meanLowFpsFromLargestIntervals(double[] heap, int k) {
-        // Largest intervals = lowest FPS; summing from largest to smallest matches
-        // ascending-FPS summation order.
+        // Sum the selected frame times in the same order as Rust and Hydra.
         Arrays.sort(heap, 0, k);
-        double total = 0;
-        for (int i = k - 1; i >= 0; i--) {
-            total += 1000.0 / heap[i];
-        }
-        return total / k;
+        double elapsedMs = 0;
+        for (int i = k - 1; i >= 0; i--) elapsedMs += heap[i];
+        return 1000.0 * k / elapsedMs;
     }
 
     private static boolean isValidInterval(double interval) {
