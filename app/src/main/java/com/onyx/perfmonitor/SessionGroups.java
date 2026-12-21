@@ -284,8 +284,7 @@ final class SessionGroups {
             String label = SessionLabels.get(activity, id);
             if (label.isEmpty() && item.imported) label = item.originalName;
             String date = dates.format(new Date(item.sessionTimeMs));
-            titles[i] = (label.isEmpty() ? date : label + " · " + date)
-                    + (name.isEmpty() ? "" : " · " + name);
+            titles[i] = label.isEmpty() ? date : label + " · " + date;
             checked[i] = existing != null && existing.equalsIgnoreCase(name);
         }
         EditText input = new EditText(activity);

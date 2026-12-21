@@ -120,9 +120,14 @@ final class SessionEfficiency {
                 && Math.abs(a - b) <= MAX_COVERAGE_DIFFERENCE;
     }
 
+    static final String POWER_LABEL = "Battery discharge data";
+    static final String PAIRED_LABEL = "Matched FPS + power data";
+
+    String powerCoverage() { return coveragePercent(powerSeconds); }
+    String pairedCoverage() { return coveragePercent(pairedSeconds); }
+
     String coverage() {
-        return "Battery discharge data: " + coveragePercent(powerSeconds)
-                + "\nMatched FPS + power data: " + coveragePercent(pairedSeconds);
+        return POWER_LABEL + ": " + powerCoverage() + "\n" + PAIRED_LABEL + ": " + pairedCoverage();
     }
 
     private String coveragePercent(double seconds) {

@@ -1133,18 +1133,26 @@ public class AnalysisContentBuilder {
         return card;
     }
 
-    private void extraLine(LinearLayout card, String label, String value) {
+    private void extraLabel(LinearLayout card, String label) {
         TextView key = new TextView(context);
         key.setText(label);
         key.setTextSize(sp(11));
         key.setTextColor(minimal ? AppUiStyle.minimalMuted(context) : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
         key.setPadding(0, dp(10), 0, 0);
         card.addView(key, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private TextView extraText(String value) {
         TextView text = new TextView(context);
         text.setText(value == null || value.isEmpty() ? "Not recorded" : value);
         text.setTextSize(sp(13));
         text.setTextColor(AppUiStyle.foreground(context));
-        card.addView(text, new LinearLayout.LayoutParams(-1, -2));
+        return text;
+    }
+
+    private void extraLine(LinearLayout card, String label, String value) {
+        extraLabel(card, label);
+        card.addView(extraText(value), new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void addAdvancedMetadata(LinearLayout layout, PrecomputedSummary summary) {
@@ -1165,8 +1173,29 @@ public class AnalysisContentBuilder {
         extraLine(card, "Recorded discharge energy", efficiencyValue(e.energyWh, "%.4f Wh"));
         extraLine(card, "Estimated FPS per watt", efficiencyValue(e.fpsPerWatt, "%.2f FPS/W"));
         extraLine(card, "Estimated energy per frame", efficiencyValue(e.milliJoulesPerFrame, "%.2f mJ/frame"));
-        extraLine(card, "Coverage", e.coverage());
+        extraLabel(card, "Coverage");
+        card.addView(coverageRow(SessionEfficiency.POWER_LABEL, e.powerCoverage()));
+        card.addView(coverageRow(SessionEfficiency.PAIRED_LABEL, e.pairedCoverage()));
+    }
 
+    LinearLayout coverageRow(String label, String value) {
+        TextView key = extraText(label);
+        TextView amount = extraText(value);
+        amount.setGravity(Gravity.END);
+        LinearLayout row = new LinearLayout(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                // Recheck after zoom or rotation so the value stays together in narrow panes.
+                float needed = key.getPaint().measureText(label) + dp(8)
+                        + amount.getPaint().measureText(value);
+                boolean stack = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                        && needed > MeasureSpec.getSize(widthSpec);
+                setOrientation(stack ? VERTICAL : HORIZONTAL);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        row.addView(key, new LinearLayout.LayoutParams(-2, -2));
+        row.addView(amount, new LinearLayout.LayoutParams(-1, -2));
+        return row;
     }
 
     private static String efficiencyValue(double value, String format) {

@@ -4,6 +4,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -98,6 +99,40 @@ public class LandscapeInstrumentedTest {
                 // Toolbar-reduced content can be wider than tall even in portrait.
                 resize(stacked, 600, 550);
                 assertEquals(LinearLayout.VERTICAL, stacked.getOrientation());
+            } catch (Throwable t) { error.set(t); }
+        });
+        if (error.get() != null) throw new AssertionError(error.get());
+    }
+
+    @Test public void coverageValuesStayAtTheEndWhenRowsReflow() {
+        java.util.concurrent.atomic.AtomicReference<Throwable> error = new java.util.concurrent.atomic.AtomicReference<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            try {
+                AnalysisContentBuilder builder = new AnalysisContentBuilder(context, null);
+                for (LinearLayout row : new LinearLayout[]{
+                        builder.coverageRow(SessionEfficiency.POWER_LABEL, "100% of recorded time"),
+                        builder.coverageRow(SessionEfficiency.PAIRED_LABEL, "7% of recorded time")}) {
+                    row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                    TextView label = (TextView) row.getChildAt(0);
+                    TextView value = (TextView) row.getChildAt(1);
+                    int full = (int) Math.ceil(label.getPaint().measureText(label.getText().toString())
+                            + value.getPaint().measureText(value.getText().toString())) + dp(32);
+                    for (int width : new int[]{full, full / 2, full}) {
+                        row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                        row.layout(0, 0, width, row.getMeasuredHeight());
+                        assertEquals(width, value.getRight());
+                        assertEquals(Gravity.END, value.getGravity() & Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK);
+                        if (width == full) {
+                            assertEquals(LinearLayout.HORIZONTAL, row.getOrientation());
+                            assertTrue(label.getRight() <= value.getLeft());
+                            assertEquals(1, value.getLineCount());
+                        } else {
+                            assertEquals(LinearLayout.VERTICAL, row.getOrientation());
+                            assertTrue(label.getBottom() <= value.getTop());
+                        }
+                    }
+                }
             } catch (Throwable t) { error.set(t); }
         });
         if (error.get() != null) throw new AssertionError(error.get());
