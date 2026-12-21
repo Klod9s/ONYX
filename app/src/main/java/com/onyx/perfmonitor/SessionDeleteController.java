@@ -41,10 +41,7 @@ final class SessionDeleteController {
 
         pendingDeletes.addAll(names);
         if (alsoHistoryFile) historyFileDeleteRequested = true;
-        if (activity.pinnedFile != null && names.contains(activity.pinnedFile)) {
-            activity.pinnedFile = null;
-            activity.updatePinUi(false);
-        }
+        if (activity.pins.remove(names)) activity.updatePinUi(true);
         activity.loadHistory();
         showUndoBar();
     }
@@ -82,11 +79,7 @@ final class SessionDeleteController {
         styleUndoBar();
 
         if (undoBar.getParent() == null) {
-            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-            lp.setMargins(activity.dp(16), 0, activity.dp(16), activity.dp(28));
-            activity.pageContainer.addView(undoBar, lp);
+            activity.sessionsBuilder.addUndoBar(undoBar);
         }
         int count = pendingDeletes.size();
         undoText.setText(count == 1 ? "Session deleted" : count + " sessions deleted");
@@ -142,7 +135,7 @@ final class SessionDeleteController {
 
     private void hideUndoBar() {
         if (undoBar != null && undoBar.getParent() != null) {
-            activity.pageContainer.removeView(undoBar);
+            ((android.view.ViewGroup) undoBar.getParent()).removeView(undoBar);
         }
     }
 

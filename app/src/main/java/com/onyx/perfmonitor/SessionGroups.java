@@ -18,18 +18,23 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /** Group membership follows the stable session ID. Empty groups disappear automatically. */
 final class SessionGroups {
     private final MainActivity activity;
     private Map<String, List<SessionItem>> groups = Collections.emptyMap();
     private List<SessionItem> all = Collections.emptyList();
-    private TextView picker;
+    private final Set<String> expanded = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    private LinearLayout filter;
+    private TextView picker, hint;
     private String selected; // null = all, empty = ungrouped
 
     SessionGroups(MainActivity activity) {
         this.activity = activity;
+        expanded.add("");
     }
 
     static String clean(String value) {
@@ -47,14 +52,33 @@ final class SessionGroups {
         picker.setSingleLine(true);
         picker.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         picker.setGravity(Gravity.CENTER_VERTICAL);
-        picker.setMinHeight(activity.dp(44));
-        picker.setVisibility(View.GONE);
-        picker.setOnClickListener(v -> choose(null));
-        parent.addView(picker, new LinearLayout.LayoutParams(-1, -2));
+        filter = new LinearLayout(activity);
+        filter.setGravity(Gravity.CENTER_VERTICAL);
+        filter.setMinimumHeight(activity.dp(44));
+        // Keep the arrow beside short titles while letting long titles ellipsize.
+        LinearLayout label = new LinearLayout(activity);
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        label.addView(picker, new LinearLayout.LayoutParams(-2, -2, 1f));
+        label.addView(new SettingsContentBuilder.ChevronView(activity,
+                activity.getResources().getDisplayMetrics().density, .8f),
+                new LinearLayout.LayoutParams(activity.dp(28), activity.dp(20)));
+        LinearLayout anchor = new LinearLayout(activity);
+        anchor.addView(label, new LinearLayout.LayoutParams(-2, -2));
+        filter.addView(anchor, new LinearLayout.LayoutParams(0, -2, 1f));
+        hint = activity.text("Hold to pin", 12, false,
+                activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : AppUiStyle.MUTED);
+        filter.addView(hint);
+        filter.setVisibility(View.GONE);
+        filter.setOnClickListener(v -> choose(Collections.emptyList()));
+        filter.setFocusable(true);
+        activity.add(parent, filter, 0, 8);
+    }
+
+    void updateHint() {
+        hint.setVisibility(activity.pins.size() == 0 && !matching().isEmpty() ? View.VISIBLE : View.GONE);
     }
 
     boolean filtered() { return selected != null; }
-    boolean canCompare() { return all.size() > 1; }
 
     static Map<String, List<SessionItem>> index(List<SessionItem> items, SharedPreferences meta) {
         Map<String, List<SessionItem>> result = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -68,67 +92,105 @@ final class SessionGroups {
     void submit(List<SessionItem> items, boolean scroll) {
         all = items;
         groups = index(items, activity.getSharedPreferences("session_meta", Context.MODE_PRIVATE));
-        boolean grouped = groups.size() > (groups.containsKey("") ? 1 : 0);
-        if (!grouped || (filtered() && !groups.containsKey(selected))) selected = null;
-        picker.setVisibility(grouped ? View.VISIBLE : View.GONE);
-        picker.setText((filtered() ? title(selected) : "All sessions") + "  ▾");
-        List<SessionItem> visible = filtered() ? groups.get(selected) : items;
-        activity.sessionsAdapter.submit(visible, items);
-        activity.sessionsCount.setText(visible.size() + (activity.isMaterialUi() ? " saved" : " SAVED"));
-        if (scroll) activity.sessionsList.scrollToPosition(0);
+        if (items.isEmpty() || (filtered() && !selected.isEmpty() && !groups.containsKey(selected)))
+            selected = null;
+        expanded.removeIf(name -> !name.isEmpty() && !groups.containsKey(name));
+        if (activity.pins.size() > 0) {
+            Set<String> available = new java.util.HashSet<>();
+            for (SessionItem item : items) available.add(item.fileName);
+            if (activity.pins.retain(available)) activity.updatePinUi(false);
+        }
+        activity.sessionsAdapter.updateHistory(items);
+        render(scroll);
     }
 
-    private static String title(String name) { return name.isEmpty() ? "Ungrouped" : name; }
+    private List<SessionItem> matching() {
+        return filtered() ? groups.getOrDefault(selected, Collections.emptyList()) : all;
+    }
+
+    List<String> fileNames() {
+        List<String> names = new ArrayList<>();
+        for (SessionItem item : matching()) names.add(item.fileName);
+        return names;
+    }
+
+    void toggleSection(String name) {
+        if (!expanded.remove(name)) expanded.add(name);
+        render(false);
+    }
+
+    private void render(boolean scroll) {
+        List<SessionItem> visible = matching();
+        filter.setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
+        updateHint();
+        picker.setText((filtered() ? title(selected) : "All") + "  ·  " + visible.size());
+        activity.sessionsAdapter.submit(SessionRow.build(visible, groups, !filtered(), expanded));
+        activity.sessionsEmpty.setText(all.isEmpty()
+                ? "No saved sessions yet.\nStart a session on the Monitor tab and it will show up here."
+                : "No ungrouped sessions.");
+        activity.sessionsEmpty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
+        activity.sessionsList.setVisibility(visible.isEmpty() ? View.GONE : View.VISIBLE);
+        if (scroll && !visible.isEmpty()) activity.sessionsList.scrollToPosition(0);
+    }
+
+    static String title(String name) { return name.isEmpty() ? "Ungrouped" : name; }
 
     private SharedPreferences.Editor editor() {
         return activity.getSharedPreferences("session_meta", Context.MODE_PRIVATE).edit();
     }
 
-    // A null ID changes the filter. A session ID moves just that recording.
-    void choose(String id) {
-        List<String> names = new ArrayList<>(groups.keySet());
-        if (id != null && !groups.containsKey("")) names.add(0, "");
+    // All is a filter only. Moving to Ungrouped removes membership.
+    void choose(List<String> ids) {
+        boolean browse = ids.isEmpty();
+        List<String> names = SessionRow.destinations(groups);
         List<String> options = new ArrayList<>();
-        if (id == null) options.add("All sessions  ·  " + all.size());
-        for (String name : names) options.add(title(name) + "  ·  " + groups.getOrDefault(name, Collections.emptyList()).size());
+        if (browse) options.add("All  ·  " + all.size());
+        for (String name : names)
+            options.add(title(name) + "  ·  " + groups.getOrDefault(name, Collections.emptyList()).size());
         options.add("New group…");
         activity.showDarkDialog(activity.darkDialogBuilder()
-                .setTitle(id == null ? "Session groups" : "Move to group")
+                .setTitle(browse ? "Session groups" : "Move to group")
                 .setItems(options.toArray(new String[0]), (dialog, index) -> {
                     if (index == options.size() - 1) {
-                        edit(null, id);
-                    } else if (id == null) {
+                        edit(null, browse ? activity.pins.snapshot() : ids);
+                    } else if (browse) {
                         selected = index == 0 ? null : names.get(index - 1);
-                        submit(all, true);
+                        render(true);
                     } else {
-                        String name = names.get(index);
-                        if (name.isEmpty()) editor().remove(id + ".group").apply();
-                        else editor().putString(id + ".group", name).apply();
-                        submit(all, false);
+                        move(ids, names.get(index));
                     }
                 }), false);
     }
 
+    private void move(List<String> ids, String name) {
+        SharedPreferences.Editor changes = editor();
+        for (String id : ids) {
+            if (name.isEmpty()) changes.remove(id + ".group");
+            else changes.putString(id + ".group", name);
+        }
+        changes.apply();
+        selected = name;
+        expanded.add(name);
+        activity.clearPins();
+        submit(all, true);
+    }
+
     void addActions(LinearLayout menu, android.widget.PopupWindow popup) {
-        menu.addView(activity.menuRow("New group", android.graphics.Color.WHITE, () -> {
-            popup.dismiss();
-            edit(null, null);
-        }));
         if (filtered() && !selected.isEmpty()) {
             menu.addView(activity.menuRow("Edit group", android.graphics.Color.WHITE, () -> {
                 popup.dismiss();
-                edit(selected, null);
+                edit(selected, Collections.emptyList());
             }));
         }
     }
 
-    private void edit(String existing, String initialId) {
+    private void edit(String existing, List<String> ids) {
         if (all.isEmpty()) {
             Toast.makeText(activity, "Save a session first", Toast.LENGTH_SHORT).show();
             return;
         }
         // Hold the IDs shown in this dialog even if a recording finishes while it is open.
-        List<SessionItem> rows = all;
+        List<SessionItem> rows = ids.isEmpty() ? all : Collections.emptyList();
         boolean[] checked = new boolean[rows.size()];
         String[] titles = new String[rows.size()];
         DateFormat dates = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM);
@@ -141,7 +203,7 @@ final class SessionGroups {
             String date = dates.format(new Date(item.sessionTimeMs));
             titles[i] = (label.isEmpty() ? date : label + " · " + date)
                     + (name.isEmpty() ? "" : " · " + name);
-            checked[i] = existing == null ? id.equals(initialId) : existing.equalsIgnoreCase(name);
+            checked[i] = existing != null && existing.equalsIgnoreCase(name);
         }
         EditText input = new EditText(activity);
         input.setHint("Group name");
@@ -157,11 +219,17 @@ final class SessionGroups {
         header.addView(activity.text(existing == null ? "New group" : "Edit group", 18, true,
                 AppUiStyle.foreground(activity)));
         header.addView(input, new LinearLayout.LayoutParams(-1, -2));
-        header.addView(activity.text("Selected sessions move into this group.", 12, false,
+        header.addView(activity.text(ids.isEmpty() ? "Selected sessions move into this group."
+                : ids.size() == 1 ? "1 session" : ids.size() + " sessions", 12, false,
                 activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : AppUiStyle.MUTED));
-        AlertDialog.Builder builder = activity.darkDialogBuilder().setCustomTitle(header)
-                .setMultiChoiceItems(titles, checked, (d, index, value) -> checked[index] = value)
+        AlertDialog.Builder builder = activity.darkDialogBuilder()
                 .setPositiveButton("Save", null).setNegativeButton("Cancel", null);
+        if (ids.isEmpty()) {
+            builder.setCustomTitle(header)
+                    .setMultiChoiceItems(titles, checked, (d, index, value) -> checked[index] = value);
+        } else {
+            builder.setView(header);
+        }
         if (existing != null) builder.setNeutralButton("Ungroup all", (d, w) ->
                 activity.showDarkDialog(activity.darkDialogBuilder().setTitle("Remove group?")
                         .setMessage("All recordings will stay in Sessions.")
@@ -183,12 +251,18 @@ final class SessionGroups {
                 android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String name = clean(input.getText().toString());
-            if (name.isEmpty() || name.equalsIgnoreCase("All sessions") || name.equalsIgnoreCase("Ungrouped")) {
+            if (name.isEmpty() || name.equalsIgnoreCase("All") || name.equalsIgnoreCase("Ungrouped")
+                    || name.equalsIgnoreCase("New group") || name.equalsIgnoreCase("New group…")) {
                 input.setError("Choose a group name");
                 return;
             }
             if (groups.containsKey(name) && !name.equalsIgnoreCase(existing)) {
                 input.setError("That group already exists");
+                return;
+            }
+            if (!ids.isEmpty()) {
+                move(ids, name);
+                dialog.dismiss();
                 return;
             }
             SharedPreferences.Editor changes = editor();
@@ -208,6 +282,7 @@ final class SessionGroups {
             }
             changes.apply();
             selected = name;
+            expanded.add(name);
             submit(all, true);
             dialog.dismiss();
         });

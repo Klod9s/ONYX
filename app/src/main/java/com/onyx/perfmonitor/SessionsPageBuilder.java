@@ -3,6 +3,7 @@ package com.onyx.perfmonitor;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -12,6 +13,8 @@ import androidx.recyclerview.widget.SimpleItemAnimator;
 
 final class SessionsPageBuilder {
     private final MainActivity activity;
+    private LinearLayout sessionsActions, dock, pinActions;
+    private TextView clear, compare, group;
 
     SessionsPageBuilder(MainActivity activity) {
         this.activity = activity;
@@ -29,41 +32,8 @@ final class SessionsPageBuilder {
         boolean material = activity.isMaterialUi();
         LinearLayout sessionsHeader = activity.tabHeader(R.drawable.ic_nav_sessions, "SESSIONS");
 
-        // count pill, same style as the status pill on Monitor
-        LinearLayout countPill = new LinearLayout(activity);
-        countPill.setGravity(Gravity.CENTER_VERTICAL);
-        countPill.setPadding(activity.dp(12), activity.dp(7), activity.dp(12), activity.dp(7));
-
-        android.graphics.drawable.GradientDrawable countBg =
-                new android.graphics.drawable.GradientDrawable();
-        countBg.setColor(material ? AppUiStyle.SURFACE : Color.rgb(25, 33, 45));
-        countBg.setCornerRadius(activity.dp(50));
-        if (!material) countBg.setStroke(activity.dp(1), Color.rgb(43, 52, 65));
-        countPill.setBackground(countBg);
-
-        activity.sessionsCount = activity.text(material ? "0 saved" : "0 SAVED",
-                material ? 12 : 10, true, material ? AppUiStyle.MUTED : Color.rgb(205, 214, 225));
-        activity.sessionsCount.setLetterSpacing(material ? 0f : 0.08f);
-        activity.sessionsCount.setSingleLine(true);
-        countPill.addView(activity.sessionsCount);
-        if (material) {
-            Runnable refreshCount = () -> {
-                int accent = activity.getAppAccentColor();
-                countBg.setColor(GlassStyle.mix(AppUiStyle.SURFACE, accent, .12f));
-                activity.sessionsCount.setTextColor(GlassStyle.mix(AppUiStyle.MUTED, accent, .30f));
-            };
-            activity.appAccentRefreshers.add(refreshCount);
-            refreshCount.run();
-        }
-
-        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        countParams.rightMargin = activity.dp(4);
-        if (!material && !activity.isMinimalUi()) sessionsHeader.addView(countPill, countParams);
-
-        activity.sessionsActions = new LinearLayout(activity);
-        activity.sessionsActions.setOrientation(LinearLayout.HORIZONTAL);
+        sessionsActions = new LinearLayout(activity);
+        sessionsActions.setOrientation(LinearLayout.HORIZONTAL);
         if (activity.isMinimalUi()) {
             TextView importText = activity.text("Import", 12, true, activity.getAppAccentColor());
             TextView moreText = activity.text("More", 12, true, activity.getAppAccentColor());
@@ -74,88 +44,44 @@ final class SessionsPageBuilder {
                 action.setBackground(AppUiStyle.actionRipple(Color.TRANSPARENT, activity.dp(6)));
                 activity.appAccentTextViews.add(action);
                 // Match tabHeader's 44 dp height so the title shares the other tabs' baseline.
-                activity.sessionsActions.addView(action, new LinearLayout.LayoutParams(-2, activity.dp(44)));
+                sessionsActions.addView(action, new LinearLayout.LayoutParams(-2, activity.dp(44)));
             }
             importText.setOnClickListener(v -> activity.importSession());
             moreText.setOnClickListener(v -> activity.showTopMenu(v));
         } else {
-        android.widget.ImageButton importButton = activity.headerIcon(R.drawable.ic_import, "Import CSV",
-                v -> activity.importSession());
-        android.widget.ImageButton moreButton = activity.headerIcon(R.drawable.ic_more_vert, "More options",
-                v -> activity.showTopMenu(v));
-        if (material) {
-            importButton.setColorFilter(Color.WHITE);
-            moreButton.setColorFilter(AppUiStyle.MUTED);
-            // Rebuild the tonal ripple whenever the app accent changes.
-            Runnable refreshImport = () -> importButton.setBackground(AppUiStyle.actionRipple(
-                    AppUiStyle.actionColor(activity.getAppAccentColor()), activity.dp(24)));
-            activity.appAccentRefreshers.add(refreshImport);
-            refreshImport.run();
-            moreButton.setBackground(AppUiStyle.solid(AppUiStyle.SURFACE, activity.dp(24)));
+            android.widget.ImageButton importButton = activity.headerIcon(R.drawable.ic_import, "Import CSV",
+                    v -> activity.importSession());
+            android.widget.ImageButton moreButton = activity.headerIcon(R.drawable.ic_more_vert, "More options",
+                    v -> activity.showTopMenu(v));
+            if (material) {
+                importButton.setColorFilter(Color.WHITE);
+                moreButton.setColorFilter(AppUiStyle.MUTED);
+                // Rebuild the tonal ripple whenever the app accent changes.
+                Runnable refreshImport = () -> importButton.setBackground(AppUiStyle.actionRipple(
+                        AppUiStyle.actionColor(activity.getAppAccentColor()), activity.dp(24)));
+                activity.appAccentRefreshers.add(refreshImport);
+                refreshImport.run();
+                moreButton.setBackground(AppUiStyle.solid(AppUiStyle.SURFACE, activity.dp(24)));
+            }
+            int actionSize = activity.dp(material ? 48 : 44);
+            LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(actionSize, actionSize);
+            if (material) importParams.rightMargin = activity.dp(8);
+            sessionsActions.addView(importButton, importParams);
+            sessionsActions.addView(moreButton, new LinearLayout.LayoutParams(actionSize, actionSize));
         }
-        int actionSize = activity.dp(material ? 48 : 44);
-        LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(actionSize, actionSize);
-        if (material) importParams.rightMargin = activity.dp(8);
-        activity.sessionsActions.addView(importButton, importParams);
-        activity.sessionsActions.addView(moreButton, new LinearLayout.LayoutParams(actionSize, actionSize));
-        }
-        sessionsHeader.addView(activity.sessionsActions);
+        sessionsHeader.addView(sessionsActions);
 
-        activity.sessionsCancel = activity.text("CANCEL", 13, true, activity.getAppAccentColor());
-        activity.sessionsCancel.setPadding(activity.dp(12), activity.dp(10), activity.dp(4), activity.dp(10));
+        clear = activity.text("", 13, true, activity.getAppAccentColor());
+        clear.setPadding(activity.dp(8), 0, activity.dp(8), 0);
+        clear.setGravity(Gravity.CENTER);
+        clear.setMinHeight(activity.dp(44));
+        clear.setFocusable(true);
+        clear.setOnClickListener(v -> activity.clearPins());
+        sessionsHeader.addView(clear);
+        activity.add(page, sessionsHeader, 0, 0);
 
-        activity.add(page, sessionsHeader, 0, material || activity.isMinimalUi() ? 8 : 12);
-        LinearLayout status = new LinearLayout(activity);
-        status.setOrientation(LinearLayout.VERTICAL);
-        if (activity.isMinimalUi()) {
-            activity.sessionsCount.setTextColor(AppUiStyle.minimalMuted(activity));
-            activity.add(status, activity.text("Tap to open · Swipe for actions", 11, false, AppUiStyle.minimalMuted(activity)), 0, 4);
-            countPill.removeView(activity.sessionsCount);
-            activity.add(status, activity.sessionsCount, 0, 8);
-        }
-        if (material) {
-            LinearLayout statusRow = new LinearLayout(activity);
-            statusRow.setGravity(Gravity.CENTER_VERTICAL);
-            statusRow.addView(countPill, countParams);
-            TextView hint = activity.text("Tap to open · Swipe to compare or delete", 11, false, AppUiStyle.MUTED);
-            hint.setPadding(activity.dp(4), 0, 0, 0);
-            statusRow.addView(hint, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            activity.add(status, statusRow, 0, 16);
-        }
-        activity.sessionGroups.attach(status);
-        if (status.getChildCount() > 0) page.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        activity.sessionGroups.attach(page);
         page.setClipToPadding(false);
-
-        activity.pinBanner = new LinearLayout(activity);
-        activity.pinBanner.setOrientation(LinearLayout.HORIZONTAL);
-        activity.pinBanner.setGravity(Gravity.CENTER_VERTICAL);
-        activity.pinBanner.setPadding(activity.dp(12), 0, activity.dp(4), 0);
-        activity.pinBanner.setVisibility(View.GONE);
-
-        activity.pinBannerBg = new android.graphics.drawable.GradientDrawable();
-        activity.pinBannerBg.setCornerRadius(activity.dp(material ? 20 : 10));
-        activity.pinBanner.setBackground(activity.pinBannerBg);
-
-        activity.pinBannerText = activity.text("Pinned as A · swipe or tap another to compare",
-                13, false, material ? Color.WHITE : activity.getAppAccentColor());
-        activity.pinBanner.addView(activity.pinBannerText, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        activity.pinBannerCancel = activity.text("Cancel", 13, true, Color.WHITE);
-        activity.pinBannerCancel.setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10));
-        activity.pinBannerCancel.setOnClickListener(v -> {
-            activity.pinnedFile = null;
-            activity.updatePinUi(true);
-        });
-        activity.pinBanner.addView(activity.pinBannerCancel);
-
-        LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        activity.pinBanner.setMinimumHeight(activity.dp(material ? 48 : 40));
-        bannerParams.bottomMargin = activity.dp(12);
-        page.addView(activity.pinBanner, bannerParams);
 
         // Interrupted overlay recording recovery banner
         activity.recoveryBanner = new LinearLayout(activity);
@@ -204,7 +130,7 @@ final class SessionsPageBuilder {
 
         // Empty-state card
         activity.sessionsEmpty = activity.text(
-                "No saved sessions yet.\nStart a session on the Monitor tab and it will show up here.",
+                "",
                 material ? 15 : 13, false, material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
         activity.sessionsEmpty.setLineSpacing(activity.dp(3), 1f);
         activity.sessionsEmpty.setPadding(activity.dp(material ? 20 : 14), activity.dp(material ? 28 : 16),
@@ -214,38 +140,17 @@ final class SessionsPageBuilder {
         activity.sessionsEmpty.setElevation(material || activity.isMinimalUi() ? 0 : activity.dp(3));
         activity.add(page, activity.sessionsEmpty, 0, 8);
 
-        // Pin/recovery notices must never squeeze the RecyclerView to zero.
-        // Only the header scrolls on overflow, so swipe gestures stay on the list.
+        // Leave room for the list on short displays, even with a recovery notice.
         android.widget.ScrollView notices = new android.widget.ScrollView(activity) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 if (activity.sessionsList.getVisibility() == VISIBLE
                         && MeasureSpec.getMode(heightSpec) == MeasureSpec.AT_MOST) {
                     int available = MeasureSpec.getSize(heightSpec);
-                    // The comparison hint replaces the normal instructions on short windows.
-                    boolean pinned = activity.pinBanner.getVisibility() == VISIBLE;
-                    status.setVisibility(pinned && available < activity.dp(360) ? GONE : VISIBLE);
-                    int reserve = pinned ? Math.min(available / 3, activity.dp(96))
-                            : Math.min(available / 2, activity.dp(144));
+                    int reserve = Math.min(available / 2, activity.dp(144));
                     heightSpec = MeasureSpec.makeMeasureSpec(available - reserve, MeasureSpec.AT_MOST);
-                } else {
-                    status.setVisibility(VISIBLE);
                 }
                 super.onMeasure(widthSpec, heightSpec);
             }
-
-            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-                super.onLayout(changed, l, t, r, b);
-                // At very large font sizes bring Cancel into view once per pin or resize.
-                boolean pinned = activity.pinBanner.getVisibility() == VISIBLE;
-                if (pinned && (!wasPinned || changed)) {
-                    scrollTo(0, Math.max(0, activity.pinBanner.getBottom() + activity.dp(8) - getHeight()));
-                } else if (!pinned && wasPinned) {
-                    scrollTo(0, 0);
-                }
-                wasPinned = pinned;
-            }
-
-            private boolean wasPinned;
         };
         notices.addView(page);
         root.addView(notices, new LinearLayout.LayoutParams(-1, -2));
@@ -253,32 +158,25 @@ final class SessionsPageBuilder {
         // The list
         if (activity.sessionsAdapter != null) activity.sessionsAdapter.close();
         activity.sessionsAdapter = new SessionsAdapter(activity, new SessionsAdapter.Host() {
-            @Override public boolean isPinned(String name) {
-                return name.equals(activity.pinnedFile);
-            }
+            @Override public boolean selecting() { return activity.pins.size() > 0; }
+            @Override public String pinBadge(String name) { return activity.pins.badge(name); }
+            @Override public void onPin(String name) { activity.togglePin(name); }
+            @Override public void onSection(String name) { activity.sessionGroups.toggleSection(name); }
             @Override public void onCardTap(String name) { activity.onSessionTapped(name); }
             @Override public void onMenu(View anchor, String name) {
                 activity.showSessionMenu(anchor, name);
             }
         });
 
-        activity.sessionsList = new RecyclerView(activity) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int edge = activity.dp(8);
-                int bottom = MeasureSpec.getSize(heightSpec) < activity.dp(240) ? edge : activity.dp(90);
-                if (getPaddingBottom() != bottom) setPadding(edge, 0, edge, bottom);
-                super.onMeasure(widthSpec, heightSpec);
-            }
-        };
+        activity.sessionsList = new RecyclerView(activity);
         activity.sessionsList.setLayoutManager(new LinearLayoutManager(activity));
         activity.sessionsList.setAdapter(activity.sessionsAdapter);
         activity.appAccentRefreshers.add(() -> {
-            activity.sessionsAdapter.refreshAccent();
-            activity.sessionsCancel.setTextColor(activity.getAppAccentColor());
-            activity.updatePinUi(false);
+            activity.sessionsAdapter.refreshAppearance();
+            updatePins();
         });
         activity.sessionsList.setClipToPadding(false);
-        activity.sessionsList.setPadding(activity.dp(8), 0, activity.dp(8), activity.dp(90));
+        activity.sessionsList.setPadding(activity.dp(8), 0, activity.dp(8), activity.dp(8));
         activity.sessionsList.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         if (activity.sessionsList.getItemAnimator() instanceof SimpleItemAnimator) {
@@ -292,6 +190,80 @@ final class SessionsPageBuilder {
         listParams.setMargins(-activity.dp(8), 0, -activity.dp(8), 0);
         root.addView(activity.sessionsList, listParams);
 
-        return root;
+        FrameLayout content = new FrameLayout(activity);
+        content.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        dock = new LinearLayout(activity);
+        dock.setOrientation(LinearLayout.VERTICAL);
+        dock.setGravity(Gravity.CENTER_HORIZONTAL);
+        dock.setClipChildren(false);
+        pinActions = new LinearLayout(activity);
+        pinActions.setGravity(Gravity.CENTER);
+        pinActions.setClipChildren(false);
+        compare = pinAction("Compare", v -> activity.comparePins());
+        group = pinAction("Group", v -> {
+            if (activity.pins.size() > 0) activity.sessionGroups.choose(activity.pins.snapshot());
+        });
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, -2, 1f);
+        left.setMarginEnd(activity.dp(12));
+        pinActions.addView(compare, left);
+        pinActions.addView(group, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams buttons = new LinearLayout.LayoutParams(-2, -2);
+        buttons.setMargins(activity.dp(16), 0, activity.dp(16), activity.dp(12));
+        dock.addView(pinActions, buttons);
+        content.addView(dock, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        dock.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int edge = activity.dp(8);
+            activity.sessionsList.setPadding(edge, 0, edge, b - t + edge);
+        });
+        updatePins();
+        return content;
+    }
+
+    void addUndoBar(View bar) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(activity.dp(16), 0, activity.dp(16), activity.dp(16));
+        dock.addView(bar, lp);
+    }
+
+    private TextView pinAction(String name, View.OnClickListener listener) {
+        TextView action = activity.text(name, 14, true, Color.WHITE);
+        action.setMinHeight(activity.dp(48));
+        action.setMinWidth(activity.dp(112));
+        action.setGravity(Gravity.CENTER);
+        action.setPadding(activity.dp(14), activity.dp(8), activity.dp(14), activity.dp(8));
+        action.setElevation(activity.dp(activity.isMinimalUi() ? 3 : 7));
+        action.setFocusable(true);
+        action.setOnClickListener(listener);
+        return action;
+    }
+
+    void updatePins() {
+        int count = activity.pins.size();
+        boolean active = count > 0;
+        int accent = activity.getAppAccentColor();
+        sessionsActions.setVisibility(active ? View.GONE : View.VISIBLE);
+        clear.setText("Clear (" + count + ")");
+        clear.setTextColor(accent);
+        clear.setVisibility(active ? View.VISIBLE : View.GONE);
+        activity.sessionGroups.updateHint();
+        pinActions.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (!active) return;
+        boolean pair = activity.pins.canCompare();
+        compare.setEnabled(pair);
+        compare.setContentDescription(pair ? "Compare pinned sessions" : "Compare requires exactly two pins");
+        int radius = activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 28 : 14);
+        for (TextView button : new TextView[]{compare, group}) {
+            boolean enabled = button.isEnabled();
+            if (activity.isMinimalUi()) {
+                button.setTextColor(enabled ? activity.pageColor() : AppUiStyle.minimalMuted(activity));
+                button.setBackground(enabled ? AppUiStyle.actionRipple(accent, radius)
+                        : AppUiStyle.minimalSurface(activity, radius, activity.dp(1)));
+            } else {
+                button.setTextColor(enabled ? Color.WHITE : AppUiStyle.MUTED);
+                button.setBackground(enabled ? activity.sessionButtonBackground(false)
+                        : AppUiStyle.solid(activity.isMaterialUi() ? AppUiStyle.CONTAINER
+                                : Color.rgb(35, 44, 59), radius));
+            }
+        }
     }
 }

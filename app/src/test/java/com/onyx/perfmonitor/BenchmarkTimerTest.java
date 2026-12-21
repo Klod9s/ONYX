@@ -34,6 +34,23 @@ public class BenchmarkTimerTest {
         assertEquals(10, BenchmarkTimer.selected(prefs));
     }
 
+    @Test public void manualStartGetsFullDurationAfterWaitingOnOverlay() {
+        SharedPreferences prefs = mock(SharedPreferences.class);
+        when(prefs.getBoolean(BenchmarkTimer.ENABLED, false)).thenReturn(true);
+        when(prefs.getInt(BenchmarkTimer.MINUTES, 5)).thenReturn(5);
+        when(prefs.getBoolean(BenchmarkTimer.AUTO, true)).thenReturn(false);
+        assertFalse(BenchmarkTimer.onShow(prefs));
+        now += 360_000;
+        timer.start(now, BenchmarkTimer.selected(prefs), () -> stops++);
+        assertEquals(300_000, delay);
+        now += 299_999;
+        timer.check();
+        assertEquals(0, stops);
+        now++;
+        timer.check();
+        assertEquals(1, stops);
+    }
+
     @Test public void usesRealStartAndFiresOnceEvenAfterSleep() {
         timer.start(now - 1200, 1, () -> stops++);
         assertEquals(58800, delay);

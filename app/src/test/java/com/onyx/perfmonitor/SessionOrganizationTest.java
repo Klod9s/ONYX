@@ -5,6 +5,9 @@ import java.io.*;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.zip.ZipInputStream;
 import org.junit.Rule;
 import org.junit.Test;
@@ -33,6 +36,75 @@ public class SessionOrganizationTest {
         groups = SessionGroups.index(Collections.singletonList(second), prefs);
         assertFalse(groups.containsKey("Emulator"));
         assertEquals(Collections.singletonList(second), groups.get("Other"));
+    }
+
+    @Test public void allGroupsCollapseWithoutChangingHistoryOrFilteredRows() {
+        SessionItem a = new SessionItem(A, 0, 0, "", false, "");
+        SessionItem b = new SessionItem(B, 0, 0, "", false, "");
+        List<SessionItem> history = Arrays.asList(b, a);
+        Map<String, List<SessionItem>> groups = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        groups.put("", Collections.singletonList(b));
+        groups.put("Emulator", Collections.singletonList(a));
+        List<SessionRow> rows = SessionRow.build(history, groups, true, Collections.singleton(""));
+        assertEquals(3, rows.size());
+        assertEquals("Emulator", rows.get(0).group);
+        assertFalse(rows.get(0).expanded);
+        assertEquals(1, rows.get(0).count);
+        assertEquals("", rows.get(1).group);
+        assertTrue(rows.get(1).expanded);
+        assertSame(b, rows.get(2).item);
+        List<SessionRow> open = SessionRow.build(history, groups, true, groups.keySet());
+        assertEquals(4, open.size());
+        assertTrue(rows.get(0).sameRow(open.get(0)));
+        assertFalse(rows.get(0).sameRow(open.get(1)));
+        assertSame(a, open.get(1).item);
+        assertTrue(rows.get(2).sameRow(open.get(3)));
+        List<SessionRow> filtered = SessionRow.build(groups.get("Emulator"), groups, false,
+                Collections.emptySet());
+        assertEquals(1, filtered.size());
+        assertSame(a, filtered.get(0).item);
+        assertEquals(Arrays.asList(b, a), history);
+    }
+
+    @Test public void pickerOrdersNamesThenUngroupedEvenWhenEmpty() {
+        Map<String, List<SessionItem>> groups = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        groups.put("Beta", Collections.emptyList());
+        groups.put("alpha", Collections.emptyList());
+        assertEquals(Arrays.asList("alpha", "Beta", ""), SessionRow.destinations(groups));
+        groups.put("", Collections.emptyList());
+        assertEquals(Arrays.asList("alpha", "Beta", ""), SessionRow.destinations(groups));
+        groups.clear();
+        SessionItem a = new SessionItem(A, 0, 0, "", false, "");
+        groups.put("", Collections.singletonList(a));
+        List<SessionRow> rows = SessionRow.build(groups.get(""), groups, true, Collections.emptySet());
+        assertEquals(1, rows.size());
+        assertSame(a, rows.get(0).item);
+    }
+
+    @Test public void pinsOnlyComparePairsInPinOrderAndSurviveGroupChanges() {
+        SessionPins pins = new SessionPins();
+        pins.toggle(B);
+        assertFalse(pins.canCompare());
+        pins.toggle(A);
+        assertTrue(pins.canCompare());
+        assertEquals("A", pins.badge(B));
+        assertEquals("B", pins.badge(A));
+        List<String> pair = pins.snapshot();
+        for (int i = 2; i < 15; i++) pins.toggle("session" + i);
+        assertFalse(pins.canCompare());
+        assertEquals("15", pins.badge("session14"));
+        assertEquals(15, pins.size());
+        assertEquals(Arrays.asList(B, A), pair);
+        assertTrue(pins.retain(Arrays.asList(A, B, "session2")));
+        assertFalse(pins.canCompare());
+        assertTrue(pins.remove(Collections.singleton(B)));
+        assertTrue(pins.canCompare());
+        assertEquals(Arrays.asList(A, "session2"), pins.snapshot());
+        pins.toggle(A);
+        assertFalse(pins.canCompare());
+        assertEquals("A", pins.badge("session2"));
+        pins.clear();
+        assertEquals(0, pins.size());
     }
 
     @Test public void localNamesAndUnsafeExportCharacters() {

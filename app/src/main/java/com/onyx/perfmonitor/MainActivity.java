@@ -90,12 +90,9 @@ public class MainActivity extends Activity {
     RecyclerView sessionsList;
     SessionsAdapter sessionsAdapter;
     TextView sessionsEmpty;
-    TextView sessionsCount;
     final SessionGroups sessionGroups = new SessionGroups(this);
-    String pinnedFile = null;          // not saved anywhere, on purpose
-    LinearLayout pinBanner;
-    TextView pinBannerText, pinBannerCancel;
-    android.graphics.drawable.GradientDrawable pinBannerBg;
+    final SessionPins pins = new SessionPins();
+    final SessionsPageBuilder sessionsBuilder = new SessionsPageBuilder(this);
     LinearLayout recoveryBanner;
     View sessionsNavBadge;
     TextView recoveryBannerText, recoveryBannerRecover, recoveryBannerDelete;
@@ -212,13 +209,11 @@ public class MainActivity extends Activity {
     TextView cpuTile, gpuTile;
     private String pendingExportFile;
     private java.util.List<String> pendingZipFiles;
-    LinearLayout sessionsActions;
 
     LinearLayout overlaySettingsCard;
     TextView overlayOpacityLabel;
     SettingsToggle useLayoutOpacity;
     android.widget.SeekBar overlayOpacitySlider;
-    TextView sessionsCancel;
 
     SettingsToggle showFps, showTemperature, overlayLockBox, overlayFullOpacityBox;
     Button startButton;
@@ -732,7 +727,7 @@ public class MainActivity extends Activity {
 
 
     private View buildSessionsPage() {
-        return new SessionsPageBuilder(this).build();
+        return sessionsBuilder.build();
     }
 
 
@@ -806,8 +801,7 @@ public class MainActivity extends Activity {
 
     void showTab(int tab) {
         finalizePendingDeletes();
-        pinnedFile = null;
-        updatePinUi(false);
+        clearPins();
         int previousTab = selectedTab;
         selectedTab = tab;
         if (previousTab != tab && samplingController != null) {
@@ -1361,9 +1355,6 @@ public class MainActivity extends Activity {
                 recoveryFiles.clear();
                 recoveryFiles.addAll(pendingRecoveries);
                 updateRecoveryBanner();
-                boolean empty = items.isEmpty();
-                sessionsEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
-                sessionsList.setVisibility(empty ? View.GONE : View.VISIBLE);
             });
         });
     }
@@ -1545,18 +1536,16 @@ public class MainActivity extends Activity {
         }));
         menu.addView(menuRow("Move to group", Color.WHITE, () -> {
             popup.dismiss();
-            sessionGroups.choose(fileName);
+            sessionGroups.choose(java.util.Collections.singletonList(fileName));
         }));
         menu.addView(menuRow("Export CSV", Color.WHITE, () -> {
             popup.dismiss();
             exportPastSession(fileName);
         }));
-        if (pinnedFile == null) {
-            menu.addView(menuRow("Compare with…", Color.WHITE, () -> {
-                popup.dismiss();
-                setPinned(fileName);
-            }));
-        }
+        menu.addView(menuRow("Pin", Color.WHITE, () -> {
+            popup.dismiss();
+            togglePin(fileName);
+        }));
         menu.addView(menuRow("Delete", Color.rgb(240, 104, 122), () -> {
             popup.dismiss();
             deleteSessionWithUndo(fileName);
@@ -1597,63 +1586,40 @@ public class MainActivity extends Activity {
     }
 
     void onSessionTapped(String name) {
-        if (pinnedFile == null) {
-            Intent intent = new Intent(this, SessionAnalysisActivity.class);
-            intent.putExtra("session_filename", name);
-            startActivity(intent);
-        } else if (pinnedFile.equals(name)) {
-            pinnedFile = null;            // tapping the pinned card unpins it
-            updatePinUi(true);
-        } else {
-            launchPinnedCompare(name);
-        }
-    }
-
-    void setPinned(String name) {
-        if (!sessionGroups.canCompare()) {
-            Toast.makeText(this, "Need at least 2 saved sessions to compare",
-                    Toast.LENGTH_SHORT).show();
+        if (pins.size() > 0) {
+            togglePin(name);
             return;
         }
-        pinnedFile = name;
+        Intent intent = new Intent(this, SessionAnalysisActivity.class);
+        intent.putExtra("session_filename", name);
+        startActivity(intent);
+    }
+
+    void togglePin(String name) {
+        if (sessionDeleteController.getPendingDeletes().contains(name)) return;
+        pins.toggle(name);
         updatePinUi(true);
     }
 
-    void launchPinnedCompare(String second) {
-        Intent i = new Intent(this, SessionCompareActivity.class);
-        i.putExtra("a", pinnedFile);
-        i.putExtra("b", second);
-        pinnedFile = null;
+    void clearPins() {
+        if (pins.size() == 0) return;
+        pins.clear();
         updatePinUi(true);
-        startActivity(i);
     }
 
-    /** Shows or hides the banner. rebind = redraw the cards (glow / badge). */
+    void comparePins() {
+        if (!pins.canCompare()) return;
+        java.util.List<String> pair = pins.snapshot();
+        Intent intent = new Intent(this, SessionCompareActivity.class);
+        intent.putExtra("a", pair.get(0));
+        intent.putExtra("b", pair.get(1));
+        clearPins();
+        startActivity(intent);
+    }
+
     void updatePinUi(boolean rebind) {
-        if (pinBanner == null) return;
-
-        int accent = getAppAccentColor();
-        if (minimalUi) {
-            pinBannerBg.setColor(AppUiStyle.minimalSurfaceColor(this));
-            pinBannerBg.setStroke(dp(1), AppUiStyle.minimalLine(this));
-            pinBannerText.setTextColor(accent);
-            pinBannerCancel.setTextColor(accent);
-        } else if (materialUi) {
-            pinBannerBg.setColor(AppUiStyle.accentContainer(accent));
-            pinBannerBg.setStroke(0, Color.TRANSPARENT);
-            pinBannerText.setTextColor(Color.WHITE);
-        } else {
-            pinBannerBg.setColor(Color.argb(30,
-                    Color.red(accent), Color.green(accent), Color.blue(accent)));
-            pinBannerBg.setStroke(dp(1), Color.argb(100,
-                    Color.red(accent), Color.green(accent), Color.blue(accent)));
-            pinBannerText.setTextColor(accent);
-        }
-        pinBanner.setVisibility(pinnedFile != null ? View.VISIBLE : View.GONE);
-
-        if (rebind && sessionsAdapter != null) {
-            sessionsAdapter.notifyDataSetChanged();
-        }
+        sessionsBuilder.updatePins();
+        if (rebind && sessionsAdapter != null) sessionsAdapter.refreshAppearance();
     }
 
     android.widget.ImageButton headerIcon(int res, String description,
@@ -1703,7 +1669,7 @@ public class MainActivity extends Activity {
     }
 
     private void exportAllSessions() {
-        java.util.List<String> names = visibleSessionNames();
+        java.util.List<String> names = sessionGroups.fileNames();
         if (names.isEmpty()) {
             Toast.makeText(this, "No sessions to export", Toast.LENGTH_SHORT).show();
             return;
@@ -1748,14 +1714,6 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    java.util.List<String> visibleSessionNames() {
-        // The adapter is populated by the background history loader. Reuse
-        // that in-memory snapshot instead of listing files on the UI thread.
-        return sessionsAdapter != null
-                ? sessionsAdapter.fileNames()
-                : new java.util.ArrayList<>();
-    }
-
     java.util.Set<String> backupPendingDeletes() {
         return new java.util.HashSet<>(sessionDeleteController.getPendingDeletes());
     }
@@ -1765,7 +1723,7 @@ public class MainActivity extends Activity {
     }
 
     private void clearSessionHistory() {
-        java.util.List<String> names = visibleSessionNames();
+        java.util.List<String> names = sessionGroups.fileNames();
 
         if (names.isEmpty()) {
             Toast.makeText(this, "No sessions to clear", Toast.LENGTH_SHORT).show();

@@ -38,7 +38,10 @@ import java.util.concurrent.Executors;
 public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder> {
 
     public interface Host {
-        boolean isPinned(String fileName);
+        String pinBadge(String fileName);
+        boolean selecting();
+        void onPin(String fileName);
+        void onSection(String name);
         void onCardTap(String fileName);
         void onMenu(View anchor, String fileName);
     }
@@ -46,7 +49,9 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     private final Context context;
     private final Host host;
     private final boolean material, minimal;
-    private final List<SessionItem> items = new ArrayList<>();
+    private static final int SECTION = 1;
+    private List<SessionRow> items = java.util.Collections.emptyList();
+    private Map<String, SessionItem> history = java.util.Collections.emptyMap();
     private final SimpleDateFormat cardDateFormat =
             new SimpleDateFormat("MMM dd, yyyy", Locale.getDefault());
     private final SimpleDateFormat cardTimeFormat =
@@ -56,7 +61,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     private static final Object ACCENT_CHANGED = new Object();
 
     /** Recolor rows without reloading session metadata or CSV summaries. */
-    void refreshAccent() {
+    void refreshAppearance() {
         if (!items.isEmpty()) notifyItemRangeChanged(0, items.size(), ACCENT_CHANGED);
     }
 
@@ -125,7 +130,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
                 if (closed || !statsLoading.remove(fileName, item)) return;
                 statsCache.put(fileName, line);
                 for (int i = 0; i < items.size(); i++) {
-                    if (items.get(i).fileName.equals(fileName)) {
+                    if (fileName.equals(fileNameAt(i))) {
                         notifyItemChanged(i, STATS_CHANGED); // partial rebind only
                         break;
                     }
@@ -177,33 +182,37 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
                 : AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
     }
 
-    void submit(List<SessionItem> newItems, List<SessionItem> allItems) {
+    void updateHistory(List<SessionItem> allItems) {
         if (closed) return;
-        final List<SessionItem> old = new ArrayList<>(items);
         Map<String, SessionItem> incoming = new HashMap<>();
         for (SessionItem item : allItems) incoming.put(item.fileName, item);
-        for (SessionItem item : old) {
+        for (SessionItem item : history.values()) {
             if (!item.sameStatsSource(incoming.get(item.fileName))) {
                 statsCache.remove(item.fileName);
                 statsLoading.remove(item.fileName);
             }
         }
+        history = incoming;
+        pruneStatsCache(incoming.keySet());
+    }
 
+    void submit(List<SessionRow> newItems) {
+        if (closed) return;
+        List<SessionRow> old = items;
         DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
             @Override public int getOldListSize() { return old.size(); }
             @Override public int getNewListSize() { return newItems.size(); }
             @Override public boolean areItemsTheSame(int o, int n) {
-                return old.get(o).fileName.equals(newItems.get(n).fileName);
+                return old.get(o).sameRow(newItems.get(n));
             }
             @Override public boolean areContentsTheSame(int o, int n) {
-                return false;
+                SessionRow before = old.get(o), after = newItems.get(n);
+                if (before.item != null) return before.item == after.item;
+                return before.count == after.count && before.expanded == after.expanded;
             }
         });
-
-        items.clear();
-        items.addAll(newItems);
+        items = newItems;
         result.dispatchUpdatesTo(this);
-        pruneStatsCache(incoming.keySet());
     }
 
     /** Drops saved summaries of sessions that no longer exist. */
@@ -224,8 +233,9 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     }
 
     public String fileNameAt(int position) {
-        return position >= 0 && position < items.size()
-                ? items.get(position).fileName : null;
+        if (position < 0 || position >= items.size()) return null;
+        SessionItem item = items.get(position).item;
+        return item == null ? null : item.fileName;
     }
 
     private int dp(float v) {
@@ -253,8 +263,8 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     private Drawable pinnedBackground(int accent) {
         if (minimal) {
             GradientDrawable selected = AppUiStyle.minimalSurface(context, dp(6), dp(1));
-            selected.setColor(Color.BLACK);
-            selected.setStroke(dp(1), Color.WHITE);
+            selected.setColor(AppUiStyle.foreground(context));
+            selected.setStroke(dp(1), AppUiStyle.foreground(context));
             return selected;
         }
         if (material) {
@@ -290,6 +300,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         View menu;
         TextView badge, date, stats, device, imported;
         String fileName = "";
+        SettingsContentBuilder.ChevronView chevron;
 
         Holder(LinearLayout card) {
             super(card);
@@ -297,9 +308,72 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         }
     }
 
+    @Override public int getItemViewType(int position) {
+        return items.get(position).item == null ? SECTION : 0;
+    }
+
+    private Holder createSection() {
+        LinearLayout header = new LinearLayout(context);
+        Holder h = new Holder(header);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(dp(material ? 64 : 56));
+        header.setFocusable(true);
+        header.setPadding(dp(16), dp(10), dp(12), dp(10));
+        RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-1, -2);
+        params.bottomMargin = dp(material ? 12 : 8);
+        header.setLayoutParams(params);
+        if (material) {
+            ImageView icon = new ImageView(context);
+            icon.setImageResource(R.drawable.ic_nav_sessions);
+            icon.setPadding(dp(8), dp(8), dp(8), dp(8));
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(38), dp(38));
+            iconParams.setMarginEnd(dp(10));
+            header.addView(icon, iconParams);
+            h.menu = icon;
+        }
+        h.date = text(material ? 16 : 14, true, Color.WHITE);
+        if (!material && !minimal) {
+            h.date.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_section_mark, 0, 0, 0);
+            h.date.setCompoundDrawablePadding(dp(8));
+        }
+        header.addView(h.date, new LinearLayout.LayoutParams(0, -2, 1f));
+        h.stats = text(12, false, minimal ? AppUiStyle.minimalMuted(context) : AppUiStyle.MUTED);
+        h.stats.setPadding(dp(8), 0, dp(8), 0);
+        header.addView(h.stats);
+        h.chevron = new SettingsContentBuilder.ChevronView(context, context.getResources().getDisplayMetrics().density);
+        header.addView(h.chevron, new LinearLayout.LayoutParams(dp(32), dp(20)));
+        return h;
+    }
+
+    private void bindSection(Holder h, SessionRow row) {
+        int accent = AppColors.accent(context);
+        if (minimal) h.card.setBackground(AppUiStyle.minimalSurface(context, dp(6), dp(1)));
+        else if (material) {
+            h.card.setBackground(AppUiStyle.raisedSurface(dp(24), AppUiStyle.MUTED, false, dp(1)));
+            ((ImageView) h.menu).setColorFilter(accent);
+            h.menu.setBackground(AppUiStyle.solid(AppUiStyle.accentContainer(accent), dp(14)));
+        } else {
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.rgb(22, 32, 48), Color.rgb(15, 22, 34)});
+            bg.setCornerRadius(dp(16));
+            bg.setStroke(dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 110));
+            h.card.setBackground(bg);
+            h.date.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(accent));
+        }
+        String name = SessionGroups.title(row.group);
+        h.date.setText(name);
+        h.date.setTextColor(material ? Color.WHITE : accent);
+        h.stats.setText(String.valueOf(row.count));
+        h.chevron.setOpen(row.expanded);
+        h.card.setContentDescription((row.expanded ? "Collapse " : "Expand ") + name
+                + ", " + row.count + (row.count == 1 ? " session" : " sessions"));
+        h.card.setOnClickListener(v -> host.onSection(row.group));
+    }
+
     @NonNull
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        if (viewType == SECTION) return createSection();
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         applyCardPadding(card);
@@ -352,15 +426,17 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         h.menu.setOnClickListener(v -> host.onMenu(v, h.fileName));
         titleRow.addView(h.menu, new LinearLayout.LayoutParams(dp(material || minimal ? 48 : 40), dp(material || minimal ? 48 : 40)));
 
-        // "A" badge: shown instead of the menu on the pinned card
+        // Pin order doubles as comparison order for a pair.
         h.badge = new TextView(context);
-        h.badge.setText("A");
+        h.badge.setMinWidth(dp(26));
+        h.badge.setMinHeight(dp(26));
+        h.badge.setPadding(dp(5), 0, dp(5), 0);
         h.badge.setTextSize(14);
         h.badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         h.badge.setGravity(Gravity.CENTER);
         h.badge.setVisibility(View.GONE);
         LinearLayout.LayoutParams badgeParams =
-                new LinearLayout.LayoutParams(dp(26), dp(26));
+                new LinearLayout.LayoutParams(-2, -2);
         badgeParams.setMargins(0, 0, dp(7), 0);
         titleRow.addView(h.badge, badgeParams);
 
@@ -386,7 +462,12 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
 
     @Override
     public void onBindViewHolder(@NonNull Holder h, int position) {
-        SessionItem item = items.get(position);
+        SessionRow row = items.get(position);
+        if (row.item == null) {
+            bindSection(h, row);
+            return;
+        }
+        SessionItem item = row.item;
         h.fileName = item.fileName;
 
         bindAccent(h);
@@ -403,10 +484,18 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         }
 
         h.card.setOnClickListener(v -> host.onCardTap(h.fileName));
+        h.card.setOnLongClickListener(v -> {
+            host.onPin(h.fileName);
+            return true;
+        });
     }
 
     private void bindAccent(Holder h) {
-        boolean pinned = host.isPinned(h.fileName);
+        String badge = host.pinBadge(h.fileName);
+        boolean pinned = badge != null;
+        h.card.setSelected(pinned);
+        h.badge.setContentDescription(pinned ? "Pinned " + badge : null);
+        h.badge.setText(badge);
         int accent = AppColors.accent(context);
         if (pinned) {
             h.card.setBackground(pinnedBackground(accent));
@@ -434,30 +523,32 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         applyCardPadding(h.card);
 
         if (minimal) {
-            h.date.setTextColor(pinned ? Color.WHITE : AppUiStyle.foreground(context));
-            h.stats.setTextColor(pinned ? 0xffd0d0d0 : AppUiStyle.minimalMuted(context));
-            h.device.setTextColor(pinned ? 0xffb0b0b0 : AppUiStyle.minimalMuted(context));
+            int ink = pinned ? AppUiStyle.minimalBg(context) : AppUiStyle.foreground(context);
+            int muted = pinned ? (AppUiStyle.light(context) ? 0xffcdcdcd : 0xff494949)
+                    : AppUiStyle.minimalMuted(context);
+            h.date.setTextColor(ink);
+            h.stats.setTextColor(muted);
+            h.device.setTextColor(muted);
             // Preserve the imported-session marker in both Minimal palettes, including pinned cards.
-            h.imported.setTextColor(pinned ? Color.rgb(255, 190, 80)
+            h.imported.setTextColor(pinned ? ink
                     : AppUiStyle.textColor(context, Color.rgb(255, 190, 80)));
         }
-        h.menu.setVisibility(pinned ? View.GONE : View.VISIBLE);
+        h.menu.setVisibility(pinned || host.selecting() ? View.GONE : View.VISIBLE);
 
         h.badge.setVisibility(pinned ? View.VISIBLE : View.GONE);
         if (pinned) {
             GradientDrawable badgeBg = new GradientDrawable();
-            badgeBg.setColor(minimal ? Color.BLACK : accent);
-            if (minimal) badgeBg.setStroke(dp(1), Color.WHITE);
+            badgeBg.setColor(minimal ? AppUiStyle.minimalBg(context) : accent);
             badgeBg.setCornerRadius(dp(material ? 13 : 8));
             h.badge.setBackground(badgeBg);
-            h.badge.setTextColor(minimal ? Color.WHITE :
+            h.badge.setTextColor(minimal ? AppUiStyle.foreground(context) :
                     androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.6
                             ? Color.rgb(13, 18, 26) : Color.WHITE);
         }
     }
 
     private void bindDate(Holder h, SessionItem item) {
-        int accent = AppColors.accent(context);
+        int accent = minimal && host.pinBadge(item.fileName) != null ? AppUiStyle.minimalBg(context) : AppColors.accent(context);
         Date when = new Date(item.sessionTimeMs);
         String d = cardDateFormat.format(when);
         String t = cardTimeFormat.format(when);
@@ -466,8 +557,6 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         line.setSpan(new ForegroundColorSpan(material ? AppUiStyle.MUTED : accent),
                 d.length() + 5, line.length(), 0);
         String label = SessionLabels.get(context, item.fileName);
-        String group = SessionGroups.group(context, item.fileName);
-        if (!group.isEmpty()) line.append("  ·  ").append(group);
         h.date.setText(label.isEmpty() ? line : android.text.TextUtils.concat(label, "\n", line));
     }
 
@@ -481,7 +570,11 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             for (Object payload : payloads)
                 known &= payload == STATS_CHANGED || payload == ACCENT_CHANGED;
             if (known) {
-                SessionItem item = items.get(position);
+                SessionItem item = items.get(position).item;
+                if (item == null) {
+                    bindSection(h, items.get(position));
+                    return;
+                }
                 if (payloads.contains(ACCENT_CHANGED)) {
                     bindAccent(h);
                     bindDate(h, item);
@@ -491,15 +584,6 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             }
         }
         super.onBindViewHolder(h, position, payloads);
-    }
-
-    // Return the currently displayed session filenames without touching disk.
-    public List<String> fileNames() {
-        List<String> names = new ArrayList<>(items.size());
-        for (SessionItem item : items) {
-            names.add(item.fileName);
-        }
-        return names;
     }
 
     @Override

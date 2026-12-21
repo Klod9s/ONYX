@@ -722,14 +722,17 @@ final class MonitorPageBuilder {
         auto.setChecked(activity.getPrefs().getBoolean(BenchmarkTimer.AUTO, true));
         body.addView(auto, new LinearLayout.LayoutParams(-1, -2));
         TextView help = activity.text("", 13, false, muted);
-        activity.add(body, help, 8, 0);
+        help.setPadding(0, activity.dp(8), 0, 0);
+        body.addView(help, new LinearLayout.LayoutParams(-1, -2));
         Runnable update = () -> help.setText(auto.isChecked()
-                ? "Turn on the overlay from Monitor or Quick Settings to record. When time is up, the session saves and the overlay stays on."
-                : "Tap the overlay in-game or use Record in ONYX or the notification. The session saves automatically when time is up.");
+                ? "The timer starts when you turn on the overlay. ONYX saves the session and leaves the overlay on."
+                : "Start recording from the overlay, notification or Monitor. The timer starts when recording begins.");
         update.run();
         auto.setOnCheckedChangeListener((v, checked) -> update.run());
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        scroll.addView(body);
         android.app.AlertDialog dialog = activity.darkDialogBuilder().setTitle("Benchmark")
-                .setView(body).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
+                .setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
         activity.dialogStyleManager.show(dialog, false);
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             int value;

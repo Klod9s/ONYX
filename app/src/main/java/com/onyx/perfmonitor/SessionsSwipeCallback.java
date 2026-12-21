@@ -11,37 +11,23 @@ import androidx.recyclerview.widget.RecyclerView;
 
 final class SessionsSwipeCallback extends ItemTouchHelper.Callback {
 
-private final MainActivity activity;
+    private final MainActivity activity;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint letterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-private final int RED = Color.rgb(240, 104, 122);
+    private static final int RED = Color.rgb(240, 104, 122);
 
     SessionsSwipeCallback(MainActivity activity) {
         this.activity = activity;
         labelPaint.setTextSize(activity.dp(13) * 1f);
         labelPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        letterPaint.setTextSize(activity.dp(13) * 1f);
-        letterPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        letterPaint.setTextAlign(Paint.Align.CENTER);
     }
 
     @Override
     public int getMovementFlags(RecyclerView rv, RecyclerView.ViewHolder vh) {
-        // Check if we have enough sessions to allow pinning (left swipe)
-        boolean canPin = activity.sessionGroups.canCompare();
-
-        // Always allow right swipe (delete)
-        int swipeFlags = ItemTouchHelper.RIGHT;
-
-        // Only allow left swipe (pin/compare) if we have >= 2 sessions
-        if (canPin) {
-            swipeFlags |= ItemTouchHelper.LEFT;
-        }
-
-        return makeMovementFlags(0, swipeFlags);
+        if (!(vh instanceof SessionsAdapter.Holder) || ((SessionsAdapter.Holder) vh).chevron != null)
+            return 0;
+        return makeMovementFlags(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
     }
 
     @Override
@@ -75,14 +61,7 @@ private final int RED = Color.rgb(240, 104, 122);
         activity.sessionsList.performHapticFeedback(
                 android.view.HapticFeedbackConstants.CONFIRM);
 
-        if (name.equals(activity.pinnedFile)) {
-            activity.pinnedFile = null;
-            activity.updatePinUi(true);
-        } else if (activity.pinnedFile == null) {
-            activity.setPinned(name);
-        } else {
-            activity.launchPinnedCompare(name);
-        }
+        activity.togglePin(name);
     }
 
     @Override
@@ -124,31 +103,15 @@ private final int RED = Color.rgb(240, 104, 122);
             c.restore();
 
         } else if (dX < 0) {
-            // ---- swipe left: pin / compare / unpin strip ----
+            // ---- swipe left: pin / unpin strip ----
             String name = vh instanceof SessionsAdapter.Holder
                     ? ((SessionsAdapter.Holder) vh).fileName : "";
 
-            int color;
-            String letter;
-            String label;
-
-            if (name.equals(activity.pinnedFile)) {
-                color = activity.isMaterialUi() ? AppUiStyle.MUTED : Color.rgb(145, 158, 175);
-                letter = null;
-                label = "Unpin";
-            } else if (activity.pinnedFile != null) {
-                color = AppColors.compareB(activity);
-                letter = "B";
-                label = "Compare as B";
-            } else {
-                color = AppColors.accent(activity);
-                letter = "A";
-                label = "Pin as A";
-            }
-
-            // dark base so the strip is clearly visible, then the colour on top
-            if (minimal) color = "B".equals(letter) ? Color.BLACK : Color.WHITE;
-            fill.setColor(minimal ? ("B".equals(letter) ? Color.WHITE : Color.BLACK) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
+            boolean pinned = activity.pins.contains(name);
+            String label = pinned ? "Unpin" : "Pin";
+            int color = minimal ? activity.pageColor() : pinned ? AppUiStyle.MUTED : AppColors.accent(activity);
+            fill.setColor(minimal ? AppUiStyle.foreground(activity)
+                    : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
             // As with delete, draw the complete background behind the card.
             c.drawRoundRect(item.getLeft(), item.getTop(),
                     item.getRight(), item.getBottom(), radius, radius, fill);
@@ -170,22 +133,6 @@ private final int RED = Color.rgb(240, 104, 122);
             c.drawText(label, right - textW,
                     cy - (fm.ascent + fm.descent) / 2f, labelPaint);
 
-            if (letter != null) {
-                float size = activity.dp(24);
-                float bx = right - textW - activity.dp(8) - size;
-
-                badgePaint.setColor(color);
-                c.drawRoundRect(bx, cy - size / 2, bx + size, cy + size / 2,
-                        activity.dp(8), activity.dp(8), badgePaint);
-
-                letterPaint.setColor(
-                        androidx.core.graphics.ColorUtils
-                                .calculateLuminance(color) > 0.6
-                                ? Color.rgb(13, 18, 26) : Color.WHITE);
-                Paint.FontMetrics lf = letterPaint.getFontMetrics();
-                c.drawText(letter, bx + size / 2,
-                        cy - (lf.ascent + lf.descent) / 2f, letterPaint);
-            }
             c.restore();
         }
 
