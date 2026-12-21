@@ -220,15 +220,14 @@ final class SessionGroups {
         label.setGravity(Gravity.CENTER_VERTICAL);
         label.setMaxLines(2);
         label.setEllipsize(TextUtils.TruncateAt.END);
-        int icon = create ? R.drawable.ic_profile_add : active ? R.drawable.ic_builder_done
-                : R.drawable.ic_session_group;
-        // Minimal keeps group names flush left, with the check beside the count.
+        int icon = create ? R.drawable.ic_profile_add : R.drawable.ic_builder_done;
+        // Reserve the checkmark's width even when hidden. Minimal puts it beside the count.
         if (minimal && !create) {
-            if (active) label.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, icon, 0);
+            label.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, icon, 0);
         } else {
             label.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
         }
-        label.setCompoundDrawableTintList(ColorStateList.valueOf(active || create ? accent : muted));
+        label.setCompoundDrawableTintList(ColorStateList.valueOf(active || create ? accent : Color.TRANSPARENT));
         label.setCompoundDrawablePadding(activity.dp(10));
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
         if (!create) {
