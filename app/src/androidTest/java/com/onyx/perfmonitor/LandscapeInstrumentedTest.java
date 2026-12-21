@@ -110,8 +110,8 @@ public class LandscapeInstrumentedTest {
             try {
                 AnalysisContentBuilder builder = new AnalysisContentBuilder(context, null);
                 for (LinearLayout row : new LinearLayout[]{
-                        builder.coverageRow(SessionEfficiency.POWER_LABEL, "100% of recorded time"),
-                        builder.coverageRow(SessionEfficiency.PAIRED_LABEL, "7% of recorded time")}) {
+                        builder.coverageRow(SessionEfficiency.POWER_LABEL + ":", "100% of recorded time"),
+                        builder.coverageRow(SessionEfficiency.PAIRED_LABEL + ":", "7% of recorded time")}) {
                     row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
                     TextView label = (TextView) row.getChildAt(0);
                     TextView value = (TextView) row.getChildAt(1);

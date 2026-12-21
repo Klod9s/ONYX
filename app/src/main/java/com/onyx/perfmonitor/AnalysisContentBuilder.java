@@ -1174,8 +1174,8 @@ public class AnalysisContentBuilder {
         extraLine(card, "Estimated FPS per watt", efficiencyValue(e.fpsPerWatt, "%.2f FPS/W"));
         extraLine(card, "Estimated energy per frame", efficiencyValue(e.milliJoulesPerFrame, "%.2f mJ/frame"));
         extraLabel(card, "Coverage");
-        card.addView(coverageRow(SessionEfficiency.POWER_LABEL, e.powerCoverage()));
-        card.addView(coverageRow(SessionEfficiency.PAIRED_LABEL, e.pairedCoverage()));
+        card.addView(coverageRow(SessionEfficiency.POWER_LABEL + ":", e.powerCoverage()));
+        card.addView(coverageRow(SessionEfficiency.PAIRED_LABEL + ":", e.pairedCoverage()));
     }
 
     LinearLayout coverageRow(String label, String value) {
