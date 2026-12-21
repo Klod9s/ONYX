@@ -102,7 +102,16 @@ final class SurfaceFlingerBinderDump {
         }
     }
 
+    synchronized String resolution(int stack, String pkg, int layerId) {
+        return readBytes(new String[]{"--proto"}, SurfaceResolution.LIMIT,
+                bytes -> SurfaceResolution.read(bytes, stack, pkg, layerId));
+    }
+
     private String dump(String[] args, int limit) {
+        return readBytes(args, limit, bytes -> new String(bytes, StandardCharsets.UTF_8));
+    }
+
+    private String readBytes(String[] args, int limit, java.util.function.Function<byte[], String> parse) {
         return withDumpPipe(args, readPipe -> {
             long deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS;
             StructPollfd poll = new StructPollfd();
@@ -121,7 +130,7 @@ final class SurfaceFlingerBinderDump {
                 if (n < 0 || output.size() + n > limit) return error("direct dump exceeds output limit");
                 output.write(scratch, 0, n);
             }
-            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+            return parse.apply(output.toByteArray());
         });
     }
 

@@ -187,6 +187,13 @@ public final class FpsDiagnostics {
             section(out, "Window focus evidence", window, 8000);
             String pkg = ForegroundLookupPolicy.realApp(task) ? task : ForegroundLookupPolicy.realApp(binder) ? binder : legacy;
             out.append("\nSelected package: ").append(pkg).append('\n');
+            if (stack >= 0 && ForegroundLookupPolicy.realApp(pkg)) {
+                long started = android.os.SystemClock.elapsedRealtime();
+                String resolution = direct.resolution(stack, pkg, -1);
+                out.append("SurfaceView active buffer (unique visible candidate): ")
+                        .append(resolution).append(" in ")
+                        .append(android.os.SystemClock.elapsedRealtime() - started).append(" ms\n");
+            }
             String raw = shell("dumpsys", "SurfaceFlinger");
             String scoped = DisplayComposition.selectOrError(raw, stack);
             String directScoped = direct.displayComposition(stack);
