@@ -207,7 +207,8 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             }
             @Override public boolean areContentsTheSame(int o, int n) {
                 SessionRow before = old.get(o), after = newItems.get(n);
-                if (before.item != null) return before.item == after.item;
+                if (before.item != null)
+                    return before.item == after.item && before.nested() == after.nested();
                 return before.count == after.count && before.expanded == after.expanded;
             }
         });
@@ -466,6 +467,13 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         if (row.item == null) {
             bindSection(h, row);
             return;
+        }
+        // Inset the whole card so the swipe background follows its leading edge.
+        RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) h.card.getLayoutParams();
+        int inset = row.nested() ? dp(16) : 0;
+        if (params.getMarginStart() != inset) {
+            params.setMarginStart(inset);
+            h.card.setLayoutParams(params);
         }
         SessionItem item = row.item;
         h.fileName = item.fileName;

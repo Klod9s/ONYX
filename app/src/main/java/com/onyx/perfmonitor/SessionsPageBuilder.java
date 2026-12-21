@@ -4,6 +4,7 @@ import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -14,7 +15,8 @@ import androidx.recyclerview.widget.SimpleItemAnimator;
 final class SessionsPageBuilder {
     private final MainActivity activity;
     private LinearLayout sessionsActions, dock, pinActions;
-    private TextView clear, compare, group;
+    private TextView clear;
+    private ImageButton compare, group;
 
     SessionsPageBuilder(MainActivity activity) {
         this.activity = activity;
@@ -49,9 +51,9 @@ final class SessionsPageBuilder {
             importText.setOnClickListener(v -> activity.importSession());
             moreText.setOnClickListener(v -> activity.showTopMenu(v));
         } else {
-            android.widget.ImageButton importButton = activity.headerIcon(R.drawable.ic_import, "Import CSV",
+            ImageButton importButton = activity.headerIcon(R.drawable.ic_import, "Import CSV",
                     v -> activity.importSession());
-            android.widget.ImageButton moreButton = activity.headerIcon(R.drawable.ic_more_vert, "More options",
+            ImageButton moreButton = activity.headerIcon(R.drawable.ic_more_vert, "More options",
                     v -> activity.showTopMenu(v));
             if (material) {
                 importButton.setColorFilter(Color.WHITE);
@@ -199,16 +201,18 @@ final class SessionsPageBuilder {
         pinActions = new LinearLayout(activity);
         pinActions.setGravity(Gravity.CENTER);
         pinActions.setClipChildren(false);
-        compare = pinAction("Compare", v -> activity.comparePins());
-        group = pinAction("Group", v -> {
+        compare = pinAction(R.drawable.ic_session_compare, "Compare", v -> activity.comparePins());
+        group = pinAction(R.drawable.ic_session_group, "Group", v -> {
             if (activity.pins.size() > 0) activity.sessionGroups.choose(activity.pins.snapshot());
         });
-        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, -2, 1f);
-        left.setMarginEnd(activity.dp(12));
-        pinActions.addView(compare, left);
-        pinActions.addView(group, new LinearLayout.LayoutParams(0, -2, 1f));
+        int target = activity.dp(48);
+        LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(target, target);
+        first.setMarginEnd(activity.dp(2));
+        pinActions.addView(compare, first);
+        pinActions.addView(group, new LinearLayout.LayoutParams(target, target));
         LinearLayout.LayoutParams buttons = new LinearLayout.LayoutParams(-2, -2);
-        buttons.setMargins(activity.dp(16), 0, activity.dp(16), activity.dp(12));
+        buttons.gravity = Gravity.END;
+        buttons.setMargins(activity.dp(12), 0, activity.dp(12), activity.dp(8));
         dock.addView(pinActions, buttons);
         content.addView(dock, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         dock.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -225,16 +229,34 @@ final class SessionsPageBuilder {
         dock.addView(bar, lp);
     }
 
-    private TextView pinAction(String name, View.OnClickListener listener) {
-        TextView action = activity.text(name, 14, true, Color.WHITE);
-        action.setMinHeight(activity.dp(48));
-        action.setMinWidth(activity.dp(112));
-        action.setGravity(Gravity.CENTER);
-        action.setPadding(activity.dp(14), activity.dp(8), activity.dp(14), activity.dp(8));
-        action.setElevation(activity.dp(activity.isMinimalUi() ? 3 : 7));
-        action.setFocusable(true);
-        action.setOnClickListener(listener);
-        return action;
+    private ImageButton pinAction(int icon, String label, View.OnClickListener listener) {
+        ImageButton button = activity.headerIcon(icon, label, listener);
+        button.setStateListAnimator(null);
+        button.setBackgroundTintList(null);
+        return button;
+    }
+
+    private void stylePinAction(ImageButton button, boolean primary) {
+        int accent = activity.getAppAccentColor();
+        int surface = activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity)
+                : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45);
+        int fill = primary ? (activity.isMaterialUi() ? AppUiStyle.actionColor(accent) : accent) : surface;
+        int ink = primary ? (activity.isMaterialUi() ? Color.WHITE : activity.pageColor()) : accent;
+        if (!button.isEnabled()) ink = GlassStyle.mix(surface, AppUiStyle.foreground(activity), .38f);
+
+        // HYDRA-sized 40 dp circle inside a 48 dp touch target.
+        int radius = activity.dp(20);
+        android.graphics.drawable.GradientDrawable circle = AppUiStyle.solid(fill, radius);
+        if (!primary) circle.setStroke(activity.dp(1), activity.isMinimalUi()
+                ? AppUiStyle.minimalLine(activity) : GlassStyle.mix(surface, ink, .45f));
+        android.graphics.drawable.RippleDrawable ripple = new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(
+                        androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 42)), circle, null);
+        button.setBackground(new android.graphics.drawable.InsetDrawable(ripple, activity.dp(4)));
+        int pad = activity.dp(12);
+        button.setPadding(pad, pad, pad, pad);
+        button.setColorFilter(ink);
+        button.setElevation(activity.dp(button.isEnabled() ? 5 : 2));
     }
 
     void updatePins() {
@@ -251,19 +273,8 @@ final class SessionsPageBuilder {
         boolean pair = activity.pins.canCompare();
         compare.setEnabled(pair);
         compare.setContentDescription(pair ? "Compare pinned sessions" : "Compare requires exactly two pins");
-        int radius = activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 28 : 14);
-        for (TextView button : new TextView[]{compare, group}) {
-            boolean enabled = button.isEnabled();
-            if (activity.isMinimalUi()) {
-                button.setTextColor(enabled ? activity.pageColor() : AppUiStyle.minimalMuted(activity));
-                button.setBackground(enabled ? AppUiStyle.actionRipple(accent, radius)
-                        : AppUiStyle.minimalSurface(activity, radius, activity.dp(1)));
-            } else {
-                button.setTextColor(enabled ? Color.WHITE : AppUiStyle.MUTED);
-                button.setBackground(enabled ? activity.sessionButtonBackground(false)
-                        : AppUiStyle.solid(activity.isMaterialUi() ? AppUiStyle.CONTAINER
-                                : Color.rgb(35, 44, 59), radius));
-            }
-        }
+        compare.setTooltipText(pair ? "Compare" : "Pin exactly two sessions to compare");
+        stylePinAction(compare, false);
+        stylePinAction(group, true);
     }
 }

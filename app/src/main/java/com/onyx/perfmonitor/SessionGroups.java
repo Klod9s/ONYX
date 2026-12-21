@@ -55,18 +55,10 @@ final class SessionGroups {
         filter = new LinearLayout(activity);
         filter.setGravity(Gravity.CENTER_VERTICAL);
         filter.setMinimumHeight(activity.dp(44));
-        // Keep the arrow beside short titles while letting long titles ellipsize.
-        LinearLayout label = new LinearLayout(activity);
-        label.setGravity(Gravity.CENTER_VERTICAL);
-        label.addView(picker, new LinearLayout.LayoutParams(-2, -2, 1f));
-        label.addView(new SettingsContentBuilder.ChevronView(activity,
-                activity.getResources().getDisplayMetrics().density, .8f),
-                new LinearLayout.LayoutParams(activity.dp(28), activity.dp(20)));
-        LinearLayout anchor = new LinearLayout(activity);
-        anchor.addView(label, new LinearLayout.LayoutParams(-2, -2));
-        filter.addView(anchor, new LinearLayout.LayoutParams(0, -2, 1f));
-        hint = activity.text("Hold to pin", 12, false,
+        filter.addView(picker, new LinearLayout.LayoutParams(0, -2, 1f));
+        hint = activity.text("Hold/swipe to pin", 12, false,
                 activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : AppUiStyle.MUTED);
+        hint.setPaddingRelative(activity.dp(8), 0, 0, 0);
         filter.addView(hint);
         filter.setVisibility(View.GONE);
         filter.setOnClickListener(v -> choose(Collections.emptyList()));

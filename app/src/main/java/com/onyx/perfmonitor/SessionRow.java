@@ -19,6 +19,9 @@ final class SessionRow {
         this.expanded = expanded;
     }
 
+    // An empty group name still identifies a child of the Ungrouped section.
+    boolean nested() { return item != null && group != null; }
+
     boolean sameRow(SessionRow other) {
         return item == null ? other.item == null && group.equals(other.group)
                 : other.item != null && item.fileName.equals(other.item.fileName);
@@ -28,14 +31,14 @@ final class SessionRow {
                                   boolean showAll, Set<String> expanded) {
         List<SessionRow> rows = new ArrayList<>();
         if (!showAll || groups.isEmpty() || (groups.size() == 1 && groups.containsKey(""))) {
-            addItems(rows, filtered);
+            addItems(rows, filtered, null);
         } else {
             for (String name : destinations(groups)) {
                 List<SessionItem> items = groups.get(name);
                 if (items == null || items.isEmpty()) continue;
                 boolean open = expanded.contains(name);
                 rows.add(new SessionRow(null, name, items.size(), open));
-                if (open) addItems(rows, items);
+                if (open) addItems(rows, items, name);
             }
         }
         return rows;
@@ -48,7 +51,7 @@ final class SessionRow {
         return names;
     }
 
-    private static void addItems(List<SessionRow> rows, List<SessionItem> items) {
-        for (SessionItem item : items) rows.add(new SessionRow(item, null, 0, false));
+    private static void addItems(List<SessionRow> rows, List<SessionItem> items, String group) {
+        for (SessionItem item : items) rows.add(new SessionRow(item, group, 0, false));
     }
 }

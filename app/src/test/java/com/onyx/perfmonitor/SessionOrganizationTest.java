@@ -53,16 +53,22 @@ public class SessionOrganizationTest {
         assertEquals("", rows.get(1).group);
         assertTrue(rows.get(1).expanded);
         assertSame(b, rows.get(2).item);
+        assertFalse(rows.get(0).nested());
+        assertFalse(rows.get(1).nested());
+        assertTrue(rows.get(2).nested());
         List<SessionRow> open = SessionRow.build(history, groups, true, groups.keySet());
         assertEquals(4, open.size());
         assertTrue(rows.get(0).sameRow(open.get(0)));
         assertFalse(rows.get(0).sameRow(open.get(1)));
         assertSame(a, open.get(1).item);
+        assertTrue(open.get(1).nested());
         assertTrue(rows.get(2).sameRow(open.get(3)));
         List<SessionRow> filtered = SessionRow.build(groups.get("Emulator"), groups, false,
                 Collections.emptySet());
         assertEquals(1, filtered.size());
         assertSame(a, filtered.get(0).item);
+        assertFalse(filtered.get(0).nested());
+        assertTrue(open.get(1).sameRow(filtered.get(0)));
         assertEquals(Arrays.asList(b, a), history);
     }
 
@@ -79,6 +85,7 @@ public class SessionOrganizationTest {
         List<SessionRow> rows = SessionRow.build(groups.get(""), groups, true, Collections.emptySet());
         assertEquals(1, rows.size());
         assertSame(a, rows.get(0).item);
+        assertFalse(rows.get(0).nested());
     }
 
     @Test public void pinsOnlyComparePairsInPinOrderAndSurviveGroupChanges() {
