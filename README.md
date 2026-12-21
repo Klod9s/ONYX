@@ -758,10 +758,12 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 
 ### Session recording and recovery
 - Record performance sessions from the Monitor dashboard, floating overlay, or ongoing overlay notification, including while the overlay is locked.
+- For a timed run, open the arrow beside **Overlay** in Monitor, choose **Benchmark**, and set a duration in minutes. Turn on the overlay from Monitor or Quick Settings to start. To skip menus and loading screens, turn off **Start when overlay turns on** and tap the unlocked overlay when gameplay begins. You can stop early or let ONYX save automatically and leave the overlay visible. Select **Normal** for untimed sessions.
 - Save sessions as CSV files with device information, hardware readings, and individual frame intervals when available. New recordings distinguish valid signed power readings (including −1 W) from unavailable power using an appended validity field, without moving existing CSV columns.
 - Browse, import, export, and delete saved recordings.
 - **Undo a deletion:** Tap **Undo** in the banner above the navigation bar. You have 10 seconds by default. Each additional deletion restarts the timer. Undo restores all pending deletions together. Switching tabs or leaving the app finalizes the deletion.
-- Export individual CSV files or multiple sessions in a ZIP archive.
+- Use **Sessions → More → New group** to group recordings by emulator, game, or test. Each session belongs to one group at a time. Use **Move to group** on a session to move it or choose **Ungrouped**. Filter the list to edit or export a group. Removing a group keeps its recordings.
+- Export individual CSV files or multiple sessions in a ZIP archive. **Rename session** uses the new name for exports by default. Turn off **Use name for CSV exports** to keep the original filename. Duplicate names in a ZIP get numbered suffixes. Internal recording IDs stay the same.
 - If an overlay recording is interrupted or a write fails, open **Sessions** and tap **Recover**. ONYX checks the saved readings before removing the temporary file.
 - If some readings are damaged, ONYX saves a **Partial recovery** copy when possible and keeps the original in the recovery banner. It skips invalid readings with clear boundaries and stops when broken CSV quotes make those boundaries uncertain. You can check the copy before deleting the interrupted recording. ONYX marks gaps between readings even in older CSV formats. Retrying a partial or complete recovery skips an identical saved copy.
 - Screen-off sampling is suspended; recording state is preserved and sampling baselines are refreshed on wake.

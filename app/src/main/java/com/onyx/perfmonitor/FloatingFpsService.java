@@ -99,6 +99,7 @@ public class FloatingFpsService extends Service {
     }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final BenchmarkTimer benchmark = new BenchmarkTimer(handler);
 
     private final ExecutorService samplingExecutor =
             Executors.newSingleThreadExecutor();
@@ -244,6 +245,7 @@ public class FloatingFpsService extends Service {
     private final Runnable backgroundSampleTick = new Runnable() {
         @Override
         public void run() {
+            benchmark.check();
             if (serviceDestroyed || !backgroundSamplingEnabled
                     || !OverlayMetricsStore.isCurrentGeneration(tickGeneration)
                     || backgroundSampleInFlight
@@ -303,6 +305,7 @@ public class FloatingFpsService extends Service {
                                 handler.post(() -> {
                                     if (serviceDestroyed || request != recordingRequestGeneration
                                             || !SESSION_OWNER_OVERLAY.equals(sessionPrefs.getString("owner", SESSION_OWNER_NONE))) return;
+                                    benchmark.cancel();
                                     sessionPrefs.edit().putBoolean("recording", false)
                                             .putString("owner", SESSION_OWNER_NONE).apply();
                                     sendRecordingStateChanged(true);
@@ -1219,6 +1222,22 @@ public class FloatingFpsService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    private long activeSessionStartElapsedMs() {
+        if (!sessionPrefs.getBoolean("recording", false)) return -1;
+        String owner = sessionPrefs.getString("owner", SESSION_OWNER_NONE);
+        if (SESSION_OWNER_APP.equals(owner)) return sessionPrefs.getLong("start_elapsed_ms", -1);
+        if (SESSION_OWNER_OVERLAY.equals(owner) && sessionRecorder != null && !hasPendingRecordingStart())
+            return sessionRecorder.activeStartElapsedMs();
+        return -1;
+    }
+
+    private long benchmarkDeadline() {
+        int minutes = BenchmarkTimer.selected(overlayPrefs);
+        if (minutes == 0) return 0;
+        long start = activeSessionStartElapsedMs();
+        return start < 0 ? 0 : start + minutes * 60_000L;
+    }
+
     private Notification buildOverlayNotification() {
         boolean activeRecording = sessionPrefs.getBoolean("recording", false);
         boolean enabled = overlayEnabled();
@@ -1226,7 +1245,9 @@ public class FloatingFpsService extends Service {
                 : !attached ? "Performance overlay starting"
                 : fullOpacity ? "Full opacity · Drag or tap to record"
                 : overlayLocked ? "Locked · Touch-through enabled" : "Unlocked · Drag or tap to record";
-        if (activeRecording && enabled) status += " · Recording";
+        long deadline = benchmarkDeadline();
+        if (deadline > 0) status = enabled ? "Benchmark recording" : "Overlay hidden · Benchmark recording";
+        else if (activeRecording && enabled) status += " · Recording";
         Intent open = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent content = PendingIntent.getActivity(this, 71, open,
@@ -1242,6 +1263,10 @@ public class FloatingFpsService extends Service {
                 .setShowWhen(false)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true);
+        if (deadline > 0) {
+            builder.setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                    .setWhen(System.currentTimeMillis() + deadline - android.os.SystemClock.elapsedRealtime());
+        }
         builder.addAction(new Notification.Action.Builder(
                 enabled ? R.drawable.ic_overlay_hide : R.drawable.ic_overlay_show,
                 enabled ? "Hide overlay" : "Show overlay",
@@ -1267,7 +1292,7 @@ public class FloatingFpsService extends Service {
     private void refreshNotification() {
         if (serviceDestroyed || !foregroundNotificationStarted) return;
         String state = overlayEnabled() + ":" + attached + ":" + fullOpacity + ":" + overlayLocked + ":"
-                + sessionPrefs.getBoolean("recording", false) + ":" + AppColors.accent(this);
+                + sessionPrefs.getBoolean("recording", false) + ":" + benchmarkDeadline() + ":" + AppColors.accent(this);
         if (state.equals(notificationState)) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -1773,16 +1798,7 @@ public class FloatingFpsService extends Service {
     private void updateSessionDurationElement() {
         nextSessionDurationAt = 0;
         if (!hasSessionDurationElement() || !screenInteractive || confirmedHiddenWindow()) return;
-        long start = -1;
-        if (sessionPrefs.getBoolean("recording", false)) {
-            String owner = sessionPrefs.getString("owner", SESSION_OWNER_NONE);
-            if (SESSION_OWNER_APP.equals(owner)) {
-                start = sessionPrefs.getLong("start_elapsed_ms", -1);
-            } else if (SESSION_OWNER_OVERLAY.equals(owner) && sessionRecorder != null
-                    && !hasPendingRecordingStart()) {
-                start = sessionRecorder.activeStartElapsedMs();
-            }
-        }
+        long start = activeSessionStartElapsedMs();
         long elapsedNow = android.os.SystemClock.elapsedRealtime();
         customOverlayView.setSessionDuration(SessionDuration.seconds(start, elapsedNow));
         long delay = SessionDuration.nextDelay(start, elapsedNow);
@@ -3159,9 +3175,13 @@ public class FloatingFpsService extends Service {
                 parkHiddenIfIdle();
                 return START_NOT_STICKY;
             }
+            // Only an explicit Show can start a benchmark. Restores, display changes
+            // and engine handoffs never start or restart a recording.
+            boolean autoStart = !attached && BenchmarkTimer.onShow(overlayPrefs);
             overlayPrefs.edit().putBoolean("overlay_enabled", true).apply();
             migrateOverlay(resolveDisplayTarget());
             if (attached) {
+                if (autoStart) setBackgroundRecording(true);
                 startBackgroundSampling();
                 refreshNotification();
                 sendOverlayStateChanged();
@@ -3300,6 +3320,8 @@ public class FloatingFpsService extends Service {
         if (!start && (!currentlyRecording
                 || !SESSION_OWNER_OVERLAY.equals(owner))) return;
 
+        benchmark.cancel();
+        final int minutes = start ? BenchmarkTimer.selected(overlayPrefs) : 0;
         final int requestGeneration = ++recordingRequestGeneration;
         // Mark the request before publishing persisted state. Activity startup
         // can now distinguish an initializing recorder from a dead process.
@@ -3366,8 +3388,16 @@ public class FloatingFpsService extends Service {
                         } finally {
                             handler.post(() -> {
                                 completeRecordingStart(startToken);
-                                if (hasSessionDurationElement() && attached && screenInteractive && !serviceDestroyed
-                                        && requestGeneration == recordingRequestGeneration) {
+                                if (serviceDestroyed || requestGeneration != recordingRequestGeneration
+                                        || !overlayRecordingActive()) return;
+                                if (minutes > 0) {
+                                    benchmark.start(sessionRecorder.activeStartElapsedMs(), minutes, () -> {
+                                        if (!serviceDestroyed && requestGeneration == recordingRequestGeneration
+                                                && overlayRecordingActive()) setBackgroundRecording(false);
+                                    });
+                                    refreshNotification();
+                                }
+                                if (hasSessionDurationElement() && attached && screenInteractive) {
                                     updateSessionDurationElement();
                                     scheduleOverlayRefresh();
                                 }
@@ -3523,6 +3553,7 @@ public class FloatingFpsService extends Service {
 
     @Override
     public void onDestroy() {
+        benchmark.cancel();
         // Stop recording immediately, then queue finalization behind any
         // in-flight sample. The recorder's synchronized finish() waits for
         // append() to complete without blocking the service's main thread.

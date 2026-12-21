@@ -290,18 +290,24 @@ final class SessionFileManager {
             android.content.ContentResolver resolver,
             android.net.Uri uri,
             File filesDir,
-            Collection<String> names) throws java.io.IOException {
+            Collection<String> names, java.util.function.Function<String,String> exportName) throws java.io.IOException {
         java.io.OutputStream output = resolver.openOutputStream(uri);
         if (output == null) {
             throw new java.io.IOException("Could not open destination.");
         }
-        return writeSessionsZip(output, filesDir, names);
+        return writeSessionsZip(output, filesDir, names, exportName);
     }
 
     static int writeSessionsZip(
             java.io.OutputStream output,
             File filesDir,
             Collection<String> names) throws java.io.IOException {
+        return writeSessionsZip(output, filesDir, names, name -> name);
+    }
+
+    static int writeSessionsZip(java.io.OutputStream output, File filesDir, Collection<String> names,
+                                java.util.function.Function<String,String> exportName) throws java.io.IOException {
+        SessionExportNames entries = new SessionExportNames();
         if (output == null) {
             throw new java.io.IOException("Could not open destination.");
         }
@@ -316,7 +322,7 @@ final class SessionFileManager {
                     continue;
                 }
 
-                zip.putNextEntry(new java.util.zip.ZipEntry(name));
+                zip.putNextEntry(new java.util.zip.ZipEntry(entries.unique(exportName.apply(name))));
                 try (java.io.InputStream input =
                              new java.io.BufferedInputStream(
                                      new java.io.FileInputStream(file), 64 * 1024)) {
@@ -347,7 +353,8 @@ final class SessionFileManager {
                 SharedPreferences.Editor editor = metadata.edit();
                 for (String name : deleted) {
                     editor.remove(name + ".original").remove(name + ".restored")
-                            .remove(name + ".imported_at").remove(name + ".label");
+                            .remove(name + ".imported_at").remove(name + ".label")
+                            .remove(name + ".local").remove(name + ".group");
                 }
                 editor.apply();
             }

@@ -123,6 +123,7 @@ final class SessionsPageBuilder {
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             activity.add(status, statusRow, 0, 16);
         }
+        activity.sessionGroups.attach(status);
         if (status.getChildCount() > 0) page.addView(status, new LinearLayout.LayoutParams(-1, -2));
         page.setClipToPadding(false);
 

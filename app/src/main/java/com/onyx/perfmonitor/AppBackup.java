@@ -149,6 +149,9 @@ final class AppBackup {
                 details.put("modified", f.lastModified());
                 details.put("original", meta(c).getString(name + ".original", ""));
                 details.put("imported_at", meta(c).getLong(name + ".imported_at", 0));
+                details.put("label", SessionLabels.get(c, name));
+                details.put("localOnly", SessionLabels.localOnly(c, name));
+                details.put("group", SessionGroups.group(c, name));
                 entries.put(name, details); files.put("sessions/" + name, f);
             }
             manifest.put(KEYS[5], entries);
@@ -402,6 +405,10 @@ final class AppBackup {
                             .putLong(savedName + ".imported_at", importedAt > 0 ? importedAt : System.currentTimeMillis())
                             .apply();
                 }
+                meta(c).edit().putString(savedName + ".label", SessionLabels.clean(info.optString("label")))
+                        .putBoolean(savedName + ".local", info.optBoolean("localOnly"))
+                        .putString(savedName + ".group", SessionGroups.clean(info.optString("group")))
+                        .apply();
                 done = true; restored++;
                 sessionIndex.add(destination);
             } finally { if (!done) staging.delete(); }

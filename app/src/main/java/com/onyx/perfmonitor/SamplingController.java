@@ -89,6 +89,7 @@ final class SamplingController {
     private final Runnable sampler = new Runnable() {
         @Override
         public void run() {
+            activity.sessionController.benchmark.check();
             if (busy || !isNeeded()) return;
             syncScreenGate();
             OverlayMetricsStore.setAppSamplingNeeded(true);

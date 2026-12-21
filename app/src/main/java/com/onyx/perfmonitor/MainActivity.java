@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
     SessionsAdapter sessionsAdapter;
     TextView sessionsEmpty;
     TextView sessionsCount;
+    final SessionGroups sessionGroups = new SessionGroups(this);
     String pinnedFile = null;          // not saved anywhere, on purpose
     LinearLayout pinBanner;
     TextView pinBannerText, pinBannerCancel;
@@ -175,7 +176,7 @@ public class MainActivity extends Activity {
             wirelessAdbSetup.onPermissionResult(requestCode, grantResults);
     }
 
-    private final DialogStyleManager dialogStyleManager =
+    final DialogStyleManager dialogStyleManager =
             new DialogStyleManager(this);
     private final OverlayStylePickerBuilder overlayStylePickerBuilder =
             new OverlayStylePickerBuilder(this);
@@ -210,6 +211,7 @@ public class MainActivity extends Activity {
     private TextView powerState;
     TextView cpuTile, gpuTile;
     private String pendingExportFile;
+    private java.util.List<String> pendingZipFiles;
     LinearLayout sessionsActions;
 
     LinearLayout overlaySettingsCard;
@@ -1126,7 +1128,7 @@ public class MainActivity extends Activity {
         PowerStateBadgeStyle.refresh(powerState, getAppAccentColor());
     }
 
-    private final SessionController sessionController =
+    final SessionController sessionController =
             new SessionController(this);
 
     void toggleSessionFromMonitor() {
@@ -1355,13 +1357,7 @@ public class MainActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 if (generation != historyGeneration) return;
                 if (sessionsAdapter == null) return;
-                sessionsAdapter.submit(items);
-                if (scrollToTop && sessionsList != null) {
-                    sessionsList.scrollToPosition(0);
-                }
-                if (sessionsCount != null) {
-                    sessionsCount.setText(items.size() + (materialUi ? " saved" : " SAVED"));
-                }
+                sessionGroups.submit(items, scrollToTop);
                 recoveryFiles.clear();
                 recoveryFiles.addAll(pendingRecoveries);
                 updateRecoveryBanner();
@@ -1507,7 +1503,7 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("text/csv");
-        intent.putExtra(Intent.EXTRA_TITLE, filename);
+        intent.putExtra(Intent.EXTRA_TITLE, SessionLabels.exportName(this, filename));
 
         launchDocumentPicker(intent, 43);
     }
@@ -1547,6 +1543,10 @@ public class MainActivity extends Activity {
             popup.dismiss();
             renameSessionLabel(fileName);
         }));
+        menu.addView(menuRow("Move to group", Color.WHITE, () -> {
+            popup.dismiss();
+            sessionGroups.choose(fileName);
+        }));
         menu.addView(menuRow("Export CSV", Color.WHITE, () -> {
             popup.dismiss();
             exportPastSession(fileName);
@@ -1575,14 +1575,21 @@ public class MainActivity extends Activity {
         input.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getAppAccentColor()));
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
         input.setText(SessionLabels.get(this,id));input.setSelectAllOnFocus(true);
-        LinearLayout body=new LinearLayout(this);body.setPadding(dp(20),dp(8),dp(20),dp(8));body.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(20),dp(8),dp(20),dp(8));
+        body.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        SettingsToggle export=new SettingsToggle(this);
+        export.setText("Use name for CSV exports");
+        export.setChecked(!SessionLabels.localOnly(this,id));
+        body.addView(export,new LinearLayout.LayoutParams(-1,-2));
         showDarkDialog(darkDialogBuilder().setTitle("Rename session").setView(body)
-                .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,w)->saveSessionLabel(id,""))
-                .setPositiveButton("Save",(d,w)->saveSessionLabel(id,input.getText().toString())),false);
+                .setNegativeButton("Cancel",null).setNeutralButton("Reset",(d,w)->saveSessionLabel(id,"",false))
+                .setPositiveButton("Save",(d,w)->saveSessionLabel(id,input.getText().toString(),!export.isChecked())),false);
     }
 
-    private void saveSessionLabel(String id,String label){
-        if(!SessionLabels.set(this,id,label)){
+    private void saveSessionLabel(String id,String label,boolean localOnly){
+        if(!SessionLabels.set(this,id,label,localOnly)){
             Toast.makeText(this,"Could not save session name",Toast.LENGTH_LONG).show();return;
         }
         if(sessionsAdapter!=null)sessionsAdapter.notifyDataSetChanged();
@@ -1603,7 +1610,7 @@ public class MainActivity extends Activity {
     }
 
     void setPinned(String name) {
-        if (visibleSessionNames().size() < 2) {
+        if (!sessionGroups.canCompare()) {
             Toast.makeText(this, "Need at least 2 saved sessions to compare",
                     Toast.LENGTH_SHORT).show();
             return;
@@ -1682,12 +1689,12 @@ public class MainActivity extends Activity {
                 new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(dp(minimalUi ? 0 : 8));
 
-        // Temporary: goes away when swipe-to-compare arrives
-        menu.addView(menuRow("Export all", Color.WHITE, () -> {
+        sessionGroups.addActions(menu, popup);
+        menu.addView(menuRow(sessionGroups.filtered() ? "Export group" : "Export all", Color.WHITE, () -> {
             popup.dismiss();
             exportAllSessions();
         }));
-        menu.addView(menuRow("Delete all", Color.rgb(240, 104, 122), () -> {
+        if (!sessionGroups.filtered()) menu.addView(menuRow("Delete all", Color.rgb(240, 104, 122), () -> {
             popup.dismiss();
             clearSessionHistory();
         }));
@@ -1696,7 +1703,8 @@ public class MainActivity extends Activity {
     }
 
     private void exportAllSessions() {
-        if (visibleSessionNames().isEmpty()) {
+        java.util.List<String> names = visibleSessionNames();
+        if (names.isEmpty()) {
             Toast.makeText(this, "No sessions to export", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1707,16 +1715,15 @@ public class MainActivity extends Activity {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("application/zip");
         intent.putExtra(Intent.EXTRA_TITLE, "onyx-sessions-" + stamp + ".zip");
+        pendingZipFiles = names;
         launchDocumentPicker(intent, 45);
     }
 
-    private void writeAllSessionsZip(Uri uri) {
-        final java.util.List<String> names = visibleSessionNames();
-
+    private void writeAllSessionsZip(Uri uri, java.util.List<String> names) {
         fileWorker.execute(() -> {
             try {
                 int exported = SessionFileManager.writeSessionsZip(
-                        getContentResolver(), uri, getFilesDir(), names);
+                        getContentResolver(), uri, getFilesDir(), names, id -> SessionLabels.exportName(this, id));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "Exported " + exported + " sessions",
@@ -1732,7 +1739,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private TextView menuRow(String label, int color, Runnable action) {
+    TextView menuRow(String label, int color, Runnable action) {
         TextView row = text(label, 14, false, color);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), 0, dp(12), 0);
@@ -1899,9 +1906,15 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        if (request == 45 && result == RESULT_OK
-                && data != null && data.getData() != null) {
-            writeAllSessionsZip(data.getData());
+        if (request == 45) {
+            java.util.List<String> names = pendingZipFiles;
+            pendingZipFiles = null;
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                // Never substitute all sessions if Android recreated the activity during a group export.
+                if (names == null) Toast.makeText(this, "Select the sessions and retry export",
+                        Toast.LENGTH_LONG).show();
+                else writeAllSessionsZip(data.getData(), names);
+            }
             return;
         }
 
@@ -1986,6 +1999,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        sessionController.benchmark.cancel();
         if (sessionsAdapter != null) sessionsAdapter.close();
         if (startupBatteryCalibration != null) startupBatteryCalibration.close();
         finishDeviceCheck(pendingDeviceCheck, false);

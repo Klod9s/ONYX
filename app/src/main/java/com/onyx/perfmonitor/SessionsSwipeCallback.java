@@ -31,7 +31,7 @@ private final int RED = Color.rgb(240, 104, 122);
     @Override
     public int getMovementFlags(RecyclerView rv, RecyclerView.ViewHolder vh) {
         // Check if we have enough sessions to allow pinning (left swipe)
-        boolean canPin = activity.visibleSessionNames().size() >= 2;
+        boolean canPin = activity.sessionGroups.canCompare();
 
         // Always allow right swipe (delete)
         int swipeFlags = ItemTouchHelper.RIGHT;

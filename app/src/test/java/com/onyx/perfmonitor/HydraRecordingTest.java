@@ -137,6 +137,7 @@ public class HydraRecordingTest {
 
     @Test public void appStartAndStopShareMetadataAndIgnoreDuplicateActions() throws Exception {
         MainActivity app = mock(MainActivity.class);
+        when(app.getPrefs()).thenReturn(mock(SharedPreferences.class));
         preferences(app);
         when(app.isFinishing()).thenReturn(true); // skip view updates on the host JVM
         app.monitoringEngine = mock(MonitoringEngine.class);

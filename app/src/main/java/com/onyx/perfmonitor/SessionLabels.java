@@ -17,10 +17,18 @@ final class SessionLabels {
         try{return clean(context.getSharedPreferences("session_meta",Context.MODE_PRIVATE).getString(id+".label",""));}
         catch(ClassCastException e){return "";}
     }
-    static boolean set(Context context,String id,String label){
+    static boolean localOnly(Context context,String id){
+        return context.getSharedPreferences("session_meta",Context.MODE_PRIVATE).getBoolean(id+".local",false);
+    }
+    static String exportName(Context context,String id){
+        return SessionExportNames.csv(id,get(context,id),localOnly(context,id));
+    }
+    static boolean set(Context context,String id,String label,boolean localOnly){
         if(!SessionFileManager.isSafeSessionFilename(id)||!new File(context.getFilesDir(),id).isFile())return false;
         SharedPreferences.Editor edit=context.getSharedPreferences("session_meta",Context.MODE_PRIVATE).edit();
         String value=clean(label);
+        if(value.isEmpty() || !localOnly)edit.remove(id+".local");
+        else edit.putBoolean(id+".local",true);
         return (value.isEmpty()?edit.remove(id+".label"):edit.putString(id+".label",value)).commit();
     }
 }

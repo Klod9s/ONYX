@@ -78,7 +78,7 @@ final class MonitorPageBuilder {
         
         // SESSION CONTROLS
                 activity.startButton = new Button(activity);
-                activity.startButton.setText(minimal ? "Record" : "START SESSION");
+                activity.startButton.setText(SessionController.buttonLabel(activity, false));
                 activity.startButton.setTextSize(13);
                 activity.startButton.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
                 activity.startButton.setLetterSpacing(0.04f);
@@ -125,7 +125,7 @@ final class MonitorPageBuilder {
                         new LinearLayout.LayoutParams(0, activity.dp(material ? 52 : 48), 1f);
                 leftParams.rightMargin = activity.dp(4);
                 if (android.os.Build.VERSION.SDK_INT >= 30) {
-                    buttonRow.addView(buildAccessSplit(shizukuButton, material), leftParams);
+                    buttonRow.addView(buildSplit(shizukuButton, material, true), leftParams);
                 } else {
                     buttonRow.addView(shizukuButton, leftParams);
                 }
@@ -133,7 +133,7 @@ final class MonitorPageBuilder {
                 LinearLayout.LayoutParams rightParams =
                         new LinearLayout.LayoutParams(0, activity.dp(material ? 52 : 48), 1f);
                 rightParams.leftMargin = activity.dp(4);
-                buttonRow.addView(activity.overlayButton, rightParams);
+                buttonRow.addView(buildSplit(activity.overlayButton, material, false), rightParams);
 
                 activity.add(page, buttonRow, 0, minimal ? 10 : 18);
 
@@ -542,7 +542,7 @@ final class MonitorPageBuilder {
 
     /** Same footprint as the original connection button; the chevron is
      * a separate, accessible target, not part of the connect action. */
-    private View buildAccessSplit(Button connect, boolean material) {
+    private View buildSplit(Button connect, boolean material, boolean access) {
         LinearLayout split = new LinearLayout(activity);
         split.setOrientation(LinearLayout.HORIZONTAL);
         split.setGravity(Gravity.CENTER_VERTICAL);
@@ -570,7 +570,22 @@ final class MonitorPageBuilder {
                 "sans-serif-medium", android.graphics.Typeface.NORMAL));
         Runnable label = () -> connect.setText(activity.wirelessAdbAccessSelected()
                 ? "WADB" : activity.isMinimalUi() ? "Shizuku" : "CONNECT SHIZUKU");
-        label.run();
+        if (access) label.run();
+        String description = access ? "Choose access method" : "Choose recording mode";
+        View.OnClickListener show = anchor -> {
+            if (!access && !canChangeMode()) return;
+            boolean selected = access ? activity.wirelessAdbAccessSelected()
+                    : BenchmarkTimer.selected(activity.getPrefs()) > 0;
+            showPicker(anchor, access, selected, choice -> {
+                if (access) {
+                    activity.selectAccessMethod(choice);
+                    label.run();
+                } else if (canChangeMode()) {
+                    if (choice) showBenchmarkSettings();
+                    else saveMode(0, false);
+                }
+            });
+        };
         split.addView(connect, new LinearLayout.LayoutParams(0, -1, 1f));
 
         View divider = new View(activity);
@@ -582,13 +597,13 @@ final class MonitorPageBuilder {
                     activity, activity.getResources().getDisplayMetrics().density, .72f);
             picker.setBackground(splitRipple(radius, false));
             picker.setFocusable(true);
-            picker.setContentDescription("Choose access method");
-            picker.setOnClickListener(v -> showAccessPicker(picker, label));
+            picker.setContentDescription(description);
+            picker.setOnClickListener(show);
             split.addView(picker, new LinearLayout.LayoutParams(activity.dp(48), -1));
             return split;
         }
         android.widget.ImageButton picker = new android.widget.ImageButton(activity);
-        picker.setContentDescription("Choose access method");
+        picker.setContentDescription(description);
         picker.setImageResource(R.drawable.ic_access_method_picker);
         picker.setColorFilter(Color.WHITE);
         picker.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
@@ -597,7 +612,7 @@ final class MonitorPageBuilder {
         picker.setBackground(splitRipple(radius, false));
         picker.setStateListAnimator(null);
         picker.setElevation(0f);
-        picker.setOnClickListener(v -> showAccessPicker(picker, label));
+        picker.setOnClickListener(show);
         split.addView(picker, new LinearLayout.LayoutParams(activity.dp(44), -1));
         return split;
     }
@@ -613,7 +628,7 @@ final class MonitorPageBuilder {
                 null, mask);
     }
 
-    private void showAccessPicker(View anchor, Runnable refreshLabel) {
+    private void showPicker(View anchor, boolean access, boolean current, java.util.function.Consumer<Boolean> select) {
         LinearLayout menu = new LinearLayout(activity);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6));
@@ -628,9 +643,10 @@ final class MonitorPageBuilder {
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(activity.dp(activity.isMinimalUi() ? 0 : 8));
         popup.setOutsideTouchable(true);
-        for (boolean wireless : new boolean[]{false, true}) {
-            boolean selected = activity.wirelessAdbAccessSelected() == wireless;
-            String name = wireless ? "Wireless ADB" : "Shizuku";
+        for (boolean alternate : new boolean[]{false, true}) {
+            boolean selected = current == alternate;
+            String name = access ? (alternate ? "Wireless ADB" : "Shizuku")
+                    : (alternate ? "Benchmark · " + BenchmarkTimer.minutes(activity.getPrefs()) + " min" : "Normal");
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -647,7 +663,7 @@ final class MonitorPageBuilder {
             row.addView(check, new LinearLayout.LayoutParams(activity.dp(22), -2));
             row.setFocusable(true);
             row.setSelected(selected);
-            row.setContentDescription((wireless ? "Wireless ADB" : "Shizuku")
+            row.setContentDescription(name
                     + (selected ? ", selected" : ""));
             row.setBackground(activity.isMinimalUi()
                     ? AppUiStyle.minimalChoice(activity, activity.getAppAccentColor(), selected,
@@ -656,9 +672,8 @@ final class MonitorPageBuilder {
                             selected ? AppUiStyle.accentContainer(activity.getAppAccentColor())
                                     : Color.TRANSPARENT, activity.dp(12)));
             row.setOnClickListener(v -> {
-                activity.selectAccessMethod(wireless);
-                refreshLabel.run();
                 popup.dismiss();
+                select.accept(alternate);
             });
             menu.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
@@ -670,6 +685,63 @@ final class MonitorPageBuilder {
         } else {
             WindowLayout.showMenu(popup, anchor, 0);
         }
+    }
+
+    private boolean canChangeMode() {
+        if (!activity.running && !activity.isOverlaySession()) return true;
+        android.widget.Toast.makeText(activity, "Stop recording before changing mode",
+                android.widget.Toast.LENGTH_SHORT).show();
+        return false;
+    }
+
+    private void saveMode(int minutes, boolean auto) {
+        android.content.SharedPreferences.Editor changes = activity.getPrefs().edit()
+                .putBoolean(BenchmarkTimer.ENABLED, minutes > 0);
+        if (minutes > 0) changes.putInt(BenchmarkTimer.MINUTES, minutes)
+                .putBoolean(BenchmarkTimer.AUTO, auto);
+        changes.apply();
+        activity.startButton.setText(SessionController.buttonLabel(activity, false));
+    }
+
+    private void showBenchmarkSettings() {
+        LinearLayout body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(activity.dp(22), activity.dp(10), activity.dp(22), activity.dp(4));
+        int muted = activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : AppUiStyle.MUTED;
+        body.addView(activity.text("Duration in minutes", 13, false, muted));
+        android.widget.EditText minutes = new android.widget.EditText(activity);
+        minutes.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        minutes.setTextColor(AppUiStyle.foreground(activity));
+        minutes.setBackgroundTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+        minutes.setText(String.valueOf(BenchmarkTimer.minutes(activity.getPrefs())));
+        minutes.setSelectAllOnFocus(true);
+        minutes.setContentDescription("Duration in minutes");
+        body.addView(minutes, new LinearLayout.LayoutParams(-1, -2));
+        SettingsToggle auto = new SettingsToggle(activity);
+        auto.setText("Start when overlay turns on");
+        auto.setChecked(activity.getPrefs().getBoolean(BenchmarkTimer.AUTO, true));
+        body.addView(auto, new LinearLayout.LayoutParams(-1, -2));
+        TextView help = activity.text("", 13, false, muted);
+        activity.add(body, help, 8, 0);
+        Runnable update = () -> help.setText(auto.isChecked()
+                ? "Turn on the overlay from Monitor or Quick Settings to record. When time is up, the session saves and the overlay stays on."
+                : "Tap the overlay in-game or use Record in ONYX or the notification. The session saves automatically when time is up.");
+        update.run();
+        auto.setOnCheckedChangeListener((v, checked) -> update.run());
+        android.app.AlertDialog dialog = activity.darkDialogBuilder().setTitle("Benchmark")
+                .setView(body).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
+        activity.dialogStyleManager.show(dialog, false);
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int value;
+            try { value = Integer.parseInt(minutes.getText().toString()); }
+            catch (NumberFormatException ignored) { value = 0; }
+            if (!BenchmarkTimer.valid(value)) {
+                minutes.setError("Enter 1–1,440 minutes");
+                return;
+            }
+            if (canChangeMode()) saveMode(value, auto.isChecked());
+            dialog.dismiss();
+        });
     }
 
     private void styleMaterialAction(Button button, boolean primary) {

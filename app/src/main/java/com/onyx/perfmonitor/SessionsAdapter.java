@@ -177,11 +177,11 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
                 : AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
     }
 
-    public void submit(List<SessionItem> newItems) {
+    void submit(List<SessionItem> newItems, List<SessionItem> allItems) {
         if (closed) return;
         final List<SessionItem> old = new ArrayList<>(items);
         Map<String, SessionItem> incoming = new HashMap<>();
-        for (SessionItem item : newItems) incoming.put(item.fileName, item);
+        for (SessionItem item : allItems) incoming.put(item.fileName, item);
         for (SessionItem item : old) {
             if (!item.sameStatsSource(incoming.get(item.fileName))) {
                 statsCache.remove(item.fileName);
@@ -466,7 +466,9 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         line.setSpan(new ForegroundColorSpan(material ? AppUiStyle.MUTED : accent),
                 d.length() + 5, line.length(), 0);
         String label = SessionLabels.get(context, item.fileName);
-        h.date.setText(label.isEmpty() ? line : label + "\n" + line);
+        String group = SessionGroups.group(context, item.fileName);
+        if (!group.isEmpty()) line.append("  ·  ").append(group);
+        h.date.setText(label.isEmpty() ? line : android.text.TextUtils.concat(label, "\n", line));
     }
 
     // When stats finish loading, only the stats line is updated, so a card

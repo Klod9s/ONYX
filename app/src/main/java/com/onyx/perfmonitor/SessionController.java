@@ -8,9 +8,11 @@ final class SessionController {
     private final MainActivity activity;
     private Boolean lastRecording;
     private HydraRecording hydra;
+    final BenchmarkTimer benchmark;
 
     SessionController(MainActivity activity) {
         this.activity = activity;
+        benchmark = new BenchmarkTimer(activity.handler);
     }
 
     void toggle() {
@@ -84,10 +86,16 @@ final class SessionController {
         lastRecording = recording;
 
         if (activity.startButton == null) return;
-        activity.startButton.setText(activity.isMinimalUi() ? (recording ? "Stop" : "Record")
-                : recording ? "STOP SESSION" : "START SESSION");
+        activity.startButton.setText(buttonLabel(activity, recording));
 
         activity.startButton.setBackground(activity.sessionButtonBackground(recording));
+    }
+
+    static String buttonLabel(MainActivity activity, boolean recording) {
+        int minutes = BenchmarkTimer.selected(activity.getPrefs());
+        if (minutes > 0) return (recording ? "Stop benchmark" : "Benchmark") + " · " + minutes + " min";
+        return activity.isMinimalUi() ? (recording ? "Stop" : "Record")
+                : recording ? "STOP SESSION" : "START SESSION";
     }
 
     void startSession() {
@@ -119,6 +127,12 @@ final class SessionController {
                 .putLong("start_elapsed_ms", startedAt)
                 .apply();
 
+        int session = activity.sessionId;
+        benchmark.start(startedAt, BenchmarkTimer.selected(activity.getPrefs()), () -> {
+            if (session != activity.sessionId || activity.isOverlaySession()) return;
+            stopSession();
+            activity.syncSamplingOwner();
+        });
         runOnUi(() -> {
             updateRecordingButton(true, true);
             if (activity.summary != null) {
@@ -138,6 +152,7 @@ final class SessionController {
     void stopSession() {
         if (!OverlayRecordingUiState.ownsAppRecording(activity.running, activity.overlaySessionUi)) return;
 
+        benchmark.cancel();
         activity.running = false;
         finishHydra();
         activity.monitoringEngine.endFrameCapture();
