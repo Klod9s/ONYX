@@ -3,9 +3,7 @@ package com.onyx.perfmonitor;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.SpannableStringBuilder;
@@ -14,6 +12,7 @@ import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -260,41 +259,6 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         return p;
     }
 
-    /** Card with a still, constant glow: two faint rings behind an accent border. */
-    private Drawable pinnedBackground(int accent) {
-        if (minimal) {
-            GradientDrawable selected = AppUiStyle.minimalSurface(context, dp(6), dp(1));
-            selected.setColor(AppUiStyle.foreground(context));
-            selected.setStroke(dp(1), AppUiStyle.foreground(context));
-            return selected;
-        }
-        if (material) {
-            GradientDrawable selected = AppUiStyle.solid(AppUiStyle.accentContainer(accent), dp(24));
-            selected.setStroke(dp(1), accent);
-            return selected;
-        }
-        int r = Color.red(accent), g = Color.green(accent), b = Color.blue(accent);
-
-        GradientDrawable outer = new GradientDrawable();
-        outer.setColor(Color.argb(20, r, g, b));
-        outer.setCornerRadius(dp(21));
-
-        GradientDrawable inner = new GradientDrawable();
-        inner.setColor(Color.argb(56, r, g, b));
-        inner.setCornerRadius(dp(17));
-
-        GradientDrawable card = new GradientDrawable();
-        card.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-        card.setColors(new int[]{Color.rgb(22, 32, 48), Color.rgb(15, 22, 34)});
-        card.setCornerRadius(dp(14));
-        card.setStroke(dp(1.5f), accent);
-
-        LayerDrawable layers = new LayerDrawable(new Drawable[]{outer, inner, card});
-        layers.setLayerInset(0, -dp(7), -dp(7), -dp(7), -dp(7));
-        layers.setLayerInset(1, -dp(3), -dp(3), -dp(3), -dp(3));
-        return layers;
-    }
-
     static class Holder extends RecyclerView.ViewHolder {
         LinearLayout card;
         GradientDrawable bg;
@@ -432,7 +396,11 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         h.menu.setContentDescription("Session options");
         h.menu.setBackgroundColor(Color.TRANSPARENT);
         h.menu.setOnClickListener(v -> host.onMenu(v, h.fileName));
-        titleRow.addView(h.menu, new LinearLayout.LayoutParams(dp(material || minimal ? 48 : 40), dp(material || minimal ? 48 : 40)));
+        // Keep the same title width and height when the menu gives way to a badge.
+        FrameLayout slot = new FrameLayout(context);
+        int size = dp(material || minimal ? 48 : 40);
+        titleRow.addView(slot, new LinearLayout.LayoutParams(size, size));
+        slot.addView(h.menu, new FrameLayout.LayoutParams(-1, -1));
 
         // Pin order doubles as comparison order for a pair.
         h.badge = new TextView(context);
@@ -443,10 +411,10 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         h.badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         h.badge.setGravity(Gravity.CENTER);
         h.badge.setVisibility(View.GONE);
-        LinearLayout.LayoutParams badgeParams =
-                new LinearLayout.LayoutParams(-2, -2);
-        badgeParams.setMargins(0, 0, dp(7), 0);
-        titleRow.addView(h.badge, badgeParams);
+        h.badge.setMaxLines(1);
+        h.badge.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
+        slot.addView(h.badge, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
         card.addView(titleRow);
 
@@ -512,29 +480,22 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         h.badge.setContentDescription(pinned ? "Pinned " + badge : null);
         h.badge.setText(badge);
         int accent = AppColors.accent(context);
-        if (pinned) {
-            h.card.setBackground(pinnedBackground(accent));
-            h.card.setElevation(0);
+        // Draw the fill and stroke on the same rounded shape at the actual card bounds.
+        if (minimal) {
+            h.bg.setColor(pinned ? AppUiStyle.foreground(context) : AppUiStyle.minimalSurfaceColor(context));
+            h.bg.setStroke(dp(1), pinned ? AppUiStyle.foreground(context) : AppUiStyle.minimalLine(context));
+        } else if (material) {
+            int tint = AppUiStyle.accentContainer(accent);
+            h.bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+            h.bg.setColors(new int[]{
+                    pinned ? tint : GlassStyle.mix(0xff292630, accent, .10f),
+                    pinned ? tint : GlassStyle.mix(0xff211f26, accent, .045f)});
+            h.bg.setStroke(dp(1), pinned ? accent : GlassStyle.mix(AppUiStyle.OUTLINE, accent, .18f));
         } else {
-            if (minimal) {
-                h.bg.setColor(AppUiStyle.minimalSurfaceColor(context));
-                h.bg.setStroke(dp(1), AppUiStyle.minimalLine(context));
-            } else if (material) {
-                // Dark tonal wash rather than a saturated card; pinned cards
-                // remain visibly stronger with their full accent outline.
-                h.bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-                h.bg.setColors(new int[]{
-                        GlassStyle.mix(0xff292630, accent, .10f),
-                        GlassStyle.mix(0xff211f26, accent, .045f)});
-                h.bg.setStroke(dp(1), GlassStyle.mix(AppUiStyle.OUTLINE, accent, .18f));
-            } else {
-                h.bg.setStroke(dp(1), Color.argb(110,
-                        Color.red(accent), Color.green(accent), Color.blue(accent)));
-            }
-            h.card.setBackground(h.bg);
-            h.card.setElevation(material || minimal ? 0 : dp(3));
+            h.bg.setStroke(dp(pinned ? 1.5f : 1f), pinned ? accent
+                    : androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 110));
         }
-        // setBackground can change the padding (pinned glow), so always reapply
+        h.card.setElevation(material || minimal || pinned ? 0 : dp(3));
         applyCardPadding(h.card);
 
         if (minimal) {

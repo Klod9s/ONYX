@@ -3,12 +3,15 @@ package com.onyx.perfmonitor;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -131,27 +134,116 @@ final class SessionGroups {
         return activity.getSharedPreferences("session_meta", Context.MODE_PRIVATE).edit();
     }
 
+    // A mixed selection has no current destination. The empty string means Ungrouped.
+    static String commonGroup(List<String> ids, SharedPreferences meta) {
+        String current = null;
+        for (String id : ids) {
+            String name = meta.getString(id + ".group", "");
+            if (current == null) current = name;
+            else if (!current.equalsIgnoreCase(name)) return null;
+        }
+        return current;
+    }
+
     // All is a filter only. Moving to Ungrouped removes membership.
     void choose(List<String> ids) {
         boolean browse = ids.isEmpty();
+        String current = browse ? selected : commonGroup(ids,
+                activity.getSharedPreferences("session_meta", Context.MODE_PRIVATE));
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int inset = activity.dp(activity.isMaterialUi() ? 16 : 12);
+        body.setPadding(inset, inset, inset, inset);
+        scroll.addView(body);
+        AlertDialog dialog = activity.darkDialogBuilder().setView(scroll).create();
+
+        TextView heading = activity.text(browse ? "Session groups" : "Move to group",
+                activity.isMaterialUi() ? 22 : 20, true, AppUiStyle.foreground(activity));
+        heading.setPadding(activity.dp(12), activity.dp(6), activity.dp(12), activity.dp(14));
+        body.addView(heading);
         List<String> names = SessionRow.destinations(groups);
-        List<String> options = new ArrayList<>();
-        if (browse) options.add("All  ·  " + all.size());
-        for (String name : names)
-            options.add(title(name) + "  ·  " + groups.getOrDefault(name, Collections.emptyList()).size());
-        options.add("New group…");
-        activity.showDarkDialog(activity.darkDialogBuilder()
-                .setTitle(browse ? "Session groups" : "Move to group")
-                .setItems(options.toArray(new String[0]), (dialog, index) -> {
-                    if (index == options.size() - 1) {
-                        edit(null, browse ? activity.pins.snapshot() : ids);
-                    } else if (browse) {
-                        selected = index == 0 ? null : names.get(index - 1);
-                        render(true);
-                    } else {
-                        move(ids, names.get(index));
-                    }
-                }), false);
+        if (browse) names.add(0, null);
+        for (String name : names) {
+            int count = name == null ? all.size() : groups.getOrDefault(name, Collections.emptyList()).size();
+            boolean active = name == null ? current == null : name.equalsIgnoreCase(current);
+            LinearLayout row = choice(name == null ? "All" : title(name), count, active);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (browse) {
+                    selected = name;
+                    render(true);
+                } else {
+                    move(ids, name);
+                }
+            });
+            body.addView(row);
+        }
+        View line = new View(activity);
+        line.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity)
+                : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
+        LinearLayout.LayoutParams rule = new LinearLayout.LayoutParams(-1, activity.dp(1));
+        rule.setMargins(activity.dp(12), activity.dp(6), activity.dp(12), activity.dp(6));
+        body.addView(line, rule);
+        LinearLayout create = choice("New group", null, false);
+        create.setOnClickListener(v -> {
+            dialog.dismiss();
+            edit(null, browse ? activity.pins.snapshot() : ids);
+        });
+        body.addView(create);
+        activity.dialogStyleManager.show(dialog, false);
+    }
+
+    private LinearLayout choice(String title, Integer count, boolean active) {
+        boolean minimal = activity.isMinimalUi(), material = activity.isMaterialUi();
+        int accent = activity.getAppAccentColor();
+        int muted = minimal ? AppUiStyle.minimalMuted(activity) : AppUiStyle.MUTED;
+        int radius = activity.dp(minimal ? 6 : material ? 28 : 12);
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(activity.dp(material ? 56 : 52));
+        row.setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8));
+        row.setFocusable(true);
+        row.setSelected(active);
+        if (minimal) {
+            row.setBackground(AppUiStyle.minimalChoice(activity, accent, active, radius, activity.dp(1)));
+        } else if (active && !material) {
+            row.setBackground(AppUiStyle.monitorAction(accent, false, radius, activity.dp(1)));
+        } else {
+            row.setBackground(AppUiStyle.actionRipple(active ? AppUiStyle.accentContainer(accent)
+                    : Color.TRANSPARENT, radius));
+        }
+
+        boolean create = count == null;
+        TextView label = activity.text(title, material ? 16 : 15, active || create,
+                create || (active && !material) ? accent : AppUiStyle.foreground(activity));
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        label.setMaxLines(2);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        int icon = create ? R.drawable.ic_profile_add : active ? R.drawable.ic_builder_done
+                : R.drawable.ic_session_group;
+        // Minimal keeps group names flush left, with the check beside the count.
+        if (minimal && !create) {
+            if (active) label.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, icon, 0);
+        } else {
+            label.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+        }
+        label.setCompoundDrawableTintList(ColorStateList.valueOf(active || create ? accent : muted));
+        label.setCompoundDrawablePadding(activity.dp(10));
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (!create) {
+            TextView total = activity.text(String.valueOf(count), 13, active, active ? accent : muted);
+            total.setGravity(Gravity.CENTER);
+            total.setMinWidth(activity.dp(32));
+            total.setPadding(activity.dp(8), activity.dp(3), activity.dp(8), activity.dp(3));
+            if (!minimal) total.setBackground(AppUiStyle.solid(
+                    material ? AppUiStyle.SURFACE : 0xff101923, activity.dp(16)));
+            LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(-2, -2);
+            end.setMarginStart(activity.dp(8));
+            row.addView(total, end);
+            row.setContentDescription(title + ", " + count + (count == 1 ? " session" : " sessions"));
+        }
+        return row;
     }
 
     private void move(List<String> ids, String name) {
@@ -204,7 +296,7 @@ final class SessionGroups {
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});
         input.setTextColor(AppUiStyle.foreground(activity));
         input.setHintTextColor(activity.isMinimalUi() ? AppUiStyle.minimalMuted(activity) : AppUiStyle.MUTED);
-        input.setBackgroundTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+        input.setBackgroundTintList(ColorStateList.valueOf(activity.getAppAccentColor()));
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(activity.dp(20), activity.dp(16), activity.dp(20), activity.dp(8));

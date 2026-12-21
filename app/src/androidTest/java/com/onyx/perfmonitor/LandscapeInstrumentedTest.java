@@ -9,6 +9,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.util.Collections;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import static org.junit.Assert.*;
@@ -97,6 +98,51 @@ public class LandscapeInstrumentedTest {
                 resize(stacked, 600, 550);
                 assertEquals(LinearLayout.VERTICAL, stacked.getOrientation());
             } catch (Throwable t) { error.set(t); }
+        });
+        if (error.get() != null) throw new AssertionError(error.get());
+    }
+
+    @Test public void pinningKeepsSessionCardAndTitleBounds() {
+        java.util.concurrent.atomic.AtomicReference<Throwable> error = new java.util.concurrent.atomic.AtomicReference<>();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            SessionPins pins = new SessionPins();
+            SessionsAdapter adapter = new SessionsAdapter(context, new SessionsAdapter.Host() {
+                public String pinBadge(String name) { return pins.badge(name); }
+                public boolean selecting() { return pins.size() > 0; }
+                public void onPin(String name) { pins.toggle(name); }
+                public void onSection(String name) {}
+                public void onCardTap(String name) {}
+                public void onMenu(View anchor, String name) {}
+            });
+            try {
+                SessionItem item = new SessionItem("layout-test.csv", 0, 0, "Device", true, "import.csv");
+                adapter.submit(SessionRow.build(Collections.singletonList(item), Collections.emptyMap(),
+                        false, Collections.emptySet()));
+                LinearLayout parent = new LinearLayout(context);
+                for (int width : new int[]{320, 720}) {
+                    pins.clear();
+                    int height = 0, titleWidth = 0;
+                    // Normal, another session pinned, this session pinned, then cleared.
+                    for (int state = 0; state < 4; state++) {
+                        if (state == 1) pins.toggle("other.csv");
+                        if (state == 2) pins.toggle(item.fileName);
+                        if (state == 3) pins.clear();
+                        SessionsAdapter.Holder holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(0));
+                        adapter.onBindViewHolder(holder, 0);
+                        holder.card.measure(View.MeasureSpec.makeMeasureSpec(dp(width), View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                        if (state == 0) {
+                            height = holder.card.getMeasuredHeight();
+                            titleWidth = holder.date.getMeasuredWidth();
+                        }
+                        assertEquals(height, holder.card.getMeasuredHeight());
+                        assertEquals(titleWidth, holder.date.getMeasuredWidth());
+                        assertEquals(state == 2, holder.badge.getVisibility() == View.VISIBLE);
+                        assertEquals(state == 0 || state == 3, holder.menu.getVisibility() == View.VISIBLE);
+                    }
+                }
+            } catch (Throwable t) { error.set(t); }
+            finally { adapter.close(); }
         });
         if (error.get() != null) throw new AssertionError(error.get());
     }

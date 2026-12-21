@@ -10,7 +10,6 @@ import android.widget.TextView;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import androidx.recyclerview.widget.SimpleItemAnimator;
 
 final class SessionsPageBuilder {
     private static final int ACTION_SIZE_DP = 60;
@@ -77,7 +76,7 @@ final class SessionsPageBuilder {
         clear = activity.text("", 13, true, activity.getAppAccentColor());
         clear.setPadding(activity.dp(8), 0, activity.dp(8), 0);
         clear.setGravity(Gravity.CENTER);
-        clear.setMinHeight(activity.dp(44));
+        clear.setMinHeight(activity.dp(material ? 48 : 44));
         clear.setFocusable(true);
         clear.setOnClickListener(v -> activity.clearPins());
         sessionsHeader.addView(clear);
@@ -182,10 +181,9 @@ final class SessionsPageBuilder {
         activity.sessionsList.setPadding(activity.dp(8), 0, activity.dp(8), activity.dp(8));
         activity.sessionsList.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
-        if (activity.sessionsList.getItemAnimator() instanceof SimpleItemAnimator) {
-            ((SimpleItemAnimator) activity.sessionsList.getItemAnimator())
-                    .setSupportsChangeAnimations(false);
-        }
+        // Pinning replaces a swiped holder. The default remove/add fades hide the new
+        // card for a frame even with change animations disabled. Swipes animate separately.
+        activity.sessionsList.setItemAnimator(null);
         new ItemTouchHelper(activity.createSessionsSwipeCallback()).attachToRecyclerView(activity.sessionsList);
 
         LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(

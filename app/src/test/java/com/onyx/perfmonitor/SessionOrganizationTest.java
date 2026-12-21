@@ -72,6 +72,21 @@ public class SessionOrganizationTest {
         assertEquals(Arrays.asList(b, a), history);
     }
 
+    @Test public void movePickerMarksOnlyTheSharedDestination() {
+        SharedPreferences meta = mock(SharedPreferences.class);
+        List<String> pair = Arrays.asList(A, B);
+        when(meta.getString(A + ".group", "")).thenReturn("");
+        when(meta.getString(B + ".group", "")).thenReturn("");
+        assertEquals("", SessionGroups.commonGroup(pair, meta));
+        when(meta.getString(A + ".group", "")).thenReturn("Emulator");
+        assertEquals("Emulator", SessionGroups.commonGroup(Collections.singletonList(A), meta));
+        assertNull(SessionGroups.commonGroup(pair, meta));
+        when(meta.getString(B + ".group", "")).thenReturn("emulator");
+        assertEquals("Emulator", SessionGroups.commonGroup(pair, meta));
+        when(meta.getString(B + ".group", "")).thenReturn("Other");
+        assertNull(SessionGroups.commonGroup(pair, meta));
+    }
+
     @Test public void pickerOrdersNamesThenUngroupedEvenWhenEmpty() {
         Map<String, List<SessionItem>> groups = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         groups.put("Beta", Collections.emptyList());
