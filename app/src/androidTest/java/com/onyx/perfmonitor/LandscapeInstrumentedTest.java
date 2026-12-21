@@ -3,6 +3,7 @@ package com.onyx.perfmonitor;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
+import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -141,10 +142,44 @@ public class LandscapeInstrumentedTest {
                         assertEquals(state == 0 || state == 3, holder.menu.getVisibility() == View.VISIBLE);
                     }
                 }
+
+                // Reuse one card as its role changes, including a hidden pin from another group.
+                int accent = AppColors.accent(context), comparison = AppColors.compareB(context);
+                pins.toggle(item.fileName);
+                SessionsAdapter.Holder card = adapter.onCreateViewHolder(parent, adapter.getItemViewType(0));
+                assertPin(adapter, card, "A", accent);
+                pins.toggle("other.csv");
+                assertPin(adapter, card, "A", accent);
+                pins.toggle("third.csv");
+                assertPin(adapter, card, "1", comparison);
+                pins.toggle("fourth.csv");
+                assertPin(adapter, card, "1", comparison);
+                pins.toggle("fourth.csv");
+                pins.toggle("other.csv");
+                assertPin(adapter, card, "A", accent);
+                pins.toggle(item.fileName);
+                pins.toggle(item.fileName);
+                assertPin(adapter, card, "B", comparison);
+                pins.toggle("other.csv");
+                assertPin(adapter, card, "2", comparison);
+                pins.toggle("third.csv");
+                assertPin(adapter, card, "A", accent);
             } catch (Throwable t) { error.set(t); }
             finally { adapter.close(); }
         });
         if (error.get() != null) throw new AssertionError(error.get());
+    }
+
+    private void assertPin(SessionsAdapter adapter, SessionsAdapter.Holder card, String badge, int color) {
+        adapter.onBindViewHolder(card, 0);
+        assertEquals(badge, card.badge.getText().toString());
+        if (AppUiStyle.MINIMAL.equals(AppUiStyle.selected(context))) {
+            assertEquals(color, card.bg.getColor().getDefaultColor());
+            assertEquals(color, card.badge.getCurrentTextColor());
+        } else {
+            GradientDrawable background = (GradientDrawable) card.badge.getBackground();
+            assertEquals(color, background.getColor().getDefaultColor());
+        }
     }
 
     private void resize(View view, int width, int height) {

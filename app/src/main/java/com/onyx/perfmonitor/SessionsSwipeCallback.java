@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView;
 final class SessionsSwipeCallback extends ItemTouchHelper.Callback {
 
     private final MainActivity activity;
+    private int pinColor;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -21,6 +22,15 @@ final class SessionsSwipeCallback extends ItemTouchHelper.Callback {
         this.activity = activity;
         labelPaint.setTextSize(activity.dp(13) * 1f);
         labelPaint.setTypeface(Typeface.DEFAULT_BOLD);
+    }
+
+    @Override
+    public void onSelectedChanged(RecyclerView.ViewHolder holder, int actionState) {
+        super.onSelectedChanged(holder, actionState);
+        // Resolve the preview once per swipe, including the transition from a pair to a group.
+        if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE) {
+            pinColor = activity.pins.size() == 0 ? AppColors.accent(activity) : AppColors.compareB(activity);
+        }
     }
 
     @Override
@@ -116,8 +126,8 @@ final class SessionsSwipeCallback extends ItemTouchHelper.Callback {
 
             boolean pinned = activity.pins.contains(name);
             String label = pinned ? "Unpin" : "Pin";
-            int color = minimal ? activity.pageColor() : pinned ? AppUiStyle.MUTED : AppColors.accent(activity);
-            fill.setColor(minimal ? AppUiStyle.foreground(activity)
+            int color = minimal ? activity.pageColor() : pinned ? AppUiStyle.MUTED : pinColor;
+            fill.setColor(minimal ? (pinned ? AppUiStyle.foreground(activity) : pinColor)
                     : activity.isMaterialUi() ? AppUiStyle.CONTAINER : Color.rgb(25, 33, 45));
             // As with delete, draw the complete background behind the card.
             c.drawRoundRect(item.getLeft(), item.getTop(),

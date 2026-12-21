@@ -93,7 +93,7 @@ final class SessionGroups {
         if (activity.pins.size() > 0) {
             Set<String> available = new java.util.HashSet<>();
             for (SessionItem item : items) available.add(item.fileName);
-            if (activity.pins.retain(available)) activity.updatePinUi(false);
+            if (activity.pins.retain(available)) activity.updatePinUi(true);
         }
         activity.sessionsAdapter.updateHistory(items);
         render(scroll);

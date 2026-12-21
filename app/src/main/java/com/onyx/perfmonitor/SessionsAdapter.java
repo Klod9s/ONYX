@@ -453,8 +453,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         SessionItem item = row.item;
         h.fileName = item.fileName;
 
-        bindAccent(h);
-        bindDate(h, item);
+        bindAccent(h, item);
         bindStats(h, item);
         h.device.setText(item.deviceLabel);
 
@@ -473,17 +472,20 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         });
     }
 
-    private void bindAccent(Holder h) {
+    private void bindAccent(Holder h, SessionItem item) {
         String badge = host.pinBadge(h.fileName);
         boolean pinned = badge != null;
         h.card.setSelected(pinned);
         h.badge.setContentDescription(pinned ? "Pinned " + badge : null);
         h.badge.setText(badge);
-        int accent = AppColors.accent(context);
+        // Only A keeps the accent. B and all numbered group pins share the comparison color.
+        boolean comparison = pinned && !"A".equals(badge);
+        int accent = comparison ? AppColors.compareB(context) : AppColors.accent(context);
+        bindDate(h, item, minimal && pinned ? AppUiStyle.minimalBg(context) : accent);
         // Draw the fill and stroke on the same rounded shape at the actual card bounds.
         if (minimal) {
-            h.bg.setColor(pinned ? AppUiStyle.foreground(context) : AppUiStyle.minimalSurfaceColor(context));
-            h.bg.setStroke(dp(1), pinned ? AppUiStyle.foreground(context) : AppUiStyle.minimalLine(context));
+            h.bg.setColor(pinned ? accent : AppUiStyle.minimalSurfaceColor(context));
+            h.bg.setStroke(dp(1), pinned ? accent : AppUiStyle.minimalLine(context));
         } else if (material) {
             int tint = AppUiStyle.accentContainer(accent);
             h.bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
@@ -502,6 +504,8 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             int ink = pinned ? AppUiStyle.minimalBg(context) : AppUiStyle.foreground(context);
             int muted = pinned ? (AppUiStyle.light(context) ? 0xffcdcdcd : 0xff494949)
                     : AppUiStyle.minimalMuted(context);
+            // Keep secondary text legible on the gray comparison fill.
+            if (comparison) muted = ink;
             h.date.setTextColor(ink);
             h.stats.setTextColor(muted);
             h.device.setTextColor(muted);
@@ -517,14 +521,13 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
             badgeBg.setColor(minimal ? AppUiStyle.minimalBg(context) : accent);
             badgeBg.setCornerRadius(dp(material ? 13 : 8));
             h.badge.setBackground(badgeBg);
-            h.badge.setTextColor(minimal ? AppUiStyle.foreground(context) :
-                    androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.6
+            h.badge.setTextColor(minimal ? accent :
+                    androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.20
                             ? Color.rgb(13, 18, 26) : Color.WHITE);
         }
     }
 
-    private void bindDate(Holder h, SessionItem item) {
-        int accent = minimal && host.pinBadge(item.fileName) != null ? AppUiStyle.minimalBg(context) : AppColors.accent(context);
+    private void bindDate(Holder h, SessionItem item, int accent) {
         Date when = new Date(item.sessionTimeMs);
         String d = cardDateFormat.format(when);
         String t = cardTimeFormat.format(when);
@@ -552,8 +555,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
                     return;
                 }
                 if (payloads.contains(ACCENT_CHANGED)) {
-                    bindAccent(h);
-                    bindDate(h, item);
+                    bindAccent(h, item);
                 }
                 if (payloads.contains(STATS_CHANGED)) bindStats(h, item);
                 return;
