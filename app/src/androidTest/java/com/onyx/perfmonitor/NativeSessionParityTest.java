@@ -14,6 +14,18 @@ import static org.junit.Assert.*;
 /** Exercises the real packaged JNI library, not the JVM fallback. */
 @RunWith(AndroidJUnit4.class)
 public class NativeSessionParityTest {
+    @Test public void packagedLibraryComputesElapsedTimeLowsDirectly() {
+        assertTrue(OnyxNative.isAvailable());
+        // Bypass the Java fallback so an outdated packaged library fails this test.
+        double[] intervals = {10, 10, 10, 10, 10, 30, 30, 30, 30, 30};
+        double[] stats = OnyxNative.computeFrameStats(intervals, intervals.length,
+                null, 0, null, 0, 1.0, intervals.length);
+        assertNotNull(stats);
+        // Ten frames in 200 ms give 50 FPS for both the session and the full window.
+        assertEquals(50.0, stats[9], 1e-8);
+        assertEquals(50.0, stats[10], 1e-8);
+    }
+
     @Test public void frameStatsMatchJava() {
         assertTrue("Native library must load on the test device", OnyxNative.isAvailable());
         Random random = new Random(20261212L);
