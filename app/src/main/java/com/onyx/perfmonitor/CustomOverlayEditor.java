@@ -1315,6 +1315,14 @@ final class CustomOverlayEditor {
         String[] descriptions = {"Frames per second", "Battery temperature", "Time per frame",
                 "Processor utilization", "Graphics utilization", "Memory utilization",
                 "Processor clock speed", "Graphics clock speed"};
+        if (CustomOverlayLayout.isResolution(id)) {
+            boolean surface = id == CustomOverlayLayout.SURFACE_RESOLUTION;
+            return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
+                    surface ? "Experimental game buffer after upscaling. Requires Root, Shizuku or Wireless ADB. N/A if unverified."
+                            : "Current Android pixel dimensions of the display showing the overlay",
+                    (surface ? "RES " : "DISP ") + CustomOverlayLayout.previewValue(id),
+                    R.drawable.ic_builder_frequency, blue, false);
+        }
         if (id == CustomOverlayLayout.SESSION_DURATION)
             return new BuilderDetailDialog.Item(id, "Metrics", "Metrics", title,
                     "Elapsed recording time; expands to hours when needed",
@@ -1902,7 +1910,8 @@ final class CustomOverlayEditor {
     }
 
     private static boolean supportsPrefix(int id) {
-        return id == CustomOverlayLayout.SESSION_DURATION || id == CustomOverlayLayout.SCREEN_REFRESH_RATE || id == CustomOverlayLayout.NETWORK_LATENCY || CustomOverlayLayout.isCoreMetric(id) || id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
+        return CustomOverlayLayout.isResolution(id)
+                || id == CustomOverlayLayout.SESSION_DURATION || id == CustomOverlayLayout.SCREEN_REFRESH_RATE || id == CustomOverlayLayout.NETWORK_LATENCY || CustomOverlayLayout.isCoreMetric(id) || id == CustomOverlayLayout.CPU || id == CustomOverlayLayout.GPU
                 || id == CustomOverlayLayout.RAM || id == CustomOverlayLayout.CPU_FREQ
                 || id == CustomOverlayLayout.GPU_FREQ || id == CustomOverlayLayout.POWER
                 || id == CustomOverlayLayout.BATTERY_CURRENT

@@ -278,6 +278,7 @@ public final class RootMetricsHelper {
                         notify ? taskCallback : null, events, notify,
                         "V".equals(command) || "W".equals(command), "F".equals(command));
             }
+            if (line.startsWith("RS\t")) return service.getSurfaceResolution(line);
             if (WadbDisplayCommand.valid(line)) {
                 if (line.startsWith("WDFG\t")) {
                     int separator = line.lastIndexOf('\t');

@@ -36,6 +36,8 @@ public final class OverlayMetricsStore {
         }
     }
 
+    // Installed only by a visible custom overlay, shared across sampling ownership handoffs.
+    static volatile SurfaceResolutionSession surfaceSession;
     private static volatile SampleSnapshot latestSampleSnapshot;
     private static volatile int activeSampleGeneration = 0;
     private static final Object SAMPLE_LOCK = new Object();

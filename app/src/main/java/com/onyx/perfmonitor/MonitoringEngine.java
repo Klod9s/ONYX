@@ -838,6 +838,8 @@ final class MonitoringEngine {
                         }
                         loopShell = scopedShell;
                         FpsDetector.Result r;
+                        SurfaceResolutionSession resolution = OverlayMetricsStore.surfaceSession;
+                        String surfaceLayer = "";
                         long captureEpoch;
                         synchronized (fpsDetector) {
                             captureEpoch = frameCaptureEpoch;
@@ -854,7 +856,11 @@ final class MonitoringEngine {
                             boolean profileCapture = frameCaptureActive;
                             FpsProbeStats probeStats = loopShell.probeStats();
                             if (probeStats != null) probeStats.begin(timingEnabled);
-                            try { r = fpsDetector.detect(loopShell, pkg); }
+                            try {
+                                r = fpsDetector.detect(loopShell, pkg);
+                                if (resolution != null)
+                                    surfaceLayer = fpsDetector.surfaceLayer(r);
+                            }
                             finally {
                                 perfEnd("OnyxFpsPerf", loopMode + "/detect", fpsStart);
                                 if (fpsStart != 0)
@@ -907,6 +913,7 @@ final class MonitoringEngine {
                                         }
                                     }
                                     FpsDetector.Result previous = latestFps;
+                                    if (resolution != null) resolution.rememberLayer(r, surfaceLayer);
                                     latestFps = r;
                                     latestFpsAtMs = now;
                                     notifyLiveFpsChanged(previous, r);
@@ -1161,15 +1168,20 @@ final class MonitoringEngine {
 
         if (!screenSampling.accepts(screen)) return null;
         MetricMask baseMask = mask;
+        SurfaceResolutionSession surface = overlayActive && ownerGeneration != 0
+                ? OverlayMetricsStore.surfaceSession : null;
         profileLookupRequired = overlayActive && OverlayProfileStore.hasProfiles(context);
+        boolean lookup = profileLookupRequired || surface != null;
         eagerOwnerGeneration = ownerGeneration;
         eagerLastSampleMs = android.os.SystemClock.elapsedRealtime();
         eagerOverlayActive = overlayActive;
-        eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
+        eagerNeedsForeground = lookup || recording || mask.needsFrameData();
         // Start the existing asynchronous helper before a potentially slow
         // initial profile lookup, rather than serializing startup behind it.
         if ("ROOT".equals(mode) && !rootHelperReady) maybeStartRootHelper(ownerGeneration);
-        profileForeground = profileLookupRequired ? foregroundForOverlayProfiles(mode) : "";
+        // RES alone needs focus tracking, but never starts the FPS worker.
+        profileForeground = profileLookupRequired || (surface != null && !(fpsRunning && fpsDemand.snapshot().needed))
+                ? foregroundForOverlayProfiles(mode) : "";
         String observedPackage = profileLookupRequired
                 ? OverlayProfileStore.lastConfirmedPackage() : "";
         String resolvedPackage = observedPackage;
@@ -1228,7 +1240,7 @@ final class MonitoringEngine {
             ThermalStatusReader.release(this);
         updateFpsDemandForSample(baseMask, mask, profileLookupRequired,
                 resolvedPackage, observedPackage, mode, ownerGeneration, screen);
-        eagerNeedsForeground = profileLookupRequired || recording || mask.needsFrameData();
+        eagerNeedsForeground = lookup || recording || mask.needsFrameData();
         hydraForeground.setWanted(ownerGeneration!=0 && OverlayMetricsStore.isCurrentGeneration(ownerGeneration)
                 && eagerNeedsForeground && sampleScope.id<=0 && !"ANDROID".equals(mode));
         applyFrameCaptureForSample(recording);
@@ -1341,13 +1353,47 @@ final class MonitoringEngine {
                 }
             }
         }
+        if (surface != null && validScope && surface == OverlayMetricsStore.surfaceSession
+                && OverlayMetricsStore.isCurrentGeneration(ownerGeneration)) {
+            observeSurface(surface, sampleScope, ownerGeneration, mode);
+        }
         return validScope ? sample : null;
+    }
+
+    private void observeSurface(SurfaceResolutionSession session, OverlayMetricsStore.DisplayScope scope,
+                                int owner, String mode) {
+        ForegroundProfileState.Snapshot fg = OverlayProfileStore.foregroundSnapshot();
+        // Hydra can renew the observation without republishing an unchanged profile.
+        long age = android.os.SystemClock.elapsedRealtime() - lastForegroundCheckMs;
+        String pkg = fg.timestamp > 0 && age >= 0 && age <= 3000
+                && fg.pkg.equals(cachedForegroundPackage) && ForegroundLookupPolicy.realApp(fg.pkg)
+                && !fg.pkg.equals(context.getPackageName())
+                && session.display == Math.max(0, scope.id) ? fg.pkg : "";
+        Object token = localForegroundTransport(mode);
+        int layer = pkg.equals(fpsPackage) ? session.layerFor(getLatestFps()) : -1;
+        session.observe(pkg, fg.changedAt, owner, mode, token, layer, command -> {
+            java.util.function.BooleanSupplier current = () -> {
+                ForegroundProfileState.Snapshot live = OverlayProfileStore.foregroundSnapshot();
+                return session == OverlayMetricsStore.surfaceSession && !isScreenSuspended()
+                        && scope == OverlayMetricsStore.displayScope() && OverlayMetricsStore.isCurrentGeneration(owner)
+                        && mode.equals(lastSamplingMode) && token == localForegroundTransport(mode)
+                        && live.timestamp > 0 && fg.changedAt == live.changedAt && pkg.equals(live.pkg);
+            };
+            if (!current.getAsBoolean()) return null;
+            String result;
+            if ("ROOT".equals(mode)) result = ((RootShell) token).exec(command);
+            else if ("SHIZUKU".equals(mode)) result = ((IOnyxUserService) token).getSurfaceResolution(command);
+            else if ("WADB".equals(mode) && android.os.Build.VERSION.SDK_INT >= 30 && wadb != null)
+                result = wadb.read(token, current, channel -> channel.surfaceResolution(command));
+            else return null;
+            return current.getAsBoolean() && result != null ? result.trim() : null;
+        });
     }
 
     /**
      * Profiles must keep detecting app changes even when FPS is disabled or the
      * overlay is hidden. Reuse a fresh FPS-loop result; otherwise refresh on the
-     * sampling worker at most once per active foreground interval. No extra lookup without profiles.
+     * sampling worker at most once per active foreground interval. Resolution-only overlays also use this path.
      */
     private String foregroundForOverlayProfiles(String mode) {
         long now = android.os.SystemClock.elapsedRealtime();

@@ -120,6 +120,19 @@ final class CustomOverlayView extends View {
     private String[] readings;
     private String internetLatency = "-- ms";
     private String displayRefreshRate = "-- Hz";
+    private String displayResolution = SurfaceResolution.NA, surfaceResolution = SurfaceResolution.NA;
+
+    void setDisplayResolution(String value) {
+        if (displayResolution.equals(value)) return;
+        displayResolution = value;
+        invalidate();
+    }
+
+    void setSurfaceResolution(String value) {
+        if (surfaceResolution.equals(value)) return;
+        surfaceResolution = value;
+        invalidate();
+    }
     private long durationSeconds;
     private String sessionDuration = SessionDuration.format(0);
 
@@ -922,6 +935,8 @@ final class CustomOverlayView extends View {
                 }
             } else {
                 String value = CustomOverlayLayout.isTextLabel(i) ? e.label
+                        : i == CustomOverlayLayout.DISPLAY_RESOLUTION ? (editor ? CustomOverlayLayout.previewValue(i) : displayResolution)
+                        : i == CustomOverlayLayout.SURFACE_RESOLUTION ? (editor ? CustomOverlayLayout.previewValue(i) : surfaceResolution)
                         : i == CustomOverlayLayout.SESSION_DURATION ? (editor ? CustomOverlayLayout.previewValue(i) : sessionDuration)
                         : i == CustomOverlayLayout.SCREEN_REFRESH_RATE ? (editor ? CustomOverlayLayout.previewValue(i) : displayRefreshRate)
                         : i == CustomOverlayLayout.NETWORK_LATENCY ? (editor ? "24 ms" : internetLatency)

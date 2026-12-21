@@ -10,7 +10,7 @@ import rikka.shizuku.Shizuku;
 /** Owns Shizuku permission, binder, and user-service lifecycle. */
 final class ShizukuController {
     private static final int REQUEST_CODE = 1001;
-    static final int USER_SERVICE_VERSION = 21;
+    static final int USER_SERVICE_VERSION = 22;
     // Keep the service identity in sync with its wire protocol so upgrades
     // cannot accidentally bind an older cached privileged process.
     private static final String USER_SERVICE_TAG = "onyx-monitor-v" + USER_SERVICE_VERSION;

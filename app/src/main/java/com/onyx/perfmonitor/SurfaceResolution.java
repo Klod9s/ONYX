@@ -25,8 +25,10 @@ final class SurfaceResolution {
 
     private static boolean gameSurface(String name, String pkg) {
         if (!name.startsWith("SurfaceView")) return false;
-        int start = name.indexOf(pkg + "/");
-        if (start < 11 || " [(:".indexOf(name.charAt(start - 1)) < 0) return false;
+        int start = name.indexOf(pkg, "SurfaceView".length());
+        if (start <= "SurfaceView".length() || " [(:".indexOf(name.charAt(start - 1)) < 0) return false;
+        int end = start + pkg.length();
+        if (end >= name.length() || "/])".indexOf(name.charAt(end)) < 0) return false;
         String lower = name.toLowerCase(Locale.ROOT);
         return !lower.contains("background") && !lower.contains("leash")
                 && !lower.contains("splash") && !lower.contains("overlay")

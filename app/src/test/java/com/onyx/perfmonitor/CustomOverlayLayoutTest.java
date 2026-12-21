@@ -17,6 +17,23 @@ public class CustomOverlayLayoutTest {
         assertEquals(0, l.maskBits());
     }
 
+    @Test public void resolutionsAreIndependentAppendOnlyTextElements() {
+        CustomOverlayLayout layout = new CustomOverlayLayout(0);
+        int disp = CustomOverlayLayout.DISPLAY_RESOLUTION, res = CustomOverlayLayout.SURFACE_RESOLUTION;
+        assertEquals(CustomOverlayLayout.SESSION_DURATION + 1, disp);
+        assertFalse(layout.elements[disp].enabled);
+        assertFalse(layout.elements[res].enabled);
+        for (CustomOverlayLayout.Element e : layout.elements) e.enabled = false;
+        layout.addElement(disp);
+        assertFalse(layout.elements[res].enabled);
+        assertEquals("DISP 1920 × 1080", layout.elements[disp].prefix + CustomOverlayLayout.previewValue(disp));
+        layout.addElement(res);
+        assertEquals("RES 1280 × 720", layout.elements[res].prefix + CustomOverlayLayout.previewValue(res));
+        layout.elements[res].prefix = "Game ";
+        assertEquals("Game ", layout.copy().elements[res].prefix);
+        assertEquals(0, layout.maskBits());
+    }
+
     @Test public void durationIsOptInAndDoesNotRequestHardwareReads() {
         CustomOverlayLayout l = new CustomOverlayLayout(0);
         int id = CustomOverlayLayout.SESSION_DURATION;

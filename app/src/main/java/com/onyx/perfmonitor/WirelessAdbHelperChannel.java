@@ -210,6 +210,12 @@ final class WirelessAdbHelperChannel implements AutoCloseable {
         return request(WadbDisplayCommand.foreground(id, fallback), null);
     }
 
+    String surfaceResolution(String query) throws Exception {
+        if (!ResolutionQuery.valid(query))
+            throw new WadbRequestPolicy.LocalRejection("Invalid surface query");
+        return request(query, null);
+    }
+
     String displayLayerStack(int id) throws Exception {
         return request(WadbDisplayCommand.stack(id), null);
     }

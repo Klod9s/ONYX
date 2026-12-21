@@ -275,6 +275,18 @@ public class FpsDetector {
             new java.util.LinkedHashMap<>(MAX_RECENT_PACKAGES, .75f, true);
     private String captureLayer = "";
 
+    // Called under the existing detector lock. No discovery or change to FPS selection.
+    String surfaceLayer(Result result) {
+        if (!result.valid()) return "";
+        switch (result.source) {
+            case "BLAST SF latency":
+            case "SF latency": return captureLayer;
+            case "SF Counter": return lastSfLayer;
+            case "TimeStats": return timeStatsLayerName;
+            default: return "";
+        }
+    }
+
     // Never retain FPS, raw dumps, frame intervals or counter baselines.
     private static final class RecentPackage {
         String layer = "";

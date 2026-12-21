@@ -414,6 +414,7 @@ public class FpsDetectorTest {
 
         assertTrue(result.valid());
         assertEquals("BLAST SF latency", result.source);
+        assertEquals("BLAST SurfaceView com.example.game/BLAST", detector.surfaceLayer(result));
         assertEquals(10.0, result.frameRefreshPeriodMs, 0.0001);
         assertTrue("plausible FPS for a 10 ms refresh: " + result.fps,
                 result.fps > 50 && result.fps <= 120);

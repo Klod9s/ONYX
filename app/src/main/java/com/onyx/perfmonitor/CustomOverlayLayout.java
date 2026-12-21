@@ -9,7 +9,9 @@ final class CustomOverlayLayout {
             CORE_FREQ_START = CORE_USAGE_START + CpuTopology.MAX_CORES,
             CORE_LABEL_START = CORE_FREQ_START + CpuTopology.MAX_CORES,
             NETWORK_LATENCY = CORE_LABEL_START + CpuTopology.MAX_CORES, BATTERY_CURRENT = NETWORK_LATENCY + 1,
-            SCREEN_REFRESH_RATE = BATTERY_CURRENT + 1, SESSION_DURATION = SCREEN_REFRESH_RATE + 1, COUNT = SESSION_DURATION + 1;
+            SCREEN_REFRESH_RATE = BATTERY_CURRENT + 1, SESSION_DURATION = SCREEN_REFRESH_RATE + 1,
+            DISPLAY_RESOLUTION = SESSION_DURATION + 1, SURFACE_RESOLUTION = DISPLAY_RESOLUTION + 1,
+            COUNT = SURFACE_RESOLUTION + 1;
     static final int DOT = 1, HORIZONTAL_LINE = 2, VERTICAL_LINE = 3;
     static final int MAX_ICON_DATA = 65536;
     static final int MAX_BACKGROUND_DATA = 393216; // Base64, at most 288 KiB compressed
@@ -48,7 +50,11 @@ final class CustomOverlayLayout {
                 : id == SOC_TEMP ? OverlayMetricsStore.SOC_TEMP_INDEX
                 : id == CHARGING_STATUS ? OverlayMetricsStore.CHARGING_STATUS_INDEX : READING_INDEX[id];
     }
-    static String previewValue(int id) { if (id == SESSION_DURATION) return SessionDuration.format(754); if (id == SCREEN_REFRESH_RATE) return "120 Hz"; if (id == BATTERY_CURRENT) return "-850 mA"; if (id == NETWORK_LATENCY) return "24 ms"; if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
+    static boolean isResolution(int id) { return id == DISPLAY_RESOLUTION || id == SURFACE_RESOLUTION; }
+    static String previewValue(int id) {
+        if (id == DISPLAY_RESOLUTION) return "1920 × 1080";
+        if (id == SURFACE_RESOLUTION) return "1280 × 720";
+        if (id == SESSION_DURATION) return SessionDuration.format(754); if (id == SCREEN_REFRESH_RATE) return "120 Hz"; if (id == BATTERY_CURRENT) return "-850 mA"; if (id == NETWORK_LATENCY) return "24 ms"; if (isCoreUsage(id)) return (12 + coreIndex(id) * 7) + "%"; if (isCoreFrequency(id)) return (1200 + coreIndex(id) * 200) + " MHz"; return id == BATTERY_LEVEL ? "85%" : id == POWER ? "3.82 W" : id == CPU_TEMP ? "62.5°C" : id == GPU_TEMP ? "58.0°C" : id == SOC_TEMP ? "64.0°C" : id == CHARGING_STATUS ? "Discharging" : PREVIEW[id]; }
     static boolean isStatus(int id) { return id == RECORDING_STATUS || id == CHARGING_STATUS; }
     static final int[] MASKS = {MetricMask.FPS, MetricMask.BATTERY_TEMP,
             MetricMask.FRAME_PACING, MetricMask.CPU_USAGE, MetricMask.GPU_USAGE, MetricMask.RAM,
@@ -309,6 +315,8 @@ final class CustomOverlayLayout {
         if (id == BATTERY_CURRENT) return "Battery current";
         if (id == SCREEN_REFRESH_RATE) return "Screen refresh rate";
         if (id == SESSION_DURATION) return "Session duration";
+        if (id == DISPLAY_RESOLUTION) return "Display Resolution";
+        if (id == SURFACE_RESOLUTION) return "Surface Resolution";
         if (isCoreLabel(id)) return "Core " + (id - CORE_LABEL_START) + " label";
         if (isCoreMetric(id)) return "Core " + coreIndex(id) + (isCoreUsage(id) ? " usage" : " frequency");
         if (!isLabel(id)) return NAMES[id];
@@ -602,6 +610,10 @@ final class CustomOverlayLayout {
         name = "Layout " + (slot + 1);
         for (int i = 0; i < COUNT; i++) {
             Element e = elements[i] = new Element();
+            if (isResolution(i)) {
+                e.width = 112; e.height = 16; e.size = 11;
+                e.prefix = i == DISPLAY_RESOLUTION ? "DISP " : "RES ";
+            }
             e.x = 0; e.y = 0;
             if (isLabel(i)) e.label = DEFAULT_LABELS[i - LABEL_START];
             if (isCoreLabel(i)) e.label = "C" + (i - CORE_LABEL_START);

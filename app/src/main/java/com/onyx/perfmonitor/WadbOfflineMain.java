@@ -334,6 +334,7 @@ public final class WadbOfflineMain {
             if (c == '\n' || c == '\r' || c == '\0') return false;
         }
         // Scoped display queries are fixed, read-only and bounded by the normal command lane.
+        if (request.startsWith("RS\t")) return ResolutionQuery.valid(request);
         if (WadbDisplayCommand.valid(request)) return true;
         // Check hot paths first (profiled metrics, latency, raw metrics, foreground events).
         if (request.startsWith("P\t")) return request.indexOf('\t', 2) < 0;

@@ -399,12 +399,19 @@ public class FloatingFpsService extends Service {
     private int overlayDisplayId = android.view.Display.DEFAULT_DISPLAY;
     private android.hardware.display.DisplayManager overlayDisplayManager;
     private int displayWidth, displayHeight, displayDensityDpi;
+    private SurfaceResolutionSession surfaceSession;
+    private int resolutionWidth, resolutionHeight;
     private boolean displayRefreshRateDirty = true;
     private String cachedDisplayRefreshRate = "-- Hz";
     private final android.hardware.display.DisplayManager.DisplayListener geometryListener =
             new android.hardware.display.DisplayManager.DisplayListener() {
-                @Override public void onDisplayAdded(int id) { updateMonitoringDisplay(); syncScreenState(); }
+                @Override public void onDisplayAdded(int id) {
+                    stopSurfaceSession();
+                    updateMonitoringDisplay();
+                    syncScreenState();
+                }
                 @Override public void onDisplayRemoved(int id) {
+                    stopSurfaceSession();
                     DisplayDiagnostics.event("Display removed: " + id);
                     if (id == activityDisplayHint) activityDisplayHint = android.view.Display.DEFAULT_DISPLAY;
                     if (id == overlayDisplayId && overlayEnabled()) {
@@ -546,13 +553,13 @@ public class FloatingFpsService extends Service {
                     this::refreshForegroundProfile);
     private final Runnable foregroundRefreshListener = foregroundRefresh::request;
 
-    // Confidence changes only adjust the hidden watchdog, never re-render
-    // an unchanged profile or extend an already scheduled safety deadline.
+    // Also clear an unverified surface when focus confidence is lost.
     private volatile boolean hiddenRecoveryEnabled;
     private final ForegroundRefreshCoalescer confidenceRefresh = new ForegroundRefreshCoalescer(
             handler::post, handler::removeCallbacks, this::onForegroundConfidenceChanged);
     private final Runnable foregroundConfidenceListener = () -> {
         if (hiddenRecoveryEnabled) confidenceRefresh.request();
+        else if (OverlayMetricsStore.surfaceSession != null) foregroundRefresh.request();
     };
 
     private void onForegroundConfidenceChanged() {
@@ -615,7 +622,10 @@ public class FloatingFpsService extends Service {
         boolean active = attached && !serviceDestroyed && screenInteractive;
         hiddenRecoveryEnabled = active && confirmedHiddenWindow();
         renderEventsEnabled = active && !hiddenRecoveryEnabled;
-        if (!renderEventsEnabled) sampleRefresh.cancelPending();
+        if (!renderEventsEnabled) {
+            stopSurfaceSession();
+            sampleRefresh.cancelPending();
+        }
         if (!hiddenRecoveryEnabled) confidenceRefresh.cancelPending();
     }
 
@@ -629,6 +639,7 @@ public class FloatingFpsService extends Service {
         lastEventRenderAt = now;
         try {
             updateSessionDurationElement();
+            if (surfaceSession != null) renderSurfaceResolution();
             String[] readings = readOverlayValues();
             String latency = internetLatency.value();
             boolean graphDue = graphEnabled && nextGraphAt != 0 && now >= nextGraphAt;
@@ -809,6 +820,7 @@ public class FloatingFpsService extends Service {
             addToGraph = false;
         }
         if (overlayRoot != null && effectiveOverlay.hidden) {
+            stopSurfaceSession();
             internetLatency.setActive(false);
             updateGraphEnabled(false, false);
             if (!profileWindowHidden || overlay.getVisibility() != View.INVISIBLE) {
@@ -832,6 +844,7 @@ public class FloatingFpsService extends Service {
             restoreInteractionPosition();
             return;
         }
+        stopSurfaceSession();
         String fps = readings[0];
         String temperature = readings[1];
         String frameTime = readings[2];
@@ -1200,6 +1213,8 @@ public class FloatingFpsService extends Service {
         try { readDisplayGeometry(); }
         catch (RuntimeException error) { return; }
         if (width == displayWidth && height == displayHeight && density == displayDensityDpi) return;
+        stopSurfaceSession();
+        updateDisplayResolution();
         dragGesture.cancel();
         positionDirty = true;
         if (density != displayDensityDpi) {
@@ -1749,6 +1764,7 @@ public class FloatingFpsService extends Service {
         currentCustomOpacityOverride = effectiveOverlay.customBackgroundOpacity();
         overlayBackgroundColor = layout.backgroundColor(currentCustomOpacityOverride);
         currentOpacity = -1;
+        resolutionWidth = resolutionHeight = 0;
         customOverlayView = new CustomOverlayView(overlayContext());
         customOverlayView.setOverlayFont(overlayFont);
         customOverlayView.setWindowOpacity(renderWindowAlpha());
@@ -1774,6 +1790,49 @@ public class FloatingFpsService extends Service {
 
     // Reuse the display listener already registered for geometry and sleep.
     // No hardware sample, shell request or independent refresh timer is needed.
+    private void updateDisplayResolution() {
+        if (customOverlayView == null || currentCustomLayout == null
+                || !currentCustomLayout.elements[CustomOverlayLayout.DISPLAY_RESOLUTION].enabled) return;
+        if (resolutionWidth != displayWidth || resolutionHeight != displayHeight) {
+            resolutionWidth = displayWidth;
+            resolutionHeight = displayHeight;
+            customOverlayView.setDisplayResolution(SurfaceResolution.size(displayWidth, displayHeight));
+        }
+    }
+
+    private void stopSurfaceSession() {
+        if (surfaceSession == null) return;
+        if (OverlayMetricsStore.surfaceSession == surfaceSession) OverlayMetricsStore.surfaceSession = null;
+        surfaceSession.close();
+        surfaceSession = null;
+        if (customOverlayView != null) customOverlayView.setSurfaceResolution(SurfaceResolution.NA);
+    }
+
+    private void renderSurfaceResolution() {
+        if (customOverlayView == null || surfaceSession == null) return;
+        ForegroundProfileState.Snapshot fg = OverlayProfileStore.foregroundSnapshot();
+        OverlayMetricsStore.SampleSnapshot snapshot = OverlayMetricsStore.readSampleSnapshot();
+        String value = snapshot != null && OverlayMetricsStore.isCurrentGeneration(snapshot.generation)
+                && fg.timestamp > 0
+                ? surfaceSession.value(fg.pkg, fg.changedAt, snapshot.generation) : SurfaceResolution.NA;
+        customOverlayView.setSurfaceResolution(value);
+    }
+
+    private void updateResolutionElements(CustomOverlayLayout layout) {
+        updateDisplayResolution();
+        if (!renderEventsEnabled || !layout.elements[CustomOverlayLayout.SURFACE_RESOLUTION].enabled) {
+            stopSurfaceSession();
+            return;
+        }
+        if (surfaceSession == null) {
+            surfaceSession = new SurfaceResolutionSession(overlayDisplayId,
+                    android.os.SystemClock.elapsedRealtimeNanos(), android.os.SystemClock::elapsedRealtime,
+                    overlaySampleListener, ResolutionQuery.worker("OnyxResolution"));
+            OverlayMetricsStore.surfaceSession = surfaceSession;
+        }
+        renderSurfaceResolution();
+    }
+
     private void updateDisplayRefreshRateElement() {
         if (customOverlayView == null || currentCustomLayout == null || !screenInteractive
                 || !currentCustomLayout.elements[CustomOverlayLayout.SCREEN_REFRESH_RATE].enabled) return;
@@ -1847,6 +1906,7 @@ public class FloatingFpsService extends Service {
         updateDisplayRefreshRateElement();
         customOverlayView.setReadings(readings, frameHistory, graphChanged);
         restoreOverlayVisibility();
+        updateResolutionElements(layout);
         updateSessionDurationElement();
         if (nextSessionDurationAt != 0 && (scheduledFallbackAt == 0
                 || nextSessionDurationAt < scheduledFallbackAt)) scheduleOverlayRefresh();

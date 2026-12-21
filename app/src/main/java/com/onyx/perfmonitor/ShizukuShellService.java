@@ -1035,6 +1035,26 @@ public class ShizukuShellService extends IOnyxUserService.Stub {
         return run(new String[]{"dumpsys", "SurfaceFlinger", "--list"}, 2, 100 * 1024);
     }
 
+    private ResolutionQuery resolutionQuery;
+
+    @Override public synchronized String getSurfaceResolution(String request) {
+        if (!ResolutionQuery.valid(request)) return SurfaceResolution.NA;
+        if (resolutionQuery == null) {
+            resolutionQuery = new ResolutionQuery(ResolutionQuery.worker("OnyxSurfaceBuffer"),
+                    new ResolutionQuery.Reader() {
+                private final SurfaceFlingerBinderDump snapshots = new SurfaceFlingerBinderDump();
+                public int stack(int display) {
+                    String id = getDisplayLayerStack(display);
+                    return id.isEmpty() ? -1 : Integer.parseInt(id);
+                }
+                public String buffer(int stack, String pkg, int layer) {
+                    return snapshots.resolution(stack, pkg, layer);
+                }
+            });
+        }
+        return resolutionQuery.request(request, android.os.SystemClock.elapsedRealtime());
+    }
+
     private final SurfaceFlingerBinderDump binderDump = new SurfaceFlingerBinderDump();
 
     // Heavy composition dumps must not hold the regular latency transport's lock.
