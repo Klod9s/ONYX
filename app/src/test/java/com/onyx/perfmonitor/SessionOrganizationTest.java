@@ -88,6 +88,28 @@ public class SessionOrganizationTest {
         assertFalse(rows.get(0).nested());
     }
 
+    @Test public void pinAndUnpinReplaceTheSwipedHolderButKeepTheSession() {
+        SessionItem item = new SessionItem(A, 0, 0, "", false, "");
+        List<SessionItem> records = Collections.singletonList(item);
+        List<SessionRow> rows = SessionRow.build(records, Collections.singletonMap("Games", records),
+                true, Collections.singleton("Games"));
+        SessionPins pins = new SessionPins();
+        SessionsAdapter.Host host = mock(SessionsAdapter.Host.class);
+        when(host.pinBadge(A)).thenAnswer(call -> pins.badge(A));
+        SessionRow header = rows.get(0);
+        SessionRow card = rows.get(1);
+        int section = SessionsAdapter.viewType(header, host);
+        int normal = SessionsAdapter.viewType(card, host);
+        pins.toggle(A);
+        int pinned = SessionsAdapter.viewType(card, host);
+        assertNotEquals(normal, pinned);
+        assertNotEquals(section, pinned);
+        assertEquals(section, SessionsAdapter.viewType(header, host));
+        assertEquals(A, card.item.fileName);
+        pins.toggle(A);
+        assertEquals(normal, SessionsAdapter.viewType(card, host));
+    }
+
     @Test public void pinsOnlyComparePairsInPinOrderAndSurviveGroupChanges() {
         SessionPins pins = new SessionPins();
         pins.toggle(B);

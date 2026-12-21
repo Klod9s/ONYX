@@ -42,6 +42,13 @@ final class SessionsSwipeCallback extends ItemTouchHelper.Callback {
     }
 
     @Override
+    public long getAnimationDuration(RecyclerView rv, int type, float dx, float dy) {
+        // Only deletion should animate a card out of the list.
+        if (type == ItemTouchHelper.ANIMATION_TYPE_SWIPE_SUCCESS && dx < 0) return 0;
+        return super.getAnimationDuration(rv, type, dx, dy);
+    }
+
+    @Override
     public void onSwiped(RecyclerView.ViewHolder vh, int direction) {
         int pos = vh.getBindingAdapterPosition();
         if (pos == RecyclerView.NO_POSITION) return;
@@ -56,8 +63,6 @@ final class SessionsSwipeCallback extends ItemTouchHelper.Callback {
             return;
         }
 
-        // LEFT: put the card back in place first, then decide what the swipe means
-        activity.sessionsAdapter.notifyItemChanged(pos);
         activity.sessionsList.performHapticFeedback(
                 android.view.HapticFeedbackConstants.CONFIRM);
 
@@ -67,6 +72,8 @@ final class SessionsSwipeCallback extends ItemTouchHelper.Callback {
     @Override
     public void onChildDraw(Canvas c, RecyclerView rv, RecyclerView.ViewHolder vh,
                             float dX, float dY, int actionState, boolean active) {
+        // The helper can draw its final dismissal frame before dispatching onSwiped.
+        if (!active && dX < 0 && dX <= -rv.getWidth()) dX = 0;
         View item = vh.itemView;
         boolean minimal = activity.isMinimalUi();
         int radius = activity.dp(minimal ? 6 : activity.isMaterialUi() ? 24 : 14);

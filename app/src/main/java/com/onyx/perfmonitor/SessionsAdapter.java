@@ -49,7 +49,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     private final Context context;
     private final Host host;
     private final boolean material, minimal;
-    private static final int SECTION = 1;
+    private static final int SESSION = 0, SECTION = 1, PINNED_SESSION = 2;
     private List<SessionRow> items = java.util.Collections.emptyList();
     private Map<String, SessionItem> history = java.util.Collections.emptyMap();
     private final SimpleDateFormat cardDateFormat =
@@ -310,7 +310,14 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     }
 
     @Override public int getItemViewType(int position) {
-        return items.get(position).item == null ? SECTION : 0;
+        return viewType(items.get(position), host);
+    }
+
+    static int viewType(SessionRow row, Host host) {
+        if (row.item == null) return SECTION;
+        // ItemTouchHelper releases a completed swipe when its holder detaches.
+        // A payload rebind alone can leave the same card translated offscreen.
+        return host.pinBadge(row.item.fileName) == null ? SESSION : PINNED_SESSION;
     }
 
     private Holder createSection() {

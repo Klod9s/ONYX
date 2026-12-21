@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.SimpleItemAnimator;
 
 final class SessionsPageBuilder {
+    private static final int ACTION_SIZE_DP = 60;
     private final MainActivity activity;
     private LinearLayout sessionsActions, dock, pinActions;
     private TextView clear;
@@ -205,14 +206,12 @@ final class SessionsPageBuilder {
         group = pinAction(R.drawable.ic_session_group, "Group", v -> {
             if (activity.pins.size() > 0) activity.sessionGroups.choose(activity.pins.snapshot());
         });
-        int target = activity.dp(48);
-        LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(target, target);
-        first.setMarginEnd(activity.dp(2));
-        pinActions.addView(compare, first);
+        int target = activity.dp(ACTION_SIZE_DP);
+        pinActions.addView(compare, new LinearLayout.LayoutParams(target, target));
+        pinActions.addView(new android.widget.Space(activity), new LinearLayout.LayoutParams(0, 0, 1f));
         pinActions.addView(group, new LinearLayout.LayoutParams(target, target));
-        LinearLayout.LayoutParams buttons = new LinearLayout.LayoutParams(-2, -2);
-        buttons.gravity = Gravity.END;
-        buttons.setMargins(activity.dp(12), 0, activity.dp(12), activity.dp(8));
+        LinearLayout.LayoutParams buttons = new LinearLayout.LayoutParams(-1, -2);
+        buttons.setMargins(activity.dp(16), 0, activity.dp(16), activity.dp(12));
         dock.addView(pinActions, buttons);
         content.addView(dock, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         dock.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -244,15 +243,14 @@ final class SessionsPageBuilder {
         int ink = primary ? (activity.isMaterialUi() ? Color.WHITE : activity.pageColor()) : accent;
         if (!button.isEnabled()) ink = GlassStyle.mix(surface, AppUiStyle.foreground(activity), .38f);
 
-        // HYDRA-sized 40 dp circle inside a 48 dp touch target.
-        int radius = activity.dp(20);
+        int radius = activity.dp(ACTION_SIZE_DP / 2);
         android.graphics.drawable.GradientDrawable circle = AppUiStyle.solid(fill, radius);
         if (!primary) circle.setStroke(activity.dp(1), activity.isMinimalUi()
                 ? AppUiStyle.minimalLine(activity) : GlassStyle.mix(surface, ink, .45f));
         android.graphics.drawable.RippleDrawable ripple = new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(
                         androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 42)), circle, null);
-        button.setBackground(new android.graphics.drawable.InsetDrawable(ripple, activity.dp(4)));
+        button.setBackground(ripple);
         int pad = activity.dp(12);
         button.setPadding(pad, pad, pad, pad);
         button.setColorFilter(ink);
