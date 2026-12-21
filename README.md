@@ -313,7 +313,7 @@ Classic and Strip are ready-made layouts. They intentionally show only a selecti
 | CPU details | Individual CPU core usage and frequency (choose cores in the combined picker) |
 | GPU details | GPU usage and frequency, GPU temperature where available |
 | Battery | Power (W), signed current (mA), battery level and temperature |
-| Other readings | RAM, screen refresh rate (Hz), internet latency |
+| Other readings | RAM, screen refresh rate (Hz), internet latency, display and surface resolution (experimental) |
 | Appearance | Custom text, icons, separators, recording indicator, backgrounds and frames |
 
 Custom layouts have their own metric selection, colors and element styling. Classic/Strip switches do not add or remove elements from custom layouts. A stat can be added to a layout even if it cannot produce a reading on your device; unavailable metrics show a placeholder rather than invented data. See the [Overlay Builder feature guide](#overlay-builder) for more controls.
@@ -441,6 +441,23 @@ Open **Settings → Advanced** and use the relevant tool:
 [Report the issue on GitHub](https://github.com/Klod9s/ONYX/issues). Include your phone model, Android/ROM version, ONYX version, access method (Root, Shizuku or WADB), and a description of the problem. If it happened after pruning, include the before/after Device Check results. Review diagnostic reports before sharing them.
 
 ## Overlay Builder
+
+### Display and surface resolution (experimental)
+
+In **+ Element → Metrics**, add either reading to a custom layout. Both start disabled. Each has its own prefix, position, size, alignment, font styling and color. Assign the layout to a game through Overlay Profiles as usual.
+
+| Reading | Example | What it measures |
+| --- | --- | --- |
+| Display Resolution | DISP 1920 × 1080 | Android pixel dimensions of the display hosting the overlay. Follows rotation and display changes in every access mode. |
+| Surface Resolution | RES 1280 × 720 | Dimensions of a visible game SurfaceView buffer submitted to Android. Requires a compatible Root, Shizuku or Wireless ADB helper. |
+
+**RES describes the submitted buffer.** Games can render at a lower internal resolution and upscale before submission. Matching DISP and RES cannot prove native internal rendering. A smaller buffer can also be normal in a window or split screen. The example values are illustrative.
+
+For DeX, select the external display for the overlay and focus the game there. ONYX checks the display’s layer stack and uses the current FPS layer ID when available. Without an ID it requires a unique matching visible SurfaceView. Unsupported formats, missing permissions, ambiguous layers and unverified displays show **N/A**. Android-only monitoring can still show DISP.
+
+RES requests a bounded layer snapshot on a target change and rechecks a stable target about every five seconds during sampling. A change can take another sample to appear. Failed reads back off. The readings are overlay-only and do not change recordings. Open **Settings → Advanced → Diagnostics → FPS Diagnostics** for a one-time check of the selected display. [Testing status and benchmark procedure](experiments/resolution/README.md) · [Issue #11](https://github.com/Klod9s/ONYX/issues/11)
+
+### Custom layouts
 
 Add **Session duration** from the Overlay Builder metric picker to display the active recording's elapsed time (MM:SS, automatically expanding to HH:MM:SS after one hour). It is optional, supports normal text styling, and resets to zero when idle.
 

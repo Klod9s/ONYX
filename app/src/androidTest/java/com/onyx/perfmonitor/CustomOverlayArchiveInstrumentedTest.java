@@ -220,6 +220,30 @@ public class CustomOverlayArchiveInstrumentedTest {
         assertFalse(restored.elements[CustomOverlayLayout.RECORDING_STATUS].statusVisible(false));
     }
 
+    @Test public void resolutionsKeepTheirStylesAndDoNotChangeOlderLayouts() throws Exception {
+        int display = CustomOverlayLayout.DISPLAY_RESOLUTION;
+        int surface = CustomOverlayLayout.SURFACE_RESOLUTION;
+        CustomOverlayLayout source = new CustomOverlayLayout(0);
+        source.addElement(display);
+        source.addElement(surface);
+        source.elements[display].prefix = "";
+        source.elements[surface].prefix = "Game ";
+        source.elements[surface].bold = true;
+        byte[] archive = CustomOverlayArchive.exportLayout(context(), source, "default", false);
+        CustomOverlayLayout restored = CustomOverlayArchive.read(context(), new ByteArrayInputStream(archive)).layout;
+        assertTrue(source.sameContent(restored));
+
+        JSONObject data = CustomOverlayStore.encode(source);
+        org.json.JSONArray elements = data.getJSONArray("elements");
+        while (elements.length() > display) elements.remove(elements.length() - 1);
+        CustomOverlayLayout old = CustomOverlayArchive.validateLayout(data);
+        assertFalse(old.elements[display].enabled);
+        assertFalse(old.elements[surface].enabled);
+        assertEquals("DISP ", old.elements[display].prefix);
+        assertEquals("RES ", old.elements[surface].prefix);
+        assertEquals(source.maskBits(), old.maskBits());
+    }
+
     @Test public void durationRoundTripsAndOlderArchivesKeepItDisabled() throws Exception {
         CustomOverlayLayout source = new CustomOverlayLayout(0);
         int id = CustomOverlayLayout.SESSION_DURATION;
@@ -232,7 +256,7 @@ public class CustomOverlayArchiveInstrumentedTest {
         source.elements[id].prefix = "";
         JSONObject data = CustomOverlayStore.encode(new CustomOverlayLayout(0));
         org.json.JSONArray array = data.getJSONArray("elements");
-        array.remove(id);
+        while (array.length() > id) array.remove(array.length() - 1);
         assertFalse(CustomOverlayArchive.validateLayout(data).elements[id].enabled);
     }
 
