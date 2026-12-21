@@ -11,6 +11,8 @@ import java.util.Collections;
 import java.util.Collection;
 import java.util.List;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -18,12 +20,75 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class SessionFileManagerTest {
 
     @Rule
     public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
+
+    @Test public void renamedSingleExportPrefersOriginalDateEvenWithTimestampInLabel() throws Exception {
+        File source = temporaryFolder.newFile("session_imported_2026-12-21_01-02-03.csv");
+        String original = "session_2026-11-27_01-02-03.csv";
+        String label = "Game_2026-12-01_10-00-00.csv";
+        String csv = "ONYX SESSION\nDevice,Test\nPERFORMANCE READINGS\n"
+                + "Time,Unused,FPS,Current,Voltage,Power,Battery,Temperature\n00:00:01,Game,60,100,4,0.4,80,35\n";
+        java.nio.file.Files.write(source.toPath(), csv.getBytes("UTF-8"));
+        Context context = mock(Context.class);
+        SharedPreferences prefs = mock(SharedPreferences.class);
+        when(context.getSharedPreferences("session_meta", Context.MODE_PRIVATE)).thenReturn(prefs);
+        when(prefs.getString(source.getName() + ".original", null)).thenReturn(original);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        SessionFileManager.copySessionToOutputStream(context, source, label, bytes);
+        File imported = temporaryFolder.newFile(label);
+        java.nio.file.Files.write(imported.toPath(), bytes.toByteArray());
+        long expected = SessionFileManager.getOriginalSessionTimestamp(original);
+        assertEquals(expected, SessionFileManager.importTimestamp(imported, label));
+        assertEquals(expected, SessionData.load(imported).sessionDate().getTime());
+        assertEquals(SessionData.readMeta(context, source).dateLabel(), SessionData.load(imported).dateLabel());
+        assertTrue(SessionFileManager.isValidImportedSession(imported));
+    }
+
+    @Test public void invalidEmbeddedDateFallsBackToLegacyFilename() throws Exception {
+        File file = temporaryFolder.newFile("session_2026-11-27_01-02-03.csv");
+        long expected = SessionFileManager.getOriginalSessionTimestamp(file.getName());
+        for (String bad : new String[]{"2026-02-31_10-00-00", "bad 2026-02-20_10-00-00", ""}) {
+            String csv = "SESSION INFO\nRecorded at," + bad + "\nPERFORMANCE READINGS\n";
+            java.nio.file.Files.write(file.toPath(), csv.getBytes("UTF-8"));
+            assertEquals(expected, SessionFileManager.importTimestamp(file, file.getName()));
+            assertEquals(expected, SessionData.readMeta(null, file).sessionDate().getTime());
+        }
+    }
+
+    @Test public void renamedZipKeepsRecordingDateAndReadingsAcrossRepeatedExports() throws Exception {
+        File source = temporaryFolder.newFile("session_2026-11-27_01-02-03.csv");
+        String readings = "PERFORMANCE READINGS\r\nTime,Unused,FPS,Current,Voltage,Power,Battery,Temperature"
+                + "\r\n00:00:01,Game,60,100,4,0.4,80,35\r\n";
+        byte[] original = ("SESSION INFO\r\nDevice,Test\r\n" + readings).getBytes("UTF-8");
+        java.nio.file.Files.write(source.toPath(), original);
+        byte[] exported = renamedZipEntry(source, "Game.csv");
+        File imported = temporaryFolder.newFile("session_imported_2026-12-21_01-02-03.csv");
+        java.nio.file.Files.write(imported.toPath(), exported);
+        assertTrue(SessionFileManager.isValidImportedSession(imported));
+        long expected = SessionFileManager.getOriginalSessionTimestamp(source.getName());
+        assertEquals(expected, SessionData.readMeta(null, imported).sessionDate().getTime());
+        assertEquals(expected, SessionData.load(imported).sessionDate().getTime());
+        assertTrue(new String(exported, "UTF-8").endsWith(readings));
+        org.junit.Assert.assertArrayEquals(original, java.nio.file.Files.readAllBytes(source.toPath()));
+        org.junit.Assert.assertArrayEquals(exported, renamedZipEntry(imported, "Next.csv"));
+    }
+
+    private byte[] renamedZipEntry(File file, String name) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        assertEquals(1, SessionFileManager.writeSessionsZip(bytes, file.getParentFile(),
+                Collections.singletonList(file.getName()), id -> name));
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            assertEquals(name, zip.getNextEntry().getName());
+            return zip.readAllBytes();
+        }
+    }
 
     @Test
     public void listsOnlySafeSessionFilesAndExcludesPendingDeletes() throws Exception {

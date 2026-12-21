@@ -230,6 +230,12 @@ public class FloatingFpsService extends Service {
             new OverlayRecordingStartState();
     private Object pendingRecordingStart;
 
+    static SharedPreferences openSessionState(Context context) {
+        SharedPreferences state = context.getSharedPreferences("session_state", MODE_PRIVATE);
+        RECORDING_START.initialize(state);
+        return state;
+    }
+
     static boolean hasPendingRecordingStart() {
         return RECORDING_START.isPending();
     }
@@ -1010,7 +1016,7 @@ public class FloatingFpsService extends Service {
         overlayPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         profilingPrefs = getSharedPreferences("app_settings", MODE_PRIVATE);
         effectiveOverlay = OverlayProfileStore.global(this);
-        sessionPrefs = getSharedPreferences("session_state", MODE_PRIVATE);
+        sessionPrefs = openSessionState(this);
         monitoringEngine = new MonitoringEngine(getApplicationContext());
         overlayMetricsStore = new OverlayMetricsStore(getApplicationContext());
         sessionRecorder = new OverlaySessionRecorder(getApplicationContext());

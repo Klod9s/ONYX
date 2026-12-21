@@ -494,8 +494,7 @@ public class MainActivity extends Activity {
         setAnimationsEnabled(!minimalUi && getSharedPreferences("app_settings", MODE_PRIVATE)
                 .getBoolean("allow_animations", true));
 
-        android.content.SharedPreferences sessionState =
-                getSharedPreferences("session_state", MODE_PRIVATE);
+        android.content.SharedPreferences sessionState = FloatingFpsService.openSessionState(this);
         boolean recording = sessionState.getBoolean("recording", false);
         String owner = sessionState.getString(
                 "owner", FloatingFpsService.SESSION_OWNER_NONE);
@@ -505,8 +504,7 @@ public class MainActivity extends Activity {
                 OverlaySessionRecorder.isRecordingInProcess())) {
             sessionController.restoreOverlaySession();
         } else if (recording) {
-            // Either an app-owned session or a dead overlay recording from a
-            // previous process cannot be resumed; reset back to Start Session.
+            // A recreated activity can only resume a live overlay recorder.
             sessionState.edit()
                     .putBoolean("recording", false)
                     .putString("owner", FloatingFpsService.SESSION_OWNER_NONE)
@@ -1688,8 +1686,7 @@ public class MainActivity extends Activity {
     private void writeAllSessionsZip(Uri uri, java.util.List<String> names) {
         fileWorker.execute(() -> {
             try {
-                int exported = SessionFileManager.writeSessionsZip(
-                        getContentResolver(), uri, getFilesDir(), names, id -> SessionLabels.exportName(this, id));
+                int exported = SessionFileManager.writeSessionsZip(this, uri, names);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "Exported " + exported + " sessions",
@@ -1892,11 +1889,7 @@ public class MainActivity extends Activity {
                 String message;
                 boolean success;
                 try {
-                    SessionFileManager.copySessionToUri(
-                            getContentResolver(),
-                            destination,
-                            getFilesDir(),
-                            filename);
+                    SessionFileManager.copySessionToUri(this, destination, filename);
                     message = "Session exported successfully!";
                     success = true;
                 } catch (Exception e) {

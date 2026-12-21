@@ -298,6 +298,8 @@ public class SessionData {
     private int coreListCount = 0;
 
     private boolean foundReadingsMarker = false;
+    private static final String RECORDED_AT = "Recorded at,";
+    private long recordedAtMs = -1;
 
     private static final Pattern CPU_USAGE_HEADER = Pattern.compile("CPU (\\d+) \\(%\\)");
     private static final Pattern CPU_FREQUENCY_HEADER =
@@ -759,16 +761,18 @@ public class SessionData {
         SimpleDateFormat out =
                 new SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.getDefault());
 
-        // Prefer the date in the original file name, then the file's own name.
-        Date fromName = dateFromName(originalName);
-        if (fromName == null) fromName = dateFromName(fileName);
-        if (fromName != null) return out.format(fromName);
-
-        return out.format(new Date(fileModifiedMs));
+        return out.format(sessionDate());
     }
 
-    /** The session's date: from the original or own file name, else the file's modified time. */
+    long embeddedTimestamp() { return recordedAtMs; }
+
+    String recordingDateLine() {
+        return RECORDED_AT + NAME_DATE_FORMAT.get().format(sessionDate()) + "\n";
+    }
+
+    /** Older CSVs encode the date only in the original or internal filename. */
     public Date sessionDate() {
+        if (recordedAtMs >= 0) return new Date(recordedAtMs);
         Date d = dateFromName(originalName);
         if (d == null) d = dateFromName(fileName);
         return d != null ? d : new Date(fileModifiedMs);
@@ -820,7 +824,11 @@ public class SessionData {
                 if (!inReadings) {
                     metaLines++;
                     metaChars += line.length() + 1;
-                    if (line.startsWith("Device,")) {
+                    if (line.startsWith(RECORDED_AT) && data.recordedAtMs < 0) {
+                        String stamp = line.substring(RECORDED_AT.length());
+                        if (STAMP.matcher(stamp).matches())
+                            data.recordedAtMs = SessionFileManager.getOriginalSessionTimestamp(stamp);
+                    } else if (line.startsWith("Device,")) {
                         data.deviceName = secondColumn(line);
                     } else if (line.startsWith("Android,")) {
                         data.androidVersion = secondColumn(line);

@@ -1,5 +1,6 @@
 package com.onyx.perfmonitor;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.io.BufferedWriter;
@@ -155,7 +156,7 @@ final class SessionFileManager {
                                 + "or too large for this device");
             }
 
-            long originalTimestamp = getOriginalSessionTimestamp(original);
+            long originalTimestamp = importTimestamp(dest, original);
             if (originalTimestamp >= 0) dest.setLastModified(originalTimestamp);
             File published = SessionPublication.publish(dest, baseName);
             metadata.edit()
@@ -186,6 +187,12 @@ final class SessionFileManager {
             file.delete();
         }
         return false;
+    }
+
+    static long importTimestamp(File file, String originalFilename) {
+        SessionData meta = SessionData.readMeta(null, file);
+        return meta != null && meta.embeddedTimestamp() >= 0
+                ? meta.embeddedTimestamp() : getOriginalSessionTimestamp(originalFilename);
     }
 
     static long getOriginalSessionTimestamp(String originalFilename) {
@@ -246,56 +253,73 @@ final class SessionFileManager {
     }
 
 
-    static void copySessionToUri(
-            android.content.ContentResolver resolver,
-            android.net.Uri uri,
-            File filesDir,
-            String filename) throws java.io.IOException {
-        File source = resolveSessionFile(filesDir, filename);
-        if (!source.isFile()) {
-            throw new java.io.IOException("Session file not found.");
-        }
-        java.io.OutputStream output = resolver.openOutputStream(uri);
-        copySessionToOutputStream(source, output);
+    static void copySessionToUri(Context context, android.net.Uri uri, String filename) throws IOException {
+        File source = resolveSessionFile(context.getFilesDir(), filename);
+        if (!source.isFile()) throw new IOException("Session file not found.");
+        String name = SessionLabels.exportName(context, filename);
+        copySessionToOutputStream(context, source, name, context.getContentResolver().openOutputStream(uri));
     }
 
-    static void copySessionToOutputStream(
-            File filesDir,
-            String filename,
-            java.io.OutputStream output) throws java.io.IOException {
+    static void copySessionToOutputStream(File filesDir, String filename,
+                                          java.io.OutputStream output) throws IOException {
         File source = resolveSessionFile(filesDir, filename);
-        if (!source.isFile()) {
-            throw new java.io.IOException("Session file not found.");
-        }
-        copySessionToOutputStream(source, output);
+        if (!source.isFile()) throw new IOException("Session file not found.");
+        copySessionToOutputStream(null, source, filename, output);
     }
 
-    private static void copySessionToOutputStream(
-            File source,
-            java.io.OutputStream output) throws java.io.IOException {
-        if (output == null) {
-            throw new java.io.IOException("Could not open destination.");
+    static void copySessionToOutputStream(Context context, File source, String name,
+                                          java.io.OutputStream output) throws IOException {
+        if (output == null) throw new IOException("Could not open destination.");
+        try (java.io.OutputStream destination = output) {
+            writeExport(context, source, name, destination, new byte[8192]);
         }
-        try (java.io.FileInputStream input = new java.io.FileInputStream(source);
-             java.io.OutputStream destination = output) {
-            byte[] buffer = new byte[8192];
-            int length;
-            while ((length = input.read(buffer)) != -1) {
-                destination.write(buffer, 0, length);
+    }
+
+    // A custom name removes the only date in older recordings. Add it to the exported
+    // header once, without rewriting any readings or changing the original file.
+    private static void writeExport(Context context, File source, String name,
+                                    java.io.OutputStream out, byte[] buffer) throws IOException {
+        try (java.io.BufferedInputStream input = new java.io.BufferedInputStream(
+                new java.io.FileInputStream(source))) {
+            if (!source.getName().equals(name)) {
+                SessionData meta = SessionData.readMeta(context, source);
+                if (meta != null && meta.embeddedTimestamp() < 0) {
+                    writeExportDate(input, out, buffer, meta.recordingDateLine());
+                }
             }
+            int length;
+            while ((length = input.read(buffer)) != -1) out.write(buffer, 0, length);
         }
     }
 
-    static int writeSessionsZip(
-            android.content.ContentResolver resolver,
-            android.net.Uri uri,
-            File filesDir,
-            Collection<String> names, java.util.function.Function<String,String> exportName) throws java.io.IOException {
-        java.io.OutputStream output = resolver.openOutputStream(uri);
-        if (output == null) {
-            throw new java.io.IOException("Could not open destination.");
+    private static void writeExportDate(java.io.BufferedInputStream input, java.io.OutputStream out,
+                                        byte[] buffer, String dateLine) throws IOException {
+        // Keep the format signature first. Legacy files may start directly with metadata.
+        int limit = "ONYX SESSION\r\n".length();
+        input.mark(limit);
+        int length = 0;
+        while (length < limit) {
+            int next = input.read();
+            if (next == -1) {
+                input.reset();
+                return;
+            }
+            buffer[length++] = (byte) next;
+            if (next == '\n') break;
         }
-        return writeSessionsZip(output, filesDir, names, exportName);
+        String first = new String(buffer, 0, length, StandardCharsets.UTF_8).trim();
+        if ("SESSION INFO".equals(first) || "ONYX SESSION".equals(first)) {
+            out.write(buffer, 0, length);
+        } else {
+            input.reset();
+        }
+        out.write(dateLine.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static int writeSessionsZip(Context context, android.net.Uri uri,
+                                Collection<String> names) throws IOException {
+        return writeSessionsZip(context, context.getContentResolver().openOutputStream(uri),
+                context.getFilesDir(), names, id -> SessionLabels.exportName(context, id));
     }
 
     static int writeSessionsZip(
@@ -307,6 +331,12 @@ final class SessionFileManager {
 
     static int writeSessionsZip(java.io.OutputStream output, File filesDir, Collection<String> names,
                                 java.util.function.Function<String,String> exportName) throws java.io.IOException {
+        return writeSessionsZip(null, output, filesDir, names, exportName);
+    }
+
+    private static int writeSessionsZip(Context context, java.io.OutputStream output, File filesDir,
+                                        Collection<String> names, java.util.function.Function<String,String> exportName)
+            throws IOException {
         SessionExportNames entries = new SessionExportNames();
         if (output == null) {
             throw new java.io.IOException("Could not open destination.");
@@ -322,15 +352,9 @@ final class SessionFileManager {
                     continue;
                 }
 
-                zip.putNextEntry(new java.util.zip.ZipEntry(entries.unique(exportName.apply(name))));
-                try (java.io.InputStream input =
-                             new java.io.BufferedInputStream(
-                                     new java.io.FileInputStream(file), 64 * 1024)) {
-                    int length;
-                    while ((length = input.read(buffer)) != -1) {
-                        zip.write(buffer, 0, length);
-                    }
-                }
+                String entryName = entries.unique(exportName.apply(name));
+                zip.putNextEntry(new java.util.zip.ZipEntry(entryName));
+                writeExport(context, file, entryName, zip, buffer);
                 zip.closeEntry();
                 count++;
             }
