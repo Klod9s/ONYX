@@ -23,8 +23,31 @@ public final class SharedSessionProvider extends ContentProvider {
     static final String AUTHORITY="com.onyx.perfmonitor.sessions";
     static final String PERMISSION="com.onyx.perfmonitor.permission.READ_SESSIONS";
     static final String HYDRA="com.hydra.kernelmanager";
-    private static final String[] COLUMNS={"session_id","modified_ms","size_bytes"};
-    private static final String[] LABELED_COLUMNS={"session_id","modified_ms","size_bytes","display_name"};
+    // Existing clients (including a null projection) retain their exact column shape.
+    enum IndexFormat {
+        BASIC("session_id","modified_ms","size_bytes"),
+        LABELED("session_id","modified_ms","size_bytes","display_name"),
+        GROUPED("session_id","modified_ms","size_bytes","display_name","group_name");
+
+        private final String[] columns;
+        IndexFormat(String... columns){this.columns=columns;}
+
+        static IndexFormat requested(String[] projection){
+            if(projection==null)return BASIC;
+            for(IndexFormat format:values())if(Arrays.equals(format.columns,projection))return format;
+            throw new IllegalArgumentException("Unsupported session index projection");
+        }
+
+        Object[] row(Context context,String id,long modified,long size){
+            if(this==BASIC)return new Object[]{id,modified,size};
+            String label=SessionLabels.get(context,id);
+            if(this==LABELED)return new Object[]{id,modified,size,label};
+            String group;
+            try{group=SessionGroups.clean(SessionGroups.group(context,id));}
+            catch(ClassCastException invalid){group="";}
+            return new Object[]{id,modified,size,label,group};
+        }
+    }
     private static final int MAX_PAGE=100;
 
     @Override public boolean onCreate(){return true;}
@@ -83,14 +106,13 @@ public final class SharedSessionProvider extends ContentProvider {
     @Override public Cursor query(Uri uri,String[] projection,String selection,String[] selectionArgs,String sortOrder){
         enforceCompanion();
         List<String> segments=route(uri);
-        if(segments.size()!=2 || selection!=null || selectionArgs!=null || sortOrder!=null
-                || (projection!=null && !Arrays.equals(COLUMNS,projection) && !Arrays.equals(LABELED_COLUMNS,projection)))
+        if(segments.size()!=2 || selection!=null || selectionArgs!=null || sortOrder!=null)
             throw new IllegalArgumentException("Only fixed session index queries are supported");
         for(String key:uri.getQueryParameterNames())
             if(!"offset".equals(key) && !"limit".equals(key))throw new IllegalArgumentException("Unknown query argument");
         int offset=pageArg(uri,"offset",0,1000000),limit=pageArg(uri,"limit",MAX_PAGE,MAX_PAGE);
-        boolean labeled=Arrays.equals(LABELED_COLUMNS,projection);
-        MatrixCursor result=new MatrixCursor(labeled?LABELED_COLUMNS:COLUMNS,limit);
+        IndexFormat format=IndexFormat.requested(projection);
+        MatrixCursor result=new MatrixCursor(format.columns.clone(),limit);
         File[] all=getContext().getFilesDir().listFiles((dir,name)->SessionFileManager.isSafeSessionFilename(name));
         if(all==null)throw new IllegalStateException("Session directory unavailable");
         List<IndexRow> visible=new ArrayList<>();
@@ -104,8 +126,7 @@ public final class SharedSessionProvider extends ContentProvider {
         visible.sort(Comparator.comparingLong((IndexRow row)->row.modified).reversed().thenComparing(row->row.id));
         for(int i=offset;i<visible.size() && i-offset<limit;i++){
             IndexRow row=visible.get(i);
-            if(labeled)result.addRow(new Object[]{row.id,row.modified,row.size,SessionLabels.get(getContext(),row.id)});
-            else result.addRow(new Object[]{row.id,row.modified,row.size});
+            result.addRow(format.row(getContext(),row.id,row.modified,row.size));
         }
         return result;
     }
