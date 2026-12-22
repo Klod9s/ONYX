@@ -104,7 +104,7 @@ final class SamplingController {
             final MetricMask collection = recording
                     ? MetricMask.fromCollectionSettings(activity) : MetricMask.NONE;
             final MetricMask mask = screenInteractive && activity.isAppForeground && activity.selectedTab == 0
-                    ? MetricMask.ALL : collection;
+                    ? MetricMask.MONITOR.or(collection) : collection;
 
             try {
                 activity.worker.execute(() -> {
