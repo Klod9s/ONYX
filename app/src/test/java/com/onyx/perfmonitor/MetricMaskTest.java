@@ -64,6 +64,26 @@ public class MetricMaskTest {
     }
 
     @Test
+    public void monitorDoesNotRequestSocUnlessAnotherConsumerNeedsIt() {
+        assertEquals(MetricMask.ALL_BITS & ~MetricMask.SOC_TEMP, MetricMask.MONITOR.bits);
+        ProfiledReadSpec.Spec monitor = ProfiledReadSpec.parse(
+                ProfiledReadSpec.encode(fullProfile(), MetricMask.MONITOR));
+        assertTrue(monitor.socTemp.isEmpty());
+        assertEquals(1, monitor.cpuTemp.size());
+        assertEquals(1, monitor.gpuTemp.size());
+        assertFalse(MetricMask.MONITOR.or(MetricMask.NONE).has(MetricMask.SOC_TEMP));
+        MetricMask recording = new MetricMask(MetricMask.SOC_TEMP);
+        MetricMask overlay = MetricMask.forOverlayLayout(MetricMask.SOC_TEMP);
+        for (MetricMask consumer : new MetricMask[]{recording, overlay}) {
+            MetricMask union = MetricMask.MONITOR.or(consumer);
+            assertTrue(union.has(MetricMask.SOC_TEMP));
+            assertEquals(Collections.singletonList("/sys/thermal/soc"),
+                    ProfiledReadSpec.parse(ProfiledReadSpec.encode(fullProfile(), union)).socTemp);
+        }
+        assertTrue(MetricMask.ALL.has(MetricMask.SOC_TEMP));
+    }
+
+    @Test
     public void emptyMaskEncodesNothingToRead() {
         assertEquals(ProfiledReadSpec.EMPTY,
                 ProfiledReadSpec.encode(fullProfile(), MetricMask.NONE));
