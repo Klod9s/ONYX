@@ -163,8 +163,15 @@ final class SessionGroups {
         heading.setPadding(activity.dp(12), activity.dp(6), activity.dp(12), activity.dp(14));
         body.addView(heading);
         List<String> names = SessionRow.destinations(groups);
+        // Keep the built-in destinations above the user-created groups.
+        names.remove("");
+        names.add(0, "");
         if (browse) names.add(0, null);
         for (String name : names) {
+            if ((browse && "".equals(name)) ||
+                    (name != null && !name.isEmpty() && names.indexOf(name) == (browse ? 2 : 1))) {
+                pickerDivider(body);
+            }
             int count = name == null ? all.size() : groups.getOrDefault(name, Collections.emptyList()).size();
             boolean active = name == null ? current == null : name.equalsIgnoreCase(current);
             LinearLayout row = choice(name == null ? "All" : title(name), count, active);
@@ -179,12 +186,7 @@ final class SessionGroups {
             });
             body.addView(row);
         }
-        View line = new View(activity);
-        line.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity)
-                : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
-        LinearLayout.LayoutParams rule = new LinearLayout.LayoutParams(-1, activity.dp(1));
-        rule.setMargins(activity.dp(12), activity.dp(6), activity.dp(12), activity.dp(6));
-        body.addView(line, rule);
+        pickerDivider(body);
         LinearLayout create = choice("New group", null, false);
         create.setOnClickListener(v -> {
             dialog.dismiss();
@@ -192,6 +194,15 @@ final class SessionGroups {
         });
         body.addView(create);
         activity.dialogStyleManager.show(dialog, false);
+    }
+
+    private void pickerDivider(LinearLayout body) {
+        View line = new View(activity);
+        line.setBackgroundColor(activity.isMinimalUi() ? AppUiStyle.minimalLine(activity)
+                : activity.isMaterialUi() ? AppUiStyle.OUTLINE : 0xff374658);
+        LinearLayout.LayoutParams rule = new LinearLayout.LayoutParams(-1, activity.dp(1));
+        rule.setMargins(activity.dp(12), activity.dp(6), activity.dp(12), activity.dp(6));
+        body.addView(line, rule);
     }
 
     private LinearLayout choice(String title, Integer count, boolean active) {
