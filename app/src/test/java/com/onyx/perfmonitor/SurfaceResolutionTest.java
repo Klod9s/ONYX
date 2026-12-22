@@ -42,6 +42,18 @@ public class SurfaceResolutionTest {
         assertEquals("N/A", SurfaceResolution.size(1,1));
     }
 
+    @Test public void hashedSurfaceUsesGameBufferInsteadOfFullSizeWindow() {
+        String surface = "a123bc4 " + GAME;
+        byte[] data = trace(layer(PKG + "/.Main#31",31,0,2772,1280,true),
+                layer("Background for " + surface,32,0,2772,1280,true),
+                layer(surface,33,0,2119,979,true));
+        assertEquals("2119 × 979", SurfaceResolution.read(data,0,PKG,-1));
+        assertEquals("2119 × 979", SurfaceResolution.read(data,0,PKG,SurfaceResolution.layerId(surface)));
+        assertEquals("N/A", SurfaceResolution.read(data,0,PKG,32));
+        for (String prefix : new String[]{"window ", "123456789 ", "abc xyz ", " abc "})
+            assertEquals("N/A", SurfaceResolution.read(trace(layer(prefix + GAME,33,0,2119,979,true)),0,PKG,-1));
+    }
+
     @Test public void rejectsOtherAppsDisplaysUiAndHiddenSurfaces() {
         for (String invalid : new String[]{"VRI-" + PKG + "/.Main", "Background " + GAME,
                 GAME + " leash", GAME + " overlay", GAME.replace(PKG, PKG + ".beta"),

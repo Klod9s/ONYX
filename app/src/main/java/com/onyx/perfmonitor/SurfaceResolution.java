@@ -2,11 +2,14 @@ package com.onyx.perfmonitor;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Read only the Winscope fields we need. Unknown schemas and ambiguous layers fail closed. */
 final class SurfaceResolution {
     static final String NA = "N/A";
     static final int LIMIT = 1024 * 1024;
+    // Some Android versions prepend the view's hexadecimal identity hash.
+    private static final Pattern HASHED_SURFACE = Pattern.compile("[0-9a-fA-F]{1,8} SurfaceView");
     private SurfaceResolution() {}
 
     static String size(int width, int height) {
@@ -24,7 +27,7 @@ final class SurfaceResolution {
     }
 
     private static boolean gameSurface(String name, String pkg) {
-        if (!name.startsWith("SurfaceView")) return false;
+        if (!name.startsWith("SurfaceView") && !HASHED_SURFACE.matcher(name).lookingAt()) return false;
         int start = name.indexOf(pkg, "SurfaceView".length());
         if (start <= "SurfaceView".length() || " [(:".indexOf(name.charAt(start - 1)) < 0) return false;
         int end = start + pkg.length();
