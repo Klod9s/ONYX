@@ -27,7 +27,7 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 
 ---
 
-**Current source · v1.9.2 (build 26)** · [What changed](RELEASE_NOTES.md#onyx-performance-monitor-v192)
+**Current source · v1.9.3 (build 27)** · [What changed](RELEASE_NOTES.md#onyx-performance-monitor-v193)
 
 ## Highlights
 
@@ -38,9 +38,9 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 | 🖥️ **Samsung DeX** | Monitor supported external displays with Root, Shizuku or experimental Wireless ADB. Verified on the Galaxy S25 Ultra with Shizuku. |
 | 🚀 **Lightweight native engine** | Rust/JNI-assisted sensor reads, FPS parsing and session analysis, with Java fallbacks. |
 | 🕹️ **Windows emulator compatibility** | Discover custom rendering surfaces automatically; Winlator and GameNative FPS tested on Honor 400 Pro with WADB. |
-| 🎨 **Overlay Builder** | Design your own overlay from scratch with custom metrics, fonts, images, icons and layouts. |
+| 🎨 **Overlay Builder** | Customize metrics, fonts, images and layouts. Add display and game surface resolution independently. |
 | 📊 **Detailed analysis** | Understand FPS stability, jank, hitches, frame pacing, frequency residency and power efficiency. |
-| ⏺️ **Recording & comparison** | Record gameplay performance, explore interactive charts, compare sessions and export results. |
+| ⏺️ **Recording & comparison** | Time benchmark runs, organize recordings into groups, pin two sessions to compare and export results. |
 | 🔄 **Adaptive layouts** | Rotate the main app, Overlay Builder and session screens; compare charts side by side in sufficiently wide landscape windows. |
 | 🎮 **Per-app profiles** | Automatically change overlay layouts, position and visibility for different apps. |
 | 🐉 **Optional HYDRA companion** | Share foreground detection and let Hydra Advisor compare kernel settings at the start and end of ONYX recordings. |
@@ -328,7 +328,7 @@ Custom layouts have their own metric selection, colors and element styling. Clas
 ### 6. Record, analyze and compare
 
 1. Under **Settings → Data and Analysis → Data Collection**, select the metrics you want saved. Overlay visibility and recording data collection are independent.
-2. Open your game, start recording from the overlay notification (or the Monitor dashboard), and play normally.
+2. Start recording from the overlay notification or Monitor. For a timed run, open the arrow next to **Overlay** in Monitor and choose **Benchmark**. You can start the timer manually after loading the game.
 3. Stop recording and open the **Sessions** tab. Select a recording to inspect charts, frame pacing and available hardware/power data.
 4. Hold or swipe left on the first recording, tap a second, then choose **Compare**. Use **Charts Mode** for trends or **Stats Mode** for numerical differences. Rename sessions for easy identification and export CSV files or PNG analysis images as needed.
 
@@ -451,7 +451,7 @@ In **+ Element → Metrics**, add either reading to a custom layout. Both start 
 | Display Resolution | DISP 1920 × 1080 | Android pixel dimensions of the display hosting the overlay. Follows rotation and display changes in every access mode. |
 | Surface Resolution | RES 1280 × 720 | Dimensions of a visible game SurfaceView buffer submitted to Android. Requires a compatible Root, Shizuku or Wireless ADB helper. |
 
-**RES describes the submitted buffer.** Games can render at a lower internal resolution and upscale before submission. Matching DISP and RES cannot prove native internal rendering. A smaller buffer can also be normal in a window or split screen. The example values are illustrative.
+**RES describes the submitted buffer.** Games can render at a lower internal resolution and upscale before submission. Matching DISP and RES cannot prove native internal rendering. A smaller buffer can also be normal in a window or split screen. For example, in a phone test, Genshin Impact submitted the same 2119 × 979 buffer at both Lowest and Highest on a 2772 × 1280 display. Mobile Legends showed a change in RES when its resolution setting changed. Results vary by game and device.
 
 For DeX, select the external display for the overlay and focus the game there. ONYX checks the display’s layer stack and uses the current FPS layer ID when available. Without an ID it requires a unique matching visible SurfaceView. Unsupported formats, missing permissions, ambiguous layers and unverified displays show **N/A**. Android-only monitoring can still show DISP.
 
@@ -780,7 +780,7 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 - Browse, import, export, and delete saved recordings.
 - **Undo a deletion:** Tap **Undo** in the banner above the navigation bar. You have 10 seconds by default. Each additional deletion restarts the timer. Undo restores all pending deletions together. Switching tabs or leaving the app finalizes the deletion.
 - Open the **All** picker in Sessions to choose a named group, **Ungrouped** or **New group**. In **All**, tap a group heading to expand or collapse it. **Export all** includes collapsed groups.
-- Long-press or swipe left to pin, then tap other sessions to add or remove pins, even across groups. **Compare** is available with exactly two pins. The first is A and the second is B. **Group** moves any number of pins to an existing group, a new group or **Ungrouped**. **Clear** cancels the selection.
+- Long-press or swipe left to pin, then tap other sessions to add or remove pins, even across groups. **Compare** is available with exactly two pins. The first pin (A) uses the app accent and the second uses the comparison B color. With three or more pins, all use the B color and show their selection order. **Group** moves any number of pins to an existing group, a new group or **Ungrouped**. **Clear** cancels the selection.
 - Each session belongs to one group at a time. Select a group and open **More** to edit or export it. Removing a group keeps its recordings.
 - Export individual CSV files or multiple sessions in a ZIP archive. **Rename session** uses the new name for exports by default. Turn off **Use name for CSV exports** to keep the original filename. Duplicate names in a ZIP get numbered suffixes. Internal recording IDs stay the same.
 - If an overlay recording is interrupted or a write fails, open **Sessions** and tap **Recover**. ONYX checks the saved readings before removing the temporary file.

@@ -1,3 +1,30 @@
+# ONYX Performance Monitor v1.9.3
+
+**Build 27 · Android 8.0+**
+
+## Timed benchmarks
+
+- Choose **Monitor → Overlay → Benchmark** to record a fixed-length run. Start automatically when the overlay appears, or tap the unlocked overlay after the game loads. ONYX saves the recording when time runs out and keeps the overlay visible.
+
+## Sessions and exports
+
+- Organize recordings into collapsible groups. Pin sessions across groups, compare two runs or move several recordings together. Removing a group keeps its recordings.
+- Pin A uses your app accent and pin B uses your comparison color. With three or more pins, all use the B color and show their selection order.
+- Use session names for CSV and ZIP exports, or keep the original filenames. Duplicate names in a ZIP are numbered automatically.
+- Simplified the group editor and aligned coverage percentages in Session Analysis.
+- Fixed a stale recording indicator after an interrupted recording. Recoverable data stays available in Sessions.
+
+## Overlay Builder
+
+- Add **Display Resolution (DISP)** and **Surface Resolution (RES)** separately under **+ Element → Metrics**. Customize each reading and use it in per-app profiles. Both are off by default.
+- **DISP** follows the overlay display in all access modes. **RES** is experimental and requires compatible Root, Shizuku or Wireless ADB access. It shows the game surface submitted to Android and displays **N/A** when ONYX cannot identify it reliably. Games can upscale internally before submission.
+
+## Frame lows
+
+- Updated the bundled ARM libraries to use the elapsed-time calculation for 1% Low and Worst 1%, matching the Java implementation.
+
+---
+
 # ONYX Performance Monitor v1.9.2
 
 **Build 26 · Android 8.0+**
