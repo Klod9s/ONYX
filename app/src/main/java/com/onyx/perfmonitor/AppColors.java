@@ -11,10 +11,12 @@ public final class AppColors {
                 ? ((MainActivity) context).activeUiStyle() : AppUiStyle.selected(context))) return AppUiStyle.foreground(context);
         int stored = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
                 .getInt("app_accent_color", Color.rgb(69, 168, 245));
-        switch (stored) {
-            case 0xff45a8f5: case 0xff65d6a5: case 0xffa78bfa: case 0xfff16b75: return stored;
-            default: return 0xff45a8f5;
-        }
+        return opaqueAccent(stored);
+    }
+
+    /** Preserve arbitrary RGB accents, including values from older backups. */
+    static int opaqueAccent(int color) {
+        return color | 0xff000000;
     }
 
     /** B's colour: accent hue rotated by 240 degrees, kept vivid. */
