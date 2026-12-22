@@ -279,7 +279,7 @@ public class FloatingFpsService extends Service {
                         MetricMask collection = recording
                                 ? MetricMask.fromCollectionSettings(FloatingFpsService.this) : MetricMask.NONE;
                         MetricMask mask = interactive && OverlayMetricsStore.isMonitorVisible()
-                                ? MetricMask.ALL : collection;
+                                ? MetricMask.MONITOR.or(collection) : collection;
                         Sample sample = monitoringEngine.sample(recording, mask, interactive, generation);
                         if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())
                                 && (!backgroundShizukuBound || !monitoringEngine.hasLiveShizukuService())) {
