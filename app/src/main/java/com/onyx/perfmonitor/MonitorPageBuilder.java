@@ -472,7 +472,6 @@ final class MonitorPageBuilder {
                 activity.battery = glassTile(gridRow4, R.drawable.ic_metric_battery, "BATTERY LEVEL", true, true);
                 activity.add(page, gridRow4, 0, 18);
                 equalHeight(gridRow4);
-                addSocReading(page);
                 }
 
                 // SESSION SUMMARY
@@ -825,8 +824,6 @@ final class MonitorPageBuilder {
         activity.setPowerStateView(addStateBadge(activity.power));
         activity.cpuTile = minimalReading(page, "CPU", false);
         activity.gpuTile = minimalReading(page, "GPU", false);
-        activity.socTemperature = minimalReading(page, "SoC", false);
-        activity.socTemperature.setContentDescription("SoC temperature; ~ indicates estimated CPU/GPU hotspot");
         activity.current = minimalReading(page, "Current", false);
         activity.voltage = minimalReading(page, "Voltage", false);
         activity.battery = minimalReading(page, "Battery", false);
@@ -878,7 +875,6 @@ final class MonitorPageBuilder {
         activity.cpuTile = glassTile(processors, R.drawable.ic_metric_cpu, "CPU", false, false);
         activity.gpuTile = glassTile(processors, R.drawable.ic_metric_gpu, "GPU", true, false);
         addMaterialRow(page, processors);
-        addSocReading(page);
 
         activity.add(page, activity.text("Battery & power", 18, true, Color.WHITE), 0, 10);
         LinearLayout power = materialRow();
@@ -895,13 +891,6 @@ final class MonitorPageBuilder {
         activity.battery = glassTile(battery, R.drawable.ic_metric_battery, "BATTERY LEVEL", false, false);
         activity.temperature = glassTile(battery, R.drawable.ic_metric_temp, "TEMP", true, false);
         addMaterialRow(page, battery);
-    }
-
-    private void addSocReading(LinearLayout page) {
-        LinearLayout thermal = materialRow();
-        activity.socTemperature = glassTile(thermal, R.drawable.ic_metric_temp, "SoC TEMP", true, false);
-        activity.socTemperature.setContentDescription("SoC temperature; ~ indicates estimated CPU/GPU hotspot");
-        addMaterialRow(page, thermal);
     }
 
     private android.widget.ImageView metricIcon(int iconRes, boolean featured) {
