@@ -204,7 +204,7 @@ public class MainActivity extends Activity {
         statusPillManager.refresh();
     }
 
-    TextView temperature, socTemperature, summary;
+    TextView temperature, summary;
     private TextView powerState;
     TextView cpuTile, gpuTile;
     private String pendingExportFile;
@@ -1151,7 +1151,6 @@ public class MainActivity extends Activity {
         MonitorSampleRenderer.render(
                 s, fps, cpuTile, gpuTile, power, powerState,
                 current, voltage, battery, temperature, getAppAccentColor());
-        MonitorSampleRenderer.renderSoc(s, socTemperature);
         if (!batteryWarningShown && batteryReadingWarning.observe(s, android.os.SystemClock.elapsedRealtime())) {
             batteryWarningShown = true;
             Toast.makeText(this, "Unusual battery power. Check Settings > Advanced > Battery current units.",
@@ -1169,7 +1168,7 @@ public class MainActivity extends Activity {
             materialBrand.setAnimationsEnabled(enabled);
             if (enabled && isAppForeground) materialBrand.startShine();
         }
-        TextView[] tiles = {fps, cpuTile, gpuTile, current, voltage, battery, temperature, socTemperature};
+        TextView[] tiles = {fps, cpuTile, gpuTile, current, voltage, battery, temperature};
         for (TextView tile : tiles) {
             if (tile == null || !(tile.getTag() instanceof GlassStyle.TileTag)) continue;
             GlassStyle.TileTag tag = (GlassStyle.TileTag) tile.getTag();
