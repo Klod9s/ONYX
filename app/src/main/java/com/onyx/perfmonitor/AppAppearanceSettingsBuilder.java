@@ -14,8 +14,8 @@ import android.widget.TextView;
 
 /** Activity-only appearance controls. Theme selection is applied on the next reopen. */
 final class AppAppearanceSettingsBuilder {
-    private static final String[] NAMES = {"ONYX", "Emerald", "Violet", "Crimson"};
-    private static final int[] COLORS = {0xff45a8f5, 0xff65d6a5, 0xffa78bfa, 0xfff16b75};
+    private static final String[] NAMES = {"ONYX", "Emerald", "Crimson"};
+    private static final int[] COLORS = {0xff45a8f5, 0xff65d6a5, 0xfff16b75};
     private final MainActivity activity;
     private final SharedPreferences prefs;
     private final int muted, surface, outline;
@@ -137,6 +137,45 @@ final class AppAppearanceSettingsBuilder {
             });
             swatches.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
         }
+        LinearLayout custom = column();
+        custom.setGravity(Gravity.CENTER);
+        custom.setMinimumHeight(dp(66));
+        custom.setFocusable(true);
+        FrameLayout customRing = new FrameLayout(activity);
+        GradientDrawable customRim = circle(Color.TRANSPARENT);
+        customRing.setBackground(customRim);
+        TextView customDot = activity.text("+", 18, true, Color.WHITE);
+        customDot.setGravity(Gravity.CENTER);
+        GradientDrawable customFill = circle(surface);
+        customDot.setBackground(customFill);
+        customRing.addView(customDot, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+        custom.addView(customRing, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView customLabel = activity.text("Custom", 11, false, muted);
+        customLabel.setGravity(Gravity.CENTER);
+        custom.addView(customLabel, new LinearLayout.LayoutParams(-1, -2));
+        custom.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), null,
+                AppUiStyle.solid(Color.WHITE, dp(14))));
+        Runnable refreshCustom = () -> {
+            int color = activity.getAppAccentColor();
+            boolean selected = "Custom".equals(accentName(color));
+            customRim.setStroke(dp(2), selected ? color : Color.TRANSPARENT);
+            customFill.setColor(selected ? color : surface);
+            customFill.setStroke(dp(1), selected ? color : outline);
+            customDot.setText(selected ? "✓" : "+");
+            customDot.setTextColor(selected && androidx.core.graphics.ColorUtils.calculateLuminance(color) > .45
+                    ? Color.BLACK : Color.WHITE);
+            customLabel.setTextColor(selected ? Color.WHITE : muted);
+            custom.setSelected(selected);
+            custom.setContentDescription("Custom accent" + (selected ? ", selected" : ""));
+        };
+        activity.appAccentRefreshers.add(refreshCustom);
+        refreshCustom.run();
+        custom.setOnClickListener(v -> activity.showCustomColorPicker("App accent color",
+                activity.getAppAccentColor(), color -> {
+                    prefs.edit().putInt("app_accent_color", AppColors.opaqueAccent(color)).apply();
+                    activity.updateAppAccentColor();
+                }));
+        swatches.addView(custom, new LinearLayout.LayoutParams(0, -2, 1f));
         activity.add(accentPanel, swatches, 0, 8);
         activity.add(body, accentPanel, 0, 0);
 
