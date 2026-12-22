@@ -35,6 +35,8 @@ final class MetricMask {
     static final int ALL_BITS = (1 << 18) - 1;
 
     static final MetricMask ALL = new MetricMask(ALL_BITS);
+    // SoC temperature is not displayed on the Monitor tab; request it only for other consumers.
+    static final MetricMask MONITOR = new MetricMask(ALL_BITS & ~SOC_TEMP);
     static final MetricMask NONE = new MetricMask(0);
 
     final int bits;
@@ -141,7 +143,7 @@ final class MetricMask {
 
     // ---- building from settings ----
 
-    /** What the "data collection" settings allow. Used for the Monitor page and recording. */
+    /** What the "data collection" settings allow during recording. */
     static MetricMask fromCollectionSettings(Context context) {
         return fromCollectionSettings(SessionDataPreferences.get(context), thermalSettingOn(context));
     }
@@ -204,13 +206,12 @@ final class MetricMask {
 
     /**
      * Union of every consumer that is active. The live Monitor page (app in the
-     * foreground, Monitor tab selected) always reads everything. Recording
+     * foreground, Monitor tab selected) requests the Monitor mask. Recording
      * follows the collection settings; the overlay follows its own show_* toggles.
      */
     static MetricMask resolve(Context context, boolean monitorVisible,
                               boolean recording, boolean overlayActive) {
-        if (monitorVisible) return ALL;
-        MetricMask mask = NONE;
+        MetricMask mask = monitorVisible ? MONITOR : NONE;
         if (recording) mask = mask.or(fromCollectionSettings(context));
         if (overlayActive) mask = mask.or(fromOverlaySettings(context));
         return mask;
