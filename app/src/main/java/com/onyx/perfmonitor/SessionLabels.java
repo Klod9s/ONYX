@@ -7,9 +7,10 @@ import java.io.File;
 /** Display labels are metadata; the stable recording filename never changes. */
 final class SessionLabels {
     private SessionLabels(){}
+    private static final java.util.regex.Pattern BREAKS=java.util.regex.Pattern.compile("[\\p{Cntrl}\\p{Zl}\\p{Zp}]");
     static String clean(String value){
-        if(value==null)return "";
-        String result=value.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]"," ").trim();
+        if(value==null || value.isEmpty())return "";
+        String result=BREAKS.matcher(value).replaceAll(" ").trim();
         return result.length()>80?result.substring(0,80):result;
     }
     static String get(Context context,String id){

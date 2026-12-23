@@ -11,7 +11,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import android.widget.BaseAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,7 +46,15 @@ final class SessionGroups {
     }
 
     static String group(Context context, String id) {
-        return context.getSharedPreferences("session_meta", Context.MODE_PRIVATE).getString(id + ".group", "");
+        return readGroup(context.getSharedPreferences("session_meta", Context.MODE_PRIVATE), id);
+    }
+
+    private static String readGroup(SharedPreferences meta, String id) {
+        try {
+            return meta.getString(id + ".group", "");
+        } catch (ClassCastException invalid) {
+            return "";
+        }
     }
 
     void attach(LinearLayout parent) {
@@ -78,13 +86,14 @@ final class SessionGroups {
     static Map<String, List<SessionItem>> index(List<SessionItem> items, SharedPreferences meta) {
         Map<String, List<SessionItem>> result = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (SessionItem item : items) {
-            String name = meta.getString(item.fileName + ".group", "");
+            String name = readGroup(meta, item.fileName);
             result.computeIfAbsent(name, key -> new ArrayList<>()).add(item);
         }
         return result;
     }
 
     void submit(List<SessionItem> items, boolean scroll) {
+        boolean newHistory = all != items;
         all = items;
         groups = index(items, activity.getSharedPreferences("session_meta", Context.MODE_PRIVATE));
         if (items.isEmpty() || (filtered() && !selected.isEmpty() && !groups.containsKey(selected)))
@@ -95,7 +104,7 @@ final class SessionGroups {
             for (SessionItem item : items) available.add(item.fileName);
             if (activity.pins.retain(available)) activity.updatePinUi(true);
         }
-        activity.sessionsAdapter.updateHistory(items);
+        if (newHistory) activity.sessionsAdapter.updateHistory(items);
         render(scroll);
     }
 
@@ -138,7 +147,7 @@ final class SessionGroups {
     static String commonGroup(List<String> ids, SharedPreferences meta) {
         String current = null;
         for (String id : ids) {
-            String name = meta.getString(id + ".group", "");
+            String name = readGroup(meta, id);
             if (current == null) current = name;
             else if (!current.equalsIgnoreCase(name)) return null;
         }
@@ -150,50 +159,74 @@ final class SessionGroups {
         boolean browse = ids.isEmpty();
         String current = browse ? selected : commonGroup(ids,
                 activity.getSharedPreferences("session_meta", Context.MODE_PRIVATE));
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout body = new LinearLayout(activity);
-        body.setOrientation(LinearLayout.VERTICAL);
-        int inset = activity.dp(activity.isMaterialUi() ? 16 : 12);
-        body.setPadding(inset, inset, inset, inset);
-        scroll.addView(body);
-        AlertDialog dialog = activity.darkDialogBuilder().setView(scroll).create();
-
         TextView heading = activity.text(browse ? "Session groups" : "Move to group",
                 activity.isMaterialUi() ? 22 : 20, true, AppUiStyle.foreground(activity));
-        heading.setPadding(activity.dp(12), activity.dp(6), activity.dp(12), activity.dp(14));
-        body.addView(heading);
+        heading.setPadding(activity.dp(24), activity.dp(18), activity.dp(24), activity.dp(14));
         List<String> names = SessionRow.destinations(groups);
-        // Keep the built-in destinations above the user-created groups.
         names.remove("");
         names.add(0, "");
         if (browse) names.add(0, null);
-        for (String name : names) {
-            if ((browse && "".equals(name)) ||
-                    (name != null && !name.isEmpty() && names.indexOf(name) == (browse ? 2 : 1))) {
-                pickerDivider(body);
-            }
-            int count = name == null ? all.size() : groups.getOrDefault(name, Collections.emptyList()).size();
-            boolean active = name == null ? current == null : name.equalsIgnoreCase(current);
-            LinearLayout row = choice(name == null ? "All" : title(name), count, active);
-            row.setOnClickListener(v -> {
-                dialog.dismiss();
-                if (browse) {
-                    selected = name;
-                    render(true);
-                } else {
-                    move(ids, name);
-                }
-            });
-            body.addView(row);
+        Map<String, List<SessionItem>> snapshot = groups;
+        int[] counts = new int[names.size()];
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
+            counts[i] = name == null ? all.size() : groups.getOrDefault(name, Collections.emptyList()).size();
         }
-        pickerDivider(body);
-        LinearLayout create = choice("New group", null, false);
-        create.setOnClickListener(v -> {
-            dialog.dismiss();
-            edit(null, browse ? activity.pins.snapshot() : ids);
-        });
-        body.addView(create);
-        activity.dialogStyleManager.show(dialog, false);
+        // Let the dialog's list recycle rows. Keep checked, ordinary and create
+        // rows in separate pools so their colors and icons cannot bleed across.
+        BaseAdapter choices = new BaseAdapter() {
+            @Override public int getCount() { return names.size() + 1; }
+            @Override public Object getItem(int position) { return position == names.size() ? null : names.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public int getViewTypeCount() { return 5; }
+            @Override public int getItemViewType(int position) {
+                if (position == names.size()) return 4;
+                String name = names.get(position);
+                boolean divider = (browse && position == 1) || position == (browse ? 2 : 1);
+                boolean active = name == null ? current == null : name.equalsIgnoreCase(current);
+                return (divider ? 2 : 0) + (active ? 1 : 0);
+            }
+            @Override public View getView(int position, View recycled, android.view.ViewGroup parent) {
+                int type = getItemViewType(position);
+                if (type == 4 && recycled != null) return recycled;
+                String name = type == 4 ? null : names.get(position);
+                String label = name == null ? "All" : title(name);
+                if (recycled != null) {
+                    LinearLayout row = (LinearLayout) recycled.getTag();
+                    ((TextView) row.getChildAt(0)).setText(label);
+                    ((TextView) row.getChildAt(1)).setText(String.valueOf(counts[position]));
+                    describe(row, label, counts[position]);
+                    return recycled;
+                }
+                LinearLayout body = new LinearLayout(activity);
+                body.setOrientation(LinearLayout.VERTICAL);
+                int inset = activity.dp(activity.isMaterialUi() ? 16 : 12);
+                body.setPadding(inset, 0, inset, 0);
+                if (type >= 2) pickerDivider(body);
+                LinearLayout row = type == 4 ? choice("New group", null, false)
+                        : choice(label, counts[position], (type & 1) != 0);
+                body.addView(row);
+                body.setTag(row);
+                return body;
+            }
+        };
+        activity.dialogStyleManager.show(activity.darkDialogBuilder().setCustomTitle(heading)
+                .setAdapter(choices, (dialog, position) -> {
+                    dialog.dismiss();
+                    if (snapshot != groups) return;
+                    if (position == names.size()) {
+                        edit(null, browse ? activity.pins.snapshot() : ids);
+                    } else if (browse) {
+                        selected = names.get(position);
+                        render(true);
+                    } else {
+                        move(ids, names.get(position));
+                    }
+                }), false);
+    }
+
+    private static void describe(View row, String title, int count) {
+        row.setContentDescription(title + ", " + count + (count == 1 ? " session" : " sessions"));
     }
 
     private void pickerDivider(LinearLayout body) {
@@ -214,7 +247,7 @@ final class SessionGroups {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(activity.dp(material ? 56 : 52));
         row.setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8));
-        row.setFocusable(true);
+        row.setFocusable(false);
         row.setSelected(active);
         if (minimal) {
             row.setBackground(AppUiStyle.minimalChoice(activity, accent, active, radius, activity.dp(1)));
@@ -251,7 +284,7 @@ final class SessionGroups {
             LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(-2, -2);
             end.setMarginStart(activity.dp(8));
             row.addView(total, end);
-            row.setContentDescription(title + ", " + count + (count == 1 ? " session" : " sessions"));
+            describe(row, title, count);
         }
         return row;
     }

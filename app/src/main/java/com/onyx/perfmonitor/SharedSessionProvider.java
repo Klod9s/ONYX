@@ -9,6 +9,7 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -65,6 +66,9 @@ public final class SharedSessionProvider extends ContentProvider {
             throw new SecurityException("ONYX companion signature required");
     }
 
+    // The snapshot accepts only the grouped projection and no query arguments.
+    // Android transfers the cursor in windows. No index survives cursor close.
+    private static final Uri HISTORY=Uri.parse("content://"+AUTHORITY+"/v1/history");
     private static List<String> route(Uri uri){
         if(uri==null || !"content".equals(uri.getScheme()) || !AUTHORITY.equals(uri.getAuthority())
                 || uri.getFragment()!=null)throw new IllegalArgumentException("Invalid session URI");
@@ -78,10 +82,13 @@ public final class SharedSessionProvider extends ContentProvider {
 
     private File resolve(String id)throws IOException{
         if(!SessionFileManager.isSafeSessionFilename(id))throw new IOException("Invalid session ID");
-        File root=getContext().getFilesDir().getCanonicalFile();
-        File file=new File(root,id);
-        if(!file.equals(file.getCanonicalFile()) || !file.isFile() || file.length()<=0)
-            throw new IOException("Session unavailable");
+        File file=checkedFile(getContext().getFilesDir().getCanonicalFile(),id);
+        if(file.length()<=0)throw new IOException("Session unavailable");
+        return file;
+    }
+    private static File checkedFile(File root,String safeId)throws IOException{
+        File file=new File(root,safeId);
+        if(!file.equals(file.getCanonicalFile()) || !file.isFile())throw new IOException("Session unavailable");
         return file;
     }
 
@@ -104,31 +111,49 @@ public final class SharedSessionProvider extends ContentProvider {
         }
     }
     @Override public Cursor query(Uri uri,String[] projection,String selection,String[] selectionArgs,String sortOrder){
+        return query(uri,projection,selection,selectionArgs,sortOrder,null);
+    }
+    @Override public Cursor query(Uri uri,String[] projection,String selection,String[] selectionArgs,
+                                  String sortOrder,CancellationSignal signal){
         enforceCompanion();
-        List<String> segments=route(uri);
-        if(segments.size()!=2 || selection!=null || selectionArgs!=null || sortOrder!=null)
-            throw new IllegalArgumentException("Only fixed session index queries are supported");
-        for(String key:uri.getQueryParameterNames())
-            if(!"offset".equals(key) && !"limit".equals(key))throw new IllegalArgumentException("Unknown query argument");
-        int offset=pageArg(uri,"offset",0,1000000),limit=pageArg(uri,"limit",MAX_PAGE,MAX_PAGE);
+        boolean snapshot=HISTORY.equals(uri);
         IndexFormat format=IndexFormat.requested(projection);
-        MatrixCursor result=new MatrixCursor(format.columns.clone(),limit);
-        File[] all=getContext().getFilesDir().listFiles((dir,name)->SessionFileManager.isSafeSessionFilename(name));
+        if(selection!=null || selectionArgs!=null || sortOrder!=null ||
+                (snapshot?format!=IndexFormat.GROUPED:route(uri).size()!=2))
+            throw new IllegalArgumentException("Only fixed session index queries are supported");
+        int offset=0,limit=MAX_PAGE;
+        if(!snapshot){
+            for(String key:uri.getQueryParameterNames())
+                if(!"offset".equals(key) && !"limit".equals(key))throw new IllegalArgumentException("Unknown query argument");
+            offset=pageArg(uri,"offset",0,1000000);
+            limit=pageArg(uri,"limit",MAX_PAGE,MAX_PAGE);
+        }
+        if(signal!=null)signal.throwIfCanceled();
+        final File root;
+        try{root=getContext().getFilesDir().getCanonicalFile();}
+        catch(IOException unavailable){throw new IllegalStateException("Session directory unavailable",unavailable);}
+        File[] all=root.listFiles((dir,name)->SessionFileManager.isSafeSessionFilename(name));
         if(all==null)throw new IllegalStateException("Session directory unavailable");
         List<IndexRow> visible=new ArrayList<>();
         for(File candidate:all){
+            if(signal!=null)signal.throwIfCanceled();
             try{
-                IndexRow row=new IndexRow(resolve(candidate.getName()));
+                IndexRow row=new IndexRow(checkedFile(root,candidate.getName()));
                 if(row.size>0&&row.modified>0)visible.add(row);
             }catch(IOException ignored){}
         }
         // Sort immutable observations, not filesystem properties that may change mid-sort.
         visible.sort(Comparator.comparingLong((IndexRow row)->row.modified).reversed().thenComparing(row->row.id));
-        for(int i=offset;i<visible.size() && i-offset<limit;i++){
-            IndexRow row=visible.get(i);
-            result.addRow(format.row(getContext(),row.id,row.modified,row.size));
-        }
-        return result;
+        if(snapshot)limit=visible.size();
+        MatrixCursor result=new MatrixCursor(format.columns.clone(),limit);
+        try{
+            for(int i=offset;i<visible.size() && i-offset<limit;i++){
+                if(signal!=null)signal.throwIfCanceled();
+                IndexRow row=visible.get(i);
+                result.addRow(format.row(getContext(),row.id,row.modified,row.size));
+            }
+            return result;
+        }catch(RuntimeException ex){result.close();throw ex;}
     }
 
     @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
@@ -160,7 +185,7 @@ public final class SharedSessionProvider extends ContentProvider {
 
     @Override public String getType(Uri uri){
         enforceCompanion();
-        return route(uri).size()==2?"vnd.android.cursor.dir/vnd.onyx.session":"text/csv";
+        return HISTORY.equals(uri) || route(uri).size()==2?"vnd.android.cursor.dir/vnd.onyx.session":"text/csv";
     }
     @Override public Uri insert(Uri uri,ContentValues values){throw new SecurityException("Read-only provider");}
     @Override public int update(Uri uri,ContentValues values,String selection,String[] args){throw new SecurityException("Read-only provider");}

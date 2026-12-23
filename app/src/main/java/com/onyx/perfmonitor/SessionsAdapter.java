@@ -31,8 +31,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.lang.ref.WeakReference;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder> {
 
@@ -56,7 +58,6 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     private final SimpleDateFormat cardTimeFormat =
             new SimpleDateFormat("hh:mm a", Locale.getDefault());
 
-    private static final Object STATS_CHANGED = new Object();
     private static final Object ACCENT_CHANGED = new Object();
 
     /** Recolor rows without reloading session metadata or CSV summaries. */
@@ -65,21 +66,21 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     }
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService statsWorker = Executors.newSingleThreadExecutor(r -> {
+    private final ThreadPoolExecutor statsWorker = new ThreadPoolExecutor(1, 1, 20, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(), r -> {
         Thread t = new Thread(r, "onyx-session-stats");
         t.setDaemon(true);
         return t;
     });
-    private final Map<String, String> statsCache = new HashMap<>();
-    private final Map<String, SessionItem> statsLoading = new HashMap<>();
+    private final android.util.LruCache<String, String> statsCache = new android.util.LruCache<>(256);
     private boolean closed;
 
     void close() {
         closed = true;
         statsWorker.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
-        statsLoading.clear();
-        statsCache.clear();
+        statsCache.evictAll();
+        history = java.util.Collections.emptyMap();
     }
 
     private void applyCardPadding(View card) {
@@ -88,54 +89,88 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         else card.setPadding(dp(14), dp(4), dp(6), dp(10));
     }
 
+    private void discardSummary(Holder holder) {
+        if (holder.summary == null) return;
+        statsWorker.remove(holder.summary);
+        holder.summary = null;
+    }
+
+    @Override public void onViewRecycled(@NonNull Holder holder) {
+        discardSummary(holder);
+        super.onViewRecycled(holder);
+    }
+
     private void bindStats(Holder h, SessionItem item) {
         if (closed) return;
-        String fileName = item.fileName;
-        String cached = statsCache.get(fileName);
-        if (cached != null) {
-            h.stats.setText(cached);
-            return;
+        if (h.summary != null && item.sameStatsSource(h.summary.item)) return;
+        discardSummary(h);
+        String cached = statsCache.get(item.fileName);
+        h.stats.setText(cached != null ? cached : " ");
+        if (cached != null) return;
+        h.summary = new Summary(this, h, item);
+        statsWorker.execute(h.summary);
+    }
+
+    // Resolve only the card that requested this scan. A recycled holder, a changed
+    // source, or a destroyed activity must never receive a previous result.
+    private static final class Summary implements Runnable {
+        final SessionItem item;
+        private final Context app;
+        private final Handler main;
+        private final WeakReference<SessionsAdapter> owner;
+        private final WeakReference<Holder> target;
+
+        Summary(SessionsAdapter adapter, Holder holder, SessionItem item) {
+            this.item = item;
+            app = adapter.context.getApplicationContext();
+            main = adapter.mainHandler;
+            owner = new WeakReference<>(adapter);
+            target = new WeakReference<>(holder);
         }
-        h.stats.setText(" "); // keeps the card height while loading
-        if (statsLoading.putIfAbsent(fileName, item) != null) return;
 
-        statsWorker.execute(() -> {
-            File file = new File(context.getFilesDir(), fileName);
-            long modified = file.lastModified();
-            long length = file.length();
-            android.content.SharedPreferences stored = context.getSharedPreferences(
-                    SessionStatsCache.PREFS_NAME, Context.MODE_PRIVATE);
-
-            // Reuse the saved summary when the file has not changed; on a miss,
-            // scan only the time, FPS, and battery columns (skipping frame intervals).
-            String cachedLine = SessionStatsCache.decode(
-                    stored.getString(fileName, null), modified, length);
-            if (cachedLine == null) {
-                double[] quick = readQuickSummary(file);
-                boolean valid = quick != null && quick[0] > 0;
-                cachedLine = valid ? formatQuickSummary(quick) : "No readings";
-                // Do not persist a failed load: it may be a temporary
-                // low-memory condition rather than a bad file.
-                if (valid && modified > 0) {
-                    stored.edit().putString(fileName,
-                                    SessionStatsCache.encode(modified, length, cachedLine))
-                            .apply();
-                }
+        @Override public void run() {
+            if (Thread.currentThread().isInterrupted()) return;
+            String line;
+            try {
+                line = read();
+            } catch (RuntimeException failed) {
+                line = null;
             }
-            final String line = cachedLine;
+            final String result = line;
+            if (!Thread.currentThread().isInterrupted()) main.post(() -> deliver(result));
+        }
 
-            mainHandler.post(() -> {
-                // A delete or restore can replace this name while the worker is reading.
-                if (closed || !statsLoading.remove(fileName, item)) return;
-                statsCache.put(fileName, line);
-                for (int i = 0; i < items.size(); i++) {
-                    if (fileName.equals(fileNameAt(i))) {
-                        notifyItemChanged(i, STATS_CHANGED); // partial rebind only
-                        break;
-                    }
-                }
-            });
-        });
+        private String read() {
+            String name = item.fileName;
+            File file = new File(app.getFilesDir(), name);
+            long modified = file.lastModified(), length = file.length();
+            if (!item.matchesFile(modified, length)) return null;
+            android.content.SharedPreferences stored = app.getSharedPreferences(
+                    SessionStatsCache.PREFS_NAME, Context.MODE_PRIVATE);
+            String line;
+            try {
+                line = SessionStatsCache.decode(stored.getString(name, null), modified, length);
+            } catch (ClassCastException invalid) {
+                line = null;
+            }
+            if (line != null) return line;
+            double[] quick = readQuickSummary(file);
+            if (quick == null || quick[0] <= 0 || Thread.currentThread().isInterrupted()
+                    || !item.matchesFile(file.lastModified(), file.length())) return null;
+            line = formatQuickSummary(quick);
+            stored.edit().putString(name, SessionStatsCache.encode(modified, length, line)).apply();
+            return line;
+        }
+
+        private void deliver(String result) {
+            SessionsAdapter adapter = owner.get();
+            Holder holder = target.get();
+            if (adapter == null || adapter.closed || holder == null || holder.summary != this) return;
+            holder.summary = null;
+            if (!item.sameStatsSource(adapter.history.get(item.fileName))) return;
+            if (result != null) adapter.statsCache.put(item.fileName, result);
+            holder.stats.setText(result == null ? "No readings" : result);
+        }
     }
 
     /**
@@ -172,6 +207,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
     }
 
     public SessionsAdapter(Context context, Host host) {
+        statsWorker.allowCoreThreadTimeOut(true);
         this.context = context;
         this.host = host;
         this.minimal = context instanceof MainActivity
@@ -181,18 +217,21 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
                 : AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
     }
 
+    // The worker can read this published map. Updates replace it rather than mutating it.
+    Map<String, SessionItem> historySnapshot() { return history; }
+
     void updateHistory(List<SessionItem> allItems) {
         if (closed) return;
         Map<String, SessionItem> incoming = new HashMap<>();
         for (SessionItem item : allItems) incoming.put(item.fileName, item);
+        boolean prune = history.isEmpty();
         for (SessionItem item : history.values()) {
-            if (!item.sameStatsSource(incoming.get(item.fileName))) {
-                statsCache.remove(item.fileName);
-                statsLoading.remove(item.fileName);
-            }
+            SessionItem next = incoming.get(item.fileName);
+            if (next == null) prune = true;
+            if (!item.sameStatsSource(next)) statsCache.remove(item.fileName);
         }
         history = incoming;
-        pruneStatsCache(incoming.keySet());
+        if (prune) pruneStatsCache(incoming.keySet());
     }
 
     void submit(List<SessionRow> newItems) {
@@ -217,9 +256,9 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
 
     /** Drops saved summaries of sessions that no longer exist. */
     private void pruneStatsCache(Set<String> keep) {
-        // Same single worker as loadStats, so the two never interleave.
+        Context application = context.getApplicationContext();
         statsWorker.execute(() -> {
-            android.content.SharedPreferences stored = context.getSharedPreferences(
+            android.content.SharedPreferences stored = application.getSharedPreferences(
                     SessionStatsCache.PREFS_NAME, Context.MODE_PRIVATE);
             android.content.SharedPreferences.Editor editor = null;
             for (String key : stored.getAll().keySet()) {
@@ -265,6 +304,7 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         View menu;
         TextView badge, date, stats, device, imported;
         String fileName = "";
+        Summary summary;
         SettingsContentBuilder.ChevronView chevron;
 
         Holder(LinearLayout card) {
@@ -539,25 +579,20 @@ public class SessionsAdapter extends RecyclerView.Adapter<SessionsAdapter.Holder
         h.date.setText(label.isEmpty() ? line : android.text.TextUtils.concat(label, "\n", line));
     }
 
-    // When stats finish loading, only the stats line is updated, so a card
-    // that's mid-swipe isn't disturbed.
     @Override
     public void onBindViewHolder(@NonNull Holder h, int position,
                                  @NonNull List<Object> payloads) {
         if (!payloads.isEmpty() && position < items.size()) {
             boolean known = true;
             for (Object payload : payloads)
-                known &= payload == STATS_CHANGED || payload == ACCENT_CHANGED;
+                known &= payload == ACCENT_CHANGED;
             if (known) {
                 SessionItem item = items.get(position).item;
                 if (item == null) {
                     bindSection(h, items.get(position));
                     return;
                 }
-                if (payloads.contains(ACCENT_CHANGED)) {
-                    bindAccent(h, item);
-                }
-                if (payloads.contains(STATS_CHANGED)) bindStats(h, item);
+                bindAccent(h, item);
                 return;
             }
         }

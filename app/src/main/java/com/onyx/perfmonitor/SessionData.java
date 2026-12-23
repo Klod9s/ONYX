@@ -780,6 +780,16 @@ public class SessionData {
 
     // ---------- Parsing ----------
 
+    static String originalName(SharedPreferences meta, String fileName) {
+        if (meta == null) return null;
+        try {
+            return meta.getString(fileName + ".original", null);
+        } catch (ClassCastException invalid) {
+            // A damaged label must not make an imported recording look native.
+            return fileName.startsWith("session_imported_") ? fileName : null;
+        }
+    }
+
     private static SessionData parse(Context context, File file, boolean metaOnly) {
         if (file == null || !file.exists()) return null;
 
@@ -790,7 +800,7 @@ public class SessionData {
         if (context != null) {
             SharedPreferences meta =
                     context.getSharedPreferences("session_meta", Context.MODE_PRIVATE);
-            String original = meta.getString(file.getName() + ".original", null);
+            String original = originalName(meta, file.getName());
             if (original != null) {
                 data.imported = true;
                 data.originalName = original;

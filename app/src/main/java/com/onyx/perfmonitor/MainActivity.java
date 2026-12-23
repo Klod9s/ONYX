@@ -222,7 +222,8 @@ public class MainActivity extends Activity {
     final ExecutorService worker = Executors.newSingleThreadExecutor();
     private StartupBatteryCalibration startupBatteryCalibration;
     private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
-    private int historyGeneration = 0;
+    private final java.util.concurrent.atomic.AtomicInteger historyGeneration = new java.util.concurrent.atomic.AtomicInteger();
+    private java.util.concurrent.Future<?> pendingHistory;
     final ArrayList<Sample> samples = new ArrayList<>();
 
     final StringBuilder csv = new StringBuilder();
@@ -529,7 +530,7 @@ public class MainActivity extends Activity {
 
         refreshStatusPill();
 
-        loadHistory();
+        // The first onResume loads history after startup and any restore work.
         requestNotificationPermissionIfNeeded();
     }
 
@@ -1335,23 +1336,32 @@ public class MainActivity extends Activity {
         // Snapshot on the main thread; pending deletes are only mutated there.
         final java.util.HashSet<String> hidden =
                 new java.util.HashSet<>(sessionDeleteController.getPendingDeletes());
-        final int generation = ++historyGeneration;
-
-        fileWorker.execute(() -> {
+        // Supersede reads only. Never interrupt the file worker that drains saves and deletes.
+        if (pendingHistory != null) pendingHistory.cancel(false);
+        java.util.concurrent.atomic.AtomicInteger requests = historyGeneration;
+        int generation = requests.incrementAndGet();
+        java.util.function.BooleanSupplier stale = () -> requests.get() != generation;
+        java.lang.ref.WeakReference<MainActivity> owner = new java.lang.ref.WeakReference<>(this);
+        Context application = getApplicationContext();
+        java.util.Map<String, SessionItem> previous = sessionsAdapter.historySnapshot();
+        Handler main = handler;
+        pendingHistory = fileWorker.submit(() -> {
+            if (stale.getAsBoolean()) return;
             OverlaySessionRecorder.preserveOrphanedRows(folder);
             java.util.List<SessionItem> items =
-                    SessionFileManager.loadHistoryItems(this, folder, hidden);
-            java.util.List<String> pendingRecoveries =
-                    SessionFileManager.listRecoveryFileNames(folder);
-
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (generation != historyGeneration) return;
-                if (sessionsAdapter == null) return;
-                sessionGroups.submit(items, scrollToTop);
-                recoveryFiles.clear();
-                recoveryFiles.addAll(pendingRecoveries);
-                updateRecoveryBanner();
+                    SessionFileManager.loadHistoryItems(application, folder, hidden, previous, stale);
+            if (stale.getAsBoolean()) return;
+            java.util.List<String> pendingRecoveries = SessionFileManager.listRecoveryFileNames(folder);
+            if (stale.getAsBoolean()) return;
+            main.post(() -> {
+                MainActivity activity = owner.get();
+                if (activity == null || stale.getAsBoolean() || activity.isFinishing() || activity.isDestroyed()) return;
+                if (activity.sessionsAdapter == null) return;
+                activity.pendingHistory = null;
+                activity.sessionGroups.submit(items, scrollToTop);
+                activity.recoveryFiles.clear();
+                activity.recoveryFiles.addAll(pendingRecoveries);
+                activity.updateRecoveryBanner();
             });
         });
     }
@@ -1950,6 +1960,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         sessionController.benchmark.cancel();
+        historyGeneration.incrementAndGet();
+        if (pendingHistory != null) pendingHistory.cancel(false);
         if (sessionsAdapter != null) sessionsAdapter.close();
         if (startupBatteryCalibration != null) startupBatteryCalibration.close();
         finishDeviceCheck(pendingDeviceCheck, false);

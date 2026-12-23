@@ -75,13 +75,29 @@ final class SessionFileManager {
             android.content.Context context,
             File folder,
             Collection<String> hiddenNames) {
+        return loadHistoryItems(context, folder, hiddenNames, java.util.Collections.emptyMap(), () -> false);
+    }
+
+    static List<SessionItem> loadHistoryItems(Context context, File folder, Collection<String> hiddenNames,
+            java.util.Map<String, SessionItem> previous, java.util.function.BooleanSupplier stale) {
+        if (stale.getAsBoolean()) return java.util.Collections.emptyList();
         File[] files = folder.listFiles((dir, name) ->
                 isSafeSessionFilename(name) && !hiddenNames.contains(name));
 
         List<SessionItem> items = new ArrayList<>();
         if (files != null) {
+            SharedPreferences metadata = previous.isEmpty() || context == null ? null
+                    : context.getSharedPreferences("session_meta", Context.MODE_PRIVATE);
             for (File file : files) {
+                if (stale.getAsBoolean()) return java.util.Collections.emptyList();
                 long modified = file.lastModified();
+                long length = file.length();
+                SessionItem cached = previous.get(file.getName());
+                if (cached != null && cached.canReuse(modified, length,
+                        SessionData.originalName(metadata, file.getName()))) {
+                    items.add(cached);
+                    continue;
+                }
                 SessionData meta = SessionData.readMeta(context, file);
                 long when = meta != null
                         ? meta.sessionDate().getTime() : modified;
@@ -91,10 +107,11 @@ final class SessionFileManager {
                         when,
                         meta != null ? meta.deviceLabel() : "Unknown device",
                         meta != null && meta.imported,
-                        meta != null ? meta.originalName : "", file.length(), meta));
+                        meta != null ? meta.originalName : "", length, meta));
             }
         }
-        items.sort((a, b) -> Long.compare(b.lastModified, a.lastModified));
+        items.sort(java.util.Comparator.comparingLong((SessionItem item) -> item.lastModified)
+                .reversed().thenComparing(item -> item.fileName));
         return items;
     }
 
