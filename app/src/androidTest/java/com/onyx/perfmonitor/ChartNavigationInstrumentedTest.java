@@ -30,6 +30,34 @@ public class ChartNavigationInstrumentedTest {
         try { assertTrue(view.onTouchEvent(event)); } finally { event.recycle(); }
     }
 
+    @Test public void handMatchesHeaderTheme() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+            android.content.SharedPreferences prefs = c.getSharedPreferences("app_settings", 0);
+            String style = prefs.getString(AppUiStyle.PREF, null);
+            boolean hasLight = prefs.contains(AppUiStyle.MINIMAL_LIGHT);
+            boolean light = prefs.getBoolean(AppUiStyle.MINIMAL_LIGHT, false);
+            try {
+                String[] modes = {AppUiStyle.ONYX, AppUiStyle.MATERIAL, AppUiStyle.MINIMAL, AppUiStyle.MINIMAL};
+                for (int i = 0; i < modes.length; i++) {
+                    prefs.edit().putString(AppUiStyle.PREF, modes[i])
+                            .putBoolean(AppUiStyle.MINIMAL_LIGHT, i == 3).apply();
+                    View button = ChartZoomControl.addNavigation(new LinearLayout(c), AppColors.accent(c), 80);
+                    if (i < 2) {
+                        assertNotNull(((android.widget.ImageView) button).getDrawable());
+                    } else {
+                        assertEquals("Hand", ((android.widget.TextView) button).getText().toString());
+                    }
+                }
+            } finally {
+                android.content.SharedPreferences.Editor edit = prefs.edit().putString(AppUiStyle.PREF, style);
+                if (hasLight) edit.putBoolean(AppUiStyle.MINIMAL_LIGHT, light);
+                else edit.remove(AppUiStyle.MINIMAL_LIGHT);
+                edit.apply();
+            }
+        });
+    }
+
     @Test public void toggleZoomPanInspectAndReset() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -47,11 +75,23 @@ public class ChartNavigationInstrumentedTest {
             String full = chart.getContentDescription().toString();
             button.performClick();
             assertTrue(button.isSelected());
+            touch(chart, MotionEvent.ACTION_DOWN, 350);
+            touch(chart, MotionEvent.ACTION_POINTER_DOWN | (1 << 8), 350, 650);
+            touch(chart, MotionEvent.ACTION_MOVE, 200, 800);
+            touch(chart, MotionEvent.ACTION_POINTER_UP | (1 << 8), 200, 800);
+            touch(chart, MotionEvent.ACTION_UP, 200);
+            assertNotEquals(full, chart.getContentDescription().toString());
             touch(chart, MotionEvent.ACTION_DOWN, 200);
             touch(chart, MotionEvent.ACTION_POINTER_DOWN | (1 << 8), 200, 800);
             touch(chart, MotionEvent.ACTION_MOVE, 350, 650);
             touch(chart, MotionEvent.ACTION_POINTER_UP | (1 << 8), 350, 650);
             touch(chart, MotionEvent.ACTION_UP, 350);
+            assertEquals(full, chart.getContentDescription().toString());
+            touch(chart, MotionEvent.ACTION_DOWN, 350);
+            touch(chart, MotionEvent.ACTION_POINTER_DOWN | (1 << 8), 350, 650);
+            touch(chart, MotionEvent.ACTION_MOVE, 200, 800);
+            touch(chart, MotionEvent.ACTION_POINTER_UP | (1 << 8), 200, 800);
+            touch(chart, MotionEvent.ACTION_UP, 200);
             String zoomed = chart.getContentDescription().toString();
             assertNotEquals(full, zoomed);
             touch(chart, MotionEvent.ACTION_DOWN, 600);

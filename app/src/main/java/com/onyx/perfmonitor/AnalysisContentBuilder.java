@@ -319,6 +319,8 @@ public class AnalysisContentBuilder {
             }
             if (v instanceof ChartView) {
                 ((ChartView) v).setTextScale(scale, settled);
+            } else if (v instanceof FrameChartView) {
+                ((FrameChartView) v).setTextScale(scale);
             }
         }
 
@@ -787,7 +789,9 @@ public class AnalysisContentBuilder {
             LinearLayout card = extraCard(layout, "FRAMETIME");
             card.setPadding(dp(11), dp(10), dp(11), dp(9));
             card.setElevation(material || minimal ? 0 : dp(4));
-            addPlot(card, new FrameChartView(context, frames));
+            FrameChartView chart = new FrameChartView(context, frames);
+            chart.setTextScale(contentScale);
+            addPlot(card, chart);
             addChartStats(card, new String[]{"AVG", "MIN", "MAX"}, new String[]{
                     String.format(Locale.US, "%.2f ms", frames.average),
                     String.format(Locale.US, "%.2f ms", frames.minimum),
@@ -2067,6 +2071,7 @@ public class AnalysisContentBuilder {
         private final double minVal;
         private final double maxVal;
         private final double valRange;
+        private final ChartScrubber scrubber;
         private final ChartGestures gestures;
         private final double fullStart, fullEnd;
         private double startTime;
@@ -2220,6 +2225,7 @@ public class AnalysisContentBuilder {
 
             fullStart = startTime;
             fullEnd = endTime;
+            scrubber = new ChartScrubber(context, accent);
             gestures = new ChartGestures(this, times.size(), this::windowChanged);
             this.thermalPeriods = computeThermalPeriods();
         }
@@ -2819,14 +2825,7 @@ public class AnalysisContentBuilder {
                     : (double) (scrubIndex - gestures.window.first) / Math.max(1, gestures.window.count - 1);
             float scrubX = chartLeft + plotWidth * (float) Math.max(0.0, Math.min(1.0, timePos));
 
-            // Vertical crosshair line.
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1));
-            paint.setColor(Color.argb(170, 220, 232, 245));
-            canvas.drawLine(scrubX, chartTop, scrubX, chartBottom, paint);
-
-            // Highlight dot on each series at scrubX.
-            float dotR = dp(3.5f);
+            scrubber.line(canvas, scrubX, chartTop, chartBottom);
             for (int s = 0; s < series.size(); s++) {
                 List<Double> values = series.get(s);
                 if (scrubIndex >= values.size()) continue;
@@ -2836,14 +2835,7 @@ public class AnalysisContentBuilder {
                 float y = chartBottom - (float) ((v - minVal) / valRange) * plotHeight;
                 int dotColor = series.size() == 1 ? accent : colorsForCore(s);
 
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(dotColor);
-                canvas.drawCircle(scrubX, y, dotR, paint);
-
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(1.2f));
-                paint.setColor((minimal ? AppUiStyle.minimalBg(getContext()) : material ? AppUiStyle.SURFACE : Color.rgb(13, 18, 26)));
-                canvas.drawCircle(scrubX, y, dotR, paint);
+                scrubber.dot(canvas, scrubX, y, dotColor);
             }
 
             float scaledDensity = getResources().getDisplayMetrics().scaledDensity;
@@ -2858,32 +2850,7 @@ public class AnalysisContentBuilder {
                         : "--";
                 String text = timeLabel + "  \u00B7  " + valStr;
 
-                paint.setStyle(Paint.Style.FILL);
-                paint.setTextSize(9.5f * textScale * scaledDensity);
-                paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-                Paint.FontMetrics fm = scrubFontMetrics;
-                paint.getFontMetrics(fm);
-                float textH = fm.descent - fm.ascent;
-                float padX = dp(8);
-                float padY = dp(4);
-                float boxW = paint.measureText(text) + padX * 2f;
-                float boxH = textH + padY * 2f;
-
-                float boxLeft = Math.max(chartLeft, Math.min(chartRight - boxW, scrubX - boxW / 2f));
-                float boxTop = chartTop + dp(4);
-                scrubRect.set(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH);
-
-                paint.setColor(minimal ? AppUiStyle.minimalSurfaceColor(getContext()) : Color.argb(235, 22, 31, 44));
-                canvas.drawRoundRect(scrubRect, dp(6), dp(6), paint);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(1));
-                paint.setColor(accent);
-                canvas.drawRoundRect(scrubRect, dp(6), dp(6), paint);
-
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(AppUiStyle.foreground(getContext()));
-                canvas.drawText(text, boxLeft + padX, boxTop + padY - fm.ascent, paint);
-                paint.setTypeface(android.graphics.Typeface.DEFAULT);
+                scrubber.label(canvas, text, scrubX, chartLeft, chartRight, chartTop, textScale);
             } else {
                 // Multi-series (CPU cores): compact 2-column readout beside the crosshair.
                 paint.setStyle(Paint.Style.FILL);

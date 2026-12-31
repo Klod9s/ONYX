@@ -801,7 +801,7 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 ### Session analysis and comparison
 - **Frame-pacing summary** with average frame time, frame-time variation, hitches, jank, big jank, recording gaps, FPS stability, 1% frame lows, and worst 1% lows across 1,000-frame windows when sufficient data is available.
 - **Interactive chart inspection** — Hold or drag to inspect values. Tap a time-series chart to pin a value.
-- **Zoom mode** — Tap the magnifier beside the existing size control in analysis or comparison. Pinch inward to zoom in, spread to zoom out, swipe horizontally to pan and double-tap a chart to reset it. Turn the mode off to inspect the current window. Each chart keeps its own range, and the statistics still cover the full recording.
+- **Hand mode** — Tap the hand icon (**Hand** in Minimal) beside the size control in analysis or comparison. Spread two fingers apart to zoom in, pinch them together to zoom out, swipe horizontally to pan and double-tap a chart to reset it. Turn the mode off to inspect the current window. Each chart keeps its own range, and the statistics still cover the full recording.
 - **Frequency residency:** explore expandable breakdowns of sampled CPU cluster and GPU clock speeds. CPU cluster distributions use a representative core; percentages reflect recorded samples rather than exact hardware time-in-state.
 - Explore charts for FPS, RAM, per-core CPU load and frequency, GPU load and frequency, CPU/GPU temperatures, and battery metrics.
 - Toggle thermal-throttling indicators on the FPS chart and review recorded thermal periods and battery drain intervals.
