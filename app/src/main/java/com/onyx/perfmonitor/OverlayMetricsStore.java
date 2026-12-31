@@ -38,6 +38,17 @@ public final class OverlayMetricsStore {
 
     // Installed only by a visible custom overlay, shared across sampling ownership handoffs.
     static volatile SurfaceResolutionSession surfaceSession;
+    static volatile FramePeakStream graph;
+
+    static void publishPeak(int owner, DisplayScope scope, String pkg, FpsDetector.Result result) {
+        FramePeakStream stream = result.graph;
+        if (stream == null || result.peakMs == 0) return;
+        synchronized (SAMPLE_LOCK) {
+            if (!isCurrentGeneration(owner) || scope != displayScope || stream != graph) return;
+            stream.offer(pkg, result.peakMs);
+            notifySampleListener(overlaySampleListener);
+        }
+    }
     private static volatile SampleSnapshot latestSampleSnapshot;
     private static volatile int activeSampleGeneration = 0;
     private static final Object SAMPLE_LOCK = new Object();

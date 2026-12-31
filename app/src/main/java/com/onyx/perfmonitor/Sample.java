@@ -10,6 +10,7 @@ import java.util.Arrays;
 final class Sample {
 
     long timeMs;
+    boolean overlayUpdateOnly; // Intermediate selected metrics never become recording rows.
     String app;
     String accessMode = ""; // Actual backend for this accepted sample.
     // Runtime-only epoch; never serialized into sessions.

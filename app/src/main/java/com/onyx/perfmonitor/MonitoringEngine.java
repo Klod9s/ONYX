@@ -857,6 +857,7 @@ final class MonitoringEngine {
                             FpsProbeStats probeStats = loopShell.probeStats();
                             if (probeStats != null) probeStats.begin(timingEnabled);
                             try {
+                                fpsDetector.setPeakTarget(OverlayMetricsStore.graph);
                                 r = fpsDetector.detect(loopShell, pkg);
                                 if (resolution != null)
                                     surfaceLayer = fpsDetector.surfaceLayer(r);
@@ -916,6 +917,7 @@ final class MonitoringEngine {
                                     if (resolution != null) resolution.rememberLayer(r, surfaceLayer);
                                     latestFps = r;
                                     latestFpsAtMs = now;
+                                    OverlayMetricsStore.publishPeak(probeOwner, probeScope, pkg, r);
                                     notifyLiveFpsChanged(previous, r);
                                     // Only the first accepted result of a new package epoch is
                                     // a transition timing. Do not re-log old ages on reacquisition
@@ -940,6 +942,12 @@ final class MonitoringEngine {
                     FpsDetector.Result last = latestFps;
                     long sleepMs = fpsPollDelayMs(last != null && last.fps == 0,
                             frameCaptureActive, frameCaptureRequested, fastCounterFollowUp);
+                    int interval = fpsInterval;
+                    if (interval > 0 && !fastCounterFollowUp && (last == null || last.fps != 0)) {
+                        // A rolling timestamp buffer can wrap at high refresh rates.
+                        sleepMs = frameCaptureActive || frameCaptureRequested || OverlayMetricsStore.graph != null
+                                ? Math.min(interval, 500) : interval;
+                    }
                     // No old-package sleep after a foreground transition, including A -> B -> A.
                     waitForFpsPoll(generation, probeDemand, sleepMs, probePackageEpoch);
                 } catch (InterruptedException e) {
@@ -993,7 +1001,7 @@ final class MonitoringEngine {
         if ("WADB".equals(lastSamplingMode) && android.os.Build.VERSION.SDK_INT >= 30
                 && (wadb == null || !wadb.ready())) return null;
         if (foregroundScope == OverlayMetricsStore.displayScope() && r != null && r.valid()
-                && android.os.SystemClock.elapsedRealtime() - latestFpsAtMs < 1500) {
+                && android.os.SystemClock.elapsedRealtime() - latestFpsAtMs < Math.max(1500, fpsInterval + 500)) {
             return r;
         }
         return null;
@@ -1083,7 +1091,89 @@ final class MonitoringEngine {
         return sample(recording, mask, overlayActive, 0);
     }
 
+    private final OverlayPolling polling = new OverlayPolling();
+    private Sample baseReading;
+    private int overrideBits, heldBits;
+    private volatile int fpsInterval;
+
+    int nextSampleDelay() { return polling.delayMs; }
+
+    Sample sampleLive(boolean recording, MetricMask base, boolean overlay, int owner, int baseMs, long start) {
+        int selected = overlay && appSettings.getBoolean(OverlayPolling.ENABLED, false)
+                ? appSettings.getInt(OverlayPolling.METRICS, 0) & OverlayPolling.ALLOWED : 0;
+        int period = selected == 0 ? 500 : OverlayPolling.interval(appSettings.getInt(OverlayPolling.INTERVAL, 500));
+        String target = OverlayProfileStore.lastConfirmedPackage();
+        int demand = selected == 0 ? 0 : MetricMask.fromOverlaySettings(
+                OverlayProfileStore.resolve(context, target)).bits;
+        fpsInterval = (selected & MetricMask.FPS) != 0 && (demand & (MetricMask.FPS
+                | MetricMask.FRAME_TIME_AVERAGE)) != 0 ? period : 0;
+        ScreenSamplingState.Snapshot screen = screenSampling.snapshot();
+        boolean full = polling.plan(start, baseMs, owner, target, OverlayMetricsStore.displayScope(),
+                screen, recording, selected, period, demand);
+        overrideBits = selected & demand & OverlayPolling.HARDWARE;
+        if (baseReading == null || !baseReading.accessMode.equals(lastSamplingMode)
+                || "WADB".equals(lastSamplingMode)
+                && (android.os.Build.VERSION.SDK_INT < 30 || wadb == null || wadb.readyToken() != lastWadbSampleToken)) {
+            full = true;
+            baseReading = null;
+        }
+        if (!full && polling.customDue && baseReading != null && overrideBits != 0)
+            return sampleIntermediate(owner, screen);
+        heldBits = polling.customDue || baseReading == null ? 0 : overrideBits & ~base.bits;
+        try {
+            Sample value = sample(recording, base, overlay, owner);
+            baseReading = overrideBits != 0 && value != null && value.accessMode.equals(lastSamplingMode)
+                    ? value : null;
+            if (overrideBits != 0 && baseReading == null) polling.reset();
+            return value;
+        } finally {
+            heldBits = 0;
+        }
+    }
+
+    private Sample sampleIntermediate(int owner, ScreenSamplingState.Snapshot screen) {
+        if (screen.suspended || !OverlayMetricsStore.isCurrentGeneration(owner)) return null;
+        MetricMask original = activeMask;
+        try {
+            activeMask = new MetricMask(overrideBits & original.bits);
+            Sample fresh;
+            if (!activeMask.needsSysfsMetrics()) fresh = new Sample();
+            else if ("ROOT".equals(lastSamplingMode)) {
+                fresh = rootHelperReady ? readRootHelperSample(false) : null;
+                if (fresh == null) {
+                    HardwarePathProfile profile = profileFor("ROOT");
+                    fresh = profile == null ? readSample(false) : readRootProfiledShell(false, profile);
+                }
+            } else if ("SHIZUKU".equals(lastSamplingMode)) fresh = readShizukuSample(false, owner, screen);
+            else if ("WADB".equals(lastSamplingMode) && android.os.Build.VERSION.SDK_INT >= 30)
+                fresh = readWadbSample(false, owner, screen);
+            else fresh = readAndroidSample(false);
+            if (fresh == null || !screenSampling.accepts(screen)
+                    || !OverlayMetricsStore.isCurrentGeneration(owner)
+                    || baseReading.displayScope != OverlayMetricsStore.displayScope()) return null;
+            if (activeMask.has(MetricMask.RAM)) readRamUsage(fresh);
+            Sample out = new Sample();
+            SessionDataPreferences.copyForSession(baseReading, MetricMask.ALL, out, false);
+            out.currentValid = baseReading.currentValid;
+            out.batteryStatus = baseReading.batteryStatus;
+            out.batteryUnplugged = baseReading.batteryUnplugged;
+            out.cpuCoolingState = baseReading.cpuCoolingState;
+            out.gpuCoolingState = baseReading.gpuCoolingState;
+            out.cpuCoolingMaxState = baseReading.cpuCoolingMaxState;
+            out.gpuCoolingMaxState = baseReading.gpuCoolingMaxState;
+            out.ramUsedGb = baseReading.ramUsedGb;
+            out.estimatedFps = baseReading.estimatedFps;
+            out.displayScope = baseReading.displayScope;
+            out.overlayUpdateOnly = true;
+            OverlayPolling.copyMetrics(fresh, out, activeMask.bits);
+            return out;
+        } finally {
+            activeMask = original;
+        }
+    }
+
     Sample sample(boolean recording, MetricMask mask, boolean overlayActive, int ownerGeneration) {
+        idleTaskSignal = null;
         ScreenSamplingState.Snapshot screen = screenSampling.snapshot();
         if (screen.suspended) return null;
         resetAfterScreenIdle(screen);
@@ -1223,7 +1313,9 @@ final class MonitoringEngine {
             lastBatteryTemperatureSource = null;
         }
         if ((changedBits & MetricMask.RAM) != 0) ramAt = -1;
-        activeMask = mask;
+        if (baseReading == null || !mode.equals(baseReading.accessMode) || wadbChanged
+                || !resolvedPackage.equals(OverlayProfileStore.lastConfirmedPackage())) heldBits = 0;
+        activeMask = heldBits == 0 ? mask : new MetricMask(mask.bits & ~heldBits);
         if (recording || mask.needsBatterySysfs() || mask.has(MetricMask.BATTERY_TEMP)) {
             sampleBatteryState = BatteryStateCache.read(context, this, ownerGeneration,
                     recording && (mask.needsBatteryCurrent() || mask.needsBatteryVoltage()),
@@ -1313,7 +1405,9 @@ final class MonitoringEngine {
                     : ThermalStatusReader.UNAVAILABLE;
             sample.ramUsagePercent = -1;
             sample.ramUsedGb = -1;
-            if (mask.has(MetricMask.RAM)) readRamUsage(sample);
+            if (activeMask.has(MetricMask.RAM)) readRamUsage(sample);
+            if (heldBits != 0 && baseReading != null && mode.equals(baseReading.accessMode))
+                OverlayPolling.copyMetrics(baseReading, sample, heldBits & outputMask.bits);
             if (mask.has(MetricMask.SOC_TEMP) && sample.socTemperatureC <= 0) {
                 sample.socTemperatureC = Math.max(sample.cpuTemperatureC, sample.gpuTemperatureC);
                 sample.socTemperatureEstimated = sample.socTemperatureC > 0;
@@ -1565,7 +1659,8 @@ final class MonitoringEngine {
 
     private void readRamUsage(Sample sample) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (slowReadsEnabled && !SamplingCadence.due(now, ramAt, SamplingCadence.RAM_MS)) {
+        if (slowReadsEnabled && (overrideBits & MetricMask.RAM) == 0
+                && !SamplingCadence.due(now, ramAt, SamplingCadence.RAM_MS)) {
             sample.ramUsagePercent = cachedRamPercent;
             sample.ramUsedGb = cachedRamGb;
             return;
@@ -2013,6 +2108,7 @@ final class MonitoringEngine {
     }
 
     void stopOwnedSampling() {
+        idleTaskSignal = null;
         hydraForeground.setWanted(false);
         BatteryStateCache.release(this);
         ThermalStatusReader.release(this);
@@ -3468,7 +3564,64 @@ final class MonitoringEngine {
         return current;
     }
 
+    // The service holds the normal sampling lease while waiting, but never
+    // invokes sample(), the FPS loop, hardware readers or shell dump fallbacks.
+    private volatile Runnable idleTaskSignal;
+
+    String watchTasks(int owner, int display, Runnable onChange) throws Exception {
+        if (android.os.Build.VERSION.SDK_INT < 31 || !eagerEnabled() || isScreenSuspended()
+                || !OverlayMetricsStore.isCurrentGeneration(owner)) return "";
+        boolean wireless = WirelessAdbBackend.selectedForDisplay(context);
+        String mode = wireless ? "WADB" : detectMonitoringMode();
+        if (!mode.equals(lastSamplingMode)) {
+            if (!wireless) releaseWirelessAdb();
+            if (!"ROOT".equals(mode)) closeRootHelper();
+            releaseShizukuEvents(false);
+            lastSamplingMode = mode;
+            cachedMonitoringMode = mode;
+        }
+        if (isScreenSuspended() || !OverlayMetricsStore.isCurrentGeneration(owner)) return "";
+        eagerOwnerGeneration = owner;
+        idleTaskSignal = onChange;
+        if (wireless) {
+            if (wadb == null) wadb = new WirelessAdbBackend(context);
+            WirelessAdbBackend backend = wadb;
+            if (!backend.ensure(owner)) return "";
+            Object token = backend.readyToken();
+            WirelessAdbForegroundPolicy policy = wadbForegroundPolicy(owner);
+            if (token == null || !policy.eager) return "";
+            backend.taskNotifications(token, onChange);
+            String pkg = readWadbForegroundCurrent(backend, token,
+                    () -> OverlayMetricsStore.isCurrentGeneration(owner) && !isScreenSuspended()
+                            && backend.readyToken() == token, channel -> {
+                        channel.configureForeground(true);
+                        String current = channel.foregroundForDisplay(display, policy, true, true);
+                        return channel.notificationsReady() ? current : "";
+                    });
+            backend.taskNotifications(token, onChange);
+            return pkg;
+        }
+        if ("ROOT".equals(mode)) {
+            if (!rootHelperReady) maybeStartRootHelper(owner);
+            RootShell helper = rootHelperReady ? rootHelperShell : null;
+            return helper == null ? "" : helper.execForeground("D:" + display + ":W");
+        }
+        if ("SHIZUKU".equals(mode)) {
+            IOnyxUserService service = shizukuService;
+            ShizukuEventOwner listener = shizukuOwnerFor(service);
+            if (listener != null)
+                return service.getForegroundPackageForDisplay(display, listener.callback, true, true, true, false);
+        }
+        return "";
+    }
+
     private void requestEagerRefresh(String mode, RootShell helper, IOnyxUserService service) {
+        Runnable idle = idleTaskSignal;
+        if (idle != null) {
+            if (mode.equals(lastSamplingMode) && (helper == null || helper == rootHelperShell)
+                    && (service == null || service == shizukuService)) idle.run();
+            return;
+        }
         long epoch = eagerModeGeneration;
         int owner = eagerOwnerGeneration;
         if (!eagerCurrent(mode, epoch, owner)||hydraPreferred()) return;

@@ -88,6 +88,9 @@ public class FpsDetector {
         public final double frameRefreshPeriodMs;
         public final List<Double> frameIntervalsMs;
         public final int droppedGapCount;
+        // Populated only on a newly allocated presentation result before publication.
+        FramePeakStream graph;
+        float peakMs;
 
         Result(double fps, String source, boolean pending) {
             this(fps, source, pending, -1, -1, -1, -1, Collections.emptyList());
@@ -373,6 +376,12 @@ public class FpsDetector {
     public void setMaxDisplayFps(double hz) { maxDisplayFps = hz; }
     // 0 = FPS only, 1 = average frame time, 2 = full live pacing.
     private volatile int livePacingMode = 2;
+    private final FramePeakStream.Cursor peakCursor = new FramePeakStream.Cursor();
+    private FramePeakStream peakTarget;
+    void setPeakTarget(FramePeakStream stream) {
+        peakTarget = stream;
+        if (stream == null) peakCursor.reset();
+    }
     // detect() is synchronized; these buffers never escape the detector.
     private final LatencyTimestampBuffer latencyBuffer = new LatencyTimestampBuffer();
     private final FramePacingSummaryCalculator.LiveWindow liveWindow =
@@ -398,6 +407,7 @@ public class FpsDetector {
         gfxInfo.reset();
         missingPreviousProbe = false;
         captureLayer = "";
+        peakCursor.reset();
         boolean sessionBaselineNotYetEstablished =
                 frameCaptureActive && frameCaptureBaselinePending;
         pkg = "";
@@ -1331,6 +1341,7 @@ public class FpsDetector {
         // A different surface within the SAME package must not inherit the
         // previous presentation cursor. Do not clear SurfaceFlinger's buffer.
         if (!captureLayer.isEmpty() && !captureLayer.equals(selectedLayer)) {
+            peakCursor.reset();
             lastCapturedPresentationNs = 0;
             frameCaptureBaselinePending = frameCaptureActive;
             frameCaptureStartNs = Long.MAX_VALUE;
@@ -1392,7 +1403,7 @@ public class FpsDetector {
             stutterCount = livePacing.hitchCount;
         }
 
-        return new Result(
+        Result result = new Result(
                 shownFps,
                 source,
                 false,
@@ -1403,6 +1414,11 @@ public class FpsDetector {
                 captured.intervals,
                 captured.droppedGapCount
         );
+        if (peakTarget != null) {
+            result.graph = peakTarget;
+            result.peakMs = peakCursor.read(peakTarget, presents, presentCount);
+        }
+        return result;
     }
 
 

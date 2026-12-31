@@ -58,6 +58,19 @@ final class GraphSegments {
         }
     }
 
+    static void markClipped(android.graphics.Canvas canvas, android.graphics.Paint paint,
+                            java.util.List<Float> data, float[] x, int n, float range, float top) {
+        int old = paint.getColor();
+        float radius = Math.max(1.5f, paint.getStrokeWidth());
+        for (int i = 0; i < n; i++) {
+            if (GraphPathCache.valueAt(data, i) > range) {
+                paint.setColor(0xffffb34d);
+                canvas.drawPoint(x[i], top + radius, paint);
+            }
+        }
+        paint.setColor(old);
+    }
+
     private static void edge(Path path, float[] x, float[] y, int i, int curve) {
         float midX = (x[i - 1] + x[i]) / 2f;
         if (curve == QUADRATIC) {

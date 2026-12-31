@@ -156,6 +156,14 @@ final class CustomOverlayView extends View {
     }
     private boolean ramGb;
 
+    private boolean sharpGraph;
+    void setSharpGraph(boolean sharp) {
+        if (sharpGraph == sharp) return;
+        sharpGraph = sharp;
+        graphCache.invalidate();
+        invalidate();
+    }
+
     void setRamGb(boolean enabled) {
         if (ramGb != enabled) { ramGb = enabled; invalidate(); }
     }
@@ -1239,7 +1247,7 @@ final class CustomOverlayView extends View {
                 graphY[i] = bottom - Math.min(range, ms) / range * e.height;
                 minY = Math.min(minY, graphY[i]);
             }
-            GraphSegments.build(graph, graphFill, graphX, graphY, n, bottom, GraphSegments.QUADRATIC);
+            GraphSegments.build(graph, graphFill, graphX, graphY, n, bottom, sharpGraph ? GraphSegments.STRAIGHT : GraphSegments.CUBIC);
             graphMinY = minY;
         }
         float minY = graphMinY;
@@ -1266,6 +1274,7 @@ final class CustomOverlayView extends View {
         }
         graphPaint.setColor(color);
         c.drawPath(graph, graphPaint);
+        if (!editor) GraphSegments.markClipped(c, graphPaint, history, graphX, n, range, e.y);
     }
 
     /** Only called on permanently dismissed preview views, never on live detach. */

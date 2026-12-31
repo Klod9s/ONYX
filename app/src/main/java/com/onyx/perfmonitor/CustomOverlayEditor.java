@@ -182,6 +182,7 @@ final class CustomOverlayEditor {
 
         preview = new CustomOverlayView(activity);
         preview.setRamGb(activity.getPrefs().getBoolean(OverlayProfileStore.RAM_GB, false));
+        preview.setSharpGraph(activity.getPrefs().getBoolean(OverlayProfileStore.SHARP, false));
         previewFont = OverlayFonts.resolve(activity,
                 activity.getPrefs().getString(OverlayProfileStore.FONT, OverlayFonts.DEFAULT));
         preview.setOverlayFont(previewFont);

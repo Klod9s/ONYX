@@ -115,7 +115,7 @@ final class SamplingController {
                 try {
                     if (OverlayMetricsStore.isCurrentGeneration(generation)
                             && activity.monitoringEngine.acceptsScreenSample(screen)) {
-                        taken = activity.monitoringEngine.sample(recording, mask, overlayActive, generation);
+                        taken = activity.monitoringEngine.sampleLive(recording, mask, overlayActive, generation, 500, sampleStartMs);
                     }
                     detected = activity.monitoringEngine.getMonitoringMode();
                     activity.cachedMonitoringMode = detected;
@@ -145,18 +145,18 @@ final class SamplingController {
                     if (currentSessionId != activity.sessionId || !isNeeded()
                             || !activity.monitoringEngine.acceptsScreenSample(screen)
                             || !OverlayMetricsStore.isCurrentGeneration(generation)) {
-                        scheduleAt(sampleStartMs + 500L);
+                        scheduleAt(sampleStartMs + activity.monitoringEngine.nextSampleDelay());
                         return;
                     }
                     if (screenInteractive && activity.isAppForeground && activity.selectedTab == 0) {
                         activity.setMonitoringStatus(mode, activity.running);
                     }
                     if (!activity.overlayMetricsStore.publishOwnedSample(sample, mode, generation)) {
-                        scheduleAt(sampleStartMs + 500L);
+                        scheduleAt(sampleStartMs + activity.monitoringEngine.nextSampleDelay());
                         return;
                     }
                     if (OverlayMetricsStore.acceptsDisplaySample(sample)) {
-                        if (recording && activity.running && !activity.isOverlaySession()) {
+                        if (!sample.overlayUpdateOnly && recording && activity.running && !activity.isOverlaySession()) {
                             P9Profile.Stamp recordStart = P9Profile.mark(activity.monitoringEngine.profilingEnabled());
                             Sample sessionSample = new Sample();
                             SessionDataPreferences.copyForSession(sample, collection, sessionSample, true);
@@ -186,7 +186,7 @@ final class SamplingController {
                         }
                     }
 
-                    scheduleAt(sampleStartMs + 500L);
+                    scheduleAt(sampleStartMs + activity.monitoringEngine.nextSampleDelay());
                 });
                 });
             } catch (java.util.concurrent.RejectedExecutionException ignored) {

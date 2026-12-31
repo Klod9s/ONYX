@@ -19,6 +19,44 @@ final class OverlayProfileStore {
     private static final String COUNT = "__count";
     static final String FONT = "overlay_font";
     static final String RAM_GB = "overlay_ram_gb";
+    static final String AUTO = "auto_start_overlay", KEEP = "auto_keep_running";
+    static final String SHARP = "sharp_frame_graph";
+    static final String[] EXTRA = {AUTO, KEEP, SHARP};
+    private static volatile boolean armed;
+
+    static boolean armed() { return armed; }
+
+    static void syncAutomation(android.app.Activity activity) {
+        boolean previous = armed;
+        armed = hasAutomation(activity);
+        if (!armed && !previous && !FloatingFpsService.isServiceAlive()) return;
+        if (armed && !android.provider.Settings.canDrawOverlays(activity)) {
+            if (!previous) android.widget.Toast.makeText(activity,
+                    "Allow ONYX to display over other apps to use auto-start", android.widget.Toast.LENGTH_LONG).show();
+            armed = false;
+            if (!FloatingFpsService.isServiceAlive()) return;
+        }
+        if (!armed && !previous) return;
+        android.content.Intent intent = new android.content.Intent(activity, FloatingFpsService.class)
+                .setAction(FloatingFpsService.ACTION_WATCH);
+        OverlayDisplayTarget.putActivityHint(activity, intent);
+        try {
+            activity.startForegroundService(intent);
+        } catch (RuntimeException error) {
+            android.widget.Toast.makeText(activity, "Unable to start the app listener",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    static boolean hasAutomation(Context context) {
+        if (android.os.Build.VERSION.SDK_INT < 31 || !hasProfiles(context)) return false;
+        for (String pkg : packages(context)) {
+            Config profile = resolve(context, pkg);
+            if (!profile.hidden && profile.getBoolean(AUTO, false)) return true;
+        }
+        return false;
+    }
+
     static final String CUSTOM_OPACITY_OVERRIDE = "custom_background_opacity_override";
     static final String LOCKED = "overlay_locked";
     static final String PORTRAIT_POSITION = "overlay_position_portrait";
@@ -116,6 +154,7 @@ final class OverlayProfileStore {
             }
             result.put(FONT, getString(FONT, OverlayFonts.DEFAULT));
             result.put(RAM_GB, getBoolean(RAM_GB, false));
+            for (String key : EXTRA) result.put(key, getBoolean(key, false));
             result.put(CUSTOM_OPACITY_OVERRIDE, getBoolean(CUSTOM_OPACITY_OVERRIDE, false));
             Boolean opacityOverride = fullOpacityOverride();
             if (opacityOverride != null) result.put(OverlayInteractionPolicy.FULL_OPACITY, opacityOverride);
@@ -212,6 +251,7 @@ final class OverlayProfileStore {
             }
             if (json.has(FONT)) values.put(FONT, json.getString(FONT));
             if (json.has(RAM_GB)) values.put(RAM_GB, json.getBoolean(RAM_GB));
+            for (String key : EXTRA) if (json.has(key)) values.put(key, json.getBoolean(key));
             if (json.has(CUSTOM_OPACITY_OVERRIDE)) values.put(CUSTOM_OPACITY_OVERRIDE, json.getBoolean(CUSTOM_OPACITY_OVERRIDE));
             if (json.has(LOCKED)) values.put(LOCKED, json.getBoolean(LOCKED));
             if (json.has(OverlayInteractionPolicy.FULL_OPACITY))
@@ -252,6 +292,7 @@ final class OverlayProfileStore {
             for (String key : INT_KEYS) json.put(key, settings.get(key));
             if (settings.get(FONT) instanceof String) json.put(FONT, settings.get(FONT));
             if (settings.get(RAM_GB) instanceof Boolean) json.put(RAM_GB, settings.get(RAM_GB));
+            for (String key : EXTRA) if (settings.get(key) instanceof Boolean) json.put(key, settings.get(key));
             if (settings.get(CUSTOM_OPACITY_OVERRIDE) instanceof Boolean)
                 json.put(CUSTOM_OPACITY_OVERRIDE, settings.get(CUSTOM_OPACITY_OVERRIDE));
             if (settings.get(LOCKED) instanceof Boolean) json.put(LOCKED, settings.get(LOCKED));

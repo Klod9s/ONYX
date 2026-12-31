@@ -27,7 +27,7 @@ final class AppBackup {
     private static final String[] APP_BOOL = {"allow_animations"};
     private static final String[] DATA_BOOL = {"show_thermal_throttling", "analysis_thermal_visible"};
     // Optional additions keep older backup manifests valid.
-    private static final String[] OPTIONAL_DATA_BOOL = {AnalysisDisplayPreferences.EFFICIENCY, AnalysisDisplayPreferences.METADATA};
+    private static final String[] OPTIONAL_DATA_BOOL = {AnalysisDisplayPreferences.EFFICIENCY, AnalysisDisplayPreferences.METADATA, AnalysisDisplayPreferences.FRAMES};
     private static final String[] COLLECT = {
         SessionDataPreferences.FPS, SessionDataPreferences.BATTERY, SessionDataPreferences.CPU,
         SessionDataPreferences.GPU, SessionDataPreferences.RAM, SessionDataPreferences.FPS_VALUE,
@@ -82,6 +82,9 @@ final class AppBackup {
         for (String key : COLLECT) if (sp.contains(key)) collection.put(key, sp.getBoolean(key, true));
         for (String key : DATA_BOOL) analysis.put(key, app(c).getBoolean(key, true));
         for (String key : OPTIONAL_DATA_BOOL) analysis.put(key, app(c).getBoolean(key, true));
+        analysis.put(OverlayPolling.ENABLED, app(c).getBoolean(OverlayPolling.ENABLED, false));
+        analysis.put(OverlayPolling.INTERVAL, app(c).getInt(OverlayPolling.INTERVAL, 500));
+        analysis.put(OverlayPolling.METRICS, app(c).getInt(OverlayPolling.METRICS, 0));
         analysis.put(AnalysisContentBuilder.PREF_CHART_ZOOM, AnalysisContentBuilder.savedChartZoom(c));
         j.put("collection", collection); j.put("analysis", analysis);
         return j;
@@ -337,6 +340,7 @@ final class AppBackup {
         for (String key : OverlayProfileStore.INT_KEYS) j.getInt(key);
         j.getBoolean("hidden"); j.getBoolean(OverlayProfileStore.LOCKED);
         if (j.has(OverlayProfileStore.RAM_GB)) requireBoolean(j, OverlayProfileStore.RAM_GB);
+        for (String key : OverlayProfileStore.EXTRA) if (j.has(key)) requireBoolean(j, key);
         if (j.has(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE)) requireBoolean(j, OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE);
         if (j.has(OverlayInteractionPolicy.FULL_OPACITY)) j.getBoolean(OverlayInteractionPolicy.FULL_OPACITY);
         int style = j.getInt("overlay_style"), opacity = j.getInt("overlay_opacity"), scale = j.getInt("overlay_scale");
@@ -437,6 +441,7 @@ final class AppBackup {
             for (String key : OverlayProfileStore.BOOLEAN_KEYS) oe.putBoolean(key, p.getBoolean(key));
             for (String key : OverlayProfileStore.INT_KEYS) oe.putInt(key, p.getInt(key));
             if (p.has(OverlayProfileStore.RAM_GB)) oe.putBoolean(OverlayProfileStore.RAM_GB, p.getBoolean(OverlayProfileStore.RAM_GB));
+            oe.putBoolean(OverlayProfileStore.SHARP, p.optBoolean(OverlayProfileStore.SHARP, false));
             oe.putBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, p.optBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, false));
             oe.putString(OverlayProfileStore.FONT, p.getString(OverlayProfileStore.FONT));
             oe.putBoolean(OverlayProfileStore.LOCKED, p.getBoolean(OverlayProfileStore.LOCKED));
@@ -453,6 +458,11 @@ final class AppBackup {
             if (!ce.commit()) throw new IOException("Could not save data preferences");
             for (String key : DATA_BOOL) ae.putBoolean(key, analysis.getBoolean(key));
             for (String key : OPTIONAL_DATA_BOOL) if (analysis.has(key)) ae.putBoolean(key, analysis.getBoolean(key));
+            if (analysis.has(OverlayPolling.ENABLED)) ae.putBoolean(OverlayPolling.ENABLED, analysis.optBoolean(OverlayPolling.ENABLED));
+            if (analysis.has(OverlayPolling.INTERVAL)) ae.putInt(OverlayPolling.INTERVAL,
+                    OverlayPolling.interval(analysis.optInt(OverlayPolling.INTERVAL, 500)));
+            if (analysis.has(OverlayPolling.METRICS)) ae.putInt(OverlayPolling.METRICS,
+                    analysis.optInt(OverlayPolling.METRICS, 0) & OverlayPolling.ALLOWED);
             ae.putInt(AnalysisContentBuilder.PREF_CHART_ZOOM, analysis.getInt(AnalysisContentBuilder.PREF_CHART_ZOOM));
         }
         boolean restoreFlags = restoreExperimental && m.has(KEYS[EXPERIMENTAL]);
@@ -496,6 +506,7 @@ final class AppBackup {
         for (String key : OverlayProfileStore.INT_KEYS) result.put(key, j.getInt(key));
         result.put("hidden", j.getBoolean("hidden"));
         if (j.has(OverlayProfileStore.RAM_GB)) result.put(OverlayProfileStore.RAM_GB, j.getBoolean(OverlayProfileStore.RAM_GB));
+        for (String key : OverlayProfileStore.EXTRA) if (j.has(key)) result.put(key, j.getBoolean(key));
         if (j.has(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE)) result.put(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, j.getBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE));
         result.put(OverlayProfileStore.LOCKED, j.getBoolean(OverlayProfileStore.LOCKED));
         if (j.has(OverlayInteractionPolicy.FULL_OPACITY))

@@ -965,6 +965,7 @@ public class MainActivity extends Activity {
 
         isAppForeground = true;
         samplingController.refreshScreenState();
+        OverlayProfileStore.syncAutomation(this);
         if (brand != null) {
             brand.startShine();
         }

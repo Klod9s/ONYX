@@ -46,12 +46,14 @@ public class AnalysisContentBuilder {
         final double fpsStability;
         final SessionEfficiency efficiency;
         final String apps, sources;
+        final FrameChartData chart;
 
         private PrecomputedSummary(
                 FramePacingSummaryCalculator.Result frameSummary,
                 double onePercentLow,
                 double worstOnePercentLow,
-                double fpsStability, SessionEfficiency efficiency, String apps, String sources) {
+                double fpsStability, SessionEfficiency efficiency, String apps, String sources, FrameChartData chart) {
+            this.chart = chart;
             this.frameSummary = frameSummary;
             this.onePercentLow = onePercentLow;
             this.worstOnePercentLow = worstOnePercentLow;
@@ -62,15 +64,16 @@ public class AnalysisContentBuilder {
         }
 
         public static PrecomputedSummary compute(SessionData d) {
-            return compute(d, true, true);
+            return compute(d, true, true, true);
         }
 
         static PrecomputedSummary compute(SessionData d, Context context) {
             return compute(d, AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.EFFICIENCY),
-                    AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.METADATA));
+                    AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.METADATA),
+                    AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.FRAMES));
         }
 
-        private static PrecomputedSummary compute(SessionData d, boolean efficiencyVisible, boolean metadataVisible) {
+        private static PrecomputedSummary compute(SessionData d, boolean efficiencyVisible, boolean metadataVisible, boolean framesVisible) {
             FramePacingSummaryCalculator.Result frameSummary = null;
             double onePercentLow = -1;
             double worstOnePercentLow = -1;
@@ -110,7 +113,8 @@ public class AnalysisContentBuilder {
                     frameSummary, onePercentLow, worstOnePercentLow, fpsStability,
                     efficiencyVisible ? SessionEfficiency.compute(d) : null,
                     metadataVisible ? summarizeLabels(d.apps) : "",
-                    metadataVisible ? summarizeLabels(d.fpsSource) : "");
+                    metadataVisible ? summarizeLabels(d.fpsSource) : "",
+                    framesVisible && !d.frameIntervalsMs.isEmpty() ? new FrameChartData(d) : null);
         }
 
         private static String summarizeLabels(List<String> values) {
@@ -777,6 +781,19 @@ public class AnalysisContentBuilder {
         }
 
         if (hasFps) addChart(layout, "FPS OVER TIME", d.fps, "FPS");
+        if (summary.chart != null && summary.chart.maximum > 0
+                && AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.FRAMES)) {
+            LinearLayout card = extraCard(layout, "FRAMETIME");
+            FrameChartView chart = new FrameChartView(context, summary.chart);
+            card.addView(chart, new LinearLayout.LayoutParams(-1, dp(chartHeightDp)));
+            extraLabel(card, "Pinch to zoom, drag to pan and tap to inspect. Each column shows its slowest frame. Amber marks capture gaps.");
+            TextView reset = extraText("Reset zoom");
+            reset.setTextColor(AppColors.accent(context));
+            reset.setGravity(Gravity.CENTER_VERTICAL);
+            reset.setMinHeight(dp(40));
+            reset.setOnClickListener(v -> chart.reset());
+            card.addView(reset);
+        }
         if (hasAny(d.ramUsage)) addChart(layout, "RAM USAGE", d.ramUsage, "%");
         if (hasAny(d.cpuTemperature)) {
             addChart(layout, "CPU TEMPERATURE", d.cpuTemperature, "\u00B0C");

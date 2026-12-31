@@ -55,7 +55,15 @@ final class OverlayController {
     }
 
     void handoffSampling(boolean reattachWindow) {
-        if (!getPrefs().getBoolean("overlay_enabled", false)) return;
+        if (!getPrefs().getBoolean("overlay_enabled", false)) {
+            if (OverlayProfileStore.armed()) {
+                try {
+                    activity.startService(new Intent(activity, FloatingFpsService.class)
+                            .setAction(FloatingFpsService.ACTION_WATCH));
+                } catch (RuntimeException ignored) { }
+            }
+            return;
+        }
         getPrefs().edit()
                 .putBoolean("overlay_engine_active", true)
                 .apply();
@@ -77,7 +85,7 @@ final class OverlayController {
 
     void stopSampling() {
         if (!getPrefs().getBoolean("overlay_enabled", false)
-                && !FloatingFpsService.isOverlayAttached) return;
+                && !FloatingFpsService.isOverlayAttached && !OverlayProfileStore.armed()) return;
         getPrefs().edit().putBoolean("overlay_engine_active", false).apply();
 
         Intent intent = new Intent(activity, FloatingFpsService.class);

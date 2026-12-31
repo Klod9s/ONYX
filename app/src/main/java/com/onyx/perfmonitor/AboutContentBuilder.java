@@ -212,6 +212,19 @@ final class AboutContentBuilder {
 
                 "Real-time FPS, frametime graph, 1% frame lows, worst 1% / 1,000-frame windows, hitches, refresh-rate jank, and recording-gap exclusion.", 10);
 
+        addAboutBullet(metricsCard, "How monitoring works",
+                "The floating overlay reads CPU and GPU load and clocks about once per second. The foreground monitor uses 500 ms. "
+                + "Outside recording, RAM and CPU/GPU temperatures normally refresh every 2 s, battery temperature up to every 5 s and capacity up to every 10 s. "
+                + "Settings → Sampling & refresh rate overrides only the selected live metrics. Faster checks can increase battery use.", 10);
+        addAboutBullet(metricsCard, "Frame spikes",
+                "Active FPS checks normally wait 450 ms between batches. The number shows average frame time over the latest half-second. "
+                + "Each graph point shows the longest new presentation interval since the previous update. Smooth and Sharp use the same peaks. "
+                + "Classic tops out at 50 ms and Strip at 20 ms. Custom layouts use their selected range. Amber marks values above the scale. "
+                + "Missing timestamps leave gaps. Frame pacing saves individual intervals for session graphs and CSV export when supported.", 10);
+        addAboutBullet(metricsCard, "Auto-start overlay",
+                "Enable per game under Per-app overlay profiles. Requires Android 12+, overlay permission and working task events via Root, Shizuku or Wireless ADB. "
+                + "While waiting, ONYX keeps a notification and renews the task listener without sampling performance metrics. Keep running leaves an automatically started overlay on after switching apps.", 10);
+
         addAboutBullet(metricsCard, "Hardware Telemetry & Residency",
 
                 "Live CPU/GPU load, per-core clocks, and sampled frequency residency grouped by CPU cluster and GPU.", 10);

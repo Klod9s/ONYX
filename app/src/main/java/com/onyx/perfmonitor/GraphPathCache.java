@@ -13,6 +13,8 @@ final class GraphPathCache {
 
     GraphPathCache(int capacity) { points = new float[capacity]; }
 
+    void invalidate() { count = -1; }
+
     boolean changed(List<Float> history, float[] previewPoints, int n,
                     float x, float y, float width, float height, float range) {
         boolean isPreview = previewPoints != null;

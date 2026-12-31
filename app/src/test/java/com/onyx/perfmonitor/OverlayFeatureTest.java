@@ -1,0 +1,70 @@
+package com.onyx.perfmonitor;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+import static com.onyx.perfmonitor.OverlayAutomation.Action.*;
+
+public class OverlayFeatureTest {
+    @Test public void autoStartTransfersBetweenGamesButDoesNotClaimManualWindows() {
+        OverlayAutomation a = new OverlayAutomation();
+        assertEquals(SHOW, a.update("a", false, true, false));
+        assertEquals(NONE, a.update("", true, false, false));
+        assertEquals(NONE, a.update("b", true, true, false));
+        assertEquals(HIDE, a.update("home", true, false, false));
+        assertEquals(NONE, a.update("a", true, true, false));
+        assertEquals(NONE, a.update("home", true, false, false));
+    }
+
+    @Test public void manualStopSuppressesUntilExitAndKeepSurvivesExit() {
+        OverlayAutomation a = new OverlayAutomation();
+        assertEquals(SHOW, a.update("game", false, true, true));
+        assertEquals(NONE, a.update("home", true, false, false));
+        a.manualHide("game");
+        assertEquals(NONE, a.update("game", false, true, true));
+        assertEquals(NONE, a.update("home", false, false, false));
+        assertEquals(SHOW, a.update("game", false, true, false));
+        assertEquals(HIDE, a.disarm());
+    }
+
+    @Test public void newPeaksIgnoreDuplicateBatchesAndLostCursors() {
+        FramePeakStream s = new FramePeakStream();
+        FramePeakStream.Cursor c = new FramePeakStream.Cursor();
+        long[] frames = {1000000, 17000000, 117000000, 133000000};
+        assertEquals(0, c.read(s, frames, 2), 0);
+        assertEquals(100, c.read(s, frames, 4), 0);
+        assertEquals(0, c.read(s, frames, 4), 0);
+        assertEquals(-1, c.read(s, new long[]{200000000, 216000000}, 2), 0);
+        assertEquals(0, c.read(new FramePeakStream(), frames, 4), 0);
+        OverlayGraphHistory h = new OverlayGraphHistory(60);
+        s.offer("a", 85);
+        s.offer("a", 16);
+        assertTrue(s.drain(h));
+        assertEquals(85, h.valueAt(0), 0);
+        assertFalse(s.ready());
+    }
+
+    @Test public void fastTicksAreIndependentOfBaseRows() {
+        OverlayPolling p = new OverlayPolling();
+        int cpu = MetricMask.CPU_USAGE;
+        for (int i = 0; i < 20; i++) {
+            assertEquals(i % 4 == 0, p.plan(i * 250L, 1000, 1, "a", this, this, true, cpu, 250, cpu));
+            assertEquals(250, p.delayMs);
+        }
+        assertTrue(p.plan(5000, 1000, 1, "b", this, this, true, cpu, 250, MetricMask.GPU_USAGE));
+        assertEquals(1000, p.delayMs);
+        assertTrue(p.plan(6000, 1000, 1, "b", this, this, false, cpu, 2000, cpu));
+        assertTrue(p.customDue);
+        assertTrue(p.plan(7000, 1000, 1, "b", this, this, false, cpu, 2000, cpu));
+        assertFalse(p.customDue);
+    }
+
+    @Test public void chartPreservesPeaksAndGapsAcrossBlocks() {
+        SessionData.DoubleList frames = new SessionData.DoubleList();
+        for (int i = 0; i < 100000; i++) frames.addDouble(i == 65231 ? 92 : 16);
+        FrameChartData data = new FrameChartData(frames, java.util.Collections.singleton(938));
+        assertEquals(65231, data.peak(0, 100000));
+        assertEquals(92, data.maximum, 0);
+        assertFalse(data.gap(0, 938));
+        assertTrue(data.gap(938, 939));
+    }
+}

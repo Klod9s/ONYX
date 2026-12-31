@@ -383,6 +383,28 @@ final class OverlayProfilesSettingsBuilder {
         addChoice(behavior, hide, false);
         behavior.check(original.hidden ? hide.getId() : show.getId());
         activity.add(behaviorPanel, behavior, 0, 0);
+        SettingsToggle auto = profileCheck("Auto-start overlay");
+        SettingsToggle keep = profileCheck("Keep running");
+        auto.setChecked(Boolean.TRUE.equals(draft.get(OverlayProfileStore.AUTO)));
+        keep.setChecked(Boolean.TRUE.equals(draft.get(OverlayProfileStore.KEEP)));
+        activity.add(behaviorPanel, auto, 0, 0);
+        activity.add(behaviorPanel, keep, 0, 0);
+        TextView autoHint = activity.text("", 11, false, MUTED);
+        activity.add(behaviorPanel, autoHint, 0, 4);
+        Runnable refreshAuto = () -> {
+            boolean supported = android.os.Build.VERSION.SDK_INT >= 31;
+            boolean allowed = supported && behavior.getCheckedRadioButtonId() == show.getId();
+            auto.setEnabled(allowed);
+            auto.setAlpha(allowed ? 1f : .45f);
+            keep.setEnabled(allowed && auto.isChecked());
+            keep.setAlpha(keep.isEnabled() ? 1f : .45f);
+            autoHint.setText(!supported ? "Auto-start requires Android 12 or newer."
+                    : auto.isChecked() && allowed
+                    ? "Watches app switches using Root, Shizuku or Wireless ADB. Keep running leaves the overlay on after you switch apps."
+                    : "Requires a connected task listener and overlay permission.");
+        };
+        auto.setOnCheckedChangeListener((v, checked) -> refreshAuto.run());
+        refreshAuto.run();
 
         LinearLayout controls = column();
         LinearLayout positionPanel = profilePanel(controls, "Status & position", R.drawable.ic_profile_edit);
@@ -453,6 +475,15 @@ final class OverlayProfilesSettingsBuilder {
         for (int[] pair : order) {
             for (int index : pair) {
                 String key = OverlayProfileStore.BOOLEAN_KEYS[index];
+                if ("show_frame_time_graph".equals(key)) {
+                    metrics.addView(new RamFormatRow(activity, 12,
+                            Boolean.TRUE.equals(draft.get(key)),
+                            Boolean.TRUE.equals(draft.get(OverlayProfileStore.SHARP)),
+                            value -> draft.put(key, value),
+                            value -> draft.put(OverlayProfileStore.SHARP, value), true),
+                            new LinearLayout.LayoutParams(-1, -2));
+                    continue;
+                }
                 if ("show_ram".equals(key)) {
                     metrics.addView(new RamFormatRow(activity, 12,
                             Boolean.TRUE.equals(draft.get(key)),
@@ -547,7 +578,7 @@ final class OverlayProfilesSettingsBuilder {
         colorPanel.addView(legacyColors);
         addProfileHint(colorPanel, customHint);
         body.addView(controls);
-        behavior.setOnCheckedChangeListener((g, id) -> refreshAppearance.run());
+        behavior.setOnCheckedChangeListener((g, id) -> { refreshAppearance.run(); refreshAuto.run(); });
         refreshAppearance.run();
 
         // Measure the real heading and actions first. Only the scrolling body
@@ -578,11 +609,15 @@ final class OverlayProfilesSettingsBuilder {
         useDefault.setOnClickListener(v -> {
             if (!existing) return;
             OverlayProfileStore.remove(activity, pkg);
+            OverlayProfileStore.syncAutomation(activity);
             refresh();
             dialog.dismiss();
         });
         save.setOnClickListener(v -> {
+            draft.put(OverlayProfileStore.AUTO, auto.isEnabled() && auto.isChecked());
+            draft.put(OverlayProfileStore.KEEP, keep.isEnabled() && keep.isChecked());
             OverlayProfileStore.save(activity, pkg, behavior.getCheckedRadioButtonId() == hide.getId(), draft);
+            OverlayProfileStore.syncAutomation(activity);
             refresh();
             dialog.dismiss();
         });

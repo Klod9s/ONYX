@@ -411,6 +411,7 @@ final class SettingsContentBuilder {
                                 "app_settings", android.content.Context.MODE_PRIVATE)
                         .edit().putBoolean("show_thermal_throttling", enabled).apply());
         activity.add(analysisDisplayCard, showThermalThrottling, 0, 0);
+        addAnalysisVisibility(analysisDisplayCard, "Show frametime graph", AnalysisDisplayPreferences.FRAMES);
         addAnalysisVisibility(analysisDisplayCard, "Show performance efficiency", AnalysisDisplayPreferences.EFFICIENCY);
         addAnalysisVisibility(analysisDisplayCard, "Show advanced session metadata", AnalysisDisplayPreferences.METADATA);
 
@@ -428,7 +429,7 @@ final class SettingsContentBuilder {
         addDataCollectionCategory(dataCollectionCard, "FPS & FRAME PACING",
                 new String[][]{
                         {"FPS", SessionDataPreferences.FPS_VALUE},
-                        {"Frame pacing summary (all metrics)", SessionDataPreferences.FRAME_PACING}
+                        {"Frame pacing & individual frame times", SessionDataPreferences.FRAME_PACING}
                 }, SessionDataPreferences.FPS);
         addDataCollectionSpacer(dataCollectionCard);
 
@@ -511,6 +512,65 @@ final class SettingsContentBuilder {
                     },
                     activity.overlaySettingsCard);
         }
+
+        LinearLayout pollingCard = appearance.panel();
+        addInfoSectionHeader(pollingCard, "OVERLAY POLLING",
+                "Choose an interval for selected live metrics. Other sensors and recording rows keep their normal schedule. "
+                + "Faster reads use more power. Frame capture and the graph limit the FPS interval to 500 ms to protect timestamps.", false);
+        android.content.SharedPreferences pollPrefs = activity.getSharedPreferences("app_settings", 0);
+        SettingsToggle enabled = pollingToggle("Custom polling");
+        enabled.setChecked(pollPrefs.getBoolean(OverlayPolling.ENABLED, false));
+        activity.add(pollingCard, enabled, 0, 0);
+        LinearLayout choices = new LinearLayout(activity);
+        choices.setOrientation(LinearLayout.VERTICAL);
+        android.widget.RadioGroup rates = new android.widget.RadioGroup(activity);
+        rates.setOrientation(LinearLayout.HORIZONTAL);
+        int chosen = OverlayPolling.interval(pollPrefs.getInt(OverlayPolling.INTERVAL, 500));
+        for (int rate : new int[]{250, 500, 1000, 2000}) {
+            android.widget.RadioButton item = new android.widget.RadioButton(activity);
+            item.setId(View.generateViewId());
+            item.setText(rate < 1000 ? rate + " ms" : (rate / 1000) + " s");
+            item.setTextSize(12);
+            item.setTextColor(AppUiStyle.foreground(activity));
+            item.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
+            item.setOnClickListener(v -> pollPrefs.edit().putInt(OverlayPolling.INTERVAL, rate).apply());
+            rates.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
+            if (rate == chosen) rates.check(item.getId());
+        }
+        choices.addView(rates);
+        String[] names = {"FPS & frametime", "CPU load", "CPU frequency", "GPU load", "GPU frequency", "RAM usage"};
+        int[] flags = {MetricMask.FPS, MetricMask.CPU_USAGE, MetricMask.CPU_FREQUENCY, MetricMask.GPU_USAGE,
+                MetricMask.GPU_FREQUENCY, MetricMask.RAM};
+        for (int i = 0; i < flags.length; i++) {
+            int bit = flags[i];
+            SettingsToggle option = pollingToggle(names[i]);
+            option.setChecked((pollPrefs.getInt(OverlayPolling.METRICS, 0) & bit) != 0);
+            option.setOnCheckedChangeListener((button, on) -> {
+                int bits = pollPrefs.getInt(OverlayPolling.METRICS, 0);
+                pollPrefs.edit().putInt(OverlayPolling.METRICS, on ? bits | bit : bits & ~bit).apply();
+            });
+            activity.add(choices, option, 0, 0);
+        }
+        TextView reset = activity.text("Reset to defaults", 13, true, activity.getAppAccentColor());
+        reset.setMinHeight(activity.dp(40));
+        reset.setGravity(Gravity.CENTER_VERTICAL);
+        reset.setOnClickListener(v -> {
+            enabled.setChecked(false);
+            for (int i = 1; i <= flags.length; i++) ((SettingsToggle) choices.getChildAt(i)).setChecked(false);
+            rates.check(rates.getChildAt(1).getId());
+            pollPrefs.edit().remove(OverlayPolling.METRICS).remove(OverlayPolling.INTERVAL).apply();
+        });
+        activity.add(choices, reset, 0, 0);
+        activity.add(pollingCard, choices, 0, 0);
+        choices.setVisibility(enabled.isChecked() ? View.VISIBLE : View.GONE);
+        enabled.setOnCheckedChangeListener((v, on) -> {
+            pollPrefs.edit().putBoolean(OverlayPolling.ENABLED, on).apply();
+            choices.setVisibility(on ? View.VISIBLE : View.GONE);
+        });
+        addGroup(content, "polling", "SAMPLING & REFRESH RATE", false,
+                () -> enabled.isChecked() && pollPrefs.getInt(OverlayPolling.METRICS, 0) != 0
+                        ? OverlayPolling.interval(pollPrefs.getInt(OverlayPolling.INTERVAL, 500))
+                            + " ms · selected metrics" : "Default intervals", pollingCard);
 
         OverlayProfilesSettingsBuilder profiles = new OverlayProfilesSettingsBuilder(activity);
         addGroup(content, "overlay_profiles", "PER-APP OVERLAY PROFILES", false,
@@ -604,6 +664,16 @@ final class SettingsContentBuilder {
         });
     }
 
+    private SettingsToggle pollingToggle(String label) {
+        SettingsToggle toggle = new SettingsToggle(activity);
+        toggle.setText(label);
+        toggle.setTextColor(AppUiStyle.foreground(activity));
+        toggle.setTextSize(12);
+        toggle.setGravity(Gravity.CENTER_VERTICAL);
+        activity.styleToggle(toggle);
+        return toggle;
+    }
+
     private void addAnalysisVisibility(LinearLayout parent, String label, String key) {
         SettingsToggle box = new SettingsToggle(activity);
         box.setText(label);
@@ -631,6 +701,7 @@ final class SettingsContentBuilder {
         switch (id) {
             case "appearance": return R.drawable.ic_builder_palette;
             case "overlay": return R.drawable.ic_profile_classic;
+            case "polling": return R.drawable.ic_builder_clock;
             case "overlay_profiles": return R.drawable.ic_profile_add;
             case "data": return R.drawable.ic_compare_charts;
             case "backup": return R.drawable.ic_backup_export;
