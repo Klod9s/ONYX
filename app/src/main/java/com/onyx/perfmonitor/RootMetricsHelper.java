@@ -36,9 +36,9 @@ public final class RootMetricsHelper {
     private static final java.util.regex.Pattern DIGITS_PATTERN =
             java.util.regex.Pattern.compile("[0-9]+");
     private static final java.util.regex.Pattern FG_CMD_PATTERN =
-            java.util.regex.Pattern.compile("[FTEQVW]|D:[0-9]{1,10}:[FTEQVW]");
+            java.util.regex.Pattern.compile("[FTEQVW]|D:[0-9]{1,10}:[FTEQVWAR]");
     private static final java.util.regex.Pattern DISPLAY_FG_CMD_PATTERN =
-            java.util.regex.Pattern.compile("D:[0-9]{1,10}:[FTEQVW]");
+            java.util.regex.Pattern.compile("D:[0-9]{1,10}:[FTEQVWAR]");
     private static final java.util.regex.Pattern COMPONENT_PATTERN =
             java.util.regex.Pattern.compile("([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+");
     private static final java.util.regex.Pattern PACKAGE_NAME_PATTERN =
@@ -272,6 +272,8 @@ public final class RootMetricsHelper {
             if (line.startsWith("D:") && DISPLAY_FG_CMD_PATTERN.matcher(line).matches()) {
                 String[] parts = line.split(":");
                 String command = parts[2];
+                if ("A".equals(command) || "R".equals(command))
+                    return service.watchDisplayTasks(Integer.parseInt(parts[1]), taskCallback, "R".equals(command));
                 boolean events = !"T".equals(command) && !"F".equals(command);
                 boolean notify = "Q".equals(command) || "W".equals(command);
                 return service.getForegroundPackageForDisplay(Integer.parseInt(parts[1]),

@@ -1117,8 +1117,8 @@ final class MonitoringEngine {
             full = true;
             baseReading = null;
         }
-        if (!full && polling.customDue && baseReading != null && overrideBits != 0)
-            return sampleIntermediate(owner, screen);
+        if (!full && baseReading != null && overrideBits != 0)
+            return polling.customDue ? sampleIntermediate(owner, screen) : null;
         heldBits = polling.customDue || baseReading == null ? 0 : overrideBits & ~base.bits;
         try {
             Sample value = sample(recording, base, overlay, owner);
@@ -1313,7 +1313,7 @@ final class MonitoringEngine {
             lastBatteryTemperatureSource = null;
         }
         if ((changedBits & MetricMask.RAM) != 0) ramAt = -1;
-        if (baseReading == null || !mode.equals(baseReading.accessMode) || wadbChanged
+        if (capabilityCheck != null || baseReading == null || !mode.equals(baseReading.accessMode) || wadbChanged
                 || !resolvedPackage.equals(OverlayProfileStore.lastConfirmedPackage())) heldBits = 0;
         activeMask = heldBits == 0 ? mask : new MetricMask(mask.bits & ~heldBits);
         if (recording || mask.needsBatterySysfs() || mask.has(MetricMask.BATTERY_TEMP)) {
@@ -3568,12 +3568,13 @@ final class MonitoringEngine {
     // invokes sample(), the FPS loop, hardware readers or shell dump fallbacks.
     private volatile Runnable idleTaskSignal;
 
-    String watchTasks(int owner, int display, Runnable onChange) throws Exception {
+    String watchTasks(int owner, int display, Runnable onChange, boolean renewOnly) throws Exception {
         if (android.os.Build.VERSION.SDK_INT < 31 || !eagerEnabled() || isScreenSuspended()
                 || !OverlayMetricsStore.isCurrentGeneration(owner)) return "";
         boolean wireless = WirelessAdbBackend.selectedForDisplay(context);
         String mode = wireless ? "WADB" : detectMonitoringMode();
         if (!mode.equals(lastSamplingMode)) {
+            renewOnly = false;
             if (!wireless) releaseWirelessAdb();
             if (!"ROOT".equals(mode)) closeRootHelper();
             releaseShizukuEvents(false);
@@ -3604,13 +3605,13 @@ final class MonitoringEngine {
         if ("ROOT".equals(mode)) {
             if (!rootHelperReady) maybeStartRootHelper(owner);
             RootShell helper = rootHelperReady ? rootHelperShell : null;
-            return helper == null ? "" : helper.execForeground("D:" + display + ":W");
+            return helper == null ? "" : helper.execForeground("D:" + display + (renewOnly ? ":R" : ":A"));
         }
         if ("SHIZUKU".equals(mode)) {
             IOnyxUserService service = shizukuService;
             ShizukuEventOwner listener = shizukuOwnerFor(service);
             if (listener != null)
-                return service.getForegroundPackageForDisplay(display, listener.callback, true, true, true, false);
+                return service.watchDisplayTasks(display, listener.callback, renewOnly);
         }
         return "";
     }
@@ -5016,7 +5017,7 @@ final class MonitoringEngine {
         }
 
         private static final java.util.regex.Pattern FOREGROUND_CMD_PATTERN =
-                java.util.regex.Pattern.compile("[FTEQVW]|D:[0-9]{1,10}:[FTEQVW]");
+                java.util.regex.Pattern.compile("[FTEQVW]|D:[0-9]{1,10}:[FTEQVWAR]");
 
         String execForeground(String command) {
             if (launchCommand == null || command == null || !FOREGROUND_CMD_PATTERN.matcher(command).matches()) return null;

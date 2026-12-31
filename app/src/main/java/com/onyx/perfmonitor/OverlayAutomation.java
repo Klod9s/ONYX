@@ -6,6 +6,10 @@ final class OverlayAutomation {
     private String suppressed = "";
     private boolean owned, keep;
 
+    boolean owned() { return owned; }
+    boolean keep() { return keep; }
+    void restore(boolean persist) { owned = true; keep = persist; }
+
     void manualHide(String pkg) {
         suppressed = pkg;
         manualShow();

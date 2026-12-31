@@ -29,14 +29,13 @@ final class OverlayProfileStore {
     static void syncAutomation(android.app.Activity activity) {
         boolean previous = armed;
         armed = hasAutomation(activity);
-        if (!armed && !previous && !FloatingFpsService.isServiceAlive()) return;
+        if (!armed && !previous) return;
         if (armed && !android.provider.Settings.canDrawOverlays(activity)) {
             if (!previous) android.widget.Toast.makeText(activity,
                     "Allow ONYX to display over other apps to use auto-start", android.widget.Toast.LENGTH_LONG).show();
             armed = false;
             if (!FloatingFpsService.isServiceAlive()) return;
         }
-        if (!armed && !previous) return;
         android.content.Intent intent = new android.content.Intent(activity, FloatingFpsService.class)
                 .setAction(FloatingFpsService.ACTION_WATCH);
         OverlayDisplayTarget.putActivityHint(activity, intent);

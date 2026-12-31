@@ -43,6 +43,7 @@ interface IOnyxUserService {
     String getRenderingHierarchy() = 30;
     String getGfxInfo(String packageName) = 31;
     String getSurfaceResolution(String request) = 32;
+    String watchDisplayTasks(int displayId, IOnyxTaskChangeCallback owner, boolean renewOnly) = 33;
     // Reserved Shizuku removal/version-change transaction.
     void destroyForShizuku() = 16777114;
 }

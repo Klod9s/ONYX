@@ -38,17 +38,18 @@ final class OverlayPolling {
             recording = record;
             demand = mask;
         }
+        // Rates are integer multiples or divisors of both base periods. Keep
+        // slower overrides on base ticks so scheduling jitter cannot create
+        // adjacent duplicate samples or advance recording deadlines.
         boolean full = now >= baseAt;
-        customDue = now >= customAt;
         if (full) baseAt = now + base;
-        if (customDue) customAt = now + ms;
-        // Align late sub-ticks with the next full read instead of queueing a burst.
-        if (bits != 0 && ms <= base && (full || customAt > baseAt - ms / 2)) {
-            if (full) { customDue = true; customAt = now + ms; }
-            else customAt = baseAt;
-        }
-        if (bits != 0 && ms > base && customDue && !full) customAt = baseAt + ms;
-        delayMs = (int) Math.max(1, (bits == 0 ? baseAt : Math.min(baseAt, customAt)) - now);
+        customDue = bits != 0 && (ms <= base || now >= customAt);
+        if (full && customDue) customAt = now + ms;
+        if (!full && ms < base) customAt = now + ms;
+        if (bits != 0 && ms < base && customAt > baseAt - ms / 2)
+            customAt = baseAt;
+        long next = bits != 0 && ms < base ? Math.min(baseAt, customAt) : baseAt;
+        delayMs = (int) Math.max(1, next - now);
         return full;
     }
 

@@ -84,7 +84,7 @@ final class RamFormatRow extends LinearLayout {
             float w = getBounds().width(), h = getBounds().height();
             pen.setStyle(android.graphics.Paint.Style.STROKE);
             pen.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            pen.setStrokeWidth(activity.dp(1.6f));
+            pen.setStrokeWidth(1.6f * getResources().getDisplayMetrics().density);
             pen.setColor(gb.getCurrentTextColor());
             path.rewind();
             path.moveTo(w * .2f, h * .7f);
