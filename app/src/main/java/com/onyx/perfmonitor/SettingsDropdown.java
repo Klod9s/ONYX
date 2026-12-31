@@ -44,7 +44,7 @@ final class SettingsDropdown {
         GradientDrawable background = new GradientDrawable();
         background.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff293440);
         background.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 16));
-        if (!multiple && !activity.isMaterialUi()) background.setStroke(activity.dp(1), activity.isMinimalUi()
+        if (!activity.isMaterialUi()) background.setStroke(activity.dp(1), activity.isMinimalUi()
                 ? AppUiStyle.minimalLine(activity) : accent);
 
         android.graphics.Rect frame = new android.graphics.Rect();

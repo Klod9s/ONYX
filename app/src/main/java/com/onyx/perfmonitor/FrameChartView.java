@@ -123,9 +123,6 @@ final class FrameChartView extends View {
         pen.setAlpha(105);
         pen.setStrokeWidth(dp);
         c.drawLine(0, bottom, getWidth(), bottom, pen);
-        float budget = bottom - (float) (height * (1000.0 / 60) / limit);
-        c.drawLine(0, budget, getWidth(), budget, pen);
-        c.drawText("16.7 ms", getWidth() - 47 * dp, budget - 3 * dp, pen);
         float px = 0, py = 0;
         boolean connect = false;
         pen.setStrokeWidth(1.4f * dp);
