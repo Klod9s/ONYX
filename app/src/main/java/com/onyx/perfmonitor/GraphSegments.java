@@ -58,19 +58,6 @@ final class GraphSegments {
         }
     }
 
-    static void guide(android.graphics.Canvas canvas, android.graphics.Paint paint,
-                      float left, float bottom, float width, float height, float range) {
-        if (range <= 1000f / 60f) return;
-        float y = bottom - height * (1000f / 60f) / range;
-        int alpha = paint.getAlpha();
-        float stroke = paint.getStrokeWidth();
-        paint.setAlpha(alpha / 2);
-        paint.setStrokeWidth(stroke * .55f);
-        canvas.drawLine(left, y, left + width, y, paint);
-        paint.setAlpha(alpha);
-        paint.setStrokeWidth(stroke);
-    }
-
     static void markClipped(android.graphics.Canvas canvas, android.graphics.Paint paint,
                             java.util.List<Float> data, float[] x, int n, float range, float top) {
         int old = paint.getColor();

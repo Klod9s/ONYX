@@ -39,7 +39,7 @@ public class PollingSettingsInstrumentedTest {
         SharedPreferences prefs = context.getSharedPreferences("app_settings", 0);
         Map<String, ?> before = prefs.getAll();
         prefs.edit().putString(AppUiStyle.PREF, style).putBoolean(AppUiStyle.MINIMAL_LIGHT, light)
-                .putBoolean("settings_group_open_polling", true).putBoolean("settings_group_open_overlay", true)
+                .putBoolean("settings_group_open_overlay", true)
                 .putBoolean(OverlayPolling.ENABLED, true).putInt(OverlayPolling.INTERVAL, 500)
                 .putInt(OverlayPolling.METRICS, 0).apply();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
@@ -50,6 +50,7 @@ public class PollingSettingsInstrumentedTest {
             });
             open("Overlay Style: Classic");
             choose("Classic, selected");
+            onView(withText("Polling")).perform(scrollTo()).check(matches(isDisplayed()));
             open("Polling rate: 500 ms");
             onView(withContentDescription("500 ms, selected")).inRoot(isPlatformPopup())
                     .check(matches(isSelected()));
@@ -57,6 +58,7 @@ public class PollingSettingsInstrumentedTest {
             assertEquals(250, prefs.getInt(OverlayPolling.INTERVAL, 0));
             open("Apply to: None selected");
             choose("CPU load");
+            onView(withText("✓")).inRoot(isPlatformPopup()).check(matches(isDisplayed()));
             choose("RAM usage");
             choose("CPU load, selected");
             choose("FPS & frametime");
@@ -65,11 +67,7 @@ public class PollingSettingsInstrumentedTest {
             pressBack();
             int selected = MetricMask.RAM | MetricMask.FPS;
             assertEquals(selected, prefs.getInt(OverlayPolling.METRICS, 0));
-            String heading = AppUiStyle.MATERIAL.equals(style)
-                    ? "Sampling & refresh rate" : "SAMPLING & REFRESH RATE";
-            onView(withText(heading)).perform(scrollTo(), click());
-            onView(withText("250 ms · 2 metrics")).check(matches(isDisplayed()));
-            onView(withText(heading)).perform(click());
+            onView(withContentDescription("Apply to: 2 selected")).check(matches(isDisplayed()));
             open("Polling rate: 250 ms");
             choose("Default");
             onView(withText("Apply to")).check(matches(not(isDisplayed())));
@@ -96,7 +94,7 @@ public class PollingSettingsInstrumentedTest {
         } finally {
             SharedPreferences.Editor restore = prefs.edit();
             for (String key : new String[]{AppUiStyle.PREF, AppUiStyle.MINIMAL_LIGHT,
-                    "settings_group_open_polling", "settings_group_open_overlay",
+                    "settings_group_open_overlay",
                     OverlayPolling.ENABLED, OverlayPolling.INTERVAL, OverlayPolling.METRICS}) {
                 Object value = before.get(key);
                 if (value instanceof Integer) restore.putInt(key, (Integer) value);

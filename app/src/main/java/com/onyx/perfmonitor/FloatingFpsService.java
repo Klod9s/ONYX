@@ -548,11 +548,10 @@ public class FloatingFpsService extends Service {
     private final InternetLatencyProbe internetLatency = new InternetLatencyProbe();
     private final OverlayTextCache[] metricLabels = new OverlayTextCache[5];
     private boolean sharpGraph;
-    private boolean graphGuide;
     private final RoundedMetricText peakText = new RoundedMetricText();
 
     private String graphLabel(String average) {
-        if (!graphEnabled || !overlayPrefs.getBoolean(OverlayPolling.PEAK, false)) return average;
+        if (!graphEnabled) return average;
         float peak = frameHistory.isEmpty() ? -1 : frameHistory.valueAt(frameHistory.size() - 1);
         return peak > 0 ? peakText.get(peak, 1, " ms") : "--.- ms";
     }
@@ -841,9 +840,7 @@ public class FloatingFpsService extends Service {
         // Appearance, interaction and graph reset use the same confirmed snapshot.
         effectiveOverlay = OverlayProfileStore.resolve(this, confirmed);
         boolean sharp = effectiveOverlay.getBoolean(OverlayProfileStore.SHARP, false);
-        boolean guide = overlayPrefs.getBoolean(OverlayPolling.GUIDE, false);
-        if (sharp != sharpGraph || guide != graphGuide) {
-            graphGuide = guide;
+        if (sharp != sharpGraph) {
             sharpGraph = sharp;
             if (frameTimeGraph != null) {
                 frameTimeGraph.graphCache.invalidate();
@@ -2107,7 +2104,6 @@ public class FloatingFpsService extends Service {
             graphChanged = stream != null && stream.drain(frameHistory);
         }
         customOverlayView.setSharpGraph(sharpGraph);
-        customOverlayView.setGraphGuide(graphGuide);
         String label = graphLabel(readings[2]);
         if (!java.util.Objects.equals(label, readings[2])) {
             readings = readings.clone();
@@ -3261,7 +3257,6 @@ public class FloatingFpsService extends Service {
             graphPaint.setColor(overlayAccentColor);
 
             canvas.drawPath(fillPath, fillPaint);
-            if (graphGuide) GraphSegments.guide(canvas, graphPaint, 0, height, width, height, maxFrameTime);
             canvas.drawPath(linePath, graphPaint);
             GraphSegments.markClipped(canvas, graphPaint, frameHistory, px, n, maxFrameTime, 0);
         }

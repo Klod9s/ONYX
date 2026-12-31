@@ -78,12 +78,4 @@ final class PollingSettings {
         metrics.setText(label);
         metrics.setContentDescription("Apply to: " + label);
     }
-
-    String summary() {
-        int index = rateIndex();
-        if (index == 0) return "Default intervals";
-        int count = Integer.bitCount(selected());
-        return RATE_LABELS[index] + " · " + (count == 0 ? "None selected"
-                : count + (count == 1 ? " metric" : " metrics"));
-    }
 }

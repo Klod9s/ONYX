@@ -302,6 +302,14 @@ final class MonitorPageBuilder {
                 activity.appAccentRefreshers.add(ramRow::refreshAccent);
                 ramRow.setMetricIcon(R.drawable.ic_metric_ram);
                 activity.add(metricRows, ramRow, 0, 0);
+                overlaySection(overlaySettings, "Polling",
+                        "Choose a polling rate, then select live metrics under Apply to. Default remembers your selections. "
+                                + "Other sensors and recording rows keep their normal schedule. Faster reads use more power. "
+                                + "Frame capture and the graph limit the FPS interval to 500 ms to protect timestamps.");
+                LinearLayout pollingRows = overlayPanel();
+                pollingRows.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), 0);
+                new PollingSettings(activity, pollingRows);
+                activity.add(overlaySettings, pollingRows, 0, 12);
                 overlaySection(overlaySettings, "Layout & size");
                 LinearLayout layoutRows = overlayPanel();
                 layoutRows.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(4));

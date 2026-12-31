@@ -44,7 +44,7 @@ final class SettingsDropdown {
         GradientDrawable background = new GradientDrawable();
         background.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff293440);
         background.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 16));
-        if (!activity.isMaterialUi()) background.setStroke(activity.dp(1), activity.isMinimalUi()
+        if (!multiple && !activity.isMaterialUi()) background.setStroke(activity.dp(1), activity.isMinimalUi()
                 ? AppUiStyle.minimalLine(activity) : accent);
 
         android.graphics.Rect frame = new android.graphics.Rect();
@@ -76,15 +76,18 @@ final class SettingsDropdown {
                 title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             }
             item.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView check = activity.text("", 14, true, accent);
+            TextView check = activity.text("", 14, true, multiple ? title.getCurrentTextColor() : accent);
             check.setGravity(Gravity.CENTER);
             item.addView(check, new LinearLayout.LayoutParams(activity.dp(22), -2));
             Runnable refresh = () -> {
                 boolean checked = selected.test(index);
-                if (activity.isMinimalUi())
+                if (!multiple && activity.isMinimalUi())
                     title.setTypeface(android.graphics.Typeface.DEFAULT, checked
                             ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-                item.setBackground(activity.isMinimalUi()
+                item.setBackground(multiple
+                        ? new RippleDrawable(ColorStateList.valueOf(0x22808080), null,
+                                AppUiStyle.solid(Color.WHITE, activity.dp(6)))
+                        : activity.isMinimalUi()
                         ? AppUiStyle.minimalChoice(activity, accent, checked, activity.dp(6), activity.dp(1))
                         : new RippleDrawable(
                                 ColorStateList.valueOf((accent & 0x00ffffff) | 0x33000000),

@@ -522,27 +522,6 @@ final class SettingsContentBuilder {
                     activity.overlaySettingsCard);
         }
 
-        LinearLayout pollingCard = appearance.panel();
-        addInfoSectionHeader(pollingCard, "OVERLAY POLLING",
-                "Choose a polling rate, then select live metrics under Apply to. Default keeps your selections for later. "
-                + "Other sensors and recording rows keep their normal schedule. "
-                + "Faster reads use more power. Frame capture and the graph limit the FPS interval to 500 ms to protect timestamps.", false);
-        PollingSettings polling = new PollingSettings(activity, pollingCard);
-        addInfoSectionHeader(pollingCard, "FRAMETIME GRAPH",
-                "The graph shows the slowest new frame in each update. The value normally shows the average. These options apply to all overlay styles.", false);
-        SettingsToggle peak = pollingToggle("Show peak instead of average");
-        peak.setChecked(activity.getPrefs().getBoolean(OverlayPolling.PEAK, false));
-        peak.setOnCheckedChangeListener((v, on) ->
-                activity.getPrefs().edit().putBoolean(OverlayPolling.PEAK, on).apply());
-        activity.add(pollingCard, peak, 0, 0);
-        SettingsToggle guide = pollingToggle("Show 16.7 ms guide (60 FPS)");
-        guide.setChecked(activity.getPrefs().getBoolean(OverlayPolling.GUIDE, false));
-        guide.setOnCheckedChangeListener((v, on) ->
-                activity.getPrefs().edit().putBoolean(OverlayPolling.GUIDE, on).apply());
-        activity.add(pollingCard, guide, 0, 0);
-        addGroup(content, "polling", "SAMPLING & REFRESH RATE", false,
-                polling::summary, pollingCard);
-
         OverlayProfilesSettingsBuilder profiles = new OverlayProfilesSettingsBuilder(activity);
         addGroup(content, "overlay_profiles", "PER-APP OVERLAY PROFILES", false,
                 () -> OverlayProfileStore.count(activity) + " configured apps",
@@ -635,16 +614,6 @@ final class SettingsContentBuilder {
         });
     }
 
-    private SettingsToggle pollingToggle(String label) {
-        SettingsToggle toggle = new SettingsToggle(activity);
-        toggle.setText(label);
-        toggle.setTextColor(AppUiStyle.foreground(activity));
-        toggle.setTextSize(12);
-        toggle.setGravity(Gravity.CENTER_VERTICAL);
-        activity.styleToggle(toggle);
-        return toggle;
-    }
-
     private void addAnalysisVisibility(LinearLayout parent, String label, String key) {
         SettingsToggle box = new SettingsToggle(activity);
         box.setText(label);
@@ -672,7 +641,6 @@ final class SettingsContentBuilder {
         switch (id) {
             case "appearance": return R.drawable.ic_builder_palette;
             case "overlay": return R.drawable.ic_profile_classic;
-            case "polling": return R.drawable.ic_builder_clock;
             case "overlay_profiles": return R.drawable.ic_profile_add;
             case "data": return R.drawable.ic_compare_charts;
             case "backup": return R.drawable.ic_backup_export;
