@@ -7,7 +7,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.PopupWindow;
 import android.widget.TextView;
 import java.util.function.IntConsumer;
 
@@ -37,14 +36,7 @@ final class OverlayStylePickerBuilder {
         if (global) settingIcon(activity, label, R.drawable.ic_profile_classic);
         row.addView(label, compact ? new LinearLayout.LayoutParams(-1, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView picker = activity.text("", 13, true, activity.getAppAccentColor());
-        picker.setGravity(Gravity.CENTER);
-        picker.setSingleLine(true);
-        picker.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        picker.setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8));
-        picker.setMinHeight(activity.dp(40));
-        picker.setCompoundDrawablePadding(activity.dp(6));
-        picker.setFocusable(true);
+        TextView picker = SettingsDropdown.picker(activity);
         LinearLayout.LayoutParams pickerLp = pickerLayoutParams(activity, picker, compact);
         row.addView(picker, pickerLp);
 
@@ -53,18 +45,6 @@ final class OverlayStylePickerBuilder {
             selected[0] = style == 1 || CustomOverlayLayout.isCustom(style) ? style : 0;
             picker.setText(CustomOverlayStore.styleName(activity.getPrefs(), selected[0]));
             picker.setContentDescription("Overlay Style: " + picker.getText());
-            picker.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_overlay_dropdown, 0);
-            picker.setCompoundDrawableTintList(ColorStateList.valueOf(activity.isMinimalUi()
-                    ? AppUiStyle.minimalMuted(activity) : 0xff919eaf));
-            GradientDrawable neutral = new GradientDrawable();
-            neutral.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff19212d);
-            neutral.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 12));
-            if (!activity.isMaterialUi()) neutral.setStroke(activity.dp(1), activity.isMinimalUi() ? AppUiStyle.minimalLine(activity) : 0xff374658);
-            picker.setBackground(activity.isMinimalUi()
-                    ? AppUiStyle.minimalAction(activity, activity.getAppAccentColor(), false, activity.dp(6), activity.dp(1))
-                    : new RippleDrawable(ColorStateList.valueOf(0x22ffffff), neutral, null));
-            picker.setPadding(activity.dp(10), 0, activity.dp(10), 0);
-            picker.setTextColor(activity.isMinimalUi() ? activity.getAppAccentColor() : 0xffd2dce8);
             boolean custom = CustomOverlayLayout.isCustom(selected[0]);
             if (global && activity.settingsContentBuilder != null) {
                 activity.settingsContentBuilder.refreshHardwareProfileUi();
@@ -144,63 +124,11 @@ final class OverlayStylePickerBuilder {
         styles.add(1);
         styles.addAll(CustomOverlayStore.savedStyles(activity.getPrefs()));
 
-        int accent = activity.getAppAccentColor();
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(activity.isMinimalUi() ? AppUiStyle.minimalSurfaceColor(activity) : activity.isMaterialUi() ? AppUiStyle.CONTAINER : 0xff293440);
-        background.setCornerRadius(activity.dp(activity.isMinimalUi() ? 6 : activity.isMaterialUi() ? 24 : 16));
-        if (!activity.isMaterialUi()) background.setStroke(activity.dp(1), activity.isMinimalUi()
-                ? AppUiStyle.minimalLine(activity) : accent);
-
-        android.graphics.Rect frame = new android.graphics.Rect();
-        anchor.getWindowVisibleDisplayFrame(frame);
-        int availableWidth = frame.width() > 0 ? frame.width()
-                : activity.getResources().getDisplayMetrics().widthPixels;
-        int padding = activity.dp(8);
-        int rowHeight = activity.dp(44);
-        int height = rowHeight * styles.size() + 2 * padding;
-        int width = Math.min(activity.dp(220), Math.max(1, availableWidth - activity.dp(24)));
-
-        LinearLayout menu = new LinearLayout(activity);
-        menu.setOrientation(LinearLayout.VERTICAL);
-        menu.setPadding(activity.dp(5), padding, activity.dp(5), padding);
-        PopupWindow popup = new PopupWindow(menu, width, height, true);
-        popup.setBackgroundDrawable(background);
-        popup.setOutsideTouchable(true);
-        popup.setElevation(activity.dp(activity.isMinimalUi() ? 0 : 8));
-        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
-        for (int style : styles) {
-            LinearLayout item = new LinearLayout(activity);
-            item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(activity.dp(10), 0, activity.dp(10), 0);
-            GradientDrawable highlight = new GradientDrawable();
-            highlight.setColor(Color.WHITE);
-            highlight.setCornerRadius(activity.dp(10));
-            item.setBackground(activity.isMinimalUi()
-                    ? AppUiStyle.minimalChoice(activity, accent, style == selected, activity.dp(6), activity.dp(1))
-                    : new RippleDrawable(
-                            ColorStateList.valueOf((accent & 0x00ffffff) | 0x33000000),
-                            activity.isMaterialUi() && style == selected
-                                    ? AppUiStyle.solid(AppUiStyle.accentContainer(accent), activity.dp(10)) : null,
-                            highlight));
-            String name = CustomOverlayStore.styleName(activity.getPrefs(), style);
-            TextView title = activity.text(name, 13, activity.isMinimalUi() && style == selected, Color.WHITE);
-            title.setSingleLine(true);
-            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            item.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView check = activity.text(style == selected ? "✓" : "", 14, true, accent);
-            check.setGravity(Gravity.CENTER);
-            item.addView(check, new LinearLayout.LayoutParams(activity.dp(22), -2));
-            item.setContentDescription(name + (style == selected ? ", selected" : ""));
-            item.setSelected(style == selected);
-            item.setFocusable(true);
-            item.setOnClickListener(view -> {
-                popup.dismiss();
-                onChange.accept(style);
-            });
-            menu.addView(item, new LinearLayout.LayoutParams(-1, rowHeight));
-        }
-
-        WindowLayout.showMenu(popup, anchor, activity.dp(4));
+        String[] labels = new String[styles.size()];
+        for (int i = 0; i < labels.length; i++)
+            labels[i] = CustomOverlayStore.styleName(activity.getPrefs(), styles.get(i));
+        SettingsDropdown.show(activity, anchor, labels, i -> styles.get(i) == selected,
+                false, i -> onChange.accept(styles.get(i)));
     }
 
     private void accentSurface(TextView view) {

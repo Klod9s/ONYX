@@ -524,58 +524,10 @@ final class SettingsContentBuilder {
 
         LinearLayout pollingCard = appearance.panel();
         addInfoSectionHeader(pollingCard, "OVERLAY POLLING",
-                "Choose an interval for selected live metrics. Other sensors and recording rows keep their normal schedule. "
+                "Choose a polling rate, then select live metrics under Apply to. Default keeps your selections for later. "
+                + "Other sensors and recording rows keep their normal schedule. "
                 + "Faster reads use more power. Frame capture and the graph limit the FPS interval to 500 ms to protect timestamps.", false);
-        android.content.SharedPreferences pollPrefs = activity.getSharedPreferences("app_settings", 0);
-        SettingsToggle enabled = pollingToggle("Custom polling");
-        enabled.setChecked(pollPrefs.getBoolean(OverlayPolling.ENABLED, false));
-        activity.add(pollingCard, enabled, 0, 0);
-        LinearLayout choices = new LinearLayout(activity);
-        choices.setOrientation(LinearLayout.VERTICAL);
-        android.widget.RadioGroup rates = new android.widget.RadioGroup(activity);
-        rates.setOrientation(LinearLayout.VERTICAL);
-        int chosen = OverlayPolling.interval(pollPrefs.getInt(OverlayPolling.INTERVAL, 500));
-        for (int rate : new int[]{250, 500, 1000, 2000}) {
-            android.widget.RadioButton item = new android.widget.RadioButton(activity);
-            item.setId(View.generateViewId());
-            item.setText(rate < 1000 ? rate + " ms" : (rate / 1000) + " s");
-            item.setTextSize(12);
-            item.setTextColor(AppUiStyle.foreground(activity));
-            item.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
-            item.setOnClickListener(v -> pollPrefs.edit().putInt(OverlayPolling.INTERVAL, rate).apply());
-            rates.addView(item, new LinearLayout.LayoutParams(-1, -2));
-            if (rate == chosen) rates.check(item.getId());
-        }
-        choices.addView(rates);
-        String[] names = {"FPS & frametime", "CPU load", "CPU frequency", "GPU load", "GPU frequency", "RAM usage"};
-        int[] flags = {MetricMask.FPS, MetricMask.CPU_USAGE, MetricMask.CPU_FREQUENCY, MetricMask.GPU_USAGE,
-                MetricMask.GPU_FREQUENCY, MetricMask.RAM};
-        for (int i = 0; i < flags.length; i++) {
-            int bit = flags[i];
-            SettingsToggle option = pollingToggle(names[i]);
-            option.setChecked((pollPrefs.getInt(OverlayPolling.METRICS, 0) & bit) != 0);
-            option.setOnCheckedChangeListener((button, on) -> {
-                int bits = pollPrefs.getInt(OverlayPolling.METRICS, 0);
-                pollPrefs.edit().putInt(OverlayPolling.METRICS, on ? bits | bit : bits & ~bit).apply();
-            });
-            activity.add(choices, option, 0, 0);
-        }
-        TextView reset = activity.text("Reset to defaults", 13, true, activity.getAppAccentColor());
-        reset.setMinHeight(activity.dp(40));
-        reset.setGravity(Gravity.CENTER_VERTICAL);
-        reset.setOnClickListener(v -> {
-            enabled.setChecked(false);
-            for (int i = 1; i <= flags.length; i++) ((SettingsToggle) choices.getChildAt(i)).setChecked(false);
-            rates.check(rates.getChildAt(1).getId());
-            pollPrefs.edit().remove(OverlayPolling.METRICS).remove(OverlayPolling.INTERVAL).apply();
-        });
-        activity.add(choices, reset, 0, 0);
-        activity.add(pollingCard, choices, 0, 0);
-        choices.setVisibility(enabled.isChecked() ? View.VISIBLE : View.GONE);
-        enabled.setOnCheckedChangeListener((v, on) -> {
-            pollPrefs.edit().putBoolean(OverlayPolling.ENABLED, on).apply();
-            choices.setVisibility(on ? View.VISIBLE : View.GONE);
-        });
+        PollingSettings polling = new PollingSettings(activity, pollingCard);
         addInfoSectionHeader(pollingCard, "FRAMETIME GRAPH",
                 "The graph shows the slowest new frame in each update. The value normally shows the average. These options apply to all overlay styles.", false);
         SettingsToggle peak = pollingToggle("Show peak instead of average");
@@ -589,9 +541,7 @@ final class SettingsContentBuilder {
                 activity.getPrefs().edit().putBoolean(OverlayPolling.GUIDE, on).apply());
         activity.add(pollingCard, guide, 0, 0);
         addGroup(content, "polling", "SAMPLING & REFRESH RATE", false,
-                () -> enabled.isChecked() && pollPrefs.getInt(OverlayPolling.METRICS, 0) != 0
-                        ? OverlayPolling.interval(pollPrefs.getInt(OverlayPolling.INTERVAL, 500))
-                            + " ms · selected metrics" : "Default intervals", pollingCard);
+                polling::summary, pollingCard);
 
         OverlayProfilesSettingsBuilder profiles = new OverlayProfilesSettingsBuilder(activity);
         addGroup(content, "overlay_profiles", "PER-APP OVERLAY PROFILES", false,
