@@ -1,0 +1,113 @@
+name: ONYX Hand mode and chart inspection
+on:
+  push:
+    branches: ['ci/android-preflight-*']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '25d44adf97bc1db1fe0460a25640bbf305709e32'
+          persist-credentials: false
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@7731365548f3f81c15d4c49c8f1d29101e02cdcf
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - name: Focused overlay checks
+        run: bash ./gradlew --no-configuration-cache :app:testDebugUnitTest --tests com.onyx.perfmonitor.OverlayFeatureTest --tests com.onyx.perfmonitor.FpsDetectorTest
+      - name: Build debug, instrumentation and unsigned release APKs, run tests and lint
+        run: bash ./gradlew --no-configuration-cache --continue :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug
+      - name: Summarize checks
+        if: always()
+        shell: pwsh
+        run: |
+          $tests = $errors = $failures = $skips = 0
+          Get-ChildItem app/build/test-results/testDebugUnitTest -Filter 'TEST-*.xml' -ErrorAction SilentlyContinue | ForEach-Object {
+            $s = ([xml](Get-Content -Raw $_.FullName)).testsuite
+            $tests += [int]$s.tests
+            $errors += [int]$s.errors
+            $failures += [int]$s.failures
+            $skips += [int]$s.skipped
+            if ([int]$s.skipped) { $s.SelectNodes('testcase[skipped]') | ForEach-Object { Write-Host "Skipped $($s.name) $($_.name)" } }
+          }
+          Write-Host "Tests $tests, errors $errors, failures $failures, skipped $skips"
+          if (Test-Path app/build/reports/lint-results-debug.xml) {
+            $report = [xml](Get-Content -Raw app/build/reports/lint-results-debug.xml)
+            $report.issues.issue | Group-Object severity | Select-Object Name,Count | Format-Table
+            $report.issues.issue | Group-Object id | Sort-Object Count -Descending | Select-Object Name,Count | Format-Table
+            foreach ($issue in $report.issues.issue) {
+              $loc = @($issue.location)[0]
+              Write-Host "Lint $($issue.id) $($loc.file):$($loc.line) $($issue.message)"
+            }
+          }
+          Get-ChildItem app/build/outputs/apk -Recurse -Filter '*.apk' -ErrorAction SilentlyContinue | Select-Object Name,Length
+
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '25d44adf97bc1db1fe0460a25640bbf305709e32'
+          persist-credentials: false
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@7731365548f3f81c15d4c49c8f1d29101e02cdcf
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - name: Check polling dropdowns in all UI styles on API 33
+        timeout-minutes: 12
+        run: |
+          set -eo pipefail
+          sudo chown "$USER" /dev/kvm
+          img="system-images;android-33;google_apis;x86_64"
+          timeout 180s sdkmanager "emulator" "platform-tools" "$img" > /tmp/install.log || { tail -c 800 /tmp/install.log; exit 1; }
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | timeout 30s avdmanager create avd -n onyx -k "$img" --force
+          if [ ! -f "$ANDROID_AVD_HOME/onyx.ini" ]; then
+            ini=$(find "$HOME" -name onyx.ini -print -quit)
+            test -f "$ini"
+            export ANDROID_AVD_HOME=$(dirname "$ini")
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep onyx
+          adb start-server
+          df -h / | tail -1
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" @onyx -port 5554 -memory 2048 -cores 2 -no-window -noaudio -no-boot-anim -no-snapshot -gpu off -feature -Vulkan > /tmp/emu.log 2>&1 &
+          epid=$!
+          export ANDROID_SERIAL=emulator-5554
+          trap 'tail -35 /tmp/emu.log; timeout 6s adb logcat -d -s OnyxTaskEvents OnyxHelperLifecycle AndroidRuntime | tail -50 || true; timeout 5s adb emu kill || true' EXIT
+          sleep 5
+          kill -0 "$epid"
+          bash ./gradlew --no-configuration-cache :app:assembleDebug :app:assembleDebugAndroidTest
+          bash ./gradlew --stop
+          free -m
+          df -h /
+          kill -0 "$epid"
+          adb devices
+          timeout 45s adb wait-for-device
+          timeout 180s bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell pm grant com.onyx.perfmonitor android.permission.POST_NOTIFICATIONS
+          for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$setting" 0
+          done
+          adb shell wm size 412x892
+          adb logcat -c
+          adb logcat -v brief | grep --line-buffered -E 'ActivityManager|TestRunner|AndroidRuntime|TestExecutor|Espresso|ActivityTaskManager|FATAL|Exception|Failure|ANR|Onyx' | cut -c1-250 > /tmp/logcat.txt &
+          (while kill -0 "$epid" 2>/dev/null; do ps -o pid,rss,pcpu,etime,comm -p "$epid"; sleep 6; done) &
+          trap 'tail -120 /tmp/logcat.txt; tail -10 /tmp/emu.log; sudo dmesg | grep -E "oom|segfault|Killed process" | tail -8 || true; free -m; df -h /; timeout 5s adb emu kill || true' EXIT
+          timeout 240s adb shell am instrument -w -e class com.onyx.perfmonitor.ChartNavigationInstrumentedTest,com.onyx.perfmonitor.PollingSettingsInstrumentedTest,com.onyx.perfmonitor.OverlayProfileStoreInstrumentedTest com.onyx.perfmonitor.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/tests
+          grep -E 'OK \(13 tests\)' /tmp/tests
