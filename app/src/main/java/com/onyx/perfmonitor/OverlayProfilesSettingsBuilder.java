@@ -52,7 +52,7 @@ final class OverlayProfilesSettingsBuilder {
         LinearLayout intro = appearance.panel();
         activity.add(intro, appearance.sectionHeading("App-specific overlays", R.drawable.ic_profile_classic), 0, 6);
         activity.add(intro, activity.text(
-                "Customize or automatically hide the floating overlay for individual apps. "
+                "Start, customize or hide the overlay for individual apps. "
                         + "Requires Root, Shizuku, or WADB. Other apps use your default settings.",
                 12, false, MUTED), 0, 10);
         LinearLayout add = action(R.drawable.ic_profile_add, "Add app");
@@ -249,8 +249,12 @@ final class OverlayProfilesSettingsBuilder {
         for (String pkg : packages) {
             AppRow row = new AppRow(activity);
             row.setBackground(actionBackground(false));
-            boolean hidden = OverlayProfileStore.resolve(activity, pkg).hidden;
-            row.bind(pkg, appLabel(pkg), (hidden ? "Hide overlay" : "Custom overlay")
+            OverlayProfileStore.Config profile = OverlayProfileStore.resolve(activity, pkg);
+            boolean hidden = profile.hidden;
+            String description = hidden ? "Hide overlay" : !profile.getBoolean(OverlayProfileStore.AUTO, false)
+                    ? "Custom overlay" : profile.getBoolean(OverlayProfileStore.KEEP, false)
+                    ? "Auto-start · Keep running" : "Auto-start";
+            row.bind(pkg, appLabel(pkg), description
                     + "\n" + pkg, hidden ? R.drawable.ic_profile_hide : R.drawable.ic_profile_edit);
             row.setOnClickListener(v -> edit(pkg));
             row.setFocusable(true);
@@ -393,12 +397,17 @@ final class OverlayProfilesSettingsBuilder {
         activity.add(behaviorPanel, autoHint, 0, 4);
         Runnable refreshAuto = () -> {
             boolean supported = android.os.Build.VERSION.SDK_INT >= 31;
+            android.content.SharedPreferences settings = activity.getSharedPreferences("app_settings", 0);
+            boolean tasks = settings.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
+                    && settings.getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
+                    && settings.getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED);
             boolean allowed = supported && behavior.getCheckedRadioButtonId() == show.getId();
             auto.setEnabled(allowed);
             auto.setAlpha(allowed ? 1f : .45f);
             keep.setEnabled(allowed && auto.isChecked());
             keep.setAlpha(keep.isEnabled() ? 1f : .45f);
             autoHint.setText(!supported ? "Auto-start requires Android 12 or newer."
+                    : !tasks ? "Enable structured foreground lookup, task change listener and eager foreground refresh in Advanced."
                     : auto.isChecked() && allowed
                     ? "Watches app switches using Root, Shizuku or Wireless ADB. Keep running leaves the overlay on after you switch apps."
                     : "Requires a connected task listener and overlay permission.");

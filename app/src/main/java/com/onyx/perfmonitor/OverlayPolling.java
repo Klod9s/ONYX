@@ -2,6 +2,7 @@ package com.onyx.perfmonitor;
 
 /** Two deadlines on the existing serial worker. The base deadline owns recording rows. */
 final class OverlayPolling {
+    static final String GUIDE = "frame_budget_guide", PEAK = "frame_peak_label";
     static final String ENABLED = "custom_overlay_polling";
     static final String INTERVAL = "overlay_poll_ms", METRICS = "overlay_poll_metrics";
     static final int HARDWARE = MetricMask.CPU_USAGE | MetricMask.CPU_FREQUENCY

@@ -58,6 +58,30 @@ public class OverlayFeatureTest {
         assertFalse(p.customDue);
     }
 
+    @Test public void temporaryWindowsDoNotCountAsLeavingAndRestoresKeepOwnership() {
+        OverlayAutomation a = new OverlayAutomation();
+        a.restore(false);
+        assertEquals(NONE, a.update("com.android.permissioncontroller", true, false, false));
+        assertEquals(NONE, a.update("com.android.systemui", true, false, false));
+        assertEquals(HIDE, a.update("launcher", true, false, false));
+        a.restore(true);
+        assertEquals(NONE, a.disarm());
+    }
+
+    @Test public void fastUpdatesLeaveOtherMetricsAndRecorderUntouched() {
+        Sample base = new Sample(), fast = new Sample();
+        base.gpuLoadPercent = 24;
+        base.timeMs = 177;
+        fast.cpu[0] = 84;
+        fast.gpuLoadPercent = 72;
+        fast.frameIntervalsMs.addDouble(22);
+        OverlayPolling.copyMetrics(fast, base, MetricMask.CPU_USAGE);
+        assertEquals(84, base.cpu[0], 0);
+        assertEquals(24, base.gpuLoadPercent, 0);
+        assertEquals(177, base.timeMs);
+        assertTrue(base.frameIntervalsMs.isEmpty());
+    }
+
     @Test public void chartPreservesPeaksAndGapsAcrossBlocks() {
         SessionData.DoubleList frames = new SessionData.DoubleList();
         for (int i = 0; i < 100000; i++) frames.addDouble(i == 65231 ? 92 : 16);

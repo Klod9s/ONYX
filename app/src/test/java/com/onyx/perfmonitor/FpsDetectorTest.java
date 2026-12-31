@@ -1297,6 +1297,28 @@ public class FpsDetectorTest {
         assertEquals(10.0, result.frameRefreshPeriodMs, 0.0001);
     }
 
+    @Test public void liveGraphPreservesStallOnceWithoutRecordingIntervals() {
+        AtomicLong clock = new AtomicLong(20_000_000_000L);
+        FpsDetector detector = detectorAt(clock);
+        detector.setLivePacingMode(1);
+        detector.setPeakTarget(new FramePeakStream());
+        List<Long> times = new ArrayList<>(java.util.Arrays.asList(
+                19_680_000_000L, 19_696_000_000L, 19_712_000_000L));
+        FpsDetector.Shell shell = timestampShell(() -> latencyDumpFromTimestamps(times));
+        detector.detect(shell, "com.example.game");
+        times.add(19_812_000_000L);
+        times.add(19_828_000_000L);
+        FpsDetector.Result spike = detector.detect(shell, "com.example.game");
+        assertEquals(100, spike.peakMs, .001);
+        assertEquals(37, spike.averageFrameTimeMs, .001);
+        assertTrue(spike.frameIntervalsMs.isEmpty());
+        times.add(19_844_000_000L);
+        assertEquals(16, detector.detect(shell, "com.example.game").peakMs, .001);
+        detector.setPeakTarget(null);
+        times.add(19_860_000_000L);
+        assertEquals(0, detector.detect(shell, "com.example.game").peakMs, 0);
+    }
+
     @Test
     public void averageOnlyPacingMatchesFullPacingWithoutCalculatingHitches() {
         AtomicLong clock = new AtomicLong(20_000_000_000L);

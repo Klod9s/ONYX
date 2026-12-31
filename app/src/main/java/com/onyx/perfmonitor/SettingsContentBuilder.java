@@ -302,8 +302,11 @@ final class SettingsContentBuilder {
         structuredForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         structuredForeground.setOnCheckedChangeListener((button, enabled) ->
-                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean(StructuredForegroundQuery.PREF, enabled).apply());
+                {
+                    activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean(StructuredForegroundQuery.PREF, enabled).apply();
+                    OverlayProfileStore.syncAutomation(activity);
+                });
         activity.add(compatibilityCard, structuredForeground, 0, 0);
 
         SettingsToggle taskListener = new SettingsToggle(activity);
@@ -315,8 +318,11 @@ final class SettingsContentBuilder {
         taskListener.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         taskListener.setOnCheckedChangeListener((button, enabled) ->
-                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean(StructuredForegroundQuery.EVENT_PREF, enabled).apply());
+                {
+                    activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean(StructuredForegroundQuery.EVENT_PREF, enabled).apply();
+                    OverlayProfileStore.syncAutomation(activity);
+                });
         activity.add(compatibilityCard, taskListener, 0, 0);
 
         SettingsToggle eagerForeground = new SettingsToggle(activity);
@@ -328,8 +334,11 @@ final class SettingsContentBuilder {
         eagerForeground.setChecked(activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
                 .getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED));
         eagerForeground.setOnCheckedChangeListener((button, enabled) ->
-                activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean(StructuredForegroundQuery.EAGER_PREF, enabled).apply());
+                {
+                    activity.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean(StructuredForegroundQuery.EAGER_PREF, enabled).apply();
+                    OverlayProfileStore.syncAutomation(activity);
+                });
         activity.add(compatibilityCard, eagerForeground, 0, 0);
 
         SettingsToggle performanceTiming = new SettingsToggle(activity);
@@ -524,7 +533,7 @@ final class SettingsContentBuilder {
         LinearLayout choices = new LinearLayout(activity);
         choices.setOrientation(LinearLayout.VERTICAL);
         android.widget.RadioGroup rates = new android.widget.RadioGroup(activity);
-        rates.setOrientation(LinearLayout.HORIZONTAL);
+        rates.setOrientation(LinearLayout.VERTICAL);
         int chosen = OverlayPolling.interval(pollPrefs.getInt(OverlayPolling.INTERVAL, 500));
         for (int rate : new int[]{250, 500, 1000, 2000}) {
             android.widget.RadioButton item = new android.widget.RadioButton(activity);
@@ -534,7 +543,7 @@ final class SettingsContentBuilder {
             item.setTextColor(AppUiStyle.foreground(activity));
             item.setButtonTintList(android.content.res.ColorStateList.valueOf(activity.getAppAccentColor()));
             item.setOnClickListener(v -> pollPrefs.edit().putInt(OverlayPolling.INTERVAL, rate).apply());
-            rates.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
+            rates.addView(item, new LinearLayout.LayoutParams(-1, -2));
             if (rate == chosen) rates.check(item.getId());
         }
         choices.addView(rates);
@@ -567,6 +576,18 @@ final class SettingsContentBuilder {
             pollPrefs.edit().putBoolean(OverlayPolling.ENABLED, on).apply();
             choices.setVisibility(on ? View.VISIBLE : View.GONE);
         });
+        addInfoSectionHeader(pollingCard, "FRAMETIME GRAPH",
+                "The graph shows the slowest new frame in each update. The value normally shows the average. These options apply to all overlay styles.", false);
+        SettingsToggle peak = pollingToggle("Show peak instead of average");
+        peak.setChecked(activity.getPrefs().getBoolean(OverlayPolling.PEAK, false));
+        peak.setOnCheckedChangeListener((v, on) ->
+                activity.getPrefs().edit().putBoolean(OverlayPolling.PEAK, on).apply());
+        activity.add(pollingCard, peak, 0, 0);
+        SettingsToggle guide = pollingToggle("Show 16.7 ms guide (60 FPS)");
+        guide.setChecked(activity.getPrefs().getBoolean(OverlayPolling.GUIDE, false));
+        guide.setOnCheckedChangeListener((v, on) ->
+                activity.getPrefs().edit().putBoolean(OverlayPolling.GUIDE, on).apply());
+        activity.add(pollingCard, guide, 0, 0);
         addGroup(content, "polling", "SAMPLING & REFRESH RATE", false,
                 () -> enabled.isChecked() && pollPrefs.getInt(OverlayPolling.METRICS, 0) != 0
                         ? OverlayPolling.interval(pollPrefs.getInt(OverlayPolling.INTERVAL, 500))

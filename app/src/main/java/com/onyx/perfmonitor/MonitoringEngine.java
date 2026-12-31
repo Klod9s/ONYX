@@ -1124,7 +1124,10 @@ final class MonitoringEngine {
             Sample value = sample(recording, base, overlay, owner);
             baseReading = overrideBits != 0 && value != null && value.accessMode.equals(lastSamplingMode)
                     ? value : null;
-            if (overrideBits != 0 && baseReading == null) polling.reset();
+            if (overrideBits != 0 && baseReading == null) {
+                polling.reset();
+                polling.delayMs = baseMs;
+            }
             return value;
         } finally {
             heldBits = 0;
@@ -1163,6 +1166,7 @@ final class MonitoringEngine {
             out.gpuCoolingMaxState = baseReading.gpuCoolingMaxState;
             out.ramUsedGb = baseReading.ramUsedGb;
             out.estimatedFps = baseReading.estimatedFps;
+            if (original.needsFrameData()) applyLiveFps(out, getLatestFps());
             out.displayScope = baseReading.displayScope;
             out.overlayUpdateOnly = true;
             OverlayPolling.copyMetrics(fresh, out, activeMask.bits);
@@ -2611,6 +2615,8 @@ final class MonitoringEngine {
                     if (!eager) lastRegularForegroundCheckMs = lastForegroundCheckMs;
                     setFpsPackage(pkg);
                 }
+                if (eager && !eagerOverlayActive && current.getAsBoolean())
+                    OverlayMetricsStore.recordingTask(owner, scope, pkg);
                 if (eagerOverlayActive && owner != 0 && current.getAsBoolean()) {
                     OverlayMetricsStore.publishDisplayForeground(owner, scope, pkg);
                     if (changed) updateFpsDemandForForeground("WADB", owner);
@@ -2747,6 +2753,8 @@ final class MonitoringEngine {
                 if (!eager) lastRegularForegroundCheckMs = lastForegroundCheckMs;
                 setFpsPackage(pkg);
             }
+            if (eager && !eagerOverlayActive && screenSampling.accepts(screen))
+                OverlayMetricsStore.recordingTask(owner, scope, pkg);
             if (eagerOverlayActive && owner != 0 && screenSampling.accepts(screen)) {
                 OverlayMetricsStore.publishDisplayForeground(owner, scope, pkg);
                 if (changed) updateFpsDemandForForeground("WADB", owner);
@@ -3605,7 +3613,10 @@ final class MonitoringEngine {
         if ("ROOT".equals(mode)) {
             if (!rootHelperReady) maybeStartRootHelper(owner);
             RootShell helper = rootHelperReady ? rootHelperShell : null;
-            return helper == null ? "" : helper.execForeground("D:" + display + (renewOnly ? ":R" : ":A"));
+            if (helper == null) return "";
+            String result = helper.execForeground("D:" + display + (renewOnly ? ":R" : ":A"));
+            if (result == null) rootHelperFailed(helper, "task listener disconnected");
+            return result;
         }
         if ("SHIZUKU".equals(mode)) {
             IOnyxUserService service = shizukuService;
@@ -3831,6 +3842,8 @@ final class MonitoringEngine {
                 lastForegroundCheckMs = android.os.SystemClock.elapsedRealtime();
                 if (generation >= 0 || (fpsRunning && fpsDemand.snapshot().needed)) setFpsPackage(pkg);
             }
+            if (eager && !eagerOverlayActive && screenSampling.accepts(screen) && queryEpoch == eagerModeGeneration)
+                OverlayMetricsStore.recordingTask(queryOwner, queryScope, pkg);
             // Only actual foreground queries publish; late metric delivery
             // must never re-date a cached package or overwrite a newer result.
             if (screenSampling.accepts(screen) && queryEpoch == eagerModeGeneration

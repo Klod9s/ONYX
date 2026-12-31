@@ -9,6 +9,7 @@ import android.view.View;
 import java.util.Locale;
 
 /** Frame numbers remain meaningful across dropped batches and legacy CSVs without wall timestamps. */
+@android.annotation.SuppressLint("ViewConstructor") // Programmatic only, requires a session's frame index.
 final class FrameChartView extends View {
     private final FrameChartData data;
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);

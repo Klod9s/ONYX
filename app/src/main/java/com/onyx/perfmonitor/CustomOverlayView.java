@@ -156,6 +156,12 @@ final class CustomOverlayView extends View {
     }
     private boolean ramGb;
 
+    private boolean graphGuide;
+    void setGraphGuide(boolean value) {
+        if (graphGuide == value) return;
+        graphGuide = value;
+        invalidate();
+    }
     private boolean sharpGraph;
     void setSharpGraph(boolean sharp) {
         if (sharpGraph == sharp) return;
@@ -1273,6 +1279,7 @@ final class CustomOverlayView extends View {
             c.drawPath(graphFill, fillPaint);
         }
         graphPaint.setColor(color);
+        if (graphGuide) GraphSegments.guide(c, graphPaint, e.x, bottom, e.width, e.height, range);
         c.drawPath(graph, graphPaint);
         if (!editor) GraphSegments.markClipped(c, graphPaint, history, graphX, n, range, e.y);
     }

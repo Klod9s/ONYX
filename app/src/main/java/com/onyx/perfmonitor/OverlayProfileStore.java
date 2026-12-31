@@ -49,7 +49,13 @@ final class OverlayProfileStore {
 
     static boolean hasAutomation(Context context) {
         if (android.os.Build.VERSION.SDK_INT < 31 || !hasProfiles(context)) return false;
-        for (String pkg : packages(context)) {
+        SharedPreferences settings = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE);
+        if (!settings.getBoolean(StructuredForegroundQuery.PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
+                || !settings.getBoolean(StructuredForegroundQuery.EVENT_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED)
+                || !settings.getBoolean(StructuredForegroundQuery.EAGER_PREF, ExperimentalLatencyTransport.DEFAULT_ENABLED))
+            return false;
+        for (String pkg : prefs(context).getAll().keySet()) {
+            if (!validPackage(pkg)) continue;
             Config profile = resolve(context, pkg);
             if (!profile.hidden && profile.getBoolean(AUTO, false)) return true;
         }

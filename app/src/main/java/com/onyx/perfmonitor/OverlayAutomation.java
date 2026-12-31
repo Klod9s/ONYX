@@ -21,7 +21,9 @@ final class OverlayAutomation {
     }
 
     Action update(String pkg, boolean enabled, boolean start, boolean persist) {
-        if (pkg == null || pkg.isEmpty()) return Action.NONE;
+        if (pkg == null || pkg.isEmpty() || "com.android.systemui".equals(pkg)
+                || "com.android.permissioncontroller".equals(pkg)
+                || "com.google.android.permissioncontroller".equals(pkg)) return Action.NONE;
         if (!pkg.equals(suppressed)) suppressed = "";
         if (!enabled) manualShow();
         if (start && suppressed.isEmpty()) {

@@ -217,7 +217,7 @@ final class AboutContentBuilder {
                 + "Outside recording, RAM and CPU/GPU temperatures normally refresh every 2 s, battery temperature up to every 5 s and capacity up to every 10 s. "
                 + "Settings → Sampling & refresh rate overrides only the selected live metrics. Faster checks can increase battery use.", 10);
         addAboutBullet(metricsCard, "Frame spikes",
-                "Active FPS checks normally wait 450 ms between batches. The number shows average frame time over the latest half-second. "
+                "Active FPS checks normally wait 450 ms between batches. The number defaults to average frame time over the latest half-second. Choose peak or add a 60 FPS guide in Sampling & refresh rate. "
                 + "Each graph point shows the longest new presentation interval since the previous update. Smooth and Sharp use the same peaks. "
                 + "Classic tops out at 50 ms and Strip at 20 ms. Custom layouts use their selected range. Amber marks values above the scale. "
                 + "Missing timestamps leave gaps. Frame pacing saves individual intervals for session graphs and CSV export when supported.", 10);

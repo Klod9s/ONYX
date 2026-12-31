@@ -59,6 +59,8 @@ final class AppBackup {
         for (String key : APP_BOOL) ui.put(key, app(c).getBoolean(key, true));
         j.put("app", ui);
         j.put("overlay", profile(OverlayProfileStore.global(c)));
+        j.put(OverlayPolling.GUIDE, overlay(c).getBoolean(OverlayPolling.GUIDE, false));
+        j.put(OverlayPolling.PEAK, overlay(c).getBoolean(OverlayPolling.PEAK, false));
         j.put(OverlayInteractionPolicy.FULL_OPACITY, overlay(c).getBoolean(OverlayInteractionPolicy.FULL_OPACITY, false));
         return j;
     }
@@ -442,6 +444,8 @@ final class AppBackup {
             for (String key : OverlayProfileStore.INT_KEYS) oe.putInt(key, p.getInt(key));
             if (p.has(OverlayProfileStore.RAM_GB)) oe.putBoolean(OverlayProfileStore.RAM_GB, p.getBoolean(OverlayProfileStore.RAM_GB));
             oe.putBoolean(OverlayProfileStore.SHARP, p.optBoolean(OverlayProfileStore.SHARP, false));
+            oe.putBoolean(OverlayPolling.GUIDE, a.optBoolean(OverlayPolling.GUIDE, false));
+            oe.putBoolean(OverlayPolling.PEAK, a.optBoolean(OverlayPolling.PEAK, false));
             oe.putBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, p.optBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, false));
             oe.putString(OverlayProfileStore.FONT, p.getString(OverlayProfileStore.FONT));
             oe.putBoolean(OverlayProfileStore.LOCKED, p.getBoolean(OverlayProfileStore.LOCKED));

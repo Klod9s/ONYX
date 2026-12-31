@@ -324,6 +324,10 @@ Custom layouts have their own metric selection, colors and element styling. Clas
 - Lock it using the ONYX notification to make gameplay touches pass through. You can start and stop recording from the same notification while locked.
 - To toggle the overlay without opening ONYX, edit your Android Quick Settings tiles and add **ONYX Overlay**.
 - For game-specific layouts, open **Settings → Per-app Overlay Profiles**, add an app, select its style or hide the overlay for it. Positions and lock states are remembered separately for each profile.
+- **Auto-start overlay** starts the overlay when the selected app comes to the foreground. **Keep running** leaves it on when you switch away. Manually hiding the overlay suppresses auto-start until you leave the app. Automatic starts do not start a benchmark.
+- Auto-start needs Android 12 or newer, overlay permission, and task events through Root, Shizuku or Wireless ADB. Leave structured foreground lookup, task change listener and eager foreground refresh enabled. ONYX keeps a foreground notification while waiting. Use the notification to pause until ONYX opens again. Waiting suspends on screen-off and uses no FPS or sensor sampling. No Usage Access or Accessibility permission is required.
+- Tap the curve icon next to **Show frame-time graph** for Smooth or Sharp. Both plot the longest new measured interval per update. Amber indicates a peak beyond the current range (Classic 50 ms, Strip 20 ms, custom 20 or 50 ms). The numeric label defaults to the recent average.
+- In **Settings → Sampling & refresh rate**, switch on custom polling and select the live metrics to change. The choices are 250 ms, 500 ms, 1 s and 2 s. Sensor availability and timing vary by device. The graph and frame capture limit active FPS waits to 500 ms to reduce timestamp loss. Recording rows retain their base schedule. A 16.7 ms guide and peak value label are optional.
 
 ### 6. Record, analyze and compare
 
@@ -513,6 +517,8 @@ Record a gaming session and see how your device performed, where it struggled an
 - Inspect individual readings using interactive charts.
 - Compare two sessions in **Charts Mode** or **Stats Mode**.
 - Export recordings as CSV and session analysis as PNG.
+
+Under **Data and analysis**, enable **Frame pacing & individual frame times** to save individual intervals in recordings and timed benchmarks. **Show frametime graph** controls chart visibility independently. Compatible older CSVs work too. Pinch to zoom, drag to pan and tap to inspect the slowest frame in a column. The x-axis counts recorded frames. Amber marks a break in capture.
 
 Frame-pacing statistics require individual frame timestamps. Some hardware readings may not be available on every device. Power efficiency estimates describe whole-device battery discharge, not CPU or GPU power alone.
 

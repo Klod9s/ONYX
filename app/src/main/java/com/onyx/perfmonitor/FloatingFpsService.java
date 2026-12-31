@@ -162,6 +162,7 @@ public class FloatingFpsService extends Service {
         boolean suspended = !screenAllowsSampling();
         monitoringEngine.setScreenSuspended(suspended);
         if (armed && !overlayEnabled()) syncWatch();
+        else updateRecordingObserver();
         if ((wasInteractive != screenInteractive || wasSuspended != suspended)
                 && getSharedPreferences("app_settings", MODE_PRIVATE)
                         .getBoolean(PerformanceTimings.PREF, false)) {
@@ -547,6 +548,15 @@ public class FloatingFpsService extends Service {
     private final InternetLatencyProbe internetLatency = new InternetLatencyProbe();
     private final OverlayTextCache[] metricLabels = new OverlayTextCache[5];
     private boolean sharpGraph;
+    private boolean graphGuide;
+    private final RoundedMetricText peakText = new RoundedMetricText();
+
+    private String graphLabel(String average) {
+        if (!graphEnabled || !overlayPrefs.getBoolean(OverlayPolling.PEAK, false)) return average;
+        float peak = frameHistory.isEmpty() ? -1 : frameHistory.valueAt(frameHistory.size() - 1);
+        return peak > 0 ? peakText.get(peak, 1, " ms") : "--.- ms";
+    }
+
     private int currentLayoutMode = -1;
     private int currentLayoutConfig = -1;
     private int currentOpacity = -1;
@@ -576,6 +586,7 @@ public class FloatingFpsService extends Service {
     private final ForegroundRefreshCoalescer confidenceRefresh = new ForegroundRefreshCoalescer(
             handler::post, handler::removeCallbacks, this::onForegroundConfidenceChanged);
     private final Runnable foregroundConfidenceListener = () -> {
+        scheduleAutoEvaluation();
         if (hiddenRecoveryEnabled) confidenceRefresh.request();
         else if (OverlayMetricsStore.surfaceSession != null) foregroundRefresh.request();
     };
@@ -830,7 +841,9 @@ public class FloatingFpsService extends Service {
         // Appearance, interaction and graph reset use the same confirmed snapshot.
         effectiveOverlay = OverlayProfileStore.resolve(this, confirmed);
         boolean sharp = effectiveOverlay.getBoolean(OverlayProfileStore.SHARP, false);
-        if (sharp != sharpGraph) {
+        boolean guide = overlayPrefs.getBoolean(OverlayPolling.GUIDE, false);
+        if (sharp != sharpGraph || guide != graphGuide) {
+            graphGuide = guide;
             sharpGraph = sharp;
             if (frameTimeGraph != null) {
                 frameTimeGraph.graphCache.invalidate();
@@ -1030,7 +1043,7 @@ public class FloatingFpsService extends Service {
                                 : "Normal Android thermal status");
             }
         }
-        setTextIfChanged(frameTimeView, frameTime);
+
         setMetricLabel(0, cpuView, showCpu ? "CPU " : "", showCpu ? cpu : "CPU");
         setMetricLabel(1, cpuFreqView, "@ ", cpuFreq);
         setMetricLabel(2, gpuView, showGpu ? "GPU " : "", showGpu ? gpu : "GPU");
@@ -1047,6 +1060,7 @@ public class FloatingFpsService extends Service {
             FramePeakStream stream = OverlayMetricsStore.graph;
             if (stream != null && stream.drain(frameHistory)) frameTimeGraph.invalidate();
         }
+        setTextIfChanged(frameTimeView, graphLabel(frameTime));
     }
 
     @Override
@@ -1109,17 +1123,33 @@ public class FloatingFpsService extends Service {
     private volatile boolean armed;
     private boolean watchBusy, watchPending, watchReady;
     private int watchOwner, watchMisses;
+    private final OverlayMetricsStore.TaskObserver recordingObserver = (owner, scope, pkg) ->
+            handler.post(() -> {
+                if (armed && screenInteractive && !serviceDestroyed && !attached && !overlayEnabled()
+                        && sessionPrefs.getBoolean("recording", false)
+                        && OverlayMetricsStore.isCurrentGeneration(owner) && scope == OverlayMetricsStore.displayScope())
+                    applyAuto(pkg);
+            });
+    private void updateRecordingObserver() {
+        if (armed && !serviceDestroyed && !overlayEnabled() && sessionPrefs.getBoolean("recording", false))
+            OverlayMetricsStore.recordingObserver = recordingObserver;
+        else if (OverlayMetricsStore.recordingObserver == recordingObserver)
+            OverlayMetricsStore.recordingObserver = null;
+    }
     private final Runnable evaluateAuto = () -> {
         if (!armed || serviceDestroyed || !screenInteractive || !attached) return;
         ForegroundProfileState.Snapshot snapshot = OverlayProfileStore.foregroundSnapshot();
         if (snapshot.timestamp > 0) applyAuto(snapshot.pkg);
     };
     private final Runnable renewWatch = () -> checkWatch(false);
-    private final Runnable taskChange = () -> checkWatch(true);
+    private boolean taskQueued;
+    private final Runnable taskChange = () -> {
+        taskQueued = false;
+        checkWatch(true);
+    };
     private final ForegroundRefreshCoalescer taskSignals = new ForegroundRefreshCoalescer(
             handler::post, handler::removeCallbacks, () -> {
-                handler.removeCallbacks(taskChange);
-                handler.postDelayed(taskChange, 160);
+                if (!taskQueued) { taskQueued = true; handler.postDelayed(taskChange, 160); }
             });
 
     private boolean canWatch() {
@@ -1132,6 +1162,7 @@ public class FloatingFpsService extends Service {
         handler.removeCallbacks(renewWatch);
         handler.removeCallbacks(taskChange);
         taskSignals.cancelPending();
+        taskQueued = false;
         watchPending = watchReady = false;
         watchMisses = 0;
         if (watchOwner == 0) return;
@@ -1142,6 +1173,7 @@ public class FloatingFpsService extends Service {
     }
 
     private void syncWatch() {
+        updateRecordingObserver();
         if (!canWatch()) {
             stopWatch();
             return;
@@ -1168,6 +1200,7 @@ public class FloatingFpsService extends Service {
             try {
                 current = monitoringEngine.watchTasks(owner, display, taskSignals::request, renewOnly);
             } catch (Exception | LinkageError ignored) { /* recover on the next lease */ }
+            if (!OverlayMetricsStore.isCurrentGeneration(owner)) monitoringEngine.stopOwnedSampling();
             final String pkg = current;
             handler.post(() -> {
                 watchBusy = false;
@@ -1216,7 +1249,7 @@ public class FloatingFpsService extends Service {
             OverlayProfileStore.publishForeground(pkg);
             overlayPrefs.edit().putBoolean("overlay_enabled", true).putBoolean("auto_started", true)
                     .putBoolean("auto_persist", config.getBoolean(OverlayProfileStore.KEEP, false)).apply();
-            migrateOverlay(resolveDisplayTarget());
+            migrateOverlay(overlayRecordingActive() ? overlayDisplayId : resolveDisplayTarget());
             if (attached) {
                 startBackgroundSampling();
                 refreshNotification();
@@ -1504,6 +1537,7 @@ public class FloatingFpsService extends Service {
         overlayPrefs.edit().putBoolean("overlay_enabled", false)
                 .remove("auto_started").remove("auto_persist").apply();
         detachDisplayWindows();
+        updateRecordingObserver();
         // Recording ownership, generation, selected display and file remain intact.
         if (!overlayRecordingActive()) {
             OverlayMetricsStore.setDisplayScope(-1);
@@ -2073,6 +2107,12 @@ public class FloatingFpsService extends Service {
             graphChanged = stream != null && stream.drain(frameHistory);
         }
         customOverlayView.setSharpGraph(sharpGraph);
+        customOverlayView.setGraphGuide(graphGuide);
+        String label = graphLabel(readings[2]);
+        if (!java.util.Objects.equals(label, readings[2])) {
+            readings = readings.clone();
+            readings[2] = label;
+        }
         customOverlayView.setRamGb(effectiveOverlay.getBoolean(OverlayProfileStore.RAM_GB, false));
         customOverlayView.setInternetLatency(internetLatency.value());
         updateDisplayRefreshRateElement();
@@ -3221,6 +3261,7 @@ public class FloatingFpsService extends Service {
             graphPaint.setColor(overlayAccentColor);
 
             canvas.drawPath(fillPath, fillPaint);
+            if (graphGuide) GraphSegments.guide(canvas, graphPaint, 0, height, width, height, maxFrameTime);
             canvas.drawPath(linePath, graphPaint);
             GraphSegments.markClipped(canvas, graphPaint, frameHistory, px, n, maxFrameTime, 0);
         }
@@ -3818,6 +3859,7 @@ public class FloatingFpsService extends Service {
         completeRecordingStart(pendingRecordingStart);
         serviceDestroyed = true;
         stopWatch();
+        updateRecordingObserver();
         taskSignals.close();
         internetLatency.close();
         serviceAlive = false;

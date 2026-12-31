@@ -38,6 +38,17 @@ public final class OverlayMetricsStore {
 
     // Installed only by a visible custom overlay, shared across sampling ownership handoffs.
     static volatile SurfaceResolutionSession surfaceSession;
+    // A recording already owns the task listener. Forward its verified task
+    // events while hidden instead of acquiring a second sampling lease.
+    interface TaskObserver { void task(int owner, DisplayScope scope, String pkg); }
+    static volatile TaskObserver recordingObserver;
+
+    static void recordingTask(int owner, DisplayScope scope, String pkg) {
+        TaskObserver observer = recordingObserver;
+        if (observer != null && isCurrentGeneration(owner) && scope == displayScope)
+            observer.task(owner, scope, pkg);
+    }
+
     static volatile FramePeakStream graph;
 
     static void publishPeak(int owner, DisplayScope scope, String pkg, FpsDetector.Result result) {
