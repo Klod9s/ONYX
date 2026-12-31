@@ -61,22 +61,36 @@ final class ChartZoomControl {
         Context context = header.getContext();
         boolean minimal = AppUiStyle.MINIMAL.equals(AppUiStyle.selected(context));
         boolean material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
-        ImageView button = new ImageView(context);
-        button.setImageResource(R.drawable.ic_chart_navigation);
+        View button;
+        if (minimal) {
+            TextView label = new TextView(context);
+            label.setText("Hand");
+            label.setTextSize(11);
+            label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            button = label;
+        } else {
+            ImageView icon = new ImageView(context);
+            icon.setImageResource(R.drawable.ic_chart_navigation);
+            int pad = headerDp(context, 5);
+            icon.setPadding(pad, pad, pad, pad);
+            button = icon;
+        }
         button.setFocusable(true);
-        int pad = headerDp(context, 6);
-        button.setPadding(pad, pad, pad, pad);
         Runnable update = () -> {
             boolean on = button.isSelected();
-            button.setContentDescription(on ? "Zoom mode on. Switch to inspect" : "Zoom mode off. Enable pinch and pan");
-            int ink = minimal ? AppUiStyle.foreground(context) : Color.WHITE;
-            button.setImageTintList(ColorStateList.valueOf(on
-                    ? (androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .4 ? Color.BLACK : Color.WHITE) : ink));
-            GradientDrawable bg = AppUiStyle.solid(on ? accent : minimal ? AppUiStyle.minimalSurfaceColor(context)
-                    : material ? AppUiStyle.accentContainer(accent) : Color.rgb(31, 48, 65),
-                    headerDp(context, minimal ? 6 : material ? 24 : 8));
-            if (!on && !material) bg.setStroke(dp(context, 1),
-                    minimal ? AppUiStyle.minimalLine(context) : Color.rgb(65, 82, 101));
+            button.setContentDescription(on ? "Hand mode on. Switch to inspect" : "Hand mode off. Enable zoom and pan");
+            int ink = on && !minimal ? (androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .4 ? Color.BLACK : Color.WHITE)
+                    : minimal ? AppUiStyle.foreground(context) : Color.WHITE;
+            if (minimal) {
+                ((TextView) button).setTextColor(ink);
+                button.setBackground(AppUiStyle.minimalAction(context, accent, on, dp(context, 6), dp(context, 1)));
+                return;
+            }
+            ((ImageView) button).setImageTintList(ColorStateList.valueOf(ink));
+            GradientDrawable bg = AppUiStyle.solid(on ? accent : material ? AppUiStyle.accentContainer(accent) : Color.rgb(31, 48, 65),
+                    headerDp(context, material ? 24 : 8));
+            if (!on && !material) bg.setStroke(dp(context, 1), Color.rgb(65, 82, 101));
             button.setBackground(bg);
         };
         update.run();
@@ -85,10 +99,10 @@ final class ChartZoomControl {
             update.run();
             navigation(header.getRootView(), button.isSelected());
             android.widget.Toast.makeText(context, button.isSelected()
-                    ? "Pinch inward to zoom in, spread to zoom out. Swipe to pan. Double-tap to reset."
+                    ? "Spread to zoom in, pinch together to zoom out. Swipe to pan. Double-tap to reset."
                     : "Hold or drag to inspect values", android.widget.Toast.LENGTH_SHORT).show();
         });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(minimal ? headerDp(context, 44) : size, size);
         params.rightMargin = headerDp(context, 6);
         header.addView(button, params);
         return button;

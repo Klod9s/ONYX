@@ -60,8 +60,8 @@ final class ChartGestures {
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (e.getPointerCount() == 2) {
-                    // Pinch inward reduces the visible sample count.
-                    if (window.scale(separation(e) / distance, pivot)) redraw.run();
+                    // Increasing finger separation narrows the visible sample window.
+                    if (window.scale(distance / Math.max(1f, separation(e)), pivot)) redraw.run();
                 } else if (e.getPointerCount() == 1) {
                     float dx = e.getX() - x;
                     if (!moving && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(e.getY() - y)) {

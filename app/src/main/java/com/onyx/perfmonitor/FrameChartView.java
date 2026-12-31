@@ -12,6 +12,13 @@ import java.util.Locale;
 @android.annotation.SuppressLint("ViewConstructor")
 final class FrameChartView extends View implements ChartGestures.Plot {
     private final FrameChartData data;
+    private final ChartScrubber scrubber;
+    private float textScale = 1f;
+
+    void setTextScale(float scale) {
+        textScale = scale;
+        invalidate();
+    }
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int accent, text, grid, slop;
     private final float dp;
@@ -30,6 +37,7 @@ final class FrameChartView extends View implements ChartGestures.Plot {
         super(context);
         this.data = data;
         accent = AppColors.accent(context);
+        scrubber = new ChartScrubber(context, accent);
         text = AppUiStyle.foreground(context);
         String style = AppUiStyle.selected(context);
         grid = AppUiStyle.MINIMAL.equals(style) ? AppUiStyle.minimalLine(context)
@@ -90,7 +98,7 @@ final class FrameChartView extends View implements ChartGestures.Plot {
         int index = indices[Math.max(0, Math.min(columns - 1, col))];
         if (selected == index) return;
         selected = index;
-        if (index >= 0) detail = String.format(Locale.US, "#%,d   %.2f ms", index + 1, data.value(index));
+        if (index >= 0) detail = String.format(Locale.US, "#%,d  \u00B7  %.2f ms", index + 1, data.value(index));
         invalidate();
     }
 
@@ -175,14 +183,9 @@ final class FrameChartView extends View implements ChartGestures.Plot {
             connect = !gaps[col] || boundary(col + 1) == boundary(col) + 1;
         }
         if (markerX >= 0) {
-            pen.setColor(text);
-            pen.setStrokeWidth(dp);
-            c.drawLine(markerX, bottom - height, markerX, bottom, pen);
-            c.drawCircle(markerX, markerY, 3 * dp, pen);
-            pen.setTextSize(11 * dp);
-            float width = pen.measureText(detail);
-            float x = Math.max(4 * dp, Math.min(right - width, markerX - width / 2));
-            c.drawText(detail, x, 16 * dp, pen);
+            scrubber.line(c, markerX, bottom - height, bottom);
+            scrubber.dot(c, markerX, markerY, accent);
+            scrubber.label(c, detail, markerX, left, right, bottom - height, textScale);
         }
     }
 }
