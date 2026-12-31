@@ -518,7 +518,7 @@ Record a gaming session and see how your device performed, where it struggled an
 - Compare two sessions in **Charts Mode** or **Stats Mode**.
 - Export recordings as CSV and session analysis as PNG.
 
-Under **Data and analysis**, enable **Frame pacing & individual frame times** to save individual intervals in recordings and timed benchmarks. **Show frametime graph** controls chart visibility independently. Compatible older CSVs work too. Pinch to zoom, drag to pan and tap to inspect the slowest frame in a column. The x-axis counts recorded frames. Amber marks a break in capture.
+Under **Data and analysis**, enable **Frame pacing & individual frame times** to save individual intervals in recordings and timed benchmarks. **Show frametime graph** controls chart visibility independently. Compatible older CSVs work too. AVG, MIN and MAX use all valid recorded intervals. Hold or drag to inspect the slowest frame in a column. The x-axis counts recorded frames. Amber marks a break in capture.
 
 Frame-pacing statistics require individual frame timestamps. Some hardware readings may not be available on every device. Power efficiency estimates describe whole-device battery discharge, not CPU or GPU power alone.
 
@@ -800,7 +800,8 @@ Use **Import layout** in the Overlay Builder gallery, or open a saved layout's p
 
 ### Session analysis and comparison
 - **Frame-pacing summary** with average frame time, frame-time variation, hitches, jank, big jank, recording gaps, FPS stability, 1% frame lows, and worst 1% lows across 1,000-frame windows when sufficient data is available.
-- **Interactive chart inspection:** tap to select a point or drag horizontally across a chart to inspect its timestamp and corresponding metric values.
+- **Interactive chart inspection** — Hold or drag to inspect values. Tap a time-series chart to pin a value.
+- **Zoom mode** — Tap the magnifier beside the existing size control in analysis or comparison. Pinch inward to zoom in, spread to zoom out, swipe horizontally to pan and double-tap a chart to reset it. Turn the mode off to inspect the current window. Each chart keeps its own range, and the statistics still cover the full recording.
 - **Frequency residency:** explore expandable breakdowns of sampled CPU cluster and GPU clock speeds. CPU cluster distributions use a representative core; percentages reflect recorded samples rather than exact hardware time-in-state.
 - Explore charts for FPS, RAM, per-core CPU load and frequency, GPU load and frequency, CPU/GPU temperatures, and battery metrics.
 - Toggle thermal-throttling indicators on the FPS chart and review recorded thermal periods and battery drain intervals.

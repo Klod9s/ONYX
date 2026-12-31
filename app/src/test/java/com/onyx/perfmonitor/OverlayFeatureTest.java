@@ -130,6 +130,47 @@ public class OverlayFeatureTest {
         assertTrue(base.frameIntervalsMs.isEmpty());
     }
 
+    @Test public void chartNavigationAnchorsPinchClampsPanAndResets() {
+        ChartViewport w = new ChartViewport(1000);
+        w.begin();
+        assertTrue(w.scale(.5, .25));
+        assertEquals(125, w.first);
+        assertEquals(500, w.count);
+        assertFalse(w.scale(.5, .25));
+        w.begin();
+        assertTrue(w.move(-2));
+        assertEquals(500, w.first);
+        assertTrue(w.move(2));
+        assertEquals(0, w.first);
+        w.begin();
+        assertTrue(w.scale(.001, 1));
+        assertEquals(10, w.count);
+        assertEquals(490, w.first);
+        w.begin();
+        assertTrue(w.scale(2, .5));
+        assertEquals(20, w.count);
+        assertTrue(w.reset());
+        assertEquals(0, w.first);
+        assertEquals(1000, w.count);
+        for (int n = 0; n <= 10; n++) {
+            ChartViewport shortChart = new ChartViewport(n);
+            shortChart.begin();
+            assertFalse(shortChart.scale(.01, .5));
+            assertFalse(shortChart.move(1));
+        }
+    }
+
+    @Test public void frameStatsExcludeInvalidIntervalsAndCaptureGaps() {
+        SessionData.DoubleList frames = new SessionData.DoubleList();
+        for (double ms : new double[]{16, 8, -1, Double.NaN, 100000, 24}) frames.addDouble(ms);
+        FrameChartData data = new FrameChartData(frames, java.util.Collections.emptySet());
+        assertEquals(16, data.average, 0);
+        assertEquals(8, data.minimum, 0);
+        assertEquals(24, data.maximum, 0);
+        assertTrue(data.gap(2, 5));
+        assertEquals(-1, data.peak(2, 5));
+    }
+
     @Test public void chartPreservesPeaksAndGapsAcrossBlocks() {
         SessionData.DoubleList frames = new SessionData.DoubleList();
         for (int i = 0; i < 100000; i++) frames.addDouble(i == 65231 ? 92 : 16);

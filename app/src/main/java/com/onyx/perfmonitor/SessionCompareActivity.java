@@ -266,6 +266,7 @@ public class SessionCompareActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, actionHeight);
         linkParams.rightMargin = ChartZoomControl.headerDp(this, 6);
         header.addView(linkPill, linkParams);
+        View navigation = ChartZoomControl.addNavigation(header, accent, actionHeight);
         header.addView(zoomBtn, zoomParams);
 
         // Keep the mode switch anchored at the right, even when chart actions are hidden.
@@ -346,6 +347,7 @@ public class SessionCompareActivity extends Activity {
         Runnable applyMode = () -> {
             panes.setVisibility(statsMode ? View.GONE : View.VISIBLE);
             statsScroll.setVisibility(statsMode ? View.VISIBLE : View.GONE);
+            navigation.setVisibility(statsMode ? View.GONE : View.VISIBLE);
             zoomBtn.setVisibility(statsMode ? View.GONE : View.VISIBLE);
             linkPill.setVisibility(statsMode ? View.GONE : View.VISIBLE);
 

@@ -165,6 +165,7 @@ public class SessionAnalysisActivity extends Activity {
         LinearLayout.LayoutParams zoomParams = new LinearLayout.LayoutParams(
                 minimal ? ChartZoomControl.headerDp(this, 44) : actionHeight, actionHeight);
         zoomParams.rightMargin = ChartZoomControl.headerDp(this, 6);
+        ChartZoomControl.addNavigation(header, accent, actionHeight);
         header.addView(zoomBtn, zoomParams);
 
         TextView export = new TextView(this);

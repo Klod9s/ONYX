@@ -783,16 +783,16 @@ public class AnalysisContentBuilder {
         if (hasFps) addChart(layout, "FPS OVER TIME", d.fps, "FPS");
         if (summary.chart != null && summary.chart.maximum > 0
                 && AnalysisDisplayPreferences.visible(context, AnalysisDisplayPreferences.FRAMES)) {
+            FrameChartData frames = summary.chart;
             LinearLayout card = extraCard(layout, "FRAMETIME");
-            FrameChartView chart = new FrameChartView(context, summary.chart);
-            card.addView(chart, new LinearLayout.LayoutParams(-1, dp(chartHeightDp)));
-            extraLabel(card, "Pinch to zoom, drag to pan and tap to inspect. Each column shows its slowest frame. Amber marks capture gaps.");
-            TextView reset = extraText("Reset zoom");
-            reset.setTextColor(AppColors.accent(context));
-            reset.setGravity(Gravity.CENTER_VERTICAL);
-            reset.setMinHeight(dp(40));
-            reset.setOnClickListener(v -> chart.reset());
-            card.addView(reset);
+            card.setPadding(dp(11), dp(10), dp(11), dp(9));
+            card.setElevation(material || minimal ? 0 : dp(4));
+            addPlot(card, new FrameChartView(context, frames));
+            addChartStats(card, new String[]{"AVG", "MIN", "MAX"}, new String[]{
+                    String.format(Locale.US, "%.2f ms", frames.average),
+                    String.format(Locale.US, "%.2f ms", frames.minimum),
+                    String.format(Locale.US, "%.2f ms", frames.maximum)
+            }, minimal ? AppUiStyle.minimalMuted(context) : material ? AppUiStyle.MUTED : Color.rgb(145, 160, 180));
         }
         if (hasAny(d.ramUsage)) addChart(layout, "RAM USAGE", d.ramUsage, "%");
         if (hasAny(d.cpuTemperature)) {
@@ -1472,6 +1472,68 @@ public class AnalysisContentBuilder {
 
     // ---------- Chart card (single and multi-series) ----------
 
+    private void addPlot(LinearLayout card, View chart) {
+        android.graphics.drawable.GradientDrawable chartBg =
+                new android.graphics.drawable.GradientDrawable();
+        chartBg.setColor(minimal ? AppUiStyle.minimalBg(context) : material ? AppUiStyle.SURFACE : Color.rgb(13, 18, 26));
+        if (!material) chartBg.setStroke(dp(1), minimal ? AppUiStyle.minimalLine(context) : Color.rgb(55, 70, 88));
+        chartBg.setCornerRadius(dp(minimal ? 6 : material ? 16 : 9));
+        chart.setBackground(chartBg);
+
+        LinearLayout.LayoutParams chartParams =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(chartHeightDp));
+        chartParams.bottomMargin = dp(8);
+        card.addView(chart, chartParams);
+    }
+
+    private void addChartStats(LinearLayout card, String[] statLabels, String[] statValues, int muted) {
+        LinearLayout statsRow = new LinearLayout(context);
+        statsRow.setOrientation(LinearLayout.HORIZONTAL);
+        statsRow.setGravity(Gravity.CENTER_VERTICAL);
+        statsRow.setPadding(0, dp(5), 0, dp(5));
+
+        for (int i = 0; i < statLabels.length; i++) {
+
+            LinearLayout statColumn = new LinearLayout(context);
+            statColumn.setOrientation(LinearLayout.VERTICAL);
+            statColumn.setGravity(Gravity.CENTER);
+            statColumn.setTranslationY(-dp(3));
+
+            TextView statLabel = new TextView(context);
+            statLabel.setText(statLabels[i]);
+            statLabel.setTextSize(sp(10));
+            statLabel.setTextColor(muted);
+            statLabel.setGravity(Gravity.CENTER);
+            statLabel.setIncludeFontPadding(false);
+
+            TextView statValue = new TextView(context);
+            statValue.setText(statValues[i]);
+            statValue.setTextSize(sp(15));
+            statValue.setTypeface(null, android.graphics.Typeface.BOLD);
+            statValue.setTextColor(AppUiStyle.foreground(context));
+            statValue.setGravity(Gravity.CENTER);
+            statValue.setSingleLine(true);
+            statValue.setIncludeFontPadding(false);
+
+            statColumn.addView(statLabel);
+            statColumn.addView(statValue);
+
+            statsRow.addView(statColumn, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            if (i < statLabels.length - 1) {
+                View statDivider = new View(context);
+                statDivider.setBackgroundColor((minimal ? AppUiStyle.minimalLine(context) : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
+
+                statsRow.addView(statDivider,
+                        new LinearLayout.LayoutParams(dp(1), dp(36)));
+            }
+        }
+
+        card.addView(statsRow);
+    }
+
     private void addMultiChart(LinearLayout layout, String title,
                                List<List<Double>> series,
                                List<String> names, String unit) {
@@ -1544,18 +1606,7 @@ public class AnalysisContentBuilder {
                 contentScale,
                 unit);
 
-        android.graphics.drawable.GradientDrawable chartBg =
-                new android.graphics.drawable.GradientDrawable();
-        chartBg.setColor(minimal ? AppUiStyle.minimalBg(context) : material ? AppUiStyle.SURFACE : Color.rgb(13, 18, 26));
-        if (!material) chartBg.setStroke(dp(1), minimal ? AppUiStyle.minimalLine(context) : Color.rgb(55, 70, 88));
-        chartBg.setCornerRadius(dp(minimal ? 6 : material ? 16 : 9));
-        chart.setBackground(chartBg);
-
-        LinearLayout.LayoutParams chartParams =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, dp(chartHeightDp));
-        chartParams.bottomMargin = dp(8);
-        card.addView(chart, chartParams);
+        addPlot(card, chart);
 
         if (isFpsChart) {
             LinearLayout thermalLegend = new LinearLayout(context);
@@ -1913,50 +1964,7 @@ public class AnalysisContentBuilder {
                     card.addView(seriesName);
                 }
 
-                LinearLayout statsRow = new LinearLayout(context);
-                statsRow.setOrientation(LinearLayout.HORIZONTAL);
-                statsRow.setGravity(Gravity.CENTER_VERTICAL);
-                statsRow.setPadding(0, dp(5), 0, dp(5));
-
-                for (int i = 0; i < statLabels.length; i++) {
-
-                    LinearLayout statColumn = new LinearLayout(context);
-                    statColumn.setOrientation(LinearLayout.VERTICAL);
-                    statColumn.setGravity(Gravity.CENTER);
-                    statColumn.setTranslationY(-dp(3));
-
-                    TextView statLabel = new TextView(context);
-                    statLabel.setText(statLabels[i]);
-                    statLabel.setTextSize(sp(10));
-                    statLabel.setTextColor(muted);
-                    statLabel.setGravity(Gravity.CENTER);
-                    statLabel.setIncludeFontPadding(false);
-
-                    TextView statValue = new TextView(context);
-                    statValue.setText(statValues[i]);
-                    statValue.setTextSize(sp(15));
-                    statValue.setTypeface(null, android.graphics.Typeface.BOLD);
-                    statValue.setTextColor(AppUiStyle.foreground(context));
-                    statValue.setGravity(Gravity.CENTER);
-                    statValue.setSingleLine(true);
-                    statValue.setIncludeFontPadding(false);
-
-                    statColumn.addView(statLabel);
-                    statColumn.addView(statValue);
-
-                    statsRow.addView(statColumn, new LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-                    if (i < statLabels.length - 1) {
-                        View statDivider = new View(context);
-                        statDivider.setBackgroundColor((minimal ? AppUiStyle.minimalLine(context) : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
-
-                        statsRow.addView(statDivider,
-                                new LinearLayout.LayoutParams(dp(1), dp(36)));
-                    }
-                }
-
-                card.addView(statsRow);
+                addChartStats(card, statLabels, statValues, muted);
             }
         }
 
@@ -2013,7 +2021,7 @@ public class AnalysisContentBuilder {
 
     // ---------- The line chart itself ----------
 
-    private static class ChartView extends View {
+    private static class ChartView extends View implements ChartGestures.Plot {
 
         static int colorsForCore(int index) {
             switch (CpuCoreClassifier.getCoreType(index)) {
@@ -2059,9 +2067,11 @@ public class AnalysisContentBuilder {
         private final double minVal;
         private final double maxVal;
         private final double valRange;
-        private final double startTime;
-        private final double endTime;
-        private final double timeRange;
+        private final ChartGestures gestures;
+        private final double fullStart, fullEnd;
+        private double startTime;
+        private double endTime;
+        private double timeRange;
         private final boolean hasData;
         private final List<ThermalPeriod> thermalPeriods;
         private final String unit;
@@ -2092,8 +2102,8 @@ public class AnalysisContentBuilder {
                 invalidate();
             }
         }
-        private final String startTimeStr;
-        private final String endTimeStr;
+        private String startTimeStr;
+        private String endTimeStr;
 
         // Cached geometry built once per (width, height).
         private int cachedWidth = -1;
@@ -2208,7 +2218,35 @@ public class AnalysisContentBuilder {
                 this.endTimeStr = "";
             }
 
+            fullStart = startTime;
+            fullEnd = endTime;
+            gestures = new ChartGestures(this, times.size(), this::windowChanged);
             this.thermalPeriods = computeThermalPeriods();
+        }
+
+        @Override public void navigation(boolean enabled) {
+            gestures.enable(enabled);
+            if (!enabled && cachedBitmap == null) cachedWidth = -1;
+            removeCallbacks(hold);
+            scrubDragging = false;
+            selectedThermalPeriod = scrubIndex = -1;
+            invalidate();
+        }
+
+        private void windowChanged() {
+            ChartViewport range = gestures.window;
+            startTime = range.first == 0 ? fullStart : times.get(range.first);
+            int end = range.first + range.count;
+            endTime = end == times.size() ? fullEnd : times.get(end - 1);
+            if (!Double.isFinite(startTime) || !Double.isFinite(endTime) || endTime < startTime) {
+                startTime = fullStart;
+                endTime = fullEnd;
+            }
+            timeRange = endTime - startTime;
+            startTimeStr = formatTime(startTime);
+            endTimeStr = formatTime(endTime);
+            cachedWidth = -1;
+            invalidate();
         }
 
         private boolean thermalOn() {
@@ -2273,14 +2311,15 @@ public class AnalysisContentBuilder {
             for (int s = 0; s < series.size(); s++) {
                 List<Double> values = series.get(s);
                 double[] vRaw = seriesRaw[s];
-                int pointCount = Math.min(values.size(), times.size());
+                int first = gestures.window.first;
+                int pointCount = Math.min(values.size(), first + gestures.window.count);
                 Path path = new Path();
                 boolean started = false;
                 float firstX = 0, lastX = 0;
 
-                if (pointCount <= buckets * 2) {
+                if (pointCount - first <= buckets * 2) {
                     // Small session: plot exact raw points directly.
-                    for (int i = 0; i < pointCount; i++) {
+                    for (int i = first; i < pointCount; i++) {
                         double value = vRaw != null ? vRaw[i] : values.get(i);
                         double time = timesRaw != null ? timesRaw[i] : times.get(i);
                         if (!validChartValue(value) || !Double.isFinite(time)) {
@@ -2288,7 +2327,7 @@ public class AnalysisContentBuilder {
                         }
                         double timePos = timeRange > 0
                                 ? (time - startTime) / timeRange
-                                : (double) i / Math.max(1, pointCount - 1);
+                                : (double) (i - first) / Math.max(1, gestures.window.count - 1);
                         float x = chartLeft + plotWidth * (float) Math.max(0, Math.min(1, timePos));
                         float y = chartBottom - (float) ((value - minVal) / valRange) * plotHeight;
                         if (!started) {
@@ -2308,7 +2347,7 @@ public class AnalysisContentBuilder {
                     int bMinIdx = 0, bMaxIdx = 0;
                     int bCount = 0;
 
-                    for (int i = 0; i < pointCount; i++) {
+                    for (int i = first; i < pointCount; i++) {
                         double value = vRaw != null ? vRaw[i] : values.get(i);
                         double time = timesRaw != null ? timesRaw[i] : times.get(i);
                         if (!validChartValue(value) || !Double.isFinite(time)) {
@@ -2316,7 +2355,7 @@ public class AnalysisContentBuilder {
                         }
                         double timePos = timeRange > 0
                                 ? (time - startTime) / timeRange
-                                : (double) i / Math.max(1, pointCount - 1);
+                                : (double) (i - first) / Math.max(1, gestures.window.count - 1);
                         double clamped = Math.max(0, Math.min(1, timePos));
                         float x = chartLeft + plotWidth * (float) clamped;
                         float y = chartBottom - (float) ((value - minVal) / valRange) * plotHeight;
@@ -2375,7 +2414,7 @@ public class AnalysisContentBuilder {
                             android.graphics.Shader.TileMode.CLAMP);
                 }
             }
-            if (width > 0 && height > 0) {
+            if (!gestures.enabled && width > 0 && height > 0) {
                 try {
                     android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
                             width, height, android.graphics.Bitmap.Config.ARGB_8888);
@@ -2409,15 +2448,26 @@ public class AnalysisContentBuilder {
             return true;
         }
 
+        private final Runnable hold = () -> {
+            scrubDragging = true;
+            selectedThermalPeriod = -1;
+            scrubIndex = findNearestIndex(touchDownX);
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            invalidate();
+        };
+
         @Override
         public boolean onTouchEvent(MotionEvent event) {
             if (!hasData || times.isEmpty()) return false;
+            if (gestures.enabled) return gestures.touch(event, chartLeft, chartRight);
+            if (event.getActionMasked() != MotionEvent.ACTION_MOVE) removeCallbacks(hold);
 
             float x = event.getX();
             float y = event.getY();
 
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    if (y >= chartTop && y <= chartBottom) postDelayed(hold, 250);
                     touchDownX = x;
                     touchDownY = y;
                     scrubDragging = false;
@@ -2426,6 +2476,7 @@ public class AnalysisContentBuilder {
                 case MotionEvent.ACTION_MOVE: {
                     float dx = Math.abs(x - touchDownX);
                     float dy = Math.abs(y - touchDownY);
+                    if (dx > touchSlop || dy > touchSlop) removeCallbacks(hold);
                     if (!scrubDragging && dx > touchSlop && dx > dy) {
                         scrubDragging = true;
                         selectedThermalPeriod = -1;
@@ -2460,6 +2511,7 @@ public class AnalysisContentBuilder {
                         int hit = -1;
                         for (int i = 0; i < thermalPeriods.size(); i++) {
                             ThermalPeriod period = thermalPeriods.get(i);
+                            if (period.end < startTime || period.start > endTime) continue;
                             float left = chartLeft + (chartRight - chartLeft)
                                     * (float) ((period.start - startTime) / timeRange);
                             float right = chartLeft + (chartRight - chartLeft)
@@ -2481,7 +2533,7 @@ public class AnalysisContentBuilder {
                     if (x >= chartLeft - dp(8) && x <= chartRight + dp(8)
                             && y >= chartTop && y <= chartBottom + dp(12)) {
                         int idx = findNearestIndex(x);
-                        if (scrubIndex >= 0 && Math.abs(idx - scrubIndex) <= Math.max(2, times.size() / 40)) {
+                        if (scrubIndex >= 0 && Math.abs(idx - scrubIndex) <= Math.max(0, gestures.window.count / 40)) {
                             scrubIndex = -1;
                         } else {
                             scrubIndex = idx;
@@ -2510,17 +2562,18 @@ public class AnalysisContentBuilder {
         }
 
         private int findNearestIndex(float touchX) {
-            int n = times.size();
-            if (n <= 1) return 0;
+            int first = gestures.window.first;
+            int n = first + gestures.window.count;
+            if (gestures.window.count <= 1) return first;
 
             float span = Math.max(1f, chartRight - chartLeft);
             double frac = Math.max(0.0, Math.min(1.0, (touchX - chartLeft) / span));
             if (timeRange <= 0) {
-                return Math.min(n - 1, (int) Math.round(frac * (n - 1)));
+                return Math.min(n - 1, first + (int) Math.round(frac * (n - first - 1)));
             }
 
             double target = startTime + frac * timeRange;
-            int lo = 0;
+            int lo = first;
             int hi = n - 1;
             while (lo < hi) {
                 int mid = (lo + hi) >>> 1;
@@ -2531,7 +2584,7 @@ public class AnalysisContentBuilder {
                     hi = mid;
                 }
             }
-            if (lo > 0) {
+            if (lo > first) {
                 double tCur = timesRaw != null ? timesRaw[lo] : times.get(lo);
                 double tPrev = timesRaw != null ? timesRaw[lo - 1] : times.get(lo - 1);
                 if (Double.isFinite(tPrev) && (!Double.isFinite(tCur)
@@ -2567,6 +2620,7 @@ public class AnalysisContentBuilder {
 
         @Override
         protected void onDetachedFromWindow() {
+            removeCallbacks(hold);
             super.onDetachedFromWindow();
             if (cachedBitmap != null) {
                 cachedBitmap.recycle();
@@ -2676,6 +2730,7 @@ public class AnalysisContentBuilder {
                 paint.setStrokeCap(Paint.Cap.BUTT);
                 paint.setPathEffect(boundaryDash);
                 for (ThermalPeriod period : thermalPeriods) {
+                    if (period.end < startTime || period.start > endTime) continue;
                     int boundaryColor = period.severity >= 2
                             ? Color.rgb(245, 91, 91) : Color.rgb(255, 174, 66);
                     paint.setColor(Color.argb(175,
@@ -2688,8 +2743,8 @@ public class AnalysisContentBuilder {
                     float endX = chartLeft + (chartRight - chartLeft)
                             * (float) ((period.end - startTime) / timeRange);
                     float boundaryTop = chartTop - dp(10);
-                    canvas.drawLine(startX, boundaryTop, startX, chartBottom, paint);
-                    canvas.drawLine(endX, boundaryTop, endX, chartBottom, paint);
+                    if (startX >= chartLeft) canvas.drawLine(startX, boundaryTop, startX, chartBottom, paint);
+                    if (endX <= chartRight) canvas.drawLine(endX, boundaryTop, endX, chartBottom, paint);
                 }
                 paint.setPathEffect(null);
             }
@@ -2703,11 +2758,13 @@ public class AnalysisContentBuilder {
                 paint.setColor((minimal ? AppUiStyle.minimalLine(getContext()) : material ? AppUiStyle.OUTLINE : Color.rgb(52, 65, 81)));
                 canvas.drawLine(chartLeft, trackY, chartRight, trackY, paint);
                 for (ThermalPeriod period : thermalPeriods) {
+                    if (period.end < startTime || period.start > endTime) continue;
                     float left = chartLeft + (chartRight - chartLeft)
                             * (float) ((period.start - startTime) / timeRange);
                     float right = chartLeft + (chartRight - chartLeft)
                             * (float) ((period.end - startTime) / timeRange);
-                    float segmentEnd = Math.max(left + dp(2), right);
+                    left = Math.max(chartLeft, left);
+                    float segmentEnd = Math.min(chartRight, Math.max(left + dp(2), right));
                     int segmentColor = period.severity >= 2
                             ? Color.rgb(245, 91, 91) : Color.rgb(255, 174, 66);
 
@@ -2759,7 +2816,7 @@ public class AnalysisContentBuilder {
             float plotHeight = Math.max(1f, chartBottom - chartTop);
             double timePos = timeRange > 0
                     ? (scrubTime - startTime) / timeRange
-                    : (double) scrubIndex / Math.max(1, times.size() - 1);
+                    : (double) (scrubIndex - gestures.window.first) / Math.max(1, gestures.window.count - 1);
             float scrubX = chartLeft + plotWidth * (float) Math.max(0.0, Math.min(1.0, timePos));
 
             // Vertical crosshair line.

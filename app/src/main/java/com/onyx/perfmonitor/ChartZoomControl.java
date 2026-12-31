@@ -49,6 +49,51 @@ final class ChartZoomControl {
                 title, minDp, maxDp, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
     }
 
+    private static void navigation(View view, boolean on) {
+        if (view instanceof ChartGestures.Plot) ((ChartGestures.Plot) view).navigation(on);
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) navigation(group.getChildAt(i), on);
+        }
+    }
+
+    static View addNavigation(LinearLayout header, int accent, int size) {
+        Context context = header.getContext();
+        boolean minimal = AppUiStyle.MINIMAL.equals(AppUiStyle.selected(context));
+        boolean material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
+        ImageView button = new ImageView(context);
+        button.setImageResource(R.drawable.ic_chart_navigation);
+        button.setFocusable(true);
+        int pad = headerDp(context, 6);
+        button.setPadding(pad, pad, pad, pad);
+        Runnable update = () -> {
+            boolean on = button.isSelected();
+            button.setContentDescription(on ? "Zoom mode on. Switch to inspect" : "Zoom mode off. Enable pinch and pan");
+            int ink = minimal ? AppUiStyle.foreground(context) : Color.WHITE;
+            button.setImageTintList(ColorStateList.valueOf(on
+                    ? (androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .4 ? Color.BLACK : Color.WHITE) : ink));
+            GradientDrawable bg = AppUiStyle.solid(on ? accent : minimal ? AppUiStyle.minimalSurfaceColor(context)
+                    : material ? AppUiStyle.accentContainer(accent) : Color.rgb(31, 48, 65),
+                    headerDp(context, minimal ? 6 : material ? 24 : 8));
+            if (!on && !material) bg.setStroke(dp(context, 1),
+                    minimal ? AppUiStyle.minimalLine(context) : Color.rgb(65, 82, 101));
+            button.setBackground(bg);
+        };
+        update.run();
+        button.setOnClickListener(v -> {
+            button.setSelected(!button.isSelected());
+            update.run();
+            navigation(header.getRootView(), button.isSelected());
+            android.widget.Toast.makeText(context, button.isSelected()
+                    ? "Pinch inward to zoom in, spread to zoom out. Swipe to pan. Double-tap to reset."
+                    : "Hold or drag to inspect values", android.widget.Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
+        params.rightMargin = headerDp(context, 6);
+        header.addView(button, params);
+        return button;
+    }
+
     static View createButton(Context context, int accent, Listener listener) {
         String style = AppUiStyle.selected(context);
         if (AppUiStyle.MINIMAL.equals(style)) {

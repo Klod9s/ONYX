@@ -8,7 +8,7 @@ final class FrameChartData {
     private final SessionData.DoubleList frames;
     private final int[] peaks, gaps;
     final int count;
-    final double average, maximum;
+    final double average, minimum, maximum;
 
     FrameChartData(SessionData session) {
         this(session.frameIntervalsMs, session.frameCaptureGapIndices);
@@ -22,7 +22,7 @@ final class FrameChartData {
         int[] breaks = new int[captureGaps.size() + 4];
         int n = 0;
         for (int index : captureGaps) breaks[n++] = index;
-        double total = 0, max = 0;
+        double total = 0, min = Double.POSITIVE_INFINITY, max = 0;
         int valid = 0;
         for (int i = 0; i < count; i++) {
             double ms = value(i);
@@ -33,6 +33,7 @@ final class FrameChartData {
             }
             valid++;
             total += ms;
+            min = Math.min(min, ms);
             max = Math.max(max, ms);
             int b = i / BLOCK;
             if (peaks[b] < 0 || ms > frames.getDouble(peaks[b])) peaks[b] = i;
@@ -40,6 +41,7 @@ final class FrameChartData {
         gaps = Arrays.copyOf(breaks, n);
         Arrays.sort(gaps);
         average = valid == 0 ? 0 : total / valid;
+        minimum = valid == 0 ? 0 : min;
         maximum = max;
     }
 
