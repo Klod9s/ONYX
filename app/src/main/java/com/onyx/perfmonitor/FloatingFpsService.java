@@ -178,6 +178,7 @@ public class FloatingFpsService extends Service {
             scheduleBackgroundTick(0);
         }
         if (!screenInteractive) {
+            fpsWindow.reset();
             displayRefreshRateDirty = true;
             if (graphEnabled) {
                 graphEnabled = false;
@@ -191,6 +192,7 @@ public class FloatingFpsService extends Service {
             prefRefreshPending = false;
         } else if (!wasInteractive && attached) {
             if (wasSuspended) {
+                fpsWindow.reset();
                 frameHistory.clear();
                 nextGraphAt = 0;
                 if (frameTimeGraph != null) frameTimeGraph.invalidate();
@@ -544,6 +546,7 @@ public class FloatingFpsService extends Service {
     private int downX, downY;
     private boolean recording = false;
     private final OverlayRenderState renderState = new OverlayRenderState();
+    private final OverlayFpsWindow fpsWindow = new OverlayFpsWindow();
     private final OverlayReadingCache readingCache = new OverlayReadingCache();
     private final InternetLatencyProbe internetLatency = new InternetLatencyProbe();
     private final OverlayTextCache[] metricLabels = new OverlayTextCache[5];
@@ -794,6 +797,7 @@ public class FloatingFpsService extends Service {
         if (graphEnabled == enabled) return addPoint && enabled;
         graphEnabled = enabled;
         OverlayMetricsStore.graph = enabled ? new FramePeakStream() : null;
+        fpsWindow.reset();
         frameHistory.clear();
         nextGraphAt = enabled ? android.os.SystemClock.uptimeMillis() + OverlayRefreshPolicy.GRAPH_MS : 0;
         scheduleOverlayRefresh();
@@ -852,6 +856,7 @@ public class FloatingFpsService extends Service {
             graphPackage = confirmed;
             if (graphEnabled) OverlayMetricsStore.graph = new FramePeakStream();
             boolean graphChanged = graphEnabled && frameHistory.size() != 0;
+            fpsWindow.reset();
             frameHistory.clear();
             if (graphChanged) {
                 if (frameTimeGraph != null) frameTimeGraph.invalidate();
@@ -878,9 +883,24 @@ public class FloatingFpsService extends Service {
         CustomOverlayLayout custom = effectiveOverlay.customLayout();
         internetLatency.setActive(attached && screenInteractive && !serviceDestroyed && !effectiveOverlay.hidden
                 && custom != null && custom.elements[CustomOverlayLayout.NETWORK_LATENCY].enabled);
+        boolean showGraph = custom != null ? custom.elements[CustomOverlayLayout.GRAPH].enabled
+                : effectiveOverlay.getBoolean("show_frame_time_graph", true);
+        addToGraph = updateGraphEnabled(showGraph, addToGraph);
+        int windowMs = 0;
+        if ((showGraph || sessionPrefs.getBoolean("recording", false))
+                && profilingPrefs.getBoolean(OverlayPolling.ENABLED, false)
+                && (profilingPrefs.getInt(OverlayPolling.METRICS, 0) & MetricMask.FPS) != 0) {
+            windowMs = OverlayPolling.interval(profilingPrefs.getInt(OverlayPolling.INTERVAL, 500));
+        }
+        readings = fpsWindow.apply(readings, android.os.SystemClock.uptimeMillis(), windowMs,
+                OverlayMetricsStore.displayScope());
+        if (showGraph && fpsWindow.deadline() != 0) {
+            // Leave the stream undrained between ticks so it retains the slowest frame.
+            nextGraphAt = fpsWindow.deadline();
+            addToGraph = fpsWindow.due();
+        }
         if (custom != null) {
-            refreshCustomOverlay(custom, readings,
-                    updateGraphEnabled(custom.elements[CustomOverlayLayout.GRAPH].enabled, addToGraph));
+            refreshCustomOverlay(custom, readings, addToGraph);
             restoreInteractionPosition();
             return;
         }
@@ -905,9 +925,6 @@ public class FloatingFpsService extends Service {
         boolean showFps = effectiveOverlay.getBoolean("show_fps", true);
         boolean showTemperature =
                 effectiveOverlay.getBoolean("show_temperature", true);
-        boolean showGraph =
-                effectiveOverlay.getBoolean("show_frame_time_graph", true);
-        addToGraph = updateGraphEnabled(showGraph, addToGraph);
         boolean showCpu = effectiveOverlay.getBoolean("show_cpu", true)
                 && overlayMetricAvailable(HardwarePathProfile.CPU_USAGE);
         boolean showCpuFreq = effectiveOverlay.getBoolean("show_cpu_freq", true)

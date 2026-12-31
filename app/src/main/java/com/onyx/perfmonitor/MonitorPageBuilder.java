@@ -305,7 +305,7 @@ final class MonitorPageBuilder {
                 overlaySection(overlaySettings, "Polling",
                         "Choose a polling rate, then select live metrics under Apply to. Default remembers your selections. "
                                 + "Other sensors and recording rows keep their normal schedule. Faster reads use more power. "
-                                + "Frame capture and the graph limit the FPS interval to 500 ms to protect timestamps.");
+                                + "At 1 s or 2 s, FPS updates at the chosen rate. The graph keeps the highest peak per update. Frame capture and the graph still read timestamps more often to avoid missing spikes.");
                 LinearLayout pollingRows = overlayPanel();
                 pollingRows.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), 0);
                 new PollingSettings(activity, pollingRows);

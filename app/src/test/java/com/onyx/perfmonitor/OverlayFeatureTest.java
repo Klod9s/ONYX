@@ -43,6 +43,54 @@ public class OverlayFeatureTest {
         assertFalse(s.ready());
     }
 
+    @Test public void slowFpsWindowKeepsSpikesAndOtherMetricsLive() {
+        OverlayFpsWindow window = new OverlayFpsWindow();
+        FramePeakStream stream = new FramePeakStream();
+        OverlayGraphHistory history = new OverlayGraphHistory(60);
+        String[] values = {"60", "", "16 ms", "5%", "", "", "", "", "", "", "", "SF"};
+        for (int interval : new int[]{1000, 2000}) {
+            assertSame(values, window.apply(values, 0, interval, this));
+            assertFalse(window.due());
+            String[] latest = values.clone();
+            latest[0] = "48";
+            latest[2] = "21 ms";
+            latest[3] = "80%";
+            for (int time = 500; time < interval; time += 500) {
+                stream.offer("game", time == 500 ? 100 : 16);
+                String[] held = window.apply(latest, time, interval, this);
+                assertFalse(window.due());
+                assertEquals("60", held[0]);
+                assertEquals("16 ms", held[2]);
+                assertEquals("80%", held[3]);
+                assertEquals("48", latest[0]);
+            }
+            stream.offer("game", 17);
+            assertSame(latest, window.apply(latest, interval, interval, this));
+            assertTrue(window.due());
+            assertTrue(stream.drain(history));
+            assertEquals(100, history.valueAt(history.size() - 1), 0);
+            assertFalse(stream.ready());
+        }
+    }
+
+    @Test public void fpsWindowReleasesOnResetSourceDisplayAndRateChanges() {
+        OverlayFpsWindow w = new OverlayFpsWindow();
+        String[] a = {"60", "", "", "", "", "", "", "", "", "", "", "SF"};
+        String[] b = a.clone();
+        b[0] = "35";
+        w.apply(a, 0, 2000, this);
+        assertSame(b, w.apply(b, 200, 2000, new Object()));
+        w.apply(a, 300, 2000, this);
+        b[11] = "estimated";
+        assertSame(b, w.apply(b, 400, 2000, this));
+        w.reset();
+        assertSame(a, w.apply(a, 500, 2000, this));
+        for (int ms : new int[]{0, 250, 500}) {
+            assertSame(b, w.apply(b, 600, ms, this));
+            assertEquals(0, w.deadline());
+        }
+    }
+
     @Test public void fastTicksAreIndependentOfBaseRows() {
         OverlayPolling p = new OverlayPolling();
         int cpu = MetricMask.CPU_USAGE;
