@@ -1263,10 +1263,13 @@ public class FloatingFpsService extends Service {
 
     private void applyAuto(String pkg) {
         if (!ForegroundLookupPolicy.realApp(pkg) || !armed) return;
+        boolean enabled = overlayEnabled();
+        // Rendering independently handles per-app visibility and appearance.
+        if (enabled && (!automation.owned() || automation.keep())) return;
         OverlayProfileStore.Config config = OverlayProfileStore.resolve(this, pkg);
-        OverlayAutomation.Action action = automation.update(pkg, overlayEnabled(),
+        OverlayAutomation.Action action = automation.update(pkg, enabled,
                 !config.hidden && config.getBoolean(OverlayProfileStore.AUTO, false),
-                config.getBoolean(OverlayProfileStore.KEEP, false), android.os.SystemClock.elapsedRealtime());
+                !enabled && config.getBoolean(OverlayProfileStore.KEEP, false), android.os.SystemClock.elapsedRealtime());
         syncManualHide();
         if (action == OverlayAutomation.Action.HIDE) {
             hideOverlay();
@@ -1280,16 +1283,13 @@ public class FloatingFpsService extends Service {
             stopWatch();
             OverlayProfileStore.publishForeground(pkg);
             overlayPrefs.edit().putBoolean("overlay_enabled", true).putBoolean("auto_started", true)
-                    .putBoolean("auto_persist", config.getBoolean(OverlayProfileStore.KEEP, false)).apply();
+                    .putBoolean("auto_persist", automation.keep()).apply();
             migrateOverlay(overlayRecordingActive() ? overlayDisplayId : resolveDisplayTarget());
             if (attached) {
                 startBackgroundSampling();
                 refreshNotification();
                 sendOverlayStateChanged();
             } else automation.attachmentFailed(pkg, android.os.SystemClock.elapsedRealtime());
-        } else if (overlayPrefs.getBoolean("auto_started", false) && automation.owned()
-                && overlayPrefs.getBoolean("auto_persist", false) != automation.keep()) {
-            overlayPrefs.edit().putBoolean("auto_persist", automation.keep()).apply();
         }
     }
 
@@ -3451,7 +3451,11 @@ public class FloatingFpsService extends Service {
         if (ACTION_WATCH.equals(action) || PAUSE_WATCH.equals(action)) {
             if (PAUSE_WATCH.equals(action)) OverlayProfileStore.pauseAutomation(this);
             armed = OverlayProfileStore.watchEnabled(this);
-            if (!armed && automation.disarm() == OverlayAutomation.Action.HIDE) hideOverlay();
+            if (!armed) {
+                if (automation.disarm() == OverlayAutomation.Action.HIDE) hideOverlay();
+                else if (overlayPrefs.getBoolean("auto_started", false))
+                    overlayPrefs.edit().remove("auto_started").remove("auto_persist").apply();
+            }
             syncManualHide();
             syncWatch();
             if (armed && attached) scheduleAutoEvaluation();
