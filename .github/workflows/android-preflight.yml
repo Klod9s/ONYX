@@ -1,0 +1,60 @@
+name: ONYX unused resource checks
+on:
+  push:
+    branches: ['ci/android-preflight-*']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'abfef563d4225f1357d8c0d73975ed570f6658c2'
+          persist-credentials: false
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@7731365548f3f81c15d4c49c8f1d29101e02cdcf
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - name: Verify removed resources have no references
+        run: |
+          set -eu
+          if git grep -nIE '\b(ic_launcher_background|ic_launcher_foreground|ic_profile_strip|onyx_launcher_split_foreground|onyx_logo_material_faceted|onyx_logo_material|onyx_ref|purple_200|purple_500|purple_700|teal_200|teal_700)\b|screenshots/overlay-settings\.png' -- .; then exit 1; fi
+          git grep -n 'getIdentifier(' -- app/src || true
+          git grep -nE 'experiments/wireless-adb|Install_Update2|install\.ps1' -- . || true
+          test -s screenshots/overlay-settings.jpg
+          test -s app/src/main/res/drawable/onyx_logo_material_vector.xml
+      - name: Focused overlay checks
+        run: bash ./gradlew --no-configuration-cache :app:testDebugUnitTest --tests com.onyx.perfmonitor.OverlayFeatureTest --tests com.onyx.perfmonitor.FpsDetectorTest
+      - name: Build debug, instrumentation and unsigned release APKs, run tests and lint
+        run: bash ./gradlew --no-configuration-cache --continue :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug
+      - name: Summarize checks
+        if: always()
+        shell: pwsh
+        run: |
+          $tests = $errors = $failures = $skips = 0
+          Get-ChildItem app/build/test-results/testDebugUnitTest -Filter 'TEST-*.xml' -ErrorAction SilentlyContinue | ForEach-Object {
+            $s = ([xml](Get-Content -Raw $_.FullName)).testsuite
+            $tests += [int]$s.tests
+            $errors += [int]$s.errors
+            $failures += [int]$s.failures
+            $skips += [int]$s.skipped
+            if ([int]$s.skipped) { $s.SelectNodes('testcase[skipped]') | ForEach-Object { Write-Host "Skipped $($s.name) $($_.name)" } }
+          }
+          Write-Host "Tests $tests, errors $errors, failures $failures, skipped $skips"
+          if (Test-Path app/build/reports/lint-results-debug.xml) {
+            $report = [xml](Get-Content -Raw app/build/reports/lint-results-debug.xml)
+            $report.issues.issue | Group-Object severity | Select-Object Name,Count | Format-Table
+            $report.issues.issue | Group-Object id | Sort-Object Count -Descending | Select-Object Name,Count | Format-Table
+            foreach ($issue in $report.issues.issue) {
+              $loc = @($issue.location)[0]
+              Write-Host "Lint $($issue.id) $($loc.file):$($loc.line) $($issue.message)"
+            }
+          }
+          Get-ChildItem app/build/outputs/apk -Recurse -Filter '*.apk' -ErrorAction SilentlyContinue | Select-Object Name,Length
+
