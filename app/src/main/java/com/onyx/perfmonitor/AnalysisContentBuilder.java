@@ -596,7 +596,7 @@ public class AnalysisContentBuilder {
         return result;
     }
 
-    private android.graphics.drawable.GradientDrawable cardBackground() {
+    android.graphics.drawable.GradientDrawable cardBackground() {
         if (minimal) return AppUiStyle.minimalSurface(context, dp(6), dp(1));
         if (material) return AppUiStyle.solid(AppUiStyle.CONTAINER, dp(24));
         int a = getAppAccentColor();
@@ -1478,7 +1478,7 @@ public class AnalysisContentBuilder {
 
     // ---------- Chart card (single and multi-series) ----------
 
-    private void addPlot(LinearLayout card, View chart) {
+    void addPlot(LinearLayout card, View chart) {
         android.graphics.drawable.GradientDrawable chartBg =
                 new android.graphics.drawable.GradientDrawable();
         chartBg.setColor(minimal ? AppUiStyle.minimalBg(context) : material ? AppUiStyle.SURFACE : Color.rgb(13, 18, 26));
