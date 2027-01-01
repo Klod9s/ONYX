@@ -27,7 +27,7 @@ final class RamFormatRow extends LinearLayout {
         setGravity(Gravity.CENTER_VERTICAL);
         setMinimumHeight(activity.dp(36));
         label = new TextView(activity);
-        label.setText("Show RAM usage");
+        label.setText(OverlayProfileStore.LABELS[7]);
         label.setTextSize(textSize);
         label.setTextColor(AppUiStyle.foreground(activity));
         label.setGravity(Gravity.CENTER_VERTICAL);
