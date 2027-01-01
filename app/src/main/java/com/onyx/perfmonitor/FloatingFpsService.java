@@ -76,7 +76,8 @@ public class FloatingFpsService extends Service {
     private static final int IDLE_NOTIFICATION_ID = 76;
     private boolean parkingHidden;
     private static boolean serviceAlive;
-    private static final String PREFS = "overlay_settings";
+    static final String PREFS = "overlay_settings";
+    static final String MANUAL_HIDE = "auto_hidden_package";
 
     private static final int DIVIDER = Color.argb(45, 255, 255, 255);
 
@@ -1087,7 +1088,8 @@ public class FloatingFpsService extends Service {
         profilingPrefs = getSharedPreferences("app_settings", MODE_PRIVATE);
         effectiveOverlay = OverlayProfileStore.global(this);
         sessionPrefs = openSessionState(this);
-        armed = OverlayProfileStore.hasAutomation(this) && android.provider.Settings.canDrawOverlays(this);
+        armed = OverlayProfileStore.watchEnabled(this);
+        if (armed && !overlayEnabled()) automation.manualHide(overlayPrefs.getString(MANUAL_HIDE, ""));
         if (overlayEnabled() && armed && overlayPrefs.getBoolean("auto_started", false))
             automation.restore(overlayPrefs.getBoolean("auto_persist", false));
         monitoringEngine = new MonitoringEngine(getApplicationContext());
@@ -1234,7 +1236,10 @@ public class FloatingFpsService extends Service {
                 refreshNotification();
                 boolean sameDisplay = display == resolveDisplayTarget();
                 // Even a superseded read can prove a manual hide's app was exited.
-                if (ready && sameDisplay && watchPending) automation.observe(pkg);
+                if (ready && sameDisplay && watchPending) {
+                    automation.observe(pkg);
+                    syncManualHide();
+                }
                 if (watchPending || !sameDisplay) {
                     watchPending = false;
                     checkWatch();
@@ -1247,12 +1252,22 @@ public class FloatingFpsService extends Service {
         });
     }
 
+    // Preserve an intentional hide across sticky process recreation, but never
+    // write on ordinary renewals or treat a failed attachment as a user action.
+    private void syncManualHide() {
+        String pkg = automation.suppressedPackage();
+        if (pkg.equals(overlayPrefs.getString(MANUAL_HIDE, ""))) return;
+        if (pkg.isEmpty()) overlayPrefs.edit().remove(MANUAL_HIDE).apply();
+        else overlayPrefs.edit().putString(MANUAL_HIDE, pkg).apply();
+    }
+
     private void applyAuto(String pkg) {
         if (!ForegroundLookupPolicy.realApp(pkg) || !armed) return;
         OverlayProfileStore.Config config = OverlayProfileStore.resolve(this, pkg);
         OverlayAutomation.Action action = automation.update(pkg, overlayEnabled(),
                 !config.hidden && config.getBoolean(OverlayProfileStore.AUTO, false),
                 config.getBoolean(OverlayProfileStore.KEEP, false), android.os.SystemClock.elapsedRealtime());
+        syncManualHide();
         if (action == OverlayAutomation.Action.HIDE) {
             hideOverlay();
         } else if (action == OverlayAutomation.Action.SHOW) {
@@ -3434,9 +3449,10 @@ public class FloatingFpsService extends Service {
                     android.view.Display.DEFAULT_DISPLAY);
         }
         if (ACTION_WATCH.equals(action) || PAUSE_WATCH.equals(action)) {
-            armed = !PAUSE_WATCH.equals(action) && OverlayProfileStore.hasAutomation(this)
-                    && android.provider.Settings.canDrawOverlays(this);
+            if (PAUSE_WATCH.equals(action)) OverlayProfileStore.pauseAutomation(this);
+            armed = OverlayProfileStore.watchEnabled(this);
             if (!armed && automation.disarm() == OverlayAutomation.Action.HIDE) hideOverlay();
+            syncManualHide();
             syncWatch();
             if (armed && attached) scheduleAutoEvaluation();
             if (initialAttachment && overlayEnabled() && !attached) {
@@ -3449,11 +3465,13 @@ public class FloatingFpsService extends Service {
         }
         if (ACTION_HIDE_OVERLAY.equals(action)) {
             automation.manualHide(OverlayProfileStore.lastConfirmedPackage());
+            if (armed) syncManualHide();
             hideOverlay();
             return armed || overlayRecordingActive() ? START_STICKY : START_NOT_STICKY;
         }
         if (ACTION_SHOW_OVERLAY.equals(action)) {
             automation.manualShow();
+            syncManualHide();
             overlayPrefs.edit().remove("auto_started").remove("auto_persist").apply();
             stopWatch();
             if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) {
@@ -3475,7 +3493,7 @@ public class FloatingFpsService extends Service {
                 refreshNotification();
                 sendOverlayStateChanged();
             }
-            return attached ? START_STICKY : START_NOT_STICKY;
+            return attached || armed || overlayRecordingActive() ? START_STICKY : START_NOT_STICKY;
         }
         if (!overlayEnabled() && !overlayRecordingActive() && intent == null) {
             parkHiddenIfIdle();
@@ -3483,7 +3501,7 @@ public class FloatingFpsService extends Service {
         }
         if (overlayEnabled() && (initialAttachment || ACTION_DISPLAY_TARGET.equals(action))) {
             migrateOverlay(resolveDisplayTarget());
-            if (!attached) return START_NOT_STICKY;
+            if (!attached) return armed || overlayRecordingActive() ? START_STICKY : START_NOT_STICKY;
             sendOverlayStateChanged();
         }
         if (ACTION_DISPLAY_TARGET.equals(action)) {

@@ -9,6 +9,7 @@ final class OverlayAutomation {
     private long retryAt;
     private boolean owned, keep;
 
+    String suppressedPackage() { return suppressed; }
     boolean owned() { return owned; }
     boolean keep() { return keep; }
     void restore(boolean persist) { owned = true; keep = persist; }
