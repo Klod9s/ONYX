@@ -34,7 +34,7 @@ public class OverlayFeatureTest {
         assertEquals(100, c.read(s, frames, 4), 0);
         assertEquals(0, c.read(s, frames, 4), 0);
         assertEquals(16, c.read(s, new long[]{200000000, 216000000}, 2), 0);
-        assertTrue(c.gap);
+        assertFalse(c.gap);
         assertEquals(1, c.count);
         assertEquals(16_000_000L, c.durationNs);
         assertEquals(-1, c.read(s, new long[]{500000000}, 1), 0);
@@ -53,6 +53,40 @@ public class OverlayFeatureTest {
         result.peakCount = count;
         result.peakDurationNs = durationMs * 1_000_000L;
         return result;
+    }
+
+    @Test public void shortWrapsKeepOneGraphPointPerUpdateAndRealPausesBreakTheLine() {
+        int owner = OverlayMetricsStore.nextSampleGeneration();
+        FramePeakStream stream = new FramePeakStream();
+        FramePeakStream.Cursor cursor = new FramePeakStream.Cursor();
+        OverlayGraphHistory history = new OverlayGraphHistory(60);
+        long[] times = new long[60];
+        long t = 1_000_000_000L;
+        for (int tick = 0; tick <= 121; tick++) {
+            if (tick == 121) t += 3_000_000_000L;
+            // Sixty new timestamps replace the entire buffer at each 500 ms read.
+            for (int i = 0; i < times.length; i++)
+                times[i] = t += i == 30 ? 8_700_000L : 8_333_333L;
+            float peak = cursor.read(stream, times, times.length);
+            if (tick == 0) continue;
+            assertEquals(8.7f, peak, .001f);
+            assertEquals(59, cursor.count);
+            assertEquals(times[59] - times[0], cursor.durationNs);
+            FpsDetector.Result r = batch(peak, cursor.count, 0);
+            r.peakDurationNs = cursor.durationNs;
+            r.peakGap = cursor.gap;
+            stream.offer("game", owner, r);
+            long now = t / 1_000_000L;
+            stream.drain(history, now);
+            assertEquals(120, stream.fps("SF", now));
+            assertEquals(Math.min(60, tick), history.size());
+            if (tick <= 120) {
+                for (int i = 0; i < history.size(); i++)
+                    assertEquals(8.7f, history.valueAt(i), .001f);
+            }
+        }
+        assertEquals(GraphSegments.GAP, history.valueAt(58), 0);
+        assertEquals(8.7f, history.valueAt(59), .001f);
     }
 
     @Test public void earlyStallCountsEvenWhenTheLastQuarterSecondIsSmooth() {

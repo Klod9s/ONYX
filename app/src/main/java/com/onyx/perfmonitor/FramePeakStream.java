@@ -57,8 +57,8 @@ final class FramePeakStream {
                 && OverlayMetricsStore.isCurrentGeneration(owner) ? displayedFps : -1;
     }
 
-    /** Per detector, independent of the recorder cursor. A lost cursor is a
-     * gap, never an interval from the previous surface to the next one. */
+    /** Per detector, independent of the recorder cursor. Only consecutive
+     * timestamps present in the same batch can contribute measured intervals. */
     static final class Cursor {
         private long last;
         int count;
@@ -80,13 +80,14 @@ final class FramePeakStream {
             if (latest == last) return 0;
             if (latest < last) { last = latest; return -1; }
             int start = java.util.Arrays.binarySearch(times, 0, size, last);
-            last = latest;
             if (start < 0) {
-                // The rolling buffer wrapped. Use only pairs wholly in the new
-                // portion and never invent an interval across the missing cursor.
-                gap = true;
+                // A short buffer wrap can still supply a valid peak for this update.
+                // Only break the line if the uncovered time spans the graph timeout.
+                // Never count an interval across the missing cursor.
                 start = ~start;
+                gap = times[start] - last >= OverlayRefreshPolicy.GRAPH_MS * 1_000_000L;
             }
+            last = latest;
             double peak = 0;
             for (int i = start + 1; i < size; i++) {
                 double ms = (times[i] - times[i - 1]) / 1e6;
