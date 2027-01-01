@@ -1,3 +1,25 @@
+# ONYX Performance Monitor v1.9.4
+
+**Build 28 · Android 8.0+**
+
+## Per-app overlay
+
+- On Android 12+, enable **Show overlay** and **Auto-start overlay** in a game’s profile to bring up the overlay when you open it. You need overlay permission and a working Root, Shizuku or Wireless ADB connection. ONYX works standalone without Usage Access or Accessibility.
+- The game that starts the overlay controls **Keep running** for that run. Switching games keeps one overlay and respects each app’s **Hide overlay** setting. Auto-start never starts a benchmark.
+- ONYX retries missed launches and resumes watching after a reboot and unlock when the backend is available. Standby pauses with the screen off and skips performance sampling. After Force stop, reopen ONYX.
+
+## Live metrics and charts
+
+- Choose **Settings → Floating overlay → Polling** to update selected metrics every 250 ms, 500 ms, 1 s or 2 s. **Default** restores normal timing. Recording cadence stays the same.
+- Reduced blinking in the live frametime graph and kept the smooth curve. Each point shows the slowest new frame, so you can spot spikes even when FPS stays steady.
+- Use **Hand** mode to zoom and pan linked charts within a session. Double-tap to reset the view. In comparisons, A and B move independently.
+
+## Appearance
+
+- Choose a custom app accent in Original ONYX or Material 3. Minimal keeps its monochrome themes.
+
+---
+
 # ONYX Performance Monitor v1.9.3
 
 **Build 27 · Android 8.0+**

@@ -218,12 +218,13 @@ final class AboutContentBuilder {
                 + "Settings → Floating overlay → Polling overrides only the selected live metrics. Faster checks can increase battery use.", 10);
         addAboutBullet(metricsCard, "Frame spikes",
                 "Active FPS checks normally wait 450 ms between batches. The overlay shows the latest peak with the graph enabled and the recent average with it hidden. "
-                + "Each graph point shows the longest new presentation interval since the previous update. With FPS polling selected, FPS uses the measured intervals in that update. "
+                + "Each point shows the slowest new frame. With FPS polling selected, FPS covers the whole update. At 120 FPS, frames average 8.33 ms, so an 8.7 ms peak is normal. "
                 + "Classic tops out at 50 ms and Strip at 20 ms. Custom layouts use their selected range. The label keeps the full peak even above the graph range. "
                 + "Missing timestamps leave gaps. Frame pacing saves individual intervals for session graphs and CSV export when supported.", 10);
         addAboutBullet(metricsCard, "Auto-start overlay",
-                "Enable per game under Per-app overlay profiles. Requires Android 12+, overlay permission and working task events via Root, Shizuku or Wireless ADB. "
-                + "While waiting, ONYX keeps a notification and renews the task listener without sampling performance metrics. Keep running leaves an automatically started overlay on after switching apps.", 10);
+                "Turn on Show overlay and Auto-start overlay in a game profile. Requires Android 12+, overlay permission and Root, Shizuku or Wireless ADB. "
+                + "The starting game controls Keep running even when you switch games. Auto-start never starts a benchmark. "
+                + "Standby pauses with the screen off and collects no performance metrics. After reboot, unlock and reconnect your backend if needed.", 10);
 
         addAboutBullet(metricsCard, "Hardware Telemetry & Residency",
 

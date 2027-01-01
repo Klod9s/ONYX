@@ -27,7 +27,7 @@ A free, open-source performance monitor and benchmarking tool for Android, built
 
 ---
 
-**Current source · v1.9.3 (build 27)** · [What changed](RELEASE_NOTES.md#onyx-performance-monitor-v193)
+**Current source · v1.9.4 (build 28)** · [What changed](RELEASE_NOTES.md#onyx-performance-monitor-v194)
 
 ## Highlights
 
@@ -324,8 +324,8 @@ Custom layouts have their own metric selection, colors and element styling. Clas
 - Lock it using the ONYX notification to make gameplay touches pass through. You can start and stop recording from the same notification while locked.
 - To toggle the overlay without opening ONYX, edit your Android Quick Settings tiles and add **ONYX Overlay**.
 - For game-specific layouts, open **Settings → Per-app Overlay Profiles**, add an app, select its style or hide the overlay for it. Positions and lock states are remembered separately for each profile.
-- **Auto-start overlay** starts the overlay when the selected app comes to the foreground. The app that starts the overlay determines **Keep running** for that run. Switching between auto-start apps keeps the same overlay. When you leave them, it stays on only if the starting app had **Keep running** enabled. **Hide overlay** still hides the window for that app. Manually hiding the overlay suppresses auto-start until you leave the app. Automatic starts do not start a benchmark.
-- Auto-start needs Android 12 or newer, overlay permission, and task events through Root, Shizuku or Wireless ADB. Leave structured foreground lookup, task change listener and eager foreground refresh enabled. ONYX keeps a foreground notification while waiting. Use the notification to pause until ONYX opens again. After a reboot, ONYX resumes watching after unlock if an eligible profile is enabled. The selected backend must be available. Android or vendor startup restrictions may delay recovery. After Force stop, reopen ONYX. Waiting rechecks focus on the existing six-second listener renewal, suspends on screen-off and uses no FPS or sensor sampling. No Usage Access or Accessibility permission is required.
+- **Auto-start overlay** starts the overlay when the selected app comes to the foreground. The app that starts the overlay determines **Keep running** for that run. Switching between auto-start apps keeps the same overlay. When you leave them, it stays on only if the starting app had **Keep running** enabled. **Hide overlay** still hides the window for that app. Manually hiding the overlay suppresses auto-start until ONYX detects another foreground app. Automatic starts do not start a benchmark.
+- Auto-start needs Android 12 or newer, overlay permission, and task events through Root, Shizuku or Wireless ADB. Leave structured foreground lookup, task change listener and eager foreground refresh enabled. Standby requires at least one profile with both **Show overlay** and **Auto-start overlay** enabled. ONYX shows a notification while waiting. Use the notification to pause until ONYX opens again. After a reboot, ONYX resumes watching after unlock if an eligible profile is enabled. The selected backend must be available. Android or vendor startup restrictions may delay recovery. After Force stop, reopen ONYX. Waiting rechecks focus on the existing six-second listener renewal, suspends on screen-off and uses no FPS or sensor sampling. No Usage Access or Accessibility permission is required.
 - The smooth frame-time graph plots the longest new measured interval per update. The line stops at the graph ceiling (Classic 50 ms, Strip 20 ms, custom 20 or 50 ms). The label shows the full peak while the graph is visible and the recent average when hidden.
 - In **Settings → Floating overlay → Polling**, choose a **Polling rate** of 250 ms, 500 ms, 1 s or 2 s. Under **Apply to**, check the live metrics to change. Unchecked metrics keep their usual timing. **Default** restores normal timing for all metrics and remembers your selections. Sensor availability and timing vary by device. With FPS polling selected and the graph visible, ONYX reports the frame rate across the measured intervals in each update and plots the longest one. A single spike can leave rounded FPS unchanged. The graph and frame capture still read timestamps at intervals of up to 500 ms to avoid losing spikes. Recording rows retain their base schedule.
 
@@ -906,7 +906,7 @@ Open **Settings → Advanced → Hardware Diagnostics → Generate Diagnostic Re
 
 ### Customization and data controls
 - Choose the original **ONYX**, **Material 3** or **Minimal** app UI style in Appearance settings. Minimal has dedicated Light and Dark themes, with monochrome accents and no app animations. Settings are organized into grouped panels with compact switches, color selectors and consolidated monitoring compatibility information. Reopen the app after finishing any active recording if prompted to apply the style. This does not change the selected floating overlay or sampling configuration.
-- Choose an app accent preset in Original ONYX or Material 3: **ONYX**, **Emerald**, **Violet**, or **Crimson**. Minimal follows its selected monochrome theme. Custom overlay colors are still supported.
+- In Original ONYX or Material 3, choose **ONYX**, **Emerald**, **Crimson** or **Custom** for your app accent. Minimal follows its monochrome theme. Overlay colors are independent.
 - Configure which overlay metrics are displayed and which metrics are collected in session files.
 - Control thermal data collection separately from thermal-throttling visibility in analysis and comparison.
 - Enable or disable app animations in Original ONYX and Material 3; animations are disabled in Minimal.
