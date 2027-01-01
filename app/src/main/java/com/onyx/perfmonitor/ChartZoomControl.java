@@ -112,11 +112,11 @@ final class ChartZoomControl {
         String style = AppUiStyle.selected(context);
         if (AppUiStyle.MINIMAL.equals(style)) {
             TextView text = new TextView(context);
-            text.setText("Zoom");
+            text.setText(R.string.chart_scale);
             text.setTextSize(11);
             text.setGravity(Gravity.CENTER);
             text.setTextColor(AppUiStyle.foreground(context));
-            text.setContentDescription("Adjust zoom");
+            text.setContentDescription(context.getString(R.string.chart_adjust_scale));
             text.setFocusable(true);
             text.setBackground(AppUiStyle.minimalAction(context, accent, false, dp(context, 6), dp(context, 1)));
             text.setOnClickListener(v -> showPopup(context, v, accent, listener));
@@ -129,7 +129,7 @@ final class ChartZoomControl {
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int pad = headerDp(context, 7);
         button.setPadding(pad, pad, pad, pad);
-        button.setContentDescription("Adjust zoom");
+        button.setContentDescription(context.getString(R.string.chart_adjust_scale));
 
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.rgb(31, 48, 65));
@@ -162,7 +162,7 @@ final class ChartZoomControl {
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(context);
-        title.setText(material || minimal ? "Zoom" : "ZOOM");
+        title.setText(material || minimal ? R.string.chart_scale : R.string.chart_scale_title);
         title.setTextSize(10);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setLetterSpacing(material ? 0f : 0.08f);

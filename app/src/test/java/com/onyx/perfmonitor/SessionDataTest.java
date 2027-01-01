@@ -158,6 +158,27 @@ public class SessionDataTest {
 
 
     @Test
+    public void frameTimelineRetainsBatchAnchorsAcrossEmptyRows() throws Exception {
+        String[] row = new String[35];
+        Arrays.fill(row, "");
+        row[0] = "00:00:01";
+        row[2] = "60";
+        row[31] = "16;80;16";
+        String first = String.join(",", row);
+        row[0] = "00:00:04";
+        row[31] = "10;20";
+        SessionData session = SessionData.load(writeSession("Device,Test", first,
+                row("00:00:02", "60"), String.join(",", row)));
+        assertNotNull(session);
+        FrameChartData chart = new FrameChartData(session);
+        assertEquals(5, chart.count);
+        assertEquals(.984, chart.time(1), .0001);
+        assertEquals(1, chart.time(2), .0001);
+        assertEquals(3.98, chart.time(3), .0001);
+        assertEquals(4, chart.time(4), .0001);
+    }
+
+    @Test
     public void legacyCsvFrameIntervalsRemainReadableWithoutRefreshMetadata() throws Exception {
         String[] columns = new String[35];
         Arrays.fill(columns, "");

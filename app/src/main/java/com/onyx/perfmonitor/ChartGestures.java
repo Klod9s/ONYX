@@ -4,7 +4,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 
-/** One touch mode per screen, one independent visible window per plot. */
+/** All plots in a pane use the same elapsed-time window. */
 final class ChartGestures {
     interface Plot {
         void navigation(boolean enabled);
@@ -19,10 +19,10 @@ final class ChartGestures {
     private long lastTap = -1;
     private boolean moving;
 
-    ChartGestures(View view, int count, Runnable redraw) {
-        window = new ChartViewport(count);
+    ChartGestures(View view, ChartTimeline timeline) {
+        window = timeline.window;
         this.view = view;
-        this.redraw = redraw;
+        this.redraw = timeline::moved;
         slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
     }
 

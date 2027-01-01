@@ -3,6 +3,9 @@
     <string name="chart_hand">Hand</string>
     <string name="chart_hand_on">Hand mode on. Switch to inspect</string>
     <string name="chart_hand_off">Hand mode off. Enable zoom and pan</string>
-    <string name="chart_hand_hint">Spread to zoom in, pinch together to zoom out. Swipe to pan. Double-tap to reset.</string>
-    <string name="chart_inspect_hint">Hold or drag to inspect values</string>
+    <string name="chart_hand_hint">Spread to zoom in, pinch together to zoom out. Swipe to pan. Double-tap to reset all charts in this session.</string>
+    <string name="chart_inspect_hint">Hold or drag to inspect. Tap to pin or unpin across charts.</string>
+    <string name="chart_scale">Scale</string>
+    <string name="chart_scale_title">SCALE</string>
+    <string name="chart_adjust_scale">Adjust chart scale</string>
 </resources>

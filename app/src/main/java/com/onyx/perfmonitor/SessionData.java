@@ -277,6 +277,8 @@ public class SessionData {
     public final DoubleList frameTimeStdDev = new DoubleList();
     public final DoubleList stutterCount = new DoubleList();
     boolean legacyStutterCountColumn = false;
+    // Exclusive end of each CSV row's batch, including rows with no intervals.
+    final DoubleList frameBatchEnds = new DoubleList();
     public final DoubleList frameIntervalsMs = new DoubleList();
 
     /** Number of SurfaceFlinger buffer/queue gaps where frame intervals were lost. */
@@ -988,6 +990,7 @@ public class SessionData {
                     ? row.number(frameRefreshPeriodColumn) : -1;
             addFrameIntervals(row, 31 + offset, refreshPeriod);
         }
+        frameBatchEnds.addDouble(frameIntervalsMs.size());
 
         ramUsage.addDouble(row.number(32 + offset));
         cpuTemperature.addDouble(row.number(33 + offset));
