@@ -42,25 +42,75 @@ public class ChartTimelineTest {
         assertEquals(2, ChartTimeline.nearest(times, valid, 5));
     }
 
+    @Test public void onlyActiveChartOwnsTheLabelEvenAtTheSameTime() {
+        ChartTimeline pane = new ChartTimeline(0, 30);
+        Object fps = new Object(), frames = new Object();
+        pane.tap(fps, 12);
+        pane.inspect(frames, 12);
+        assertTrue(pane.showsLabel(frames));
+        assertFalse(pane.showsLabel(fps));
+        pane.release();
+        assertTrue(pane.showsLabel(fps));
+        pane.tap(frames, 12);
+        assertTrue(pane.showsLabel(frames));
+        assertFalse(pane.showsLabel(fps));
+        pane.tap(frames, 12);
+        assertFalse(pane.showsLabel(frames));
+        assertTrue(Double.isNaN(pane.cursor));
+        assertEquals("01:02.007", ChartTimeline.label(62.007, true));
+        assertEquals("1:01:01.023", ChartTimeline.label(3661.023, true));
+    }
+
+    @Test public void sensorBlocksKeepFirstExtremaAndIgnoreMissingReadings() {
+        double[] series = new double[35];
+        Arrays.fill(series, 60);
+        series[1] = -1;
+        series[5] = series[15] = 1;
+        series[3] = series[6] = 85;
+        series[32] = 101;
+        ChartExtrema index = new ChartExtrema(series, series.length);
+        for (int i = 0; i < series.length; i++) if (series[i] >= 0) index.include(i);
+        assertEquals(5, index.low(0));
+        assertEquals(3, index.high(0));
+        assertEquals(16, index.high(16));
+        assertEquals(32, index.high(32));
+        assertEquals(33, index.low(32));
+    }
+
+    @Test public void indexedPeaksMatchDirectScanWithTiesGapsAndPartialBlocks() {
+        java.util.Random random = new java.util.Random(213);
+        SessionData.DoubleList values = new SessionData.DoubleList();
+        for (int i = 0; i < 100003; i++) values.addDouble(i % 9 == 0 ? -1 : 5 + random.nextInt(90));
+        FrameChartData data = new FrameChartData(values, Collections.singleton(7521));
+        for (int i = 0; i < 500; i++) {
+            int start = random.nextInt(data.count);
+            int end = Math.min(data.count, start + random.nextInt(10000));
+            int expected = -1;
+            for (int j = start; j < end; j++)
+                if (data.value(j) > 0 && (expected < 0 || data.value(j) > data.value(expected))) expected = j;
+            assertEquals(expected, data.peak(start, end));
+        }
+    }
+
     @Test public void sharedPinSurvivesTemporaryInspectionAndClearsOnReset() {
         ChartTimeline pane = new ChartTimeline(2, 12);
         ChartTimeline other = new ChartTimeline(0, 20);
         int[] calls = new int[2];
         pane.observe(() -> calls[0]++);
         pane.observe(() -> calls[1]++);
-        pane.tap(6);
-        pane.inspect(8);
+        pane.tap(this, 6);
+        pane.inspect(this, 8);
         pane.release();
         assertEquals(6, pane.cursor, 0);
         assertTrue(Double.isNaN(other.cursor));
-        pane.tap(6);
+        pane.tap(this, 6);
         assertTrue(Double.isNaN(pane.cursor));
         pane.window.begin();
         assertTrue(pane.window.scale(.5, .5));
         pane.moved();
         assertEquals(7, pane.at(.5), .002);
         assertEquals(20, other.end(), 0);
-        pane.tap(6);
+        pane.tap(this, 6);
         pane.window.reset();
         pane.moved();
         assertTrue(Double.isNaN(pane.cursor));

@@ -2,9 +2,9 @@ package com.onyx.perfmonitor;
 
 import java.util.Arrays;
 
-/** Immutable view over the session arrays. One peak index per 64 frames. */
+/** Immutable view over the session arrays. A range tree over frame blocks keeps zoom queries bounded. */
 final class FrameChartData {
-    private static final int BLOCK = 64;
+    private static final int BLOCK = 16;
     private final SessionData.DoubleList frames;
     private final int[] peaks, gaps;
     private final double[] seconds;
@@ -23,7 +23,8 @@ final class FrameChartData {
                    java.util.List<Double> times, java.util.List<Double> ends) {
         frames = values;
         count = frames.size();
-        peaks = new int[(count + BLOCK - 1) / BLOCK];
+        int blocks = (count + BLOCK - 1) / BLOCK;
+        peaks = new int[2 * blocks];
         Arrays.fill(peaks, -1);
         int[] breaks = new int[captureGaps.size() + 4];
         int n = 0;
@@ -41,9 +42,11 @@ final class FrameChartData {
             total += ms;
             min = Math.min(min, ms);
             max = Math.max(max, ms);
-            int b = i / BLOCK;
+            int b = blocks + i / BLOCK;
             if (peaks[b] < 0 || ms > frames.getDouble(peaks[b])) peaks[b] = i;
         }
+        for (int i = blocks - 1; i > 0; i--)
+            peaks[i] = higher(peaks[i * 2], peaks[i * 2 + 1]);
         gaps = Arrays.copyOf(breaks, n);
         Arrays.sort(gaps);
         average = valid == 0 ? 0 : total / valid;
@@ -112,19 +115,30 @@ final class FrameChartData {
         return i >= 0 || (~i < gaps.length && gaps[~i] < end);
     }
 
+    private int higher(int a, int b) {
+        if (a < 0) return b;
+        if (b < 0) return a;
+        double x = frames.getDouble(a), y = frames.getDouble(b);
+        return x == y ? Math.min(a, b) : x > y ? a : b;
+    }
+
     int peak(int start, int end) {
         int best = -1;
-        double high = 0;
-        for (int i = start; i < end;) {
-            int candidate;
-            if (i % BLOCK == 0 && i + BLOCK <= end) {
-                candidate = peaks[i / BLOCK];
-                i += BLOCK;
-            } else candidate = i++;
-            if (candidate >= 0 && value(candidate) > high) {
-                best = candidate;
-                high = value(candidate);
-            }
+        while (start < end && start % BLOCK != 0) {
+            if (value(start) > 0) best = higher(best, start);
+            start++;
+        }
+        while (end > start && end % BLOCK != 0) {
+            end--;
+            if (value(end) > 0) best = higher(best, end);
+        }
+        int left = peaks.length / 2 + start / BLOCK;
+        int right = peaks.length / 2 + end / BLOCK;
+        while (left < right) {
+            if ((left & 1) != 0) best = higher(best, peaks[left++]);
+            if ((right & 1) != 0) best = higher(best, peaks[--right]);
+            left >>= 1;
+            right >>= 1;
         }
         return best;
     }
