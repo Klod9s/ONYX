@@ -91,6 +91,9 @@ public class FpsDetector {
         // Populated only on a newly allocated presentation result before publication.
         FramePeakStream graph;
         float peakMs;
+        int peakCount;
+        long peakDurationNs;
+        boolean peakGap;
 
         Result(double fps, String source, boolean pending) {
             this(fps, source, pending, -1, -1, -1, -1, Collections.emptyList());
@@ -1417,6 +1420,9 @@ public class FpsDetector {
         if (peakTarget != null) {
             result.graph = peakTarget;
             result.peakMs = peakCursor.read(peakTarget, presents, presentCount);
+            result.peakCount = peakCursor.count;
+            result.peakDurationNs = peakCursor.durationNs;
+            result.peakGap = peakCursor.gap;
         }
         return result;
     }

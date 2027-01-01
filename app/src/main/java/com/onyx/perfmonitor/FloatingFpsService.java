@@ -892,15 +892,28 @@ public class FloatingFpsService extends Service {
                 && (profilingPrefs.getInt(OverlayPolling.METRICS, 0) & MetricMask.FPS) != 0) {
             windowMs = OverlayPolling.interval(profilingPrefs.getInt(OverlayPolling.INTERVAL, 500));
         }
-        readings = fpsWindow.apply(readings, android.os.SystemClock.uptimeMillis(), windowMs,
+        long graphNow = android.os.SystemClock.uptimeMillis();
+        readings = fpsWindow.apply(readings, graphNow, windowMs,
                 OverlayMetricsStore.displayScope());
         if (showGraph && fpsWindow.deadline() != 0) {
             // Leave the stream undrained between ticks so it retains the slowest frame.
             nextGraphAt = fpsWindow.deadline();
             addToGraph = fpsWindow.due();
         }
+        FramePeakStream stream = showGraph ? OverlayMetricsStore.graph : null;
+        boolean graphChanged = addToGraph && stream != null && stream.drain(frameHistory, graphNow);
+        if (stream != null && windowMs > 0 && !"--".equals(readings[0]) && !"0".equals(readings[0])) {
+            int rate = stream.fps(readings[11], graphNow);
+            if (rate > 0) {
+                String text = Integer.toString(rate);
+                if (!text.equals(readings[0])) {
+                    readings = readings.clone();
+                    readings[0] = text;
+                }
+            }
+        }
         if (custom != null) {
-            refreshCustomOverlay(custom, readings, addToGraph);
+            refreshCustomOverlay(custom, readings, graphChanged);
             restoreInteractionPosition();
             return;
         }
@@ -1067,13 +1080,7 @@ public class FloatingFpsService extends Service {
 
         restoreOverlayVisibility();
 
-        if (addToGraph
-                && frameTimeGraph != null
-                && frameTimeGraph.getVisibility() == View.VISIBLE) {
-
-            FramePeakStream stream = OverlayMetricsStore.graph;
-            if (stream != null && stream.drain(frameHistory)) frameTimeGraph.invalidate();
-        }
+        if (graphChanged && frameTimeGraph != null) frameTimeGraph.invalidate();
         setTextIfChanged(frameTimeView, graphLabel(frameTime));
     }
 
@@ -2090,7 +2097,7 @@ public class FloatingFpsService extends Service {
         if (delay > 0) nextSessionDurationAt = android.os.SystemClock.uptimeMillis() + delay;
     }
 
-    private void refreshCustomOverlay(CustomOverlayLayout layout, String[] readings, boolean addToGraph) {
+    private void refreshCustomOverlay(CustomOverlayLayout layout, String[] readings, boolean graphChanged) {
         int style = effectiveOverlay.getInt("overlay_style", STYLE_CLASSIC);
         int scale = effectiveOverlay.getInt("overlay_scale", 100);
         boolean rebuild = customOverlayView == null || layout != currentCustomLayout || style != currentStyle
@@ -2115,11 +2122,6 @@ public class FloatingFpsService extends Service {
         recording = sessionPrefs.getBoolean("recording", false);
         customOverlayView.setRecordingStatus(recording);
         updateRecordingBorder(!layout.elements[CustomOverlayLayout.BACKGROUND].enabled);
-        boolean graphChanged = false;
-        if (addToGraph && layout.elements[CustomOverlayLayout.GRAPH].enabled) {
-            FramePeakStream stream = OverlayMetricsStore.graph;
-            graphChanged = stream != null && stream.drain(frameHistory);
-        }
         customOverlayView.setSharpGraph(sharpGraph);
         String label = graphLabel(readings[2]);
         if (!java.util.Objects.equals(label, readings[2])) {
@@ -3275,7 +3277,6 @@ public class FloatingFpsService extends Service {
 
             canvas.drawPath(fillPath, fillPaint);
             canvas.drawPath(linePath, graphPaint);
-            GraphSegments.markClipped(canvas, graphPaint, frameHistory, px, n, maxFrameTime, 0);
         }
     }
 

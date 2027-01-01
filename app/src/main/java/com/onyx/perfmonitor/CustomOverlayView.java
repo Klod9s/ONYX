@@ -1274,7 +1274,6 @@ final class CustomOverlayView extends View {
         }
         graphPaint.setColor(color);
         c.drawPath(graph, graphPaint);
-        if (!editor) GraphSegments.markClipped(c, graphPaint, history, graphX, n, range, e.y);
     }
 
     /** Only called on permanently dismissed preview views, never on live detach. */

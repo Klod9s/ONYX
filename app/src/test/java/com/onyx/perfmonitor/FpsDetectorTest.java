@@ -1310,6 +1310,9 @@ public class FpsDetectorTest {
         times.add(19_828_000_000L);
         FpsDetector.Result spike = detector.detect(shell, "com.example.game");
         assertEquals(100, spike.peakMs, .001);
+        assertEquals(2, spike.peakCount);
+        assertEquals(116_000_000L, spike.peakDurationNs);
+        assertFalse(spike.peakGap);
         assertEquals(37, spike.averageFrameTimeMs, .001);
         assertTrue(spike.frameIntervalsMs.isEmpty());
         times.add(19_844_000_000L);

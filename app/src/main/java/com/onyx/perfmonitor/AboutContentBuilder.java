@@ -218,8 +218,8 @@ final class AboutContentBuilder {
                 + "Settings → Floating overlay → Polling overrides only the selected live metrics. Faster checks can increase battery use.", 10);
         addAboutBullet(metricsCard, "Frame spikes",
                 "Active FPS checks normally wait 450 ms between batches. The overlay shows the latest peak with the graph enabled and the recent average with it hidden. "
-                + "Each graph point shows the longest new presentation interval since the previous update. Smooth and Sharp use the same peaks. "
-                + "Classic tops out at 50 ms and Strip at 20 ms. Custom layouts use their selected range. Amber marks values above the scale. "
+                + "Each graph point shows the longest new presentation interval since the previous update. Smooth and Sharp use the same peaks. With FPS polling selected, FPS uses the measured intervals in that update. "
+                + "Classic tops out at 50 ms and Strip at 20 ms. Custom layouts use their selected range. The label keeps the full peak even above the graph range. "
                 + "Missing timestamps leave gaps. Frame pacing saves individual intervals for session graphs and CSV export when supported.", 10);
         addAboutBullet(metricsCard, "Auto-start overlay",
                 "Enable per game under Per-app overlay profiles. Requires Android 12+, overlay permission and working task events via Root, Shizuku or Wireless ADB. "

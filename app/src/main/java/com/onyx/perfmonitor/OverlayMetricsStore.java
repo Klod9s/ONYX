@@ -56,7 +56,7 @@ public final class OverlayMetricsStore {
         if (stream == null || result.peakMs == 0) return;
         synchronized (SAMPLE_LOCK) {
             if (!isCurrentGeneration(owner) || scope != displayScope || stream != graph) return;
-            stream.offer(pkg, result.peakMs);
+            stream.offer(pkg, owner, result);
             notifySampleListener(overlaySampleListener);
         }
     }

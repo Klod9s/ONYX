@@ -33,14 +33,71 @@ public class OverlayFeatureTest {
         assertEquals(0, c.read(s, frames, 2), 0);
         assertEquals(100, c.read(s, frames, 4), 0);
         assertEquals(0, c.read(s, frames, 4), 0);
-        assertEquals(-1, c.read(s, new long[]{200000000, 216000000}, 2), 0);
+        assertEquals(16, c.read(s, new long[]{200000000, 216000000}, 2), 0);
+        assertTrue(c.gap);
+        assertEquals(1, c.count);
+        assertEquals(16_000_000L, c.durationNs);
+        assertEquals(-1, c.read(s, new long[]{500000000}, 1), 0);
         assertEquals(0, c.read(new FramePeakStream(), frames, 4), 0);
         OverlayGraphHistory h = new OverlayGraphHistory(60);
-        s.offer("a", 85);
-        s.offer("a", 16);
-        assertTrue(s.drain(h));
+        s.offer("a", 1, batch(85, 1, 16));
+        s.offer("a", 1, batch(16, 1, 16));
+        assertTrue(s.drain(h, 500));
         assertEquals(85, h.valueAt(0), 0);
         assertFalse(s.ready());
+    }
+
+    private static FpsDetector.Result batch(float peak, int count, long durationMs) {
+        FpsDetector.Result result = new FpsDetector.Result(60, "SF", false);
+        result.peakMs = peak;
+        result.peakCount = count;
+        result.peakDurationNs = durationMs * 1_000_000L;
+        return result;
+    }
+
+    @Test public void earlyStallCountsEvenWhenTheLastQuarterSecondIsSmooth() {
+        int owner = OverlayMetricsStore.nextSampleGeneration();
+        for (int ms : new int[]{250, 500, 1000, 2000}) {
+            FramePeakStream stream = new FramePeakStream();
+            OverlayGraphHistory h = new OverlayGraphHistory(60);
+            // Six missing frames at 60 Hz, followed by smooth batches.
+            stream.offer("game", owner, batch(117, 9, 250));
+            for (int t = 250; t < ms; t += 250)
+                stream.offer("game", owner, batch(17, 15, 250));
+            assertTrue(stream.drain(h, ms));
+            assertEquals(117, h.valueAt(0), 0);
+            assertEquals(60 - 6000 / ms, stream.fps("SF", ms));
+            assertEquals(-1, stream.fps("other", ms));
+            stream.offer("game", owner, batch(17, 15, 250));
+            stream.drain(h, ms * 2);
+            assertEquals(60, stream.fps("SF", ms * 2));
+        }
+    }
+
+    @Test public void lateBatchDoesNotBlankTheLabelOrInsertAnArtificialGap() {
+        FramePeakStream stream = new FramePeakStream();
+        OverlayGraphHistory h = new OverlayGraphHistory(60);
+        int owner = OverlayMetricsStore.nextSampleGeneration();
+        stream.offer("game", owner, batch(17, 30, 500));
+        stream.drain(h, 500);
+        assertFalse(stream.drain(h, 1000));
+        assertEquals(1, h.size());
+        assertEquals(60, stream.fps("SF", 1000));
+        stream.offer("game", owner, batch(33, 29, 500));
+        stream.drain(h, 1025);
+        assertEquals(2, h.size());
+        assertEquals(33, h.valueAt(1), 0);
+        assertEquals(58, stream.fps("SF", 1025));
+        assertTrue(stream.drain(h, 3025));
+        assertEquals(GraphSegments.GAP, h.valueAt(2), 0);
+        assertEquals(-1, stream.fps("SF", 3025));
+        stream.offer("game", owner, batch(17, 30, 500));
+        stream.drain(h, 3525);
+        OverlayMetricsStore.nextSampleGeneration();
+        assertEquals(-1, stream.fps("SF", 3526));
+        stream.offer("game", owner, batch(-1, 0, 0));
+        assertTrue(stream.drain(h, 3527));
+        assertEquals(GraphSegments.GAP, h.valueAt(4), 0);
     }
 
     @Test public void slowFpsWindowKeepsSpikesAndOtherMetricsLive() {
@@ -56,7 +113,7 @@ public class OverlayFeatureTest {
             latest[2] = "21 ms";
             latest[3] = "80%";
             for (int time = 500; time < interval; time += 500) {
-                stream.offer("game", time == 500 ? 100 : 16);
+                stream.offer("game", 1, batch(time == 500 ? 100 : 16, 1, 16));
                 String[] held = window.apply(latest, time, interval, this);
                 assertFalse(window.due());
                 assertEquals("60", held[0]);
@@ -64,10 +121,10 @@ public class OverlayFeatureTest {
                 assertEquals("80%", held[3]);
                 assertEquals("48", latest[0]);
             }
-            stream.offer("game", 17);
+            stream.offer("game", 1, batch(17, 1, 16));
             assertSame(latest, window.apply(latest, interval, interval, this));
             assertTrue(window.due());
-            assertTrue(stream.drain(history));
+            assertTrue(stream.drain(history, interval));
             assertEquals(100, history.valueAt(history.size() - 1), 0);
             assertFalse(stream.ready());
         }
