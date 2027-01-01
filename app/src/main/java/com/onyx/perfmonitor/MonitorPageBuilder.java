@@ -246,7 +246,7 @@ final class MonitorPageBuilder {
                 activity.add(metricRows, activity.showTemperature, 0, 0);
         
                 SettingsToggle graphRow = new SettingsToggle(activity);
-                graphRow.setText("Show frame-time graph");
+                graphRow.setText(OverlayProfileStore.LABELS[2]);
                 activity.styleToggle(graphRow);
                 graphRow.setChecked(activity.getPrefs().getBoolean("show_frame_time_graph", true));
                 graphRow.setOnCheckedChangeListener((button, checked) ->

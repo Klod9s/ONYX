@@ -56,6 +56,14 @@ jobs:
               from collections import Counter
               print(Counter(i.get('severity') for i in E.parse(p).getroot()))
           PY
+      - if: always()
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as E
+          for i in E.parse('app/build/reports/lint-results-debug.xml').getroot():
+              loc=i.find('location')
+              print('FINDING',i.get('id'),loc.get('file','').split('/')[-1] if loc is not None else '',i.get('message')[:125])
+          PY
   device:
     needs: focused
     runs-on: ubuntu-latest
@@ -86,3 +94,32 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash gradlew --no-configuration-cache :app:connectedDebugAndroidTest
+  base-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 9d27263834dcdaf6a95870bbc9e6545d109fd34d
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@7731365548f3f81c15d4c49c8f1d29101e02cdcf # v4.0.2
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
+
+      - run: bash gradlew --no-configuration-cache :app:lintDebug
+      - if: always()
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as E
+          for i in E.parse('app/build/reports/lint-results-debug.xml').getroot():
+              loc=i.find('location')
+              print('FINDING',i.get('id'),loc.get('file','').split('/')[-1] if loc is not None else '',i.get('message')[:125])
+          PY
