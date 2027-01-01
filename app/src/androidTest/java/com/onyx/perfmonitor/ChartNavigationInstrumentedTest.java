@@ -58,6 +58,56 @@ public class ChartNavigationInstrumentedTest {
         });
     }
 
+    @Test public void linkedSensorAndFrameInspection() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+            ChartTimeline timeline = new ChartTimeline(0, 10);
+            SessionData.DoubleList intervals = new SessionData.DoubleList();
+            for (int i = 0; i < 500; i++) intervals.addDouble(20);
+            FrameChartView frames = new FrameChartView(c,
+                    new FrameChartData(intervals, java.util.Collections.emptySet()), timeline);
+            java.util.List<Double> times = java.util.Arrays.asList(0., 2., 4., 6., 8., 10.);
+            AnalysisContentBuilder.ChartView sensor = new AnalysisContentBuilder.ChartView(
+                    c, timeline, java.util.Collections.singletonList(times), times,
+                    AppColors.accent(c), false, null, false, 1f, "%");
+            LinearLayout root = new LinearLayout(c);
+            root.addView(frames);
+            root.addView(sensor);
+            Bitmap bitmap = Bitmap.createBitmap(1000, 420, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            for (View plot : new View[]{frames, sensor}) {
+                plot.layout(0, 0, 1000, 420);
+                plot.draw(canvas);
+            }
+            String full = frames.getContentDescription().toString();
+            sensor.navigation(true);
+            frames.navigation(true);
+            touch(sensor, MotionEvent.ACTION_DOWN, 350);
+            touch(sensor, MotionEvent.ACTION_POINTER_DOWN | (1 << 8), 350, 650);
+            touch(sensor, MotionEvent.ACTION_MOVE, 200, 800);
+            touch(sensor, MotionEvent.ACTION_POINTER_UP | (1 << 8), 200, 800);
+            touch(sensor, MotionEvent.ACTION_UP, 200);
+            assertNotEquals(full, frames.getContentDescription().toString());
+            sensor.navigation(false);
+            frames.navigation(false);
+            touch(frames, MotionEvent.ACTION_DOWN, 460);
+            touch(frames, MotionEvent.ACTION_UP, 460);
+            double pin = timeline.cursor;
+            assertTrue(Double.isFinite(pin));
+            sensor.draw(canvas);
+            touch(sensor, MotionEvent.ACTION_DOWN, 350);
+            touch(sensor, MotionEvent.ACTION_MOVE, 800);
+            assertTrue(timeline.cursor > pin);
+            frames.draw(canvas);
+            touch(sensor, MotionEvent.ACTION_UP, 800);
+            assertEquals(pin, timeline.cursor, 0);
+            touch(frames, MotionEvent.ACTION_DOWN, 460);
+            touch(frames, MotionEvent.ACTION_UP, 460);
+            assertTrue(Double.isNaN(timeline.cursor));
+            bitmap.recycle();
+        });
+    }
+
     @Test public void toggleZoomPanInspectAndReset() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();

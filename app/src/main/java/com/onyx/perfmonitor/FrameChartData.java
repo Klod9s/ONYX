@@ -7,14 +7,20 @@ final class FrameChartData {
     private static final int BLOCK = 64;
     private final SessionData.DoubleList frames;
     private final int[] peaks, gaps;
+    private final double[] seconds;
     final int count;
     final double average, minimum, maximum;
 
     FrameChartData(SessionData session) {
-        this(session.frameIntervalsMs, session.frameCaptureGapIndices);
+        this(session.frameIntervalsMs, session.frameCaptureGapIndices, session.times, session.frameBatchEnds);
     }
 
     FrameChartData(SessionData.DoubleList values, java.util.Set<Integer> captureGaps) {
+        this(values, captureGaps, java.util.Collections.emptyList(), java.util.Collections.emptyList());
+    }
+
+    FrameChartData(SessionData.DoubleList values, java.util.Set<Integer> captureGaps,
+                   java.util.List<Double> times, java.util.List<Double> ends) {
         frames = values;
         count = frames.size();
         peaks = new int[(count + BLOCK - 1) / BLOCK];
@@ -43,6 +49,56 @@ final class FrameChartData {
         average = valid == 0 ? 0 : total / valid;
         minimum = valid == 0 ? 0 : min;
         maximum = max;
+        seconds = new double[count];
+        // A row timestamps the batch, not individual frames. Group repeated legacy
+        // timestamps, then work back from each anchor using measured durations.
+        int from = 0;
+        double previous = 0;
+        for (int row = 0, rows = Math.min(times.size(), ends.size()); row < rows; row++) {
+            double at = times.get(row);
+            if (!Double.isFinite(at)) continue;
+            while (row + 1 < rows && times.get(row + 1) <= at) row++;
+            int to = Math.min(count, ends.get(row).intValue());
+            if (to <= from) continue;
+            previous = anchor(from, to, previous, at);
+            from = to;
+        }
+        if (from < count) anchor(from, count, previous, Double.NaN);
+    }
+
+    private double anchor(int from, int to, double previous, double at) {
+        double elapsed = 0;
+        for (int i = from; i < to; i++) {
+            elapsed += Math.max(0, value(i)) / 1000;
+            seconds[i] = elapsed;
+        }
+        // Avoid backwards time when delayed batches overlap. Never stretch a
+        // short batch across a capture gap or change the actual interval values.
+        if (!Double.isFinite(at) || at <= previous) at = previous + elapsed;
+        double length = Math.min(elapsed, at - previous);
+        double scale = elapsed > 0 ? length / elapsed : 0;
+        for (int i = from; i < to; i++) seconds[i] = at - (elapsed - seconds[i]) * scale;
+        return at;
+    }
+
+    double time(int index) { return seconds[index]; }
+
+    int lowerBound(double time) {
+        int lo = 0, hi = count;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (seconds[mid] < time) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    int nearest(double time) {
+        int right = lowerBound(time);
+        if (right < count && seconds[right] == time) return value(right) > 0 ? right : -1;
+        if (right == 0 || right == count || gap(right, right + 1)) return -1;
+        int best = time - seconds[right - 1] <= seconds[right] - time ? right - 1 : right;
+        return value(best) > 0 ? best : -1;
     }
 
     double value(int i) {

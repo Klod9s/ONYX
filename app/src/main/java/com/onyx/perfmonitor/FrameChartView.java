@@ -7,8 +7,9 @@ import android.graphics.Paint;
 import android.view.MotionEvent;
 import android.view.View;
 import java.util.Locale;
+import java.util.Collections;
 
-/** Frame numbers remain meaningful across dropped batches and CSVs without wall timestamps. */
+/** Frame peaks mapped to the shared, estimated elapsed-time axis. */
 @android.annotation.SuppressLint("ViewConstructor")
 final class FrameChartView extends View implements ChartGestures.Plot {
     private final FrameChartData data;
@@ -23,7 +24,8 @@ final class FrameChartView extends View implements ChartGestures.Plot {
     private final int accent, text, grid, slop;
     private final float dp;
     private final ChartGestures gestures;
-    private final ChartViewport window;
+    private final ChartTimeline timeline;
+    private int revision = -1;
     private int selected = -1, columns, cachedWidth;
     private int[] indices = new int[0];
     private boolean[] gaps = new boolean[0];
@@ -34,7 +36,12 @@ final class FrameChartView extends View implements ChartGestures.Plot {
     private double limit;
 
     FrameChartView(Context context, FrameChartData data) {
+        this(context, data, ChartTimeline.session(Collections.emptyList(), data));
+    }
+
+    FrameChartView(Context context, FrameChartData data, ChartTimeline timeline) {
         super(context);
+        this.timeline = timeline;
         this.data = data;
         accent = AppColors.accent(context);
         scrubber = new ChartScrubber(context, accent);
@@ -44,8 +51,8 @@ final class FrameChartView extends View implements ChartGestures.Plot {
                 : AppUiStyle.MATERIAL.equals(style) ? AppUiStyle.OUTLINE : Color.rgb(65, 78, 94);
         dp = getResources().getDisplayMetrics().density;
         slop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
-        gestures = new ChartGestures(this, data.count, this::windowChanged);
-        window = gestures.window;
+        gestures = new ChartGestures(this, timeline);
+        timeline.observe(this::windowChanged);
         setClickable(true);
         windowChanged();
     }
@@ -53,21 +60,26 @@ final class FrameChartView extends View implements ChartGestures.Plot {
     @Override public void navigation(boolean enabled) {
         gestures.enable(enabled);
         dragging = false;
-        selected = -1;
+        removeCallbacks(hold);
+        timeline.clear();
         invalidate();
     }
 
     private void windowChanged() {
-        cachedWidth = 0;
-        selected = -1;
-        start = "#" + (window.first + 1);
-        end = "#" + (window.first + window.count);
-        setContentDescription("Frametime in milliseconds, frames " + start + " to " + end);
+        if (revision != timeline.revision) {
+            revision = timeline.revision;
+            cachedWidth = 0;
+            boolean precise = timeline.end() - timeline.start() < 10;
+            start = ChartTimeline.label(timeline.start(), precise);
+            end = ChartTimeline.label(timeline.end(), precise);
+            setContentDescription("Frametime in milliseconds, approximate time " + start + " to " + end);
+        }
         invalidate();
     }
 
     private int boundary(int col) {
-        return window.first + (int) ((long) window.count * col / columns);
+        if (col == columns) return data.lowerBound(Math.nextUp(timeline.end()));
+        return data.lowerBound(timeline.at((double) col / columns));
     }
 
     // Cache peak indices and gap flags so inspecting a frame never rescans the recording.
@@ -76,30 +88,37 @@ final class FrameChartView extends View implements ChartGestures.Plot {
         cachedWidth = getWidth();
         left = 29 * dp;
         right = getWidth() - 7 * dp;
-        columns = Math.min(window.count, Math.max(1, (int) (right - left)));
+        columns = Math.max(1, (int) (right - left));
         if (columns > indices.length) {
             indices = new int[columns];
             gaps = new boolean[columns];
         }
         limit = 1;
+        int from = boundary(0);
         for (int col = 0; col < columns; col++) {
-            int from = boundary(col), to = boundary(col + 1);
+            int to = boundary(col + 1);
             indices[col] = data.peak(from, to);
-            gaps[col] = data.gap(from, to);
+            gaps[col] = from < to && data.gap(from, to);
+            from = to;
             if (indices[col] >= 0) limit = Math.max(limit, data.value(indices[col]));
         }
         limit = Math.ceil(limit * 1.06 / 4) * 4;
         for (int i = 0; i <= 4; i++) labels[i] = String.valueOf((int) (limit * i / 4));
     }
 
-    private void inspect(float x) {
-        if (columns == 0) return;
-        int col = (int) ((x - left) * columns / Math.max(1, right - left));
-        int index = indices[Math.max(0, Math.min(columns - 1, col))];
-        if (selected == index) return;
-        selected = index;
-        if (index >= 0) detail = String.format(Locale.US, "#%,d  \u00B7  %.2f ms", index + 1, data.value(index));
-        invalidate();
+    private double target(float x) {
+        double fraction = (x - left) / Math.max(1, right - left);
+        int col = Math.max(0, Math.min(columns - 1, (int) (fraction * columns)));
+        int index = indices[col];
+        return index >= 0 ? data.time(index) : timeline.at(fraction);
+    }
+
+    private final Runnable hold = this::beginInspection;
+
+    private void beginInspection() {
+        dragging = true;
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        timeline.inspect(target(downX));
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -111,17 +130,19 @@ final class FrameChartView extends View implements ChartGestures.Plot {
                 downX = x;
                 downY = event.getY();
                 dragging = false;
-                inspect(x);
+                postDelayed(hold, 250);
                 break;
             case MotionEvent.ACTION_MOVE:
                 float dx = Math.abs(x - downX);
+                if (dx > slop || Math.abs(event.getY() - downY) > slop) removeCallbacks(hold);
                 if (!dragging && dx > slop && dx > Math.abs(event.getY() - downY)) {
                     dragging = true;
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 }
-                inspect(x);
+                if (dragging) timeline.inspect(target(x));
                 break;
             case MotionEvent.ACTION_UP:
+                if (!dragging) timeline.tap(target(x));
                 performClick();
                 release();
                 break;
@@ -134,9 +155,15 @@ final class FrameChartView extends View implements ChartGestures.Plot {
 
     private void release() {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-        selected = -1;
+        removeCallbacks(hold);
+        if (dragging) timeline.release();
         dragging = false;
         invalidate();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        removeCallbacks(hold);
+        super.onDetachedFromWindow();
     }
 
     @Override public boolean performClick() { super.performClick(); return true; }
@@ -162,7 +189,7 @@ final class FrameChartView extends View implements ChartGestures.Plot {
         if (pen.measureText(start) + pen.measureText(end) + 6 * dp < right - left)
             c.drawText(start, left, getHeight() - 5 * dp, pen);
 
-        float px = 0, py = 0, markerX = -1, markerY = 0;
+        float px = 0, py = 0;
         boolean connect = false;
         pen.setStrokeWidth(1.4f * dp);
         for (int col = 0; col < columns; col++) {
@@ -172,20 +199,29 @@ final class FrameChartView extends View implements ChartGestures.Plot {
                 pen.setColor(0x88ffae42);
                 c.drawLine(x, bottom - height, x, bottom, pen);
             }
-            if (index < 0) { connect = false; continue; }
+            if (index < 0) { if (gaps[col]) connect = false; continue; }
             float y = bottom - (float) (height * data.value(index) / limit);
             pen.setColor(accent);
             if (connect && !gaps[col]) c.drawLine(px, py, x, y, pen);
             else c.drawCircle(x, y, 1.5f * dp, pen);
-            if (index == selected) { markerX = x; markerY = y; }
             px = x;
             py = y;
             connect = !gaps[col] || boundary(col + 1) == boundary(col) + 1;
         }
-        if (markerX >= 0) {
-            scrubber.line(c, markerX, bottom - height, bottom);
-            scrubber.dot(c, markerX, markerY, accent);
-            scrubber.label(c, detail, markerX, left, right, bottom - height, textScale);
+        if (Double.isFinite(timeline.cursor)) {
+            float x = left + (float) timeline.fraction(timeline.cursor) * (right - left);
+            scrubber.line(c, x, bottom - height, bottom);
+            int index = data.nearest(timeline.cursor);
+            if (index >= 0) {
+                float y = bottom - (float) (height * data.value(index) / limit);
+                scrubber.dot(c, x, y, accent);
+            }
+            if (index != selected || detail.isEmpty()) {
+                selected = index;
+                detail = index < 0 ? "No frame" : String.format(Locale.US, "#%,d  ·  %.2f ms", index + 1, data.value(index));
+            }
+            scrubber.label(c, "≈" + ChartTimeline.label(timeline.cursor, true) + "  ·  " + detail,
+                    x, left, right, bottom - height, textScale);
         }
     }
 }
