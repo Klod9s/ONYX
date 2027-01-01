@@ -245,13 +245,13 @@ final class MonitorPageBuilder {
                 overlayMetricIcon(activity.showTemperature, R.drawable.ic_metric_temp);
                 activity.add(metricRows, activity.showTemperature, 0, 0);
         
-                RamFormatRow graphRow = new RamFormatRow(activity, 13,
-                        activity.getPrefs().getBoolean("show_frame_time_graph", true),
-                        activity.getPrefs().getBoolean(OverlayProfileStore.SHARP, false),
-                        checked -> activity.getPrefs().edit().putBoolean("show_frame_time_graph", checked).apply(),
-                        checked -> activity.getPrefs().edit().putBoolean(OverlayProfileStore.SHARP, checked).apply(), true);
-                activity.appAccentRefreshers.add(graphRow::refreshAccent);
-                graphRow.setMetricIcon(R.drawable.ic_builder_frametime_sample);
+                SettingsToggle graphRow = new SettingsToggle(activity);
+                graphRow.setText(OverlayProfileStore.LABELS[2]);
+                activity.styleToggle(graphRow);
+                graphRow.setChecked(activity.getPrefs().getBoolean("show_frame_time_graph", true));
+                graphRow.setOnCheckedChangeListener((button, checked) ->
+                        activity.getPrefs().edit().putBoolean("show_frame_time_graph", checked).apply());
+                overlayMetricIcon(graphRow, R.drawable.ic_builder_frametime_sample);
                 activity.add(metricRows, graphRow, 0, 0);
 
                 SettingsToggle showCpu = new SettingsToggle(activity);

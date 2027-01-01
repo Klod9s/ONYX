@@ -20,8 +20,7 @@ final class OverlayProfileStore {
     static final String FONT = "overlay_font";
     static final String RAM_GB = "overlay_ram_gb";
     static final String AUTO = "auto_start_overlay", KEEP = "auto_keep_running";
-    static final String SHARP = "sharp_frame_graph";
-    static final String[] EXTRA = {AUTO, KEEP, SHARP};
+    static final String[] EXTRA = {AUTO, KEEP};
     private static volatile boolean armed;
 
     static boolean armed() { return armed; }

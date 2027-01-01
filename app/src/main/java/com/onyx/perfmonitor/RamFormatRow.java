@@ -21,18 +21,13 @@ final class RamFormatRow extends LinearLayout {
 
     RamFormatRow(MainActivity activity, int textSize, boolean shown, boolean inGb,
                  Consumer<Boolean> onVisibility, Consumer<Boolean> onUnit) {
-        this(activity, textSize, shown, inGb, onVisibility, onUnit, false);
-    }
-
-    RamFormatRow(MainActivity activity, int textSize, boolean shown, boolean inGb,
-                 Consumer<Boolean> onVisibility, Consumer<Boolean> onUnit, boolean graph) {
         super(activity);
         this.activity = activity;
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setMinimumHeight(activity.dp(36));
         label = new TextView(activity);
-        label.setText(graph ? "Show frame-time graph" : "Show RAM usage");
+        label.setText(OverlayProfileStore.LABELS[7]);
         label.setTextSize(textSize);
         label.setTextColor(AppUiStyle.foreground(activity));
         label.setGravity(Gravity.CENTER_VERTICAL);
@@ -53,12 +48,6 @@ final class RamFormatRow extends LinearLayout {
         gb.setPadding(0, 0, 0, 0);
         gb.setContentDescription("Display RAM usage in GB instead of percent");
         gb.setChecked(inGb);
-        if (graph) {
-            gb.setText("");
-            gb.setButtonDrawable((android.graphics.drawable.Drawable) null);
-            gb.setCompoundDrawables(null, null, null, null);
-            gb.setForeground(new CurveIcon());
-        }
         LayoutParams chipParams = new LayoutParams(activity.dp(34), activity.dp(24));
         chipParams.setMarginStart(activity.dp(6));
         chipParams.setMarginEnd(activity.dp(8));
@@ -75,32 +64,6 @@ final class RamFormatRow extends LinearLayout {
             onUnit.accept(checked);
         });
         refreshAccent();
-    }
-
-    private final class CurveIcon extends android.graphics.drawable.Drawable {
-        private final android.graphics.Paint pen = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path path = new android.graphics.Path();
-        @Override public void draw(android.graphics.Canvas c) {
-            float w = getBounds().width(), h = getBounds().height();
-            pen.setStyle(android.graphics.Paint.Style.STROKE);
-            pen.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            pen.setStrokeWidth(1.6f * getResources().getDisplayMetrics().density);
-            pen.setColor(gb.getCurrentTextColor());
-            path.rewind();
-            path.moveTo(w * .2f, h * .7f);
-            if (gb.isChecked()) {
-                path.lineTo(w * .48f, h * .25f);
-                path.lineTo(w * .65f, h * .68f);
-                path.lineTo(w * .82f, h * .45f);
-            } else {
-                path.cubicTo(w * .35f, h * .7f, w * .32f, h * .29f, w * .48f, h * .29f);
-                path.cubicTo(w * .64f, h * .29f, w * .61f, h * .8f, w * .82f, h * .45f);
-            }
-            c.drawPath(path, pen);
-        }
-        @Override public void setAlpha(int alpha) { pen.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter filter) { pen.setColorFilter(filter); }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     void setMetricIcon(int resource) {
@@ -129,12 +92,6 @@ final class RamFormatRow extends LinearLayout {
         int outline = material ? AppUiStyle.OUTLINE : 0xff374658;
         int muted = material ? AppUiStyle.MUTED : 0xff9baec2;
         boolean checked = gb.isChecked();
-        if (gb.getForeground() instanceof CurveIcon) {
-            String style = checked ? "Sharp" : "Smooth";
-            gb.setContentDescription("Frame-time graph style: " + style);
-            gb.setTooltipText(style);
-            gb.invalidate();
-        }
         label.setTextColor(AppUiStyle.foreground(activity));
         if (activity.isMinimalUi()) {
             gb.setBackground(AppUiStyle.minimalAction(activity, accent, checked,

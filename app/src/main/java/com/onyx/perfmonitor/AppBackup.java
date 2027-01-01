@@ -441,7 +441,6 @@ final class AppBackup {
             for (String key : OverlayProfileStore.BOOLEAN_KEYS) oe.putBoolean(key, p.getBoolean(key));
             for (String key : OverlayProfileStore.INT_KEYS) oe.putInt(key, p.getInt(key));
             if (p.has(OverlayProfileStore.RAM_GB)) oe.putBoolean(OverlayProfileStore.RAM_GB, p.getBoolean(OverlayProfileStore.RAM_GB));
-            oe.putBoolean(OverlayProfileStore.SHARP, p.optBoolean(OverlayProfileStore.SHARP, false));
             oe.putBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, p.optBoolean(OverlayProfileStore.CUSTOM_OPACITY_OVERRIDE, false));
             oe.putString(OverlayProfileStore.FONT, p.getString(OverlayProfileStore.FONT));
             oe.putBoolean(OverlayProfileStore.LOCKED, p.getBoolean(OverlayProfileStore.LOCKED));
