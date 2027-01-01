@@ -596,7 +596,7 @@ public class AnalysisContentBuilder {
         return result;
     }
 
-    private android.graphics.drawable.GradientDrawable cardBackground() {
+    android.graphics.drawable.GradientDrawable cardBackground() {
         if (minimal) return AppUiStyle.minimalSurface(context, dp(6), dp(1));
         if (material) return AppUiStyle.solid(AppUiStyle.CONTAINER, dp(24));
         int a = getAppAccentColor();
