@@ -5,6 +5,40 @@ import static org.junit.Assert.*;
 import static com.onyx.perfmonitor.OverlayAutomation.Action.*;
 
 public class OverlayFeatureTest {
+    @Test public void renewalCanProveExitEvenIfNewerTaskSignalIsPending() {
+        OverlayAutomation a = new OverlayAutomation();
+        a.manualHide("game");
+        for (String pkg : new String[]{"", null, "com.android.systemui", "com.android.permissioncontroller", "game"})
+            assertEquals(NONE, a.update(pkg, false, true, true, 6000));
+        assertTrue(a.observe("launcher"));
+        assertEquals(SHOW, a.update("game", false, true, true, 12000));
+        assertEquals(NONE, a.update("game", true, true, true, 18000));
+        assertEquals(NONE, a.update("hidden", true, false, false, 24000));
+        assertEquals(NONE, a.update("second", true, true, false, 25000));
+        assertEquals(HIDE, a.update("launcher", true, false, false, 26000));
+    }
+
+    @Test public void attachmentRetriesAreBoundedAndResetOnRealExit() {
+        OverlayAutomation a = new OverlayAutomation();
+        long now = 100;
+        assertEquals(SHOW, a.update("game", false, true, true, now));
+        for (long delay : new long[]{6000, 12000, 24000}) {
+            a.attachmentFailed("game", now);
+            assertFalse(a.owned());
+            now += delay;
+            assertEquals(NONE, a.update("game", false, true, true, now - 1));
+            assertEquals(SHOW, a.update("game", false, true, true, now));
+        }
+        a.attachmentFailed("game", now);
+        a.observe("com.android.systemui");
+        assertEquals(NONE, a.update("game", false, true, true, 100000));
+        assertEquals(SHOW, a.update("second", false, true, false, 100001));
+        a.attachmentFailed("second", 100002);
+        assertEquals(SHOW, a.update("game", false, true, true, 100003));
+        a.manualHide("game");
+        assertEquals(NONE, a.update("game", false, true, true, 200000));
+    }
+
     @Test public void autoStartTransfersBetweenGamesButDoesNotClaimManualWindows() {
         OverlayAutomation a = new OverlayAutomation();
         assertEquals(SHOW, a.update("a", false, true, false));

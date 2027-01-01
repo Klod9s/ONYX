@@ -4,6 +4,9 @@ package com.onyx.perfmonitor;
 final class OverlayAutomation {
     enum Action { NONE, SHOW, HIDE }
     private String suppressed = "";
+    private String failedPackage = "";
+    private int failures;
+    private long retryAt;
     private boolean owned, keep;
 
     boolean owned() { return owned; }
@@ -11,22 +14,55 @@ final class OverlayAutomation {
     void restore(boolean persist) { owned = true; keep = persist; }
 
     void manualHide(String pkg) {
-        suppressed = pkg;
         manualShow();
+        suppressed = pkg == null ? "" : pkg;
     }
 
     void manualShow() {
+        suppressed = "";
+        resetFailures();
+        releaseOwnership();
+    }
+
+    private void releaseOwnership() {
         owned = false;
         keep = false;
     }
 
     Action update(String pkg, boolean enabled, boolean start, boolean persist) {
+        return update(pkg, enabled, start, persist, 0);
+    }
+
+    private void resetFailures() {
+        failedPackage = "";
+        failures = 0;
+        retryAt = 0;
+    }
+
+    void attachmentFailed(String pkg, long now) {
+        releaseOwnership();
+        if (!failedPackage.equals(pkg)) resetFailures();
+        failedPackage = pkg;
+        failures++;
+        // Three retries, driven by existing foreground observations only.
+        retryAt = now + (6000L << Math.min(2, failures - 1));
+    }
+
+    boolean observe(String pkg) {
         if (pkg == null || pkg.isEmpty() || "com.android.systemui".equals(pkg)
                 || "com.android.permissioncontroller".equals(pkg)
-                || "com.google.android.permissioncontroller".equals(pkg)) return Action.NONE;
+                || "com.google.android.permissioncontroller".equals(pkg)) return false;
         if (!pkg.equals(suppressed)) suppressed = "";
-        if (!enabled) manualShow();
+        if (!pkg.equals(failedPackage) && failures != 0) resetFailures();
+        return true;
+    }
+
+    Action update(String pkg, boolean enabled, boolean start, boolean persist, long now) {
+        if (!observe(pkg)) return Action.NONE;
+        if (!enabled) releaseOwnership();
+        if (enabled || !start) resetFailures();
         if (start && suppressed.isEmpty()) {
+            if (failures > 3 || now < retryAt) return Action.NONE;
             if (enabled && !owned) return Action.NONE;
             owned = true;
             keep = persist;
@@ -41,7 +77,6 @@ final class OverlayAutomation {
 
     Action disarm() {
         boolean hide = owned && !keep;
-        suppressed = "";
         manualShow();
         return hide ? Action.HIDE : Action.NONE;
     }

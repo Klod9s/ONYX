@@ -128,7 +128,7 @@ public class FloatingFpsService extends Service {
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             syncScreenState();
-            if (Intent.ACTION_USER_PRESENT.equals(intent.getAction()) && canWatch()) checkWatch(true);
+            if (Intent.ACTION_USER_PRESENT.equals(intent.getAction()) && canWatch()) checkWatch();
         }
     };
 
@@ -1162,11 +1162,11 @@ public class FloatingFpsService extends Service {
         ForegroundProfileState.Snapshot snapshot = OverlayProfileStore.foregroundSnapshot();
         if (snapshot.timestamp > 0) applyAuto(snapshot.pkg);
     };
-    private final Runnable renewWatch = () -> checkWatch(false);
+    private final Runnable renewWatch = () -> checkWatch();
     private boolean taskQueued;
     private final Runnable taskChange = () -> {
         taskQueued = false;
-        checkWatch(true);
+        checkWatch();
     };
     private final ForegroundRefreshCoalescer taskSignals = new ForegroundRefreshCoalescer(
             handler::post, handler::removeCallbacks, () -> {
@@ -1203,48 +1203,53 @@ public class FloatingFpsService extends Service {
         stopWatch();
         if (backgroundSamplingEnabled) stopBackgroundSampling();
         watchOwner = OverlayMetricsStore.claimServiceSampling();
-        if (watchOwner != 0) checkWatch(true);
+        if (watchOwner != 0) checkWatch();
     }
 
-    // Renew the existing 12 s helper lease at half its lifetime. Only initial
-    // subscription, recovery and task events can trigger an automatic launch.
-    private void checkWatch(boolean event) {
-        if (!canWatch() || !OverlayMetricsStore.isCurrentGeneration(watchOwner)) return;
+    // Each 12 s lease renewal doubles as a fresh task read, even after a lost callback.
+    private void checkWatch() {
+        if (!canWatch()) return;
+        if (!OverlayMetricsStore.isCurrentGeneration(watchOwner)) {
+            syncWatch();
+            return;
+        }
         handler.removeCallbacks(renewWatch);
-        if (watchBusy) { watchPending |= event; return; }
+        if (watchBusy) { watchPending = true; return; }
         watchBusy = true;
         int owner = watchOwner;
         int display = resolveDisplayTarget();
-        boolean renewOnly = watchReady && !event;
         samplingExecutor.execute(() -> {
-            String current = "";
+            MonitoringEngine.WatchResult current = null;
             try {
-                current = monitoringEngine.watchTasks(owner, display, taskSignals::request, renewOnly);
+                current = monitoringEngine.watchTasks(owner, display, taskSignals::request);
             } catch (Exception | LinkageError ignored) { /* recover on the next lease */ }
             if (!OverlayMetricsStore.isCurrentGeneration(owner)) monitoringEngine.stopOwnedSampling();
-            final String pkg = current;
+            final MonitoringEngine.WatchResult result = current;
             handler.post(() -> {
                 watchBusy = false;
                 if (serviceDestroyed) return;
                 if (!canWatch() || owner != watchOwner || !OverlayMetricsStore.isCurrentGeneration(owner)) {
-                    if (canWatch() && watchOwner != 0) checkWatch(true);
+                    if (canWatch() && watchOwner != 0) checkWatch();
                     return;
                 }
                 if ("SHIZUKU".equals(monitoringEngine.getMonitoringMode())
                         && !monitoringEngine.hasLiveShizukuService()) {
                     try { ensureBackgroundShizukuBinding(); } catch (RuntimeException ignored) { }
                 }
-                boolean ready = StructuredForegroundQuery.RENEWED.equals(pkg) || ForegroundLookupPolicy.realApp(pkg);
-                boolean first = !watchReady;
+                String pkg = result != null && result.current() ? result.pkg : "";
+                boolean ready = ForegroundLookupPolicy.realApp(pkg);
                 watchReady = ready;
                 watchMisses = ready ? 0 : Math.min(10, watchMisses + 1);
                 refreshNotification();
-                if (watchPending || display != resolveDisplayTarget()) {
+                boolean sameDisplay = display == resolveDisplayTarget();
+                // Even a superseded read can prove a manual hide's app was exited.
+                if (ready && sameDisplay && watchPending) automation.observe(pkg);
+                if (watchPending || !sameDisplay) {
                     watchPending = false;
-                    checkWatch(true);
+                    checkWatch();
                     return;
                 }
-                if (ready && (first || event)) applyAuto(pkg);
+                if (ready) applyAuto(pkg);
                 if (canWatch() && owner == watchOwner)
                     handler.postDelayed(renewWatch, ready ? 6000 : watchMisses < 4 ? 1000 : 10000);
             });
@@ -1256,7 +1261,7 @@ public class FloatingFpsService extends Service {
         OverlayProfileStore.Config config = OverlayProfileStore.resolve(this, pkg);
         OverlayAutomation.Action action = automation.update(pkg, overlayEnabled(),
                 !config.hidden && config.getBoolean(OverlayProfileStore.AUTO, false),
-                config.getBoolean(OverlayProfileStore.KEEP, false));
+                config.getBoolean(OverlayProfileStore.KEEP, false), android.os.SystemClock.elapsedRealtime());
         if (action == OverlayAutomation.Action.HIDE) {
             hideOverlay();
         } else if (action == OverlayAutomation.Action.SHOW) {
@@ -1275,7 +1280,7 @@ public class FloatingFpsService extends Service {
                 startBackgroundSampling();
                 refreshNotification();
                 sendOverlayStateChanged();
-            } else automation.manualHide(pkg);
+            } else automation.attachmentFailed(pkg, android.os.SystemClock.elapsedRealtime());
         } else if (overlayPrefs.getBoolean("auto_started", false) && automation.owned()
                 && overlayPrefs.getBoolean("auto_persist", false) != automation.keep()) {
             overlayPrefs.edit().putBoolean("auto_persist", automation.keep()).apply();
@@ -2979,9 +2984,11 @@ public class FloatingFpsService extends Service {
     private void failOverlayAttachment() {
         if (overlayPrefs != null) {
             overlayPrefs.edit().putBoolean("overlay_enabled", false)
+                    .remove("auto_started").remove("auto_persist")
                     .putBoolean("overlay_engine_active", false).apply();
         }
         setAttached(false);
+        updateRecordingObserver();
         sendOverlayStateChanged();
         if (overlayRecordingActive()) {
             refreshNotification();
@@ -3489,11 +3496,15 @@ public class FloatingFpsService extends Service {
             if (!attached) return START_NOT_STICKY;
             sendOverlayStateChanged();
         }
-        if (ACTION_DISPLAY_TARGET.equals(action)) return START_STICKY;
+        if (ACTION_DISPLAY_TARGET.equals(action)) {
+            if (canWatch()) checkWatch();
+            return START_STICKY;
+        }
         if (ACTION_ENGINE_HANDOFF.equals(action)
                 || (intent == null && overlayPrefs.getBoolean(
                 "overlay_enabled", false))) {
-            startBackgroundSampling();
+            if (canWatch()) syncWatch();
+            else startBackgroundSampling();
             // A fullscreen game may take the foreground while the existing
             // application-overlay window is still below its surface, so the
             // Activity asks for the window to be re-added once it has really
