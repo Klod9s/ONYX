@@ -550,7 +550,6 @@ public class FloatingFpsService extends Service {
     private final OverlayReadingCache readingCache = new OverlayReadingCache();
     private final InternetLatencyProbe internetLatency = new InternetLatencyProbe();
     private final OverlayTextCache[] metricLabels = new OverlayTextCache[5];
-    private boolean sharpGraph;
     private final RoundedMetricText peakText = new RoundedMetricText();
 
     private String graphLabel(String average) {
@@ -843,14 +842,6 @@ public class FloatingFpsService extends Service {
     private void refreshOverlay(String[] readings, boolean addToGraph, String confirmed) {
         // Appearance, interaction and graph reset use the same confirmed snapshot.
         effectiveOverlay = OverlayProfileStore.resolve(this, confirmed);
-        boolean sharp = effectiveOverlay.getBoolean(OverlayProfileStore.SHARP, false);
-        if (sharp != sharpGraph) {
-            sharpGraph = sharp;
-            if (frameTimeGraph != null) {
-                frameTimeGraph.graphCache.invalidate();
-                frameTimeGraph.invalidate();
-            }
-        }
         updateInteractionContext();
         if (!confirmed.isEmpty() && !confirmed.equals(graphPackage)) {
             graphPackage = confirmed;
@@ -2128,7 +2119,6 @@ public class FloatingFpsService extends Service {
         recording = sessionPrefs.getBoolean("recording", false);
         customOverlayView.setRecordingStatus(recording);
         updateRecordingBorder(!layout.elements[CustomOverlayLayout.BACKGROUND].enabled);
-        customOverlayView.setSharpGraph(sharpGraph);
         String label = graphLabel(readings[2]);
         if (!java.util.Objects.equals(label, readings[2])) {
             readings = readings.clone();
@@ -3244,7 +3234,7 @@ public class FloatingFpsService extends Service {
                     py[i] = height - (Math.min(value, maxFrameTime) / maxFrameTime) * height;
                     minY = Math.min(minY, py[i]);
                 }
-                GraphSegments.build(linePath, fillPath, px, py, n, height, sharpGraph ? GraphSegments.STRAIGHT : GraphSegments.CUBIC);
+                GraphSegments.build(linePath, fillPath, px, py, n, height, GraphSegments.CUBIC);
                 graphMinY = minY;
             }
             float minY = graphMinY;

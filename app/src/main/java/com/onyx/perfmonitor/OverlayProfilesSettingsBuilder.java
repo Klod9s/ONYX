@@ -484,15 +484,6 @@ final class OverlayProfilesSettingsBuilder {
         for (int[] pair : order) {
             for (int index : pair) {
                 String key = OverlayProfileStore.BOOLEAN_KEYS[index];
-                if ("show_frame_time_graph".equals(key)) {
-                    metrics.addView(new RamFormatRow(activity, 12,
-                            Boolean.TRUE.equals(draft.get(key)),
-                            Boolean.TRUE.equals(draft.get(OverlayProfileStore.SHARP)),
-                            value -> draft.put(key, value),
-                            value -> draft.put(OverlayProfileStore.SHARP, value), true),
-                            new LinearLayout.LayoutParams(-1, -2));
-                    continue;
-                }
                 if ("show_ram".equals(key)) {
                     metrics.addView(new RamFormatRow(activity, 12,
                             Boolean.TRUE.equals(draft.get(key)),
