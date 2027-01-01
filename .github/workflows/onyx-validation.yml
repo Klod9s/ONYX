@@ -5,16 +5,18 @@ on:
 permissions:
   contents: read
 jobs:
-  reboot:
+  device:
     strategy:
       fail-fast: false
       matrix:
-        api: [33, 34]
+        ref: [9d27263834dcdaf6a95870bbc9e6545d109fd34d, ecab5cb748580b755917a41ade03feb8a0d0cfa1]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ matrix.ref }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.7.1
@@ -32,69 +34,38 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - run: bash gradlew --no-configuration-cache --no-daemon :app:assembleDebug
+      - name: Compile the same Rust JNI crate for the emulator ABI only
+        run: |
+          rustup target add x86_64-linux-android
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$(find "$ANDROID_HOME/ndk" -name x86_64-linux-android26-clang | sort -V | tail -1)"
+          test -x "$CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
+          cargo build --manifest-path rust/onyx-native/Cargo.toml --target x86_64-linux-android --locked --release
+          mkdir -p app/src/main/jniLibs/x86_64
+          cp rust/onyx-native/target/x86_64-linux-android/release/libonyx_native.so app/src/main/jniLibs/x86_64/
+      - run: bash gradlew --no-configuration-cache --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - run: |
           cat > /tmp/test-onyx.sh <<'SH'
           set -euo pipefail
           adb install -r -t app/build/outputs/apk/debug/*.apk
-          app=com.onyx.perfmonitor
-          adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
-          adb shell appops set "$app" SYSTEM_ALERT_WINDOW allow
-          adb shell appops write-settings
-          adb shell appops get "$app" SYSTEM_ALERT_WINDOW
-          adb shell am start -W -n "$app/.MainActivity"
-          sleep 3
-          adb shell input keyevent HOME
-          sleep 3
-          adb shell "run-as $app sh -c 'mkdir -p shared_prefs; cat > shared_prefs/overlay_profiles.xml'" <<'XML'
-          <map><int name="__count" value="1"/><string name="com.example.game">{"auto_start_overlay":true,"auto_keep_running":true,"hidden":false}</string></map>
+          adb install -r -t app/build/outputs/apk/androidTest/debug/*.apk
+          adb shell getprop ro.product.cpu.abilist
+          adb shell wm size 1080x1920
+          adb shell wm density 420
+          adb shell pm grant com.onyx.perfmonitor android.permission.POST_NOTIFICATIONS
+          adb shell "run-as com.onyx.perfmonitor sh -c 'mkdir -p shared_prefs; cat > shared_prefs/app_settings.xml'" <<'XML'
+          <map><boolean name="allow_animations" value="false"/></map>
           XML
-          adb shell run-as "$app" cat shared_prefs/overlay_profiles.xml
-          adb shell sync
-          sleep 12
-          adb reboot
-          sleep 8
-          timeout 120 adb wait-for-device
-          for i in $(seq 1 90); do if adb shell getprop sys.boot_completed | grep -q 1; then break; fi; sleep 2; done
-          adb shell input keyevent 82
-          watch_pid() {
-            for i in $(seq 1 25); do
-              adb shell dumpsys activity services "$app" > /tmp/service
-              if grep -q 'isForeground=true' /tmp/service && grep -q FloatingFpsService /tmp/service; then
-                adb shell pidof "$app" | tr -d '\r'
-                return
-              fi
-              sleep 2
-            done
-            cat /tmp/service >&2
-            adb logcat -d | grep -E 'OnyxOverlay|FloatingFpsService|AndroidRuntime' | tail -40 >&2
-            return 1
-          }
-          sleep 15
-          adb shell appops get "$app" SYSTEM_ALERT_WINDOW
-          adb shell run-as "$app" cat shared_prefs/overlay_profiles.xml
-          adb shell dumpsys package "$app" | grep -E 'stopped=|OverlayBootReceiver|BOOT_COMPLETED|enabled=' || true
-          adb logcat -d | grep -iE 'onyx|boot_completed|ForegroundServiceStartNotAllowed' | tail -60 || true
-          first=$(watch_pid)
-          echo "After boot PID $first"
-          adb root
           sleep 3
-          timeout 60 adb wait-for-device
-          adb shell id
-          adb shell ps -A | grep onyx || true
-          test "$(adb shell pidof "$app" | tr -d '\r')" = "$first"
-          adb shell kill -9 "$first"
-          sleep 4
-          next=$(watch_pid)
-          echo "After process death PID $next"
-          test -n "$next" && test "$first" != "$next"
-          grep 'isForeground=true' /tmp/service
-          sleep 8
-          adb shell dumpsys activity services "$app" | grep isForeground=true
+          p=com.onyx.perfmonitor
+          runner=$p.test/androidx.test.runner.AndroidJUnitRunner
+          adb shell am instrument -w -e class "$p.OverlayProfileStoreInstrumentedTest,$p.OverlaySessionRecorderInstrumentedTest,$p.PollingSettingsInstrumentedTest" "$runner" | tee /tmp/targeted
+          adb shell am instrument -w -e notClass "$p.OverlayProfileStoreInstrumentedTest,$p.OverlaySessionRecorderInstrumentedTest,$p.PollingSettingsInstrumentedTest" "$runner" | tee /tmp/results
+          grep 'OK (17 tests)' /tmp/targeted
+          grep -E '^OK \([0-9]+ tests?\)' /tmp/results
           SH
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api }}
+          api-level: 34
           arch: x86_64
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu off -noaudio -no-boot-anim -camera-back none -feature -Vulkan
