@@ -13,7 +13,7 @@ final class ChartGestures {
     final ChartViewport window;
     boolean enabled;
     private final View view;
-    private final Runnable redraw;
+    private final ChartTimeline timeline;
     private final int slop;
     private float x, y, distance, pivot, tapX, tapY;
     private long lastTap = -1;
@@ -22,11 +22,12 @@ final class ChartGestures {
     ChartGestures(View view, ChartTimeline timeline) {
         window = timeline.window;
         this.view = view;
-        this.redraw = timeline::moved;
+        this.timeline = timeline;
         slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
     }
 
     void enable(boolean on) {
+        timeline.settle();
         enabled = on;
         lastTap = -1;
         capture(false);
@@ -61,14 +62,14 @@ final class ChartGestures {
             case MotionEvent.ACTION_MOVE:
                 if (e.getPointerCount() == 2) {
                     // Increasing finger separation narrows the visible sample window.
-                    if (window.scale(distance / Math.max(1f, separation(e)), pivot)) redraw.run();
+                    if (window.scale(distance / Math.max(1f, separation(e)), pivot)) timeline.moved();
                 } else if (e.getPointerCount() == 1) {
                     float dx = e.getX() - x;
                     if (!moving && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(e.getY() - y)) {
                         moving = true;
                         capture(true);
                     }
-                    if (moving && window.move(dx / width)) redraw.run();
+                    if (moving && window.move(dx / width)) timeline.moved();
                 }
                 break;
             case MotionEvent.ACTION_POINTER_UP:
@@ -78,17 +79,19 @@ final class ChartGestures {
             case MotionEvent.ACTION_UP:
                 if (!moving && lastTap >= 0 && e.getEventTime() - lastTap <= ViewConfiguration.getDoubleTapTimeout()
                         && Math.hypot(x - tapX, y - tapY) <= slop * 3) {
-                    if (window.reset()) redraw.run();
+                    if (window.reset()) timeline.moved();
                     lastTap = -1;
                 } else {
                     lastTap = moving ? -1 : e.getEventTime();
                     tapX = x;
                     tapY = y;
                 }
+                timeline.settle();
                 capture(false);
                 break;
             case MotionEvent.ACTION_CANCEL:
                 lastTap = -1;
+                timeline.settle();
                 capture(false);
                 break;
         }

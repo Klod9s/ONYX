@@ -2057,6 +2057,7 @@ public class AnalysisContentBuilder {
         private final List<List<Double>> series;
         private final List<Double> times;
         private final double[][] seriesRaw;
+        private final ChartExtrema[] extrema;
         private final double[] timesRaw;
         private final double[] thermalRaw;
         private final boolean material, minimal;
@@ -2167,6 +2168,7 @@ public class AnalysisContentBuilder {
             this.thermalRaw = thermalStatus instanceof SessionData.DoubleList
                     ? ((SessionData.DoubleList) thermalStatus).rawArray() : null;
             this.seriesRaw = new double[series.size()][];
+            extrema = new ChartExtrema[series.size()];
             for (int s = 0; s < series.size(); s++) {
                 List<Double> list = series.get(s);
                 this.seriesRaw[s] = list instanceof SessionData.DoubleList
@@ -2185,11 +2187,15 @@ public class AnalysisContentBuilder {
                 List<Double> values = series.get(s);
                 double[] vRaw = seriesRaw[s];
                 int pointCount = Math.min(values.size(), times.size());
+                ChartExtrema index = pointCount >= 4096 && vRaw != null && timesRaw != null
+                        ? new ChartExtrema(vRaw, pointCount) : null;
+                extrema[s] = index;
                 for (int i = 0; i < pointCount; i++) {
                     double value = vRaw != null ? vRaw[i] : values.get(i);
                     double time = timesRaw != null ? timesRaw[i] : times.get(i);
                     if (validChartValue(value) && Double.isFinite(time)) {
                         validSamples[s].set(i);
+                        if (index != null) index.include(i);
                         if (value < min) min = value;
                         if (value > max) max = value;
                     }
@@ -2234,7 +2240,7 @@ public class AnalysisContentBuilder {
             this.timeline = timeline;
             scrubber = new ChartScrubber(context, accent);
             gestures = new ChartGestures(this, timeline);
-            timeline.observe(this::invalidate);
+            timeline.observe(new ChartRedraw(this));
             this.thermalPeriods = computeThermalPeriods();
         }
 
@@ -2309,8 +2315,9 @@ public class AnalysisContentBuilder {
 
             float plotWidth = Math.max(1f, chartRight - chartLeft);
             float plotHeight = Math.max(1f, chartBottom - chartTop);
-            // 3 px stroke width: bucketing every 3 px is visually identical and 3x faster.
-            int buckets = Math.max(1, (int) Math.ceil(plotWidth / 3f));
+            // Retain both extremes at lower horizontal detail during a gesture.
+            float bucketWidth = timeline.navigating ? Math.max(6, dp(3)) : 3f;
+            int buckets = Math.max(1, (int) Math.ceil(plotWidth / bucketWidth));
 
             if (cachedBitmap != null) {
                 cachedBitmap.recycle();
@@ -2352,6 +2359,7 @@ public class AnalysisContentBuilder {
                     }
                 } else {
                     // Large session: min/max envelope decimation per pixel column.
+                    ChartExtrema index = extrema[s];
                     int curBucket = -1;
                     float bFirstX = 0, bLastX = 0;
                     float bFirstY = 0, bMinY = 0, bMaxY = 0, bLastY = 0;
@@ -2394,6 +2402,25 @@ public class AnalysisContentBuilder {
                             if (y < bMinY) { bMinY = y; bMinIdx = i; }
                             if (y > bMaxY) { bMaxY = y; bMaxIdx = i; }
                             bCount++;
+                        }
+                        // Only collapse a complete block within this very same pixel bucket.
+                        // The first point was consumed above. Preserve its last point and extrema.
+                        if (index != null && i % ChartExtrema.SIZE == 0
+                                && i + ChartExtrema.SIZE <= pointCount) {
+                            int last = i + ChartExtrema.SIZE - 1;
+                            if (!validSamples[s].get(last)) continue;
+                            double endPos = (timesRaw[last] - startTime) / timeRange;
+                            int endBucket = Math.min(buckets - 1, (int) (Math.max(0, endPos) * buckets));
+                            if (endBucket != bucket) continue;
+                            int high = index.high(i), low = index.low(i);
+                            float top = chartBottom - (float) ((vRaw[high] - minVal) / valRange) * plotHeight;
+                            float bottom = chartBottom - (float) ((vRaw[low] - minVal) / valRange) * plotHeight;
+                            if (top < bMinY) { bMinY = top; bMinIdx = high; }
+                            if (bottom > bMaxY) { bMaxY = bottom; bMaxIdx = low; }
+                            bLastX = chartLeft + plotWidth * (float) endPos;
+                            bLastY = chartBottom - (float) ((vRaw[last] - minVal) / valRange) * plotHeight;
+                            bCount++;
+                            i = last;
                         }
                     }
                     if (bCount > 0) {
@@ -2462,7 +2489,7 @@ public class AnalysisContentBuilder {
         private void beginInspection() {
             scrubDragging = true;
             selectedThermalPeriod = -1;
-            timeline.inspect(target(touchDownX));
+            timeline.inspect(this, target(touchDownX));
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
             invalidate();
         }
@@ -2497,7 +2524,7 @@ public class AnalysisContentBuilder {
                         }
                     }
                     if (scrubDragging) {
-                        timeline.inspect(target(x));
+                        timeline.inspect(this, target(x));
                     }
                     return true;
                 }
@@ -2540,7 +2567,7 @@ public class AnalysisContentBuilder {
                     selectedThermalPeriod = -1;
                     if (x >= chartLeft - dp(8) && x <= chartRight + dp(8)
                             && y >= chartTop && y <= chartBottom + dp(12)) {
-                        timeline.tap(target(x));
+                        timeline.tap(this, target(x));
                     } else {
                         timeline.clear();
                     }
@@ -2576,17 +2603,8 @@ public class AnalysisContentBuilder {
         }
 
         private String formatTime(double seconds) {
-            if (timeRange < 10) return ChartTimeline.label(seconds, true);
-            int total = Math.max(0, (int) seconds);
-            int minutes = total / 60;
-            int secs = total % 60;
-
-            if (minutes >= 60) {
-                return String.format(Locale.US, "%d:%02d:%02d",
-                        minutes / 60, minutes % 60, secs);
-            }
-
-            return String.format(Locale.US, "%02d:%02d", minutes, secs);
+            return timeRange < 10 ? ChartTimeline.label(seconds, true)
+                    : ChartTimeline.label(Math.floor(seconds), false);
         }
 
         @Override
@@ -2794,9 +2812,10 @@ public class AnalysisContentBuilder {
             float scrubX = chartLeft + plotWidth * (float) Math.max(0.0, Math.min(1.0, timePos));
 
             scrubber.line(canvas, scrubX, chartTop, chartBottom);
+            int split = ChartTimeline.lowerBound(times, scrubTime);
             for (int s = 0; s < series.size(); s++) {
                 List<Double> values = series.get(s);
-                int scrubIndex = sampleIndices[s] = ChartTimeline.nearest(times, validSamples[s], scrubTime);
+                int scrubIndex = sampleIndices[s] = ChartTimeline.nearest(times, validSamples[s], scrubTime, split);
                 if (scrubIndex < 0) continue;
                 double v = values.get(scrubIndex);
                 if (!validChartValue(v)) continue;
@@ -2808,6 +2827,7 @@ public class AnalysisContentBuilder {
             }
 
             float scaledDensity = getResources().getDisplayMetrics().scaledDensity;
+            if (!timeline.showsLabel(this)) return;
             String timeLabel = ChartTimeline.label(scrubTime, true);
 
             if (series.size() == 1) {
@@ -2818,8 +2838,7 @@ public class AnalysisContentBuilder {
                         ? String.format(Locale.US, wholeNumberYAxis ? "%.0f" : "%.1f", v)
                         + (unit.isEmpty() ? "" : " " + unit)
                         : "--";
-                boolean nearby = scrubIndex >= 0 && Math.abs(times.get(scrubIndex) - scrubTime) > .0005;
-                String text = timeLabel + "  \u00B7  " + (nearby ? "≈" : "") + valStr;
+                String text = timeLabel + "  \u00B7  " + valStr;
 
                 scrubber.label(canvas, text, scrubX, chartLeft, chartRight, chartTop, textScale);
             } else {

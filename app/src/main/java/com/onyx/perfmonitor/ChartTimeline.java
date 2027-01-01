@@ -2,7 +2,6 @@ package com.onyx.perfmonitor;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /** One elapsed-time axis per analysis pane. Windows use millisecond ticks, never sample indices. */
 final class ChartTimeline {
@@ -10,8 +9,10 @@ final class ChartTimeline {
     private final double origin, duration;
     private final List<Runnable> observers = new ArrayList<>();
     private double pin = Double.NaN;
+    private Object pinOwner, owner;
     double cursor = Double.NaN;
     int revision;
+    boolean navigating;
 
     ChartTimeline(double first, double last) {
         origin = first;
@@ -48,23 +49,47 @@ final class ChartTimeline {
         for (int i = 0; i < observers.size(); i++) observers.get(i).run();
     }
 
-    void moved() {
+    void settle() {
+        if (!navigating) return;
+        navigating = false;
         revision++;
+        notifyPlots();
+    }
+
+    void moved() {
+        navigating = true;
+        revision++;
+        pinOwner = owner = null;
         pin = cursor = Double.NaN;
         notifyPlots();
     }
 
-    void inspect(double time) {
-        if (Double.compare(cursor, time) == 0) return;
+    boolean showsLabel(Object plot) {
+        return owner == plot && Double.isFinite(cursor);
+    }
+
+    void inspect(Object plot, double time) {
+        if (owner == plot && Double.compare(cursor, time) == 0) return;
+        owner = plot;
         cursor = time;
         notifyPlots();
     }
 
-    void release() { inspect(pin); }
-    void clear() { pin = Double.NaN; release(); }
+    void release() { inspect(pinOwner, pin); }
 
-    void tap(double time) {
-        pin = Math.abs(time - pin) <= (end() - start()) * .015 ? Double.NaN : time;
+    void clear() {
+        pinOwner = null;
+        pin = Double.NaN;
+        release();
+    }
+
+    void tap(Object plot, double time) {
+        if (pinOwner == plot && Math.abs(time - pin) <= (end() - start()) * .015) {
+            clear();
+            return;
+        }
+        pinOwner = plot;
+        pin = time;
         release();
     }
 
@@ -79,7 +104,10 @@ final class ChartTimeline {
     }
 
     static int nearest(List<Double> times, java.util.BitSet valid, double time) {
-        int split = lowerBound(times, time);
+        return nearest(times, valid, time, lowerBound(times, time));
+    }
+
+    static int nearest(List<Double> times, java.util.BitSet valid, double time, int split) {
         int left = valid.previousSetBit(split - 1);
         int right = valid.nextSetBit(split);
         if (left < 0) return right;
@@ -90,9 +118,20 @@ final class ChartTimeline {
     static String label(double time, boolean precise) {
         long ms = Math.max(0, Math.round(time * 1000));
         long seconds = ms / 1000;
-        String clock = seconds >= 3600
-                ? String.format(Locale.US, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-                : String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60);
-        return precise ? clock + String.format(Locale.US, ".%03d", ms % 1000) : clock;
+        StringBuilder clock = new StringBuilder(12);
+        if (seconds >= 3600) clock.append(seconds / 3600).append(':');
+        twoDigits(clock, seconds / 60 % 60);
+        clock.append(':');
+        twoDigits(clock, seconds % 60);
+        if (precise) {
+            clock.append('.').append(ms / 100 % 10);
+            twoDigits(clock, ms % 100);
+        }
+        return clock.toString();
+    }
+
+    private static void twoDigits(StringBuilder out, long n) {
+        if (n < 10) out.append('0');
+        out.append(n);
     }
 }
