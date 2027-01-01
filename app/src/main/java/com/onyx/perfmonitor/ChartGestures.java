@@ -37,8 +37,14 @@ final class ChartGestures {
         if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(active);
     }
 
-    private static float separation(MotionEvent e) {
-        return (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
+    private static float separation(MotionEvent e, int a, int b) {
+        return (float) Math.hypot(e.getX(a) - e.getX(b), e.getY(a) - e.getY(b));
+    }
+
+    private void beginPinch(MotionEvent e, int a, int b, float left, float width) {
+        window.begin();
+        distance = Math.max(1, separation(e, a, b));
+        pivot = ((e.getX(a) + e.getX(b)) / 2 - left) / width;
     }
 
     boolean touch(MotionEvent e, float left, float right) {
@@ -53,16 +59,12 @@ final class ChartGestures {
             case MotionEvent.ACTION_POINTER_DOWN:
                 moving = true;
                 capture(true);
-                if (e.getPointerCount() == 2) {
-                    window.begin();
-                    distance = Math.max(1, separation(e));
-                    pivot = ((e.getX(0) + e.getX(1)) / 2 - left) / width;
-                }
+                if (e.getPointerCount() == 2) beginPinch(e, 0, 1, left, width);
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (e.getPointerCount() == 2) {
                     // Increasing finger separation narrows the visible sample window.
-                    if (window.scale(distance / Math.max(1f, separation(e)), pivot)) timeline.moved();
+                    if (window.scale(distance / Math.max(1f, separation(e, 0, 1)), pivot)) timeline.moved();
                 } else if (e.getPointerCount() == 1) {
                     float dx = e.getX() - x;
                     if (!moving && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(e.getY() - y)) {
@@ -73,8 +75,14 @@ final class ChartGestures {
                 }
                 break;
             case MotionEvent.ACTION_POINTER_UP:
-                window.begin();
-                x = e.getX(e.getActionIndex() == 0 ? 1 : 0);
+                int lifted = e.getActionIndex();
+                if (e.getPointerCount() == 3) {
+                    // Rebase on the surviving pair, even when the original pivot finger left.
+                    beginPinch(e, lifted == 0 ? 1 : 0, lifted == 2 ? 1 : 2, left, width);
+                } else if (e.getPointerCount() == 2) {
+                    window.begin();
+                    x = e.getX(lifted == 0 ? 1 : 0);
+                }
                 break;
             case MotionEvent.ACTION_UP:
                 if (!moving && lastTap >= 0 && e.getEventTime() - lastTap <= ViewConfiguration.getDoubleTapTimeout()

@@ -6,7 +6,7 @@ import android.view.ViewTreeObserver;
 
 /** Coalesce linked updates for a scrolled-out chart until it enters the viewport. */
 final class ChartRedraw implements Runnable, ViewTreeObserver.OnScrollChangedListener,
-        View.OnAttachStateChangeListener {
+        ViewTreeObserver.OnGlobalLayoutListener, View.OnAttachStateChangeListener {
     private final View view;
     private final Rect visible = new Rect();
     private boolean pending;
@@ -22,11 +22,17 @@ final class ChartRedraw implements Runnable, ViewTreeObserver.OnScrollChangedLis
         } else {
             pending = true;
             view.addOnAttachStateChangeListener(this);
-            view.getViewTreeObserver().addOnScrollChangedListener(this);
+            ViewTreeObserver tree = view.getViewTreeObserver();
+            tree.addOnScrollChangedListener(this);
+            tree.addOnGlobalLayoutListener(this);
         }
     }
 
-    @Override public void onScrollChanged() {
+    // A resize or comparison-pane reflow can reveal a plot without a scroll event.
+    @Override public void onGlobalLayout() { redrawIfVisible(); }
+    @Override public void onScrollChanged() { redrawIfVisible(); }
+
+    private void redrawIfVisible() {
         if (pending && view.getLocalVisibleRect(visible)) {
             stop();
             view.invalidate();
@@ -37,7 +43,10 @@ final class ChartRedraw implements Runnable, ViewTreeObserver.OnScrollChangedLis
         pending = false;
         view.removeOnAttachStateChangeListener(this);
         ViewTreeObserver tree = view.getViewTreeObserver();
-        if (tree.isAlive()) tree.removeOnScrollChangedListener(this);
+        if (tree.isAlive()) {
+            tree.removeOnScrollChangedListener(this);
+            tree.removeOnGlobalLayoutListener(this);
+        }
     }
 
     @Override public void onViewDetachedFromWindow(View v) { stop(); }

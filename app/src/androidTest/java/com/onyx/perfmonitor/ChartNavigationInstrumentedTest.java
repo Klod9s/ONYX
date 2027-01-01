@@ -118,6 +118,100 @@ public class ChartNavigationInstrumentedTest {
         });
     }
 
+    @Test public void pinchRebasesWhenOneOfThreeFingersLifts() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+            ChartTimeline timeline = new ChartTimeline(0, 100);
+            SessionData.DoubleList values = new SessionData.DoubleList();
+            values.addDouble(16);
+            FrameChartView chart = new FrameChartView(c,
+                    new FrameChartData(values, java.util.Collections.emptySet()), timeline);
+            chart.layout(0, 0, 1000, 420);
+            chart.navigation(true);
+            touch(chart, MotionEvent.ACTION_DOWN, 350);
+            touch(chart, MotionEvent.ACTION_POINTER_DOWN | (1 << 8), 350, 650);
+            touch(chart, MotionEvent.ACTION_MOVE, 200, 800);
+            int count = timeline.window.count;
+            int first = timeline.window.first;
+            touch(chart, MotionEvent.ACTION_POINTER_DOWN | (2 << 8), 200, 800, 600);
+            touch(chart, MotionEvent.ACTION_POINTER_UP, 200, 800, 600);
+            touch(chart, MotionEvent.ACTION_MOVE, 800, 600);
+            assertEquals(count, timeline.window.count);
+            assertEquals(first, timeline.window.first);
+            touch(chart, MotionEvent.ACTION_MOVE, 900, 500);
+            assertTrue(timeline.window.count < count);
+            touch(chart, MotionEvent.ACTION_CANCEL, 900, 500);
+            assertFalse(timeline.navigating);
+        });
+    }
+
+    @Test public void reflowRevealsPendingChartWithoutScrolling() {
+        try (androidx.test.core.app.ActivityScenario<MainActivity> screen =
+                     androidx.test.core.app.ActivityScenario.launch(MainActivity.class)) {
+            screen.onActivity(activity -> {
+                android.widget.FrameLayout parent = new android.widget.FrameLayout(activity);
+                activity.addContentView(parent, new android.view.ViewGroup.LayoutParams(100, 100));
+                int[] calls = {0};
+                View child = new View(activity) {
+                    @Override public void invalidate() { calls[0]++; super.invalidate(); }
+                };
+                parent.addView(child);
+                parent.layout(0, 0, 100, 100);
+                child.layout(0, 150, 100, 200);
+                assertFalse(child.getLocalVisibleRect(new android.graphics.Rect()));
+                ChartRedraw redraw = new ChartRedraw(child);
+                redraw.run();
+                child.layout(0, 0, 100, 50);
+                assertTrue(child.getLocalVisibleRect(new android.graphics.Rect()));
+                int before = calls[0];
+                redraw.onGlobalLayout();
+                assertEquals(before + 1, calls[0]);
+                redraw.onScrollChanged();
+                assertEquals(before + 1, calls[0]);
+                redraw.run();
+                assertEquals(before + 2, calls[0]);
+            });
+        }
+    }
+
+    @Test public void reusingPathsRestoresIdenticalPixelsAfterZoomAndReset() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+            SessionData.DoubleList times = new SessionData.DoubleList();
+            SessionData.DoubleList values = new SessionData.DoubleList();
+            for (int i = 0; i < 5000; i++) {
+                times.addDouble(i);
+                values.addDouble(i % 113 == 0 ? 95 : 50 + 10 * Math.sin(i * .01));
+            }
+            Bitmap before = Bitmap.createBitmap(900, 400, Bitmap.Config.ARGB_8888);
+            Bitmap after = Bitmap.createBitmap(900, 400, Bitmap.Config.ARGB_8888);
+            for (int channels : new int[]{1, 8}) {
+                ChartTimeline axis = new ChartTimeline(0, 4999);
+                AnalysisContentBuilder.ChartView chart = new AnalysisContentBuilder.ChartView(
+                        c, axis, java.util.Collections.nCopies(channels, values), times,
+                        AppColors.accent(c), false, null, false, 1f, "%");
+                chart.layout(0, 0, 900, 400);
+                chart.navigation(true);
+                before.eraseColor(0);
+                chart.draw(new Canvas(before));
+                axis.window.begin();
+                axis.window.scale(.25, .6);
+                axis.moved();
+                after.eraseColor(0);
+                chart.draw(new Canvas(after));
+                assertFalse(before.sameAs(after));
+                axis.window.reset();
+                axis.moved();
+                axis.settle();
+                after.eraseColor(0);
+                chart.draw(new Canvas(after));
+                assertTrue(before.sameAs(after));
+            }
+            before.recycle();
+            after.recycle();
+        });
+    }
+
     @Test public void toggleZoomPanInspectAndReset() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();

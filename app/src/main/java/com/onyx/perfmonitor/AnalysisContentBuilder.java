@@ -2118,7 +2118,9 @@ public class AnalysisContentBuilder {
         // Cached geometry built once per (width, height).
         private int cachedWidth = -1;
         private int cachedHeight = -1;
-        private Path[] cachedLinePaths;
+        private final Path[] linePaths;
+        private final String[] axisLabels = new String[5];
+        private int shaderHeight = -1;
         private Path cachedFillPath;
         private android.graphics.LinearGradient cachedFillShader;
         private android.graphics.Bitmap cachedBitmap;
@@ -2156,6 +2158,7 @@ public class AnalysisContentBuilder {
             this.material = AppUiStyle.MATERIAL.equals(AppUiStyle.selected(context));
             this.minimal = AppUiStyle.MINIMAL.equals(AppUiStyle.selected(context));
             this.series = series;
+            linePaths = new Path[series.size()];
             sampleIndices = new int[series.size()];
             validSamples = new java.util.BitSet[series.size()];
             for (int i = 0; i < series.size(); i++) validSamples[i] = new java.util.BitSet();
@@ -2237,6 +2240,11 @@ public class AnalysisContentBuilder {
                 this.endTimeStr = "";
             }
 
+            // The vertical scale is fixed for this session, including during pinch and pan.
+            for (int i = 0; i < axisLabels.length; i++) {
+                axisLabels[i] = String.format(Locale.US, wholeNumberYAxis ? "%.0f" : "%.1f",
+                        maxVal - valRange * i / 4.0);
+            }
             this.timeline = timeline;
             scrubber = new ChartScrubber(context, accent);
             gestures = new ChartGestures(this, timeline);
@@ -2303,7 +2311,7 @@ public class AnalysisContentBuilder {
         }
 
         private void ensureGeometry(int width, int height) {
-            if (cachedWidth == width && cachedHeight == height && cachedLinePaths != null) {
+            if (cachedWidth == width && cachedHeight == height) {
                 return;
             }
             cachedWidth = width;
@@ -2324,16 +2332,16 @@ public class AnalysisContentBuilder {
                 cachedBitmap = null;
             }
 
-            cachedLinePaths = new Path[series.size()];
-            cachedFillPath = null;
-            cachedFillShader = null;
+            if (cachedFillPath != null) cachedFillPath.rewind();
 
             for (int s = 0; s < series.size(); s++) {
                 List<Double> values = series.get(s);
                 double[] vRaw = seriesRaw[s];
                 int first = firstSample;
                 int pointCount = Math.min(values.size(), endSample);
-                Path path = new Path();
+                Path path = linePaths[s];
+                if (path == null) linePaths[s] = path = new Path();
+                else path.rewind();
                 boolean started = false;
                 float firstX = 0, lastX = 0;
 
@@ -2433,21 +2441,24 @@ public class AnalysisContentBuilder {
                 }
 
                 if (!started) continue;
-                cachedLinePaths[s] = path;
 
                 // All themes use the same cached area fade for single-series
                 // charts. Minimal's accent is already black or white.
                 if (series.size() == 1) {
-                    Path fill = new Path(path);
+                    if (cachedFillPath == null) cachedFillPath = new Path();
+                    Path fill = cachedFillPath;
+                    fill.set(path);
                     fill.lineTo(lastX, chartBottom);
                     fill.lineTo(firstX, chartBottom);
                     fill.close();
-                    cachedFillPath = fill;
-                    cachedFillShader = new android.graphics.LinearGradient(
-                            0, chartTop, 0, chartBottom,
-                            Color.argb(80, Color.red(accent), Color.green(accent), Color.blue(accent)),
-                            Color.argb(0, Color.red(accent), Color.green(accent), Color.blue(accent)),
-                            android.graphics.Shader.TileMode.CLAMP);
+                    if (shaderHeight != height) {
+                        shaderHeight = height;
+                        cachedFillShader = new android.graphics.LinearGradient(
+                                0, chartTop, 0, chartBottom,
+                                Color.argb(80, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                                Color.argb(0, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                                android.graphics.Shader.TileMode.CLAMP);
+                    }
                 }
             }
             if (!gestures.enabled && width > 0 && height > 0) {
@@ -2634,18 +2645,14 @@ public class AnalysisContentBuilder {
             paint.setColor(minimal ? AppUiStyle.minimalMuted(getContext()) : Color.LTGRAY);
 
             for (int i = 0; i <= 4; i++) {
-                double value = maxVal - valRange * i / 4.0;
                 float y = chartTop + (chartBottom - chartTop) * i / 4f;
 
-                canvas.drawText(
-                        String.format(Locale.US,
-                                wholeNumberYAxis ? "%.0f" : "%.1f", value),
-                        5f, y + 3f, paint);
+                canvas.drawText(axisLabels[i], 5f, y + 3f, paint);
             }
 
             canvas.save();
             canvas.clipRect(chartLeft, 0, chartRight, canvas.getHeight());
-            if (cachedFillPath != null && cachedFillShader != null) {
+            if (cachedFillPath != null && !cachedFillPath.isEmpty() && cachedFillShader != null) {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setShader(cachedFillShader);
                 canvas.drawPath(cachedFillPath, paint);
@@ -2654,9 +2661,9 @@ public class AnalysisContentBuilder {
 
             paint.setStrokeWidth(minimal ? 2f : 3f);
             paint.setStyle(Paint.Style.STROKE);
-            for (int s = 0; s < cachedLinePaths.length; s++) {
-                Path path = cachedLinePaths[s];
-                if (path == null) continue;
+            for (int s = 0; s < linePaths.length; s++) {
+                Path path = linePaths[s];
+                if (path == null || path.isEmpty()) continue;
                 paint.setColor(series.size() == 1 ? accent : colorsForCore(s));
                 canvas.drawPath(path, paint);
             }
