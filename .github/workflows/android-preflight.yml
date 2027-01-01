@@ -1,0 +1,21 @@
+name: ONYX frametime reference check
+on:
+  push:
+    branches: ['ci/android-preflight-*']
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'b4ebfa3092f5392d1b1357ae7ea120ac4044c76c'
+          persist-credentials: false
+      - name: Check for fixed frame time references and graph drawing code
+        run: |
+          git grep -inE 'guide.?line|60[ _-]?fps|16[.]6[0-9]|1000[.0fd]* *\/ *60|16666[67]' -- app/src/main | cut -c1-200 || true
+          git grep -ilE '(frametime|frame_time|drawGraph|graphSegments)' -- app/src/main | sort
