@@ -3601,6 +3601,7 @@ final class MonitoringEngine {
         }
 
         boolean current() {
+            if (android.os.Build.VERSION.SDK_INT < 31) return false;
             if (!mode.equals(lastSamplingMode) || transport != localForegroundTransport(mode)) return false;
             if (WirelessAdbBackend.selectedForDisplay(context)) return "WADB".equals(mode);
             return rootAccess.hasRoot() ? "ROOT".equals(mode) : "SHIZUKU".equals(mode);
