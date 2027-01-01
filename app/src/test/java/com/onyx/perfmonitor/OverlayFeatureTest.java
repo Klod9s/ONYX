@@ -31,7 +31,39 @@ public class OverlayFeatureTest {
         assertEquals(NONE, a.update("game", true, true, true, 18000));
         assertEquals(NONE, a.update("hidden", true, false, false, 24000));
         assertEquals(NONE, a.update("second", true, true, false, 25000));
-        assertEquals(HIDE, a.update("launcher", true, false, false, 26000));
+        assertEquals(NONE, a.update("launcher", true, false, false, 26000));
+    }
+
+    @Test public void onlyTheLaunchingProfileSetsKeepUntilManualStop() {
+        OverlayAutomation a = new OverlayAutomation();
+        assertEquals(SHOW, a.update("first", false, true, true));
+        assertEquals(NONE, a.update("second", true, true, false));
+        assertTrue(a.owned());
+        assertTrue(a.keep());
+        assertEquals(NONE, a.update("home", true, false, false));
+        assertEquals(NONE, a.update("first", true, true, false));
+        assertTrue(a.keep());
+        a.manualHide("second");
+        assertEquals(NONE, a.update("second", false, true, true));
+        assertEquals(NONE, a.update("home", false, false, false));
+        assertEquals(SHOW, a.update("second", false, true, false));
+        assertEquals(NONE, a.update("first", true, true, true));
+        assertFalse(a.keep());
+        assertEquals(HIDE, a.update("home", true, false, false));
+    }
+
+    @Test public void restoredOverlayRetainsLaunchPolicyAcrossHiddenAndAutoProfiles() {
+        OverlayAutomation a = new OverlayAutomation();
+        a.restore(true);
+        assertEquals(NONE, a.update("game", true, true, false));
+        assertEquals(NONE, a.update("hidden", true, false, false));
+        assertEquals(NONE, a.disarm());
+        assertFalse(a.owned());
+        assertEquals(NONE, a.update("game", true, true, false));
+        assertEquals(NONE, a.update("home", true, false, false));
+        a.restore(false);
+        assertEquals(NONE, a.update("game", true, true, true));
+        assertEquals(HIDE, a.update("home", true, false, false));
     }
 
     @Test public void attachmentRetriesAreBoundedAndResetOnRealExit() {
@@ -55,7 +87,7 @@ public class OverlayFeatureTest {
         assertEquals(NONE, a.update("game", false, true, true, 200000));
     }
 
-    @Test public void autoStartTransfersBetweenGamesButDoesNotClaimManualWindows() {
+    @Test public void autoStartContinuesBetweenGamesButDoesNotClaimManualWindows() {
         OverlayAutomation a = new OverlayAutomation();
         assertEquals(SHOW, a.update("a", false, true, false));
         assertEquals(NONE, a.update("", true, false, false));

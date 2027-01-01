@@ -60,18 +60,20 @@ final class OverlayAutomation {
 
     Action update(String pkg, boolean enabled, boolean start, boolean persist, long now) {
         if (!observe(pkg)) return Action.NONE;
-        if (!enabled) releaseOwnership();
-        if (enabled || !start) resetFailures();
+        if (enabled) {
+            // A profile switch changes presentation, never the launch policy.
+            resetFailures();
+            if (!owned || keep || start) return Action.NONE;
+            releaseOwnership();
+            return Action.HIDE;
+        }
+        releaseOwnership();
+        if (!start) resetFailures();
         if (start && suppressed.isEmpty()) {
             if (failures > 3 || now < retryAt) return Action.NONE;
-            if (enabled && !owned) return Action.NONE;
             owned = true;
             keep = persist;
-            return enabled ? Action.NONE : Action.SHOW;
-        }
-        if (owned && !keep) {
-            manualShow();
-            return Action.HIDE;
+            return Action.SHOW;
         }
         return Action.NONE;
     }
