@@ -1,0 +1,20 @@
+name: ONYX graph references
+on:
+  push:
+    branches: ['ci/android-preflight-*']
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'b4ebfa3092f5392d1b1357ae7ea120ac4044c76c'
+          persist-credentials: false
+      - name: Check overlay marker and stream callers
+        run: |
+          git grep -inE 'markClipped|[Aa]mber|[Oo]range dot|[Cc]lipped peak|FramePeakStream|\.drain\(history\)|[Gg]raph.*[Cc]lip' -- app/src | cut -c1-220
