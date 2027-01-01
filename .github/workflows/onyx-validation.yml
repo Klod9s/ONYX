@@ -6,6 +6,10 @@ permissions:
   contents: read
 jobs:
   reboot:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [33, 34]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -73,16 +77,24 @@ jobs:
           adb logcat -d | grep -iE 'onyx|boot_completed|ForegroundServiceStartNotAllowed' | tail -60 || true
           first=$(watch_pid)
           echo "After boot PID $first"
-          adb shell run-as "$app" kill -9 "$first"
+          adb root
+          sleep 3
+          timeout 60 adb wait-for-device
+          adb shell id
+          adb shell ps -A | grep onyx || true
+          test "$(adb shell pidof "$app" | tr -d '\r')" = "$first"
+          adb shell kill -9 "$first"
           sleep 4
           next=$(watch_pid)
           echo "After process death PID $next"
           test -n "$next" && test "$first" != "$next"
           grep 'isForeground=true' /tmp/service
+          sleep 8
+          adb shell dumpsys activity services "$app" | grep isForeground=true
           SH
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu off -noaudio -no-boot-anim -camera-back none -feature -Vulkan
