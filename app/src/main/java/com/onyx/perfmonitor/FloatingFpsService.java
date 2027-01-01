@@ -1210,13 +1210,12 @@ public class FloatingFpsService extends Service {
         int owner = watchOwner;
         int display = resolveDisplayTarget();
         samplingExecutor.execute(() -> {
-            String current = "";
+            MonitoringEngine.WatchResult current = null;
             try {
                 current = monitoringEngine.watchTasks(owner, display, taskSignals::request);
             } catch (Exception | LinkageError ignored) { /* recover on the next lease */ }
             if (!OverlayMetricsStore.isCurrentGeneration(owner)) monitoringEngine.stopOwnedSampling();
-            final String pkg = current;
-            final String mode = monitoringEngine.getMonitoringMode();
+            final MonitoringEngine.WatchResult result = current;
             handler.post(() -> {
                 watchBusy = false;
                 if (serviceDestroyed) return;
@@ -1228,8 +1227,8 @@ public class FloatingFpsService extends Service {
                         && !monitoringEngine.hasLiveShizukuService()) {
                     try { ensureBackgroundShizukuBinding(); } catch (RuntimeException ignored) { }
                 }
-                boolean ready = ForegroundLookupPolicy.realApp(pkg)
-                        && monitoringEngine.watchBackendCurrent(mode);
+                String pkg = result != null && result.current() ? result.pkg : "";
+                boolean ready = ForegroundLookupPolicy.realApp(pkg);
                 watchReady = ready;
                 watchMisses = ready ? 0 : Math.min(10, watchMisses + 1);
                 refreshNotification();
