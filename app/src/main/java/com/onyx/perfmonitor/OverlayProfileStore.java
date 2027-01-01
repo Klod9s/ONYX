@@ -21,11 +21,24 @@ final class OverlayProfileStore {
     static final String RAM_GB = "overlay_ram_gb";
     static final String AUTO = "auto_start_overlay", KEEP = "auto_keep_running";
     static final String[] EXTRA = {AUTO, KEEP};
+    private static final String PAUSED = "__automation_paused";
     private static volatile boolean armed;
+
+    static void pauseAutomation(Context context) {
+        armed = false;
+        prefs(context).edit().putBoolean(PAUSED, true).apply();
+    }
+
+    static boolean watchEnabled(Context context) {
+        return !prefs(context).getBoolean(PAUSED, false) && hasAutomation(context)
+                && android.provider.Settings.canDrawOverlays(context);
+    }
 
     static boolean armed() { return armed; }
 
     static void syncAutomation(android.app.Activity activity) {
+        SharedPreferences profiles = prefs(activity);
+        if (profiles.getBoolean(PAUSED, false)) profiles.edit().remove(PAUSED).apply();
         boolean previous = armed;
         armed = hasAutomation(activity);
         if (!armed && !previous) return;

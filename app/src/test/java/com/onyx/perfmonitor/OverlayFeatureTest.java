@@ -5,6 +5,22 @@ import static org.junit.Assert.*;
 import static com.onyx.perfmonitor.OverlayAutomation.Action.*;
 
 public class OverlayFeatureTest {
+    @Test public void stickyRecoveryKeepsManualHideButDropsAttachmentFailure() {
+        OverlayAutomation a = new OverlayAutomation();
+        a.manualHide("game");
+        OverlayAutomation restarted = new OverlayAutomation();
+        restarted.manualHide(a.suppressedPackage());
+        assertEquals(NONE, restarted.update("game", false, true, true));
+        restarted.observe("launcher");
+        assertEquals("", restarted.suppressedPackage());
+        assertEquals(SHOW, restarted.update("game", false, true, true));
+        restarted.attachmentFailed("game", 500);
+        assertEquals("", restarted.suppressedPackage());
+        restarted.manualShow();
+        assertEquals(NONE, restarted.update("game", true, true, true));
+        assertFalse(restarted.owned());
+    }
+
     @Test public void renewalCanProveExitEvenIfNewerTaskSignalIsPending() {
         OverlayAutomation a = new OverlayAutomation();
         a.manualHide("game");
