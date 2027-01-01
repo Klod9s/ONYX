@@ -1992,6 +1992,7 @@ final class MonitoringEngine {
 
         final String apk = context.getPackageCodePath();
         if (apk == null || !apk.matches("[A-Za-z0-9_./=~+-]+")) {
+            rootHelperRetryAtMs = 0;
             rootHelperFailures = 3;
             rootHelperStarting.set(false);
             return;
@@ -3575,7 +3576,9 @@ final class MonitoringEngine {
     // The service holds the normal sampling lease while waiting, but never
     // invokes sample(), the FPS loop, hardware readers or shell dump fallbacks.
     private volatile Runnable idleTaskSignal;
-    private long lastRecordingRecovery;
+    // Reuse already verified foreground reads while the recorder owns sampling.
+    // Unchanged focus needs only occasional delivery for attachment recovery.
+    private volatile long lastRecordingRecovery;
 
     private boolean recordingRetryDue() {
         if (OverlayMetricsStore.recordingObserver == null) return false;
@@ -3585,18 +3588,37 @@ final class MonitoringEngine {
         return true;
     }
 
-    boolean watchBackendCurrent(String mode) {
-        if (!mode.equals(lastSamplingMode)) return false;
-        if (WirelessAdbBackend.selectedForDisplay(context)) return "WADB".equals(mode);
-        if (rootAccess.hasRoot()) return "ROOT".equals(mode);
-        return "SHIZUKU".equals(mode) && shizukuService != null;
+    // A replacement helper can use the same backend name and sampling owner.
+    final class WatchResult {
+        final String pkg;
+        private final String mode;
+        private final Object transport;
+
+        WatchResult(String pkg, String mode, Object transport) {
+            this.pkg = pkg;
+            this.mode = mode;
+            this.transport = transport;
+        }
+
+        boolean current() {
+            if (!mode.equals(lastSamplingMode) || transport != localForegroundTransport(mode)) return false;
+            if (WirelessAdbBackend.selectedForDisplay(context)) return "WADB".equals(mode);
+            return rootAccess.hasRoot() ? "ROOT".equals(mode) : "SHIZUKU".equals(mode);
+        }
     }
 
-    String watchTasks(int owner, int display, Runnable onChange) throws Exception {
+    WatchResult watchTasks(int owner, int display, Runnable onChange) throws Exception {
         if (android.os.Build.VERSION.SDK_INT < 31 || !eagerEnabled() || isScreenSuspended()
-                || !OverlayMetricsStore.isCurrentGeneration(owner)) return "";
+                || !OverlayMetricsStore.isCurrentGeneration(owner)) return null;
         boolean wireless = WirelessAdbBackend.selectedForDisplay(context);
         String mode = wireless ? "WADB" : detectMonitoringMode();
+        // A new watch (e.g. after unlock) or backend switch can retry a
+        // disconnected helper. Preserve the cooldown and permanent path guard.
+        if ("ROOT".equals(mode) && (idleTaskSignal == null || !mode.equals(lastSamplingMode))) {
+            synchronized (rootHelperLifecycle) {
+                if (rootHelperFailures >= 3 && rootHelperRetryAtMs > 0) rootHelperFailures = 0;
+            }
+        }
         if (!mode.equals(lastSamplingMode)) {
             if (!wireless) releaseWirelessAdb();
             if (!"ROOT".equals(mode)) closeRootHelper();
@@ -3604,16 +3626,16 @@ final class MonitoringEngine {
             lastSamplingMode = mode;
             cachedMonitoringMode = mode;
         }
-        if (isScreenSuspended() || !OverlayMetricsStore.isCurrentGeneration(owner)) return "";
+        if (isScreenSuspended() || !OverlayMetricsStore.isCurrentGeneration(owner)) return null;
         eagerOwnerGeneration = owner;
         idleTaskSignal = onChange;
         if (wireless) {
             if (wadb == null) wadb = new WirelessAdbBackend(context);
             WirelessAdbBackend backend = wadb;
-            if (!backend.ensure(owner)) return "";
+            if (!backend.ensure(owner)) return null;
             Object token = backend.readyToken();
             WirelessAdbForegroundPolicy policy = wadbForegroundPolicy(owner);
-            if (token == null || !policy.eager) return "";
+            if (token == null || !policy.eager) return null;
             backend.taskNotifications(token, onChange);
             String pkg = readWadbForegroundCurrent(backend, token,
                     () -> OverlayMetricsStore.isCurrentGeneration(owner) && !isScreenSuspended()
@@ -3623,23 +3645,23 @@ final class MonitoringEngine {
                         return channel.notificationsReady() ? current : "";
                     });
             backend.taskNotifications(token, onChange);
-            return pkg;
+            return new WatchResult(pkg, mode, token);
         }
         if ("ROOT".equals(mode)) {
             if (!rootHelperReady) maybeStartRootHelper(owner);
             RootShell helper = rootHelperReady ? rootHelperShell : null;
-            if (helper == null) return "";
+            if (helper == null) return null;
             String result = helper.execForeground("D:" + display + ":A");
             if (result == null) rootHelperFailed(helper, "task listener disconnected");
-            return result;
+            return new WatchResult(result, mode, helper);
         }
         if ("SHIZUKU".equals(mode)) {
             IOnyxUserService service = shizukuService;
             ShizukuEventOwner listener = shizukuOwnerFor(service);
             if (listener != null)
-                return service.watchDisplayTasks(display, listener.callback, false);
+                return new WatchResult(service.watchDisplayTasks(display, listener.callback, false), mode, service);
         }
-        return "";
+        return null;
     }
 
     private void requestEagerRefresh(String mode, RootShell helper, IOnyxUserService service) {
